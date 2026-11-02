@@ -13,28 +13,12 @@ const nextConfig: NextConfig = {
 			bodySizeLimit: "10mb",
 		},
 	},
-    serverExternalPackages: ["typeorm", "pg", "argon2", "bcryptjs", "pdfkit", "mongodb"],
+    serverExternalPackages: ["pdfkit", "mongodb"],
     async rewrites() {
         return [
             {
                 source: '/p/quickdb/:path*',
                 destination: '/quickdb/:path*',
-            },
-            {
-                source: '/quickdb/auth/:path*',
-                destination: '/api/quickdb/auth/:path*',
-            },
-            {
-                source: '/quickdb/me',
-                destination: '/api/quickdb/me',
-            },
-            {
-                source: '/quickdb/activity/sync',
-                destination: '/api/v1/activity/sync',
-            },
-            {
-                source: '/quickdb/api/v1/activity/sync',
-                destination: '/api/v1/activity/sync',
             },
             {
                 source: '/quickdb/telemetry',

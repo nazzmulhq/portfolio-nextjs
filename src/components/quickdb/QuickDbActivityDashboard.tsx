@@ -613,7 +613,7 @@ export default function QuickDbActivityDashboard({
                         </div>
 
                         <a
-                            href="/api/v1/activity/store"
+                            href="/data.json"
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-mono font-medium bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--fg)] border border-[var(--line)] hover:border-[var(--line-strong)] transition-all"
@@ -621,7 +621,7 @@ export default function QuickDbActivityDashboard({
                             <svg className="w-3.5 h-3.5 text-[var(--accent)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
                             </svg>
-                            View Store API
+                            View Raw JSON
                         </a>
 
                         <button
