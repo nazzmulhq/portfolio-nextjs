@@ -2,7 +2,37 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { ParsedActivityEvent, ActivitySummary } from "@src/lib/api/activitySummaryHelper";
+export interface ParsedActivityEvent {
+    event_id: string;
+    session_id: string;
+    feature_name: string;
+    action: string;
+    item_id: string;
+    item_name: string;
+    occurred_at: string;
+    device_id: string;
+    device_name: string;
+    os_name: string;
+    code_editor: string;
+    ip_address: string;
+    location: string;
+    status: string;
+    received_at: string;
+    metadata: Record<string, any> | null;
+}
+
+export interface ActivitySummary {
+    totalEvents: number;
+    uniqueDevices: number;
+    topFeature: { name: string; count: number };
+    latestSyncAt: string | null;
+    featureDistribution: Array<{ name: string; count: number; percentage: number }>;
+    deviceDistribution: { laptop: number; desktop: number; mobile: number; unknown: number };
+    osDistribution: Array<{ name: string; count: number }>;
+    editorDistribution: Array<{ name: string; count: number }>;
+    locationDistribution: Array<{ location: string; count: number }>;
+    timeline: Array<{ date: string; count: number }>;
+}
 
 export interface DeviceRecord {
     deviceId: string;
@@ -181,7 +211,7 @@ export default function QuickDbActivityDashboard({
             const dId = evt.device_id || "unknown";
             if (!groups[dId]) {
                 const loc = evt.location || "Global";
-                const locParts = loc.split(",").map((s) => s.trim());
+                const locParts = loc.split(",").map((s: string) => s.trim());
                 groups[dId] = {
                     deviceId: dId,
                     codeEditor: evt.code_editor || "Visual Studio Code",

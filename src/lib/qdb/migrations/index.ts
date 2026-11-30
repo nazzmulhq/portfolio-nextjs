@@ -1,0 +1,127 @@
+import type { RowDataPacket } from "mysql2/promise";
+import { getDbPool, queryRows, withTransaction, type QueryExecutor } from "../db";
+import { qdbLogger } from "../logger";
+import { down0001, MIGRATION_0001_NAME, up0001 } from "./0001_initial_platform_schema";
+
+export interface MigrationDef {
+    name: string;
+    up: (db: QueryExecutor) => Promise<void>;
+    down?: (db: QueryExecutor) => Promise<void>;
+}
+
+export const MIGRATIONS: MigrationDef[] = [
+    {
+        name: MIGRATION_0001_NAME,
+        up: up0001,
+        down: down0001,
+    },
+];
+
+const globalForMig = globalThis as unknown as {
+    __qdbMigratedDone?: boolean;
+    __qdbMigratingPromise?: Promise<void>;
+};
+
+async function ensureMigrationsTable(): Promise<void> {
+    const pool = getDbPool();
+    await pool.execute(
+        `CREATE TABLE IF NOT EXISTS qdb_schema_migrations (
+            name VARCHAR(255) PRIMARY KEY,
+            applied_at DATETIME(6) NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    );
+}
+
+export async function getMigrationStatus(): Promise<{
+    applied: { name: string; applied_at: string }[];
+    pending: string[];
+}> {
+    await ensureMigrationsTable();
+    const rows = await queryRows<{ name: string; applied_at: Date | string }>(
+        `SELECT name, applied_at FROM qdb_schema_migrations ORDER BY name ASC`,
+    );
+    const appliedSet = new Set(rows.map(r => r.name));
+    const applied = rows.map(r => ({
+        name: r.name,
+        applied_at:
+            r.applied_at instanceof Date ? r.applied_at.toISOString() : String(r.applied_at),
+    }));
+    const pending = MIGRATIONS.filter(m => !appliedSet.has(m.name)).map(m => m.name);
+    return { applied, pending };
+}
+
+export async function runPendingMigrations(): Promise<string[]> {
+    const pool = getDbPool();
+    const lockConn = await pool.getConnection();
+    const newlyApplied: string[] = [];
+
+    try {
+        const [lockRows] = await lockConn.query<RowDataPacket[]>(
+            `SELECT GET_LOCK('qdb_schema_migrate_lock', 30) AS acquired`,
+        );
+        const acquired = Array.isArray(lockRows) && Number(lockRows[0]?.acquired) === 1;
+        if (!acquired) {
+            throw new Error("Could not acquire MySQL migration lock.");
+        }
+
+        await ensureMigrationsTable();
+        const { pending } = await getMigrationStatus();
+
+        for (const migration of MIGRATIONS) {
+            if (!pending.includes(migration.name)) continue;
+            await withTransaction(async tx => {
+                await migration.up(tx);
+                await tx.executeSql(
+                    `INSERT INTO qdb_schema_migrations (name, applied_at) VALUES (?, UTC_TIMESTAMP(6))`,
+                    [migration.name],
+                );
+            });
+            newlyApplied.push(migration.name);
+            qdbLogger.info("migration_applied", { name: migration.name });
+        }
+
+        globalForMig.__qdbMigratedDone = true;
+        return newlyApplied;
+    } finally {
+        try {
+            await lockConn.query(`SELECT RELEASE_LOCK('qdb_schema_migrate_lock')`);
+        } catch {
+            // Ignore release errors
+        }
+        lockConn.release();
+    }
+}
+
+export async function rollbackLastMigration(): Promise<string | null> {
+    await ensureMigrationsTable();
+    const { applied } = await getMigrationStatus();
+    if (applied.length === 0) return null;
+
+    const lastName = applied[applied.length - 1].name;
+    const def = MIGRATIONS.find(m => m.name === lastName);
+    if (!def || !def.down) {
+        throw new Error(`Migration ${lastName} does not define a down() rollback.`);
+    }
+
+    await withTransaction(async tx => {
+        await def.down!(tx);
+        await tx.executeSql(`DELETE FROM qdb_schema_migrations WHERE name = ?`, [lastName]);
+    });
+    globalForMig.__qdbMigratedDone = false;
+    qdbLogger.info("migration_rolled_back", { name: lastName });
+    return lastName;
+}
+
+export async function ensureDatabaseReady(): Promise<void> {
+    if (globalForMig.__qdbMigratedDone) return;
+    if (!globalForMig.__qdbMigratingPromise) {
+        globalForMig.__qdbMigratingPromise = (async () => {
+            const { seedCatalogAndRbac } = await import("../seed");
+            await runPendingMigrations();
+            await seedCatalogAndRbac();
+        })().finally(() => {
+            globalForMig.__qdbMigratingPromise = undefined;
+        });
+    }
+    await globalForMig.__qdbMigratingPromise;
+}

@@ -12,7 +12,7 @@ const nextConfig = {
             bodySizeLimit: "10mb",
         },
     },
-    serverExternalPackages: ["pdfkit"],
+    serverExternalPackages: ["pdfkit", "mysql2", "nodemailer"],
     async rewrites() {
         return [
             {

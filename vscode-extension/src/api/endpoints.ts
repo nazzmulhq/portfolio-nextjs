@@ -1,0 +1,18 @@
+export const QDB_ENDPOINTS = {
+    extensionAuthorize: "/v1/extension/authorize",
+    oauthToken: "/v1/oauth/token",
+    authRefresh: "/v1/auth/refresh",
+    authLogout: "/v1/auth/logout",
+    authLogoutAll: "/v1/auth/logout-all",
+    authMe: "/v1/auth/me",
+    authSession: "/v1/auth/session",
+    extensionProfile: "/v1/extension/profile",
+    extensionDevice: "/v1/extension/device",
+    extensionEntitlements: "/v1/extension/entitlements",
+    extensionFeatures: "/v1/extension/features",
+    extensionPreferences: "/v1/extension/preferences",
+    extensionHeartbeat: "/v1/extension/heartbeat",
+    aiGenerate: "/v1/ai/generate",
+    subscriptionMe: "/v1/subscription/me",
+    subscriptionStatus: "/v1/subscription/status",
+} as const;
