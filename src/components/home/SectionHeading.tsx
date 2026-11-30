@@ -1,33 +1,33 @@
 import { FC, ReactNode } from "react";
 
 export interface ISectionHeading {
-    /** Two-digit section number shown in the rule, e.g. "02". */
-    index: string;
-    label: string;
+    /** Written as a code comment above the title, e.g. "where I've worked". */
+    comment: string;
     title: string;
-    note?: ReactNode;
+    lede?: ReactNode;
 }
 
-const SectionHeading: FC<ISectionHeading> = ({ index, label, title, note }) => (
-    <header data-heading>
-        <div className="flex items-center gap-4" data-heading-rule>
-            <span className="digit text-xs text-accent">{index}</span>
-            <span className="section-rule flex-1" />
-            {note && <span className="label whitespace-nowrap">{note}</span>}
-        </div>
-
-        <p className="label mt-6 flex items-center gap-2" data-heading-label>
-            {label}
+const SectionHeading: FC<ISectionHeading> = ({ comment, title, lede }) => (
+    <header className="max-w-3xl" data-heading>
+        <p className="code-comment" data-heading-label>
+            <span aria-hidden className="text-faint">
+                #{" "}
+            </span>
+            {comment}
         </p>
 
-        {/* data-decode is picked up by the motion controller, which scrambles
-            the characters back into place as the heading enters. */}
-        <h2
-            className="display mt-3 text-[clamp(2.25rem,7vw,4.5rem)] text-fg"
-            data-decode
-        >
+        <h2 className="display section-title mt-3 text-fg" data-heading-title>
             {title}
         </h2>
+
+        {lede && (
+            <p
+                className="mt-5 max-w-2xl text-base leading-relaxed text-muted sm:text-lg"
+                data-heading-lede
+            >
+                {lede}
+            </p>
+        )}
     </header>
 );
 

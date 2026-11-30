@@ -64,7 +64,7 @@ const CONCEPT: Record<string, TechIcon> = {
             "M15 3h1.5A2.5 2.5 0 0 1 19 5.5v3a2.5 2.5 0 0 0 2.5 2.5 2.5 2.5 0 0 0-2.5 2.5v3a2.5 2.5 0 0 1-2.5 2.5H15",
         ],
     },
-    "Microservices": {
+    Microservices: {
         stroke: true,
         paths: [
             "M12 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Z",
@@ -79,7 +79,7 @@ const CONCEPT: Record<string, TechIcon> = {
         stroke: true,
         paths: ["M20.5 12a8.5 8.5 0 1 1-2.5-6", "M20.5 3v5h-5"],
     },
-    "SQL": {
+    SQL: {
         stroke: true,
         paths: [
             "M4 6c0-1.66 3.58-3 8-3s8 1.34 8 3-3.58 3-8 3-8-1.34-8-3Z",
@@ -90,32 +90,32 @@ const CONCEPT: Record<string, TechIcon> = {
 };
 
 const BRANDS: Record<string, TechIcon> = {
-    "TypeScript": brand(siTypescript),
-    "JavaScript": brand(siJavascript),
-    "Python": brand(siPython),
+    TypeScript: brand(siTypescript),
+    JavaScript: brand(siJavascript),
+    Python: brand(siPython),
     "Go (beginner)": brand(siGo),
     "React.js": brand(siReact),
     "Next.js": brand(siNextdotjs),
     "Redux Toolkit": brand(siRedux),
-    "TailwindCSS": brand(siTailwindcss),
+    TailwindCSS: brand(siTailwindcss),
     "Ant Design": brand(siAntdesign),
     "Nest.js": brand(siNestjs),
-    "NestJS": brand(siNestjs),
+    NestJS: brand(siNestjs),
     "Node.js": brand(siNodedotjs),
-    "FastAPI": brand(siFastapi),
-    "Django": brand(siDjango),
-    "Pydantic": brand(siPydantic),
-    "SQLAlchemy": brand(siSqlalchemy),
-    "Celery": brand(siCelery),
-    "pytest": brand(siPytest),
-    "PostgreSQL": brand(siPostgresql),
-    "MySQL": brand(siMysql),
-    "MongoDB": brand(siMongodb),
-    "Redis": brand(siRedis),
-    "Docker": brand(siDocker),
-    "Kubernetes": brand(siKubernetes),
+    FastAPI: brand(siFastapi),
+    Django: brand(siDjango),
+    Pydantic: brand(siPydantic),
+    SQLAlchemy: brand(siSqlalchemy),
+    Celery: brand(siCelery),
+    pytest: brand(siPytest),
+    PostgreSQL: brand(siPostgresql),
+    MySQL: brand(siMysql),
+    MongoDB: brand(siMongodb),
+    Redis: brand(siRedis),
+    Docker: brand(siDocker),
+    Kubernetes: brand(siKubernetes),
     "GitHub Actions": brand(siGithubactions),
-    "Linux": brand(siLinux),
+    Linux: brand(siLinux),
 };
 
 const ICONS: Record<string, TechIcon> = { ...BRANDS, ...CONCEPT };

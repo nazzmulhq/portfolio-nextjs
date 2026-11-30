@@ -1,6 +1,6 @@
-import type { Metadata, Viewport } from "next";
 import { GoogleAnalytics } from "@next/third-parties/google";
 import ScrollReveal from "@src/components/ScrollReveal";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -28,27 +28,28 @@ export const metadata: Metadata = {
     generator: "Next.js",
     referrer: "origin-when-cross-origin",
     category: "technology",
-    classification: "Software Engineer Portfolio",
+    classification: "Senior Software Engineer Portfolio",
     publisher: "Nazmul Haque",
     title: {
-        default: "Nazmul Haque | Senior Software Specialist",
-        template: "%s | Nazmul Haque"
+        default: "Nazmul Haque | Senior Software Engineer",
+        template: "%s | Nazmul Haque",
     },
-    description: "Portfolio of Nazmul Haque, a Senior Software Specialist specializing in Next.js, NestJS, React, and full-stack enterprise development.",
+    description:
+        "Portfolio of Nazmul Haque, a Senior Software Engineer specializing in Next.js, NestJS, React, and full-stack enterprise development.",
     keywords: [
-        "Nazmul Haque", 
-        "Software Engineer", 
-        "Senior Software Specialist", 
-        "Full Stack Developer", 
-        "Next.js", 
-        "NestJS", 
-        "React", 
-        "TypeScript", 
-        "Dhaka", 
+        "Nazmul Haque",
+        "Software Engineer",
+        "Senior Software Engineer",
+        "Full Stack Developer",
+        "Next.js",
+        "NestJS",
+        "React",
+        "TypeScript",
+        "Dhaka",
         "Bangladesh",
         "Web Developer",
         "Software Architect",
-        "Enterprise ERP"
+        "Enterprise ERP",
     ],
     authors: [{ name: "Nazmul Haque", url: "https://nazzmulhaque.vercel.app" }],
     creator: "Nazmul Haque",
@@ -59,25 +60,26 @@ export const metadata: Metadata = {
         icon: {
             type: "image/png",
             url: "/images/person.png",
-            sizes: "192x192"
+            sizes: "192x192",
         },
         shortcut: {
             type: "image/png",
             url: "/images/person.png",
-            sizes: "192x192"
+            sizes: "192x192",
         },
         apple: {
             type: "image/png",
             url: "/images/person.png",
-            sizes: "192x192"
+            sizes: "192x192",
         },
     },
     verification: {
         google: "google-site-verification-placeholder",
     },
     openGraph: {
-        title: "Nazmul Haque | Senior Software Specialist",
-        description: "Explore the portfolio and projects of Nazmul Haque, a Senior Software Specialist building robust full-stack solutions.",
+        title: "Nazmul Haque | Senior Software Engineer",
+        description:
+            "Explore the portfolio and projects of Nazmul Haque, a Senior Software Engineer building robust full-stack solutions.",
         url: "/",
         siteName: "Nazmul Haque Portfolio",
         images: [
@@ -85,7 +87,7 @@ export const metadata: Metadata = {
                 url: "/images/person.png",
                 width: 800,
                 height: 800,
-                alt: "Nazmul Haque - Senior Software Specialist",
+                alt: "Nazmul Haque - Senior Software Engineer",
             },
         ],
         locale: "en_US",
@@ -93,8 +95,9 @@ export const metadata: Metadata = {
     },
     twitter: {
         card: "summary_large_image",
-        title: "Nazmul Haque | Senior Software Specialist",
-        description: "Explore the portfolio and projects of Nazmul Haque, a Senior Software Specialist.",
+        title: "Nazmul Haque | Senior Software Engineer",
+        description:
+            "Explore the portfolio and projects of Nazmul Haque, a Senior Software Engineer.",
         images: ["/images/person.png"],
     },
     robots: {
@@ -120,10 +123,20 @@ export default function RootLayout({
             <head suppressHydrationWarning>
                 <script dangerouslySetInnerHTML={{ __html: themeInit }} />
                 <link rel="preconnect" href="https://fonts.googleapis.com" />
-                <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-                <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600..900&family=Geist:wght@100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@300..700&display=swap" rel="stylesheet" />
+                <link
+                    rel="preconnect"
+                    href="https://fonts.gstatic.com"
+                    crossOrigin="anonymous"
+                />
+                <link
+                    href="https://fonts.googleapis.com/css2?family=Archivo:wght@600..900&family=Geist:wght@100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@300..700&display=swap"
+                    rel="stylesheet"
+                />
             </head>
-            <body className="antialiased overflow-x-hidden" suppressHydrationWarning>
+            <body
+                className="antialiased overflow-x-hidden"
+                suppressHydrationWarning
+            >
                 <div aria-hidden className="scroll-progress" />
                 <ScrollReveal />
                 {children}

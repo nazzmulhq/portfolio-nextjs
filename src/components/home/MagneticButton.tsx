@@ -26,6 +26,8 @@ export const MagneticButton: React.FC<MagneticButtonProps> = ({
 
     const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
         if (!btnRef.current) return;
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+            return;
         const rect = btnRef.current.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
         const centerY = rect.top + rect.height / 2;
@@ -47,7 +49,10 @@ export const MagneticButton: React.FC<MagneticButtonProps> = ({
             onMouseLeave={handleMouseLeave}
             style={{
                 transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
-                transition: position.x === 0 ? "transform 0.5s cubic-bezier(0.22, 1, 0.36, 1)" : "none",
+                transition:
+                    position.x === 0
+                        ? "transform 0.5s cubic-bezier(0.22, 1, 0.36, 1)"
+                        : "none",
             }}
             className="inline-block"
         >
