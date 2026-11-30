@@ -8,7 +8,6 @@ const config = [
             ".next/**",
             "node_modules/**",
             "dist/**",
-            "vscode-extension/dist/**",
             "public/**",
             "out/**",
             ".prettierrc.js",
