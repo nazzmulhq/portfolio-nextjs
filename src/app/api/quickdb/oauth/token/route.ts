@@ -24,18 +24,23 @@ export async function POST(req: NextRequest) {
         const rawBody = await parseJsonBody(req);
         const parsed = oauthTokenExchangeSchema.safeParse(rawBody);
         if (!parsed.success) {
-            return apiError(422, "VALIDATION_ERROR", parsed.error.issues[0]?.message || "Invalid payload.");
+            return apiError(
+                422,
+                "VALIDATION_ERROR",
+                parsed.error.issues[0]?.message || "Invalid payload.",
+            );
         }
 
+        const d = parsed.data;
         const result = await exchangeExtensionAuthCode({
-            clientId: parsed.data.client_id,
-            code: parsed.data.code,
-            redirectUri: parsed.data.redirect_uri,
-            codeVerifier: parsed.data.code_verifier,
-            deviceName: parsed.data.device_name,
-            platform: parsed.data.platform,
-            extensionVersion: parsed.data.extension_version,
-            deviceFingerprint: parsed.data.device_fingerprint,
+            clientId: d.client_id,
+            code: d.code,
+            redirectUri: d.redirect_uri,
+            codeVerifier: d.code_verifier,
+            deviceName: d.device?.name || d.device_name,
+            platform: d.device?.os || d.platform,
+            extensionVersion: d.device?.version || d.extension_version,
+            deviceFingerprint: d.device?.install_id || d.device_fingerprint,
             ipAddress: ip,
             userAgent: req.headers.get("user-agent") || "",
         });
@@ -44,11 +49,17 @@ export async function POST(req: NextRequest) {
             return apiError(result.status, result.code, result.message);
         }
 
+        const role =
+            result.user.roles.includes("super_admin") || result.user.roles.includes("admin")
+                ? "admin"
+                : result.user.roles[0] || "user";
+
         return apiJson({
             access_token: result.accessToken,
             refresh_token: result.refreshToken,
             token_type: "Bearer",
             expires_in: result.expiresIn,
+            session_id: result.sessionId,
             device_id: result.deviceId,
             user: {
                 id: result.user.id,
@@ -56,6 +67,7 @@ export async function POST(req: NextRequest) {
                 name: result.user.name,
                 designation: result.user.designation,
                 onboarding_completed: result.user.onboardingCompleted,
+                role,
             },
         });
     });

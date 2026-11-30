@@ -1,10 +1,17 @@
 import { getQdbConfig } from "../config";
-import { hmacSha256Hex, randomToken, randomUuid, timingSafeEqualStr } from "../crypto";
-import { executeSql, queryOne, queryRows, withTransaction } from "../db";
+import { hmacSha256Hex, randomToken, timingSafeEqualStr } from "../crypto";
+import { withTransaction } from "../db";
 import { qdbLogger } from "../logger";
 import { kvGetDel, kvSetEx } from "../redis";
-import { invalidateEntitlementCache } from "./entitlementService";
+import { billingRepository, entitlementRepository } from "../repositories";
+import {
+    getUserEffectivePlanLimits,
+    invalidateEntitlementCache,
+    isTrialEligible,
+    listActivePlans,
+} from "./entitlementService";
 import { activatePaidPlanAndCompleteOnboarding } from "./onboardingService";
+import { toIso } from "./types";
 
 interface DevCheckoutSessionRecord {
     sessionId: string;
@@ -14,6 +21,17 @@ interface DevCheckoutSessionRecord {
     currency: string;
     extAuthTxId: string | null;
     paid: boolean;
+}
+
+export function resolvePlanCodeFromCheckoutInput(input: {
+    plan_code?: "pro" | "enterprise";
+    package_code?: string;
+}): "pro" | "enterprise" {
+    if (input.plan_code === "enterprise") return "enterprise";
+    if (input.plan_code === "pro") return "pro";
+    const pkg = (input.package_code || "").trim().toLowerCase();
+    if (pkg.startsWith("enterprise")) return "enterprise";
+    return "pro";
 }
 
 async function stripeRequest<T = Record<string, unknown>>(
@@ -52,22 +70,9 @@ export async function createCheckoutSessionForPlan(input: {
     extAuthTxId?: string | null;
 }): Promise<{ checkoutUrl: string; sessionId: string; isDevSimulated: boolean }> {
     const cfg = getQdbConfig();
-    const plan = await queryOne<{
-        id: string;
-        code: "pro" | "enterprise";
-        name: string;
-        price_cents: number;
-        currency: string;
-        billing_interval: string;
-        stripe_price_id: string | null;
-    }>(
-        `SELECT id, code, name, price_cents, currency, billing_interval, stripe_price_id
-         FROM subscription_plans
-         WHERE code = ? AND is_active = TRUE`,
-        [input.planCode],
-    );
+    const plan = await entitlementRepository.findActivePlanByCode(input.planCode);
 
-    if (!plan) {
+    if (!plan || plan.code === "free") {
         throw new Error(`Plan ${input.planCode} not found.`);
     }
 
@@ -199,8 +204,7 @@ export async function verifyAndFulfillCheckoutSession(input: {
         return { ok: false, message: "Stripe session does not belong to current user." };
     }
 
-    const planCode =
-        session.metadata?.plan_code === "enterprise" ? "enterprise" : "pro";
+    const planCode = session.metadata?.plan_code === "enterprise" ? "enterprise" : "pro";
     const subId =
         typeof session.subscription === "string"
             ? session.subscription
@@ -233,14 +237,11 @@ export async function createBillingPortalUrl(input: {
     returnUrl: string;
 }): Promise<{ url: string; simulated: boolean }> {
     const cfg = getQdbConfig();
-    const sub = await queryOne<{ stripe_customer_id: string | null }>(
-        `SELECT stripe_customer_id FROM subscriptions WHERE user_id = ? AND stripe_customer_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1`,
-        [input.userId],
-    );
+    const customerId = await billingRepository.findStripeCustomerId(input.userId);
 
-    if (cfg.stripeSecretKey && sub?.stripe_customer_id && !sub.stripe_customer_id.startsWith("cus_dev_")) {
+    if (cfg.stripeSecretKey && customerId && !customerId.startsWith("cus_dev_")) {
         const params = new URLSearchParams({
-            customer: sub.stripe_customer_id,
+            customer: customerId,
             return_url: input.returnUrl,
         });
         const portal = await stripeRequest<{ url: string }>(
@@ -256,10 +257,7 @@ export async function createBillingPortalUrl(input: {
 
 export async function cancelActiveSubscription(userId: string): Promise<boolean> {
     const cfg = getQdbConfig();
-    const sub = await queryOne<{ id: string; stripe_subscription_id: string | null }>(
-        `SELECT id, stripe_subscription_id FROM subscriptions WHERE user_id = ? AND status IN ('active', 'trialing') ORDER BY updated_at DESC LIMIT 1`,
-        [userId],
-    );
+    const sub = await billingRepository.findActiveStripeSub(userId);
     if (!sub) return false;
 
     if (
@@ -274,10 +272,7 @@ export async function cancelActiveSubscription(userId: string): Promise<boolean>
         );
     }
 
-    await executeSql(
-        `UPDATE subscriptions SET cancel_at_period_end = TRUE, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,
-        [sub.id],
-    );
+    await billingRepository.markCancelAtPeriodEnd(sub.id);
     await invalidateEntitlementCache(userId);
     return true;
 }
@@ -337,15 +332,12 @@ export async function processStripeWebhook(input: {
         return { ok: false, status: 400, message: "Malformed Stripe event." };
     }
 
-    // Idempotent event gate via UNIQUE constraint on stripe_event_id
-    try {
-        await executeSql(
-            `INSERT INTO stripe_webhook_events (id, stripe_event_id, event_type, processed_at, status, payload_reference)
-             VALUES (?, ?, ?, UTC_TIMESTAMP(6), 'processed', ?)`,
-            [randomUuid(), event.id, event.type, String(event.data?.object?.id || "")],
-        );
-    } catch {
-        // Duplicate delivery -> safely ignore
+    const recorded = await billingRepository.recordWebhookEventIdempotent(
+        event.id,
+        event.type,
+        String(event.data?.object?.id || ""),
+    );
+    if (!recorded) {
         return { ok: true, status: 200, message: "Duplicate event ignored." };
     }
 
@@ -380,23 +372,19 @@ export async function processStripeWebhook(input: {
                 typeof obj.current_period_end === "number" ? obj.current_period_end : null;
 
             const affectedUserIds = await withTransaction(async tx => {
-                const subRows = await tx.queryRows<{ id: string; user_id: string }>(
-                    `SELECT id, user_id FROM subscriptions WHERE stripe_subscription_id = ? FOR UPDATE`,
-                    [stripeSubId],
+                const subRows = await billingRepository.findSubscriptionByStripeIdForUpdate(
+                    stripeSubId,
+                    tx,
                 );
                 for (const s of subRows) {
-                    await tx.executeSql(
-                        `UPDATE subscriptions
-                         SET status = ?, cancel_at_period_end = ?,
-                             current_period_end = COALESCE(?, current_period_end),
-                             updated_at = UTC_TIMESTAMP(6)
-                         WHERE id = ?`,
-                        [
-                            newStatus,
-                            cancelAtEnd,
-                            periodEndSec ? new Date(periodEndSec * 1000) : null,
-                            s.id,
-                        ],
+                    await billingRepository.updateSubscriptionStripeState(
+                        {
+                            subId: s.id,
+                            status: newStatus,
+                            cancelAtPeriodEnd: cancelAtEnd,
+                            periodEnd: periodEndSec ? new Date(periodEndSec * 1000) : null,
+                        },
+                        tx,
                     );
                 }
                 return subRows.map(r => r.user_id);
@@ -408,16 +396,9 @@ export async function processStripeWebhook(input: {
         } else if (event.type === "invoice.payment_failed") {
             const stripeSubId = typeof obj.subscription === "string" ? obj.subscription : "";
             if (stripeSubId) {
-                const sub = await queryOne<{ user_id: string }>(
-                    `SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ?`,
-                    [stripeSubId],
-                );
-                if (sub) {
-                    await executeSql(
-                        `UPDATE subscriptions SET status = 'past_due', updated_at = UTC_TIMESTAMP(6) WHERE stripe_subscription_id = ?`,
-                        [stripeSubId],
-                    );
-                    await invalidateEntitlementCache(sub.user_id);
+                const affectedUserId = await billingRepository.markSubPastDueByStripeId(stripeSubId);
+                if (affectedUserId) {
+                    await invalidateEntitlementCache(affectedUserId);
                 }
             }
         }
@@ -432,19 +413,76 @@ export async function processStripeWebhook(input: {
 }
 
 export async function listUserPayments(userId: string) {
-    return queryRows<{
-        id: string;
-        amount_cents: number;
-        currency: string;
-        status: string;
-        paid_at: Date | string | null;
-        created_at: Date | string;
-    }>(
-        `SELECT id, amount_cents, currency, status, paid_at, created_at
-         FROM payments
-         WHERE user_id = ?
-         ORDER BY created_at DESC
-         LIMIT 50`,
-        [userId],
-    );
+    return billingRepository.listPaymentsForUser(userId, 50);
+}
+
+function formatCentsUsd(cents: number, currency = "usd"): string {
+    const amount = (cents / 100).toFixed(2);
+    return currency.toLowerCase() === "usd" ? `$${amount}` : `${amount} ${currency.toUpperCase()}`;
+}
+
+export async function getBillingSummary(userId: string) {
+    const cfg = getQdbConfig();
+    const [limits, plans, payments, trialEligible, stripeCustomerId] = await Promise.all([
+        getUserEffectivePlanLimits(userId),
+        listActivePlans(),
+        billingRepository.listPaymentsForUser(userId, 20),
+        isTrialEligible(userId),
+        billingRepository.findStripeCustomerId(userId),
+    ]);
+
+    return {
+        plan: limits.planCode,
+        status: limits.status,
+        trial_eligible: trialEligible,
+        trial_ends_at: limits.trialEndsAt,
+        subscription: limits.subscriptionId
+            ? {
+                  id: limits.subscriptionId,
+                  plan: limits.planCode,
+                  plan_name: limits.planName,
+                  status: limits.status,
+                  provider: stripeCustomerId ? "stripe" : "system",
+                  package_code: limits.planCode,
+                  package_name: limits.planName,
+                  expires_at: limits.expiresAt,
+                  current_period_end: limits.expiresAt,
+                  cancel_at_period_end: limits.cancelAtPeriodEnd,
+                  has_portal: Boolean(
+                      cfg.stripeSecretKey &&
+                          stripeCustomerId &&
+                          !stripeCustomerId.startsWith("cus_dev_"),
+                  ),
+              }
+            : null,
+        packages: plans.map(p => ({
+            code: p.code,
+            package_code: p.code,
+            plan_code: p.code,
+            plan_name: p.name,
+            name: p.name,
+            interval: p.billingInterval,
+            interval_count: 1,
+            price_cents: p.priceCents,
+            price_display:
+                p.priceCents === 0 ? "Free" : `${formatCentsUsd(p.priceCents, p.currency)}/mo`,
+            currency: p.currency,
+            billing_interval: p.billingInterval,
+            device_limit: p.deviceLimit,
+            storage_limit_mb: p.storageLimitMb,
+            description: p.description,
+            badge: p.code === "pro" ? "Popular" : null,
+        })),
+        payments: payments.map(p => ({
+            id: p.id,
+            kind: "subscription",
+            provider: "stripe",
+            amount_cents: Number(p.amount_cents),
+            amount_display: formatCentsUsd(Number(p.amount_cents), p.currency),
+            currency: p.currency,
+            status: p.status,
+            paid_at: toIso(p.paid_at),
+            created_at: toIso(p.created_at) || new Date().toISOString(),
+        })),
+    };
 }

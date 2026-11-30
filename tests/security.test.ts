@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { NextRequest } from "next/server";
 import { getQdbConfig } from "../src/lib/qdb/config";
@@ -20,22 +22,30 @@ import {
 import { redactSensitiveData } from "../src/lib/qdb/logger";
 import {
     aiGenerateSchema,
+    billingCheckoutFlexibleSchema,
     extensionAuthorizeSchema,
     inspectUploadedFile,
     onboardingStep1Schema,
     sanitizeAiPrompt,
 } from "../src/lib/qdb/sanitize";
 import {
+    getLeaseJwks,
+    isValidClientTransactionRedirectUri,
     isValidExtensionRedirectUri,
     signAccessJwt,
+    signClientAccessLease,
     signEntitlementLease,
     validateSafeRelativeRedirect,
     verifyAccessJwt,
+    verifyClientAccessLease,
     verifyEntitlementLease,
     verifyPkceS256,
 } from "../src/lib/qdb/security";
 import { resolveSafeUserSortClause } from "../src/lib/qdb/services/adminService";
-import { verifyStripeWebhookSignature } from "../src/lib/qdb/services/stripeService";
+import {
+    resolvePlanCodeFromCheckoutInput,
+    verifyStripeWebhookSignature,
+} from "../src/lib/qdb/services/stripeService";
 
 describe("Security & Defense-in-Depth Controls", () => {
     it("pins EdDSA algorithm on JWT verification and blocks alg=none or cross-key confusion", () => {
@@ -215,5 +225,111 @@ describe("Security & Defense-in-Depth Controls", () => {
         assert.equal(redacted.refresh_token, "[REDACTED]");
         assert.equal((redacted.nested as Record<string, unknown>).authorization, "[REDACTED]");
         assert.equal(redacted.email, "user@example.com");
+    });
+
+    it("mints Ed25519 qdb-lease tokens verifiable with exported policy JWKs", () => {
+        const jwks = getLeaseJwks();
+        assert.equal(jwks.length >= 1, true);
+        assert.equal(jwks[0].kty, "OKP");
+        assert.equal(jwks[0].crv, "Ed25519");
+        assert.equal(jwks[0].alg, "EdDSA");
+
+        const signed = signClientAccessLease({
+            userId: "user-abc",
+            sessionId: "sess-xyz",
+            deviceId: "dev-123",
+            plan: "pro",
+            status: "active",
+            features: ["connections", "data_compare", "ai_sql"],
+            limits: { devices: 3, storage_mb: 5120, ai_daily: 100 },
+            minClientVersion: "1.2.26",
+            nonce: "nonce-12345678",
+        });
+
+        const [hSeg, pSeg, sSeg] = signed.lease.split(".");
+        const header = JSON.parse(Buffer.from(hSeg, "base64url").toString("utf8")) as {
+            typ?: string;
+            alg?: string;
+            kid?: string;
+        };
+        assert.equal(header.typ, "qdb-lease");
+        assert.equal(header.alg, "EdDSA");
+        assert.equal(header.kid, jwks[0].kid);
+
+        // Verify signature using the exported public JWK (mirrors QuickDB extension lease verifier)
+        const rawPub = Buffer.from(jwks[0].x, "base64url");
+        assert.equal(rawPub.length, 32);
+        const spkiPrefix = Buffer.from("302a300506032b6570032100", "hex");
+        const pubKey = crypto.createPublicKey({
+            key: Buffer.concat([spkiPrefix, rawPub]),
+            format: "der",
+            type: "spki",
+        });
+        const sigOk = crypto.verify(
+            null,
+            Buffer.from(`${hSeg}.${pSeg}`, "ascii"),
+            pubKey,
+            Buffer.from(sSeg, "base64url"),
+        );
+        assert.equal(sigOk, true);
+
+        const decoded = verifyClientAccessLease(signed.lease);
+        assert.equal(decoded?.sub, "user-abc");
+        assert.equal(decoded?.sid, "sess-xyz");
+        assert.equal(decoded?.did, "dev-123");
+        assert.equal(decoded?.minv, "1.2.26");
+        assert.deepEqual(decoded?.features, ["connections", "data_compare", "ai_sql"]);
+    });
+
+    it("validates client deep-link transaction URIs and flexible billing package codes", () => {
+        assert.equal(isValidClientTransactionRedirectUri("http://127.0.0.1:41234/callback"), true);
+        assert.equal(isValidClientTransactionRedirectUri("quickdb://auth/callback"), true);
+        assert.equal(isValidClientTransactionRedirectUri("vscode://quickdb.quickdb/auth"), true);
+        assert.equal(isValidClientTransactionRedirectUri("cursor://quickdb.quickdb/auth"), true);
+        assert.equal(isValidClientTransactionRedirectUri("antigravity://quickdb.quickdb/auth"), true);
+
+        assert.equal(isValidClientTransactionRedirectUri("evil://quickdb.quickdb/auth"), false);
+        assert.equal(isValidClientTransactionRedirectUri("vscode://other.ext/auth"), false);
+        assert.equal(isValidClientTransactionRedirectUri("https://evil.com/auth"), false);
+
+        assert.equal(billingCheckoutFlexibleSchema.safeParse({ package_code: "pro-monthly" }).success, true);
+        assert.equal(resolvePlanCodeFromCheckoutInput({ package_code: "pro-monthly" }), "pro");
+        assert.equal(
+            resolvePlanCodeFromCheckoutInput({ package_code: "enterprise-monthly" }),
+            "enterprise",
+        );
+    });
+
+    it("enforces Route -> Service -> Repository layering with zero raw SQL outside repositories", () => {
+        const collectTs = (dir: string): string[] => {
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            const files: string[] = [];
+            for (const entry of entries) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                    files.push(...collectTs(full));
+                } else if (entry.isFile() && entry.name.endsWith(".ts")) {
+                    files.push(full);
+                }
+            }
+            return files;
+        };
+
+        const repoRoot = process.cwd();
+        const checkedFiles = [
+            path.join(repoRoot, "src/lib/qdb/rateLimit.ts"),
+            ...collectTs(path.join(repoRoot, "src/lib/qdb/services")),
+            ...collectTs(path.join(repoRoot, "src/app/api/quickdb")),
+        ];
+
+        assert.equal(checkedFiles.length > 0, true);
+        for (const filePath of checkedFiles) {
+            const content = fs.readFileSync(filePath, "utf8");
+            assert.equal(
+                /\b(executeSql|queryOne|queryRows)\b/.test(content),
+                false,
+                `Raw SQL helper found outside repositories in ${path.relative(repoRoot, filePath)}`,
+            );
+        }
     });
 });

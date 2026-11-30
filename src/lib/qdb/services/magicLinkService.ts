@@ -1,7 +1,8 @@
 import { getQdbConfig } from "../config";
 import { randomToken, randomUuid, sha256Hex } from "../crypto";
-import { queryOne, withTransaction } from "../db";
+import { withTransaction } from "../db";
 import { enforceRateLimit, logSecurityEvent } from "../rateLimit";
+import { authRepository } from "../repositories";
 import { normalizeEmail } from "../sanitize";
 import { sendMagicLoginEmail } from "./emailService";
 import { recordLoginHistory, resolveOrCreatePasswordlessUser } from "./userService";
@@ -42,18 +43,16 @@ export async function requestMagicLink(input: {
     const id = randomUuid();
 
     await withTransaction(async tx => {
-        await tx.executeSql(
-            `INSERT INTO magic_login_tokens
-             (id, email, token_hash, ext_auth_tx_id, expires_at, used_at, ip_address, created_at)
-             VALUES (?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND), NULL, ?, UTC_TIMESTAMP(6))`,
-            [
+        await authRepository.insertMagicLink(
+            {
                 id,
                 email,
                 tokenHash,
-                input.extAuthTxId ?? null,
-                cfg.magicLinkTtlSeconds,
-                input.ipAddress.slice(0, 45),
-            ],
+                extAuthTxId: input.extAuthTxId ?? null,
+                ttlSeconds: cfg.magicLinkTtlSeconds,
+                ipAddress: input.ipAddress.slice(0, 45),
+            },
+            tx,
         );
     });
 
@@ -69,13 +68,7 @@ export async function requestMagicLink(input: {
 
 export async function checkMagicLinkPreviewStatus(rawToken: string): Promise<boolean> {
     if (!rawToken || rawToken.length < 20) return false;
-    const tokenHash = sha256Hex(rawToken);
-    const row = await queryOne<{ id: string }>(
-        `SELECT id FROM magic_login_tokens
-         WHERE token_hash = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP(6)`,
-        [tokenHash],
-    );
-    return Boolean(row);
+    return authRepository.hasValidMagicLink(sha256Hex(rawToken));
 }
 
 export async function consumeMagicLink(input: {
@@ -87,23 +80,9 @@ export async function consumeMagicLink(input: {
     | { ok: false; reason: "expired_or_used" | "suspended" }
 > {
     const tokenHash = sha256Hex(input.rawToken);
-
-    const claimed = await withTransaction(async tx => {
-        const res = await tx.executeSql(
-            `UPDATE magic_login_tokens
-             SET used_at = UTC_TIMESTAMP(6)
-             WHERE token_hash = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP(6)`,
-            [tokenHash],
-        );
-        if (res.affectedRows !== 1) {
-            return null;
-        }
-        const rows = await tx.queryRows<{ email: string; ext_auth_tx_id: string | null }>(
-            `SELECT email, ext_auth_tx_id FROM magic_login_tokens WHERE token_hash = ?`,
-            [tokenHash],
-        );
-        return rows[0] ?? null;
-    });
+    const claimed = await withTransaction(async tx =>
+        authRepository.claimMagicLinkAtomic(tokenHash, tx),
+    );
 
     if (!claimed) {
         return { ok: false, reason: "expired_or_used" };

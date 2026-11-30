@@ -24,7 +24,11 @@ export async function POST(req: NextRequest) {
         const rawBody = await parseJsonBody(req);
         const parsed = extensionAuthorizeSchema.safeParse(rawBody);
         if (!parsed.success) {
-            return apiError(422, "VALIDATION_ERROR", parsed.error.issues[0]?.message || "Invalid request.");
+            return apiError(
+                422,
+                "VALIDATION_ERROR",
+                parsed.error.issues[0]?.message || "Invalid request.",
+            );
         }
 
         const result = await createExtensionAuthTransaction({
@@ -36,6 +40,7 @@ export async function POST(req: NextRequest) {
 
         return apiJson({
             authorization_url: result.authorizationUrl,
+            auth_url: result.authorizationUrl,
             expires_in: result.expiresIn,
             tx_id: result.txId,
         });

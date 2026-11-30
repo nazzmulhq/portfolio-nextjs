@@ -26,7 +26,7 @@ const syncPrefSchema = z.strictObject({
 export async function GET(req: NextRequest) {
     return withExtensionAuth(req, async ctx => {
         const prefs = await getUserPreferencesBundle(ctx.user.id);
-        return apiJson(prefs);
+        return apiJson({ preferences: prefs, ...prefs });
     });
 }
 
@@ -43,6 +43,6 @@ export async function PUT(req: NextRequest) {
             parsed.data.settings,
         );
         const updated = await getUserPreferencesBundle(ctx.user.id);
-        return apiJson(updated);
+        return apiJson({ preferences: updated, ...updated });
     });
 }

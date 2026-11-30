@@ -32,12 +32,26 @@ export async function POST(req: NextRequest) {
             return apiError(rotated.status, rotated.code, rotated.message);
         }
 
+        const role =
+            rotated.user.roles.includes("super_admin") || rotated.user.roles.includes("admin")
+                ? "admin"
+                : rotated.user.roles[0] || "user";
+
         return apiJson({
             access_token: rotated.accessToken,
             refresh_token: rotated.refreshToken,
             token_type: "Bearer",
             expires_in: rotated.expiresIn,
+            session_id: rotated.sessionId,
             device_id: rotated.deviceId,
+            user: {
+                id: rotated.user.id,
+                email: rotated.user.email,
+                name: rotated.user.name,
+                designation: rotated.user.designation,
+                onboarding_completed: rotated.user.onboardingCompleted,
+                role,
+            },
         });
     });
 }

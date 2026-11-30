@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { isValidExtensionRedirectUri } from "./security";
+import {
+    isValidClientTransactionRedirectUri,
+    isValidExtensionRedirectUri,
+} from "./security";
 
 // Allows safe names, designations, workspace names (blocks < > ; ` $ etc. XSS/SSTI cues where unneeded)
 export const SAFE_TEXT_RE = /^[\p{L}\p{N}\s\-\.,'()&/+]+$/u;
@@ -57,6 +60,14 @@ export const onboardingStep3Schema = z.strictObject({
     csrf_token: z.string().min(10).max(256),
 });
 
+export const clientDeviceMetadataSchema = z.strictObject({
+    install_id: z.string().trim().min(8).max(128).optional(),
+    name: z.string().trim().min(1).max(120).optional(),
+    os: z.string().trim().min(1).max(64).optional(),
+    editor: z.string().trim().min(1).max(64).optional(),
+    version: z.string().trim().min(1).max(64).optional(),
+});
+
 export const extensionAuthorizeSchema = z.strictObject({
     client_id: z.string().trim().min(2).max(64),
     redirect_uri: z
@@ -72,6 +83,7 @@ export const extensionAuthorizeSchema = z.strictObject({
         .regex(/^[A-Za-z0-9\-_]+$/, "Invalid PKCE code_challenge."),
     code_challenge_method: z.literal("S256"),
     state: z.string().trim().min(16).max(255),
+    install_id: z.string().trim().min(8).max(128).optional(),
 });
 
 export const oauthTokenExchangeSchema = z.strictObject({
@@ -82,7 +94,7 @@ export const oauthTokenExchangeSchema = z.strictObject({
         .string()
         .trim()
         .max(512)
-        .refine(isValidExtensionRedirectUri, "Invalid redirect_uri."),
+        .refine(isValidClientTransactionRedirectUri, "Invalid redirect_uri."),
     code_verifier: z
         .string()
         .trim()
@@ -93,6 +105,48 @@ export const oauthTokenExchangeSchema = z.strictObject({
     platform: z.string().trim().min(1).max(64).optional().default("unknown"),
     extension_version: z.string().trim().min(1).max(64).optional().default("1.0.0"),
     device_fingerprint: z.string().trim().min(8).max(128).optional(),
+    device: clientDeviceMetadataSchema.optional(),
+});
+
+export const clientTransactionSchema = z.strictObject({
+    provider: z.enum(["github", "google", "email"]).optional(),
+    redirect_uri: z
+        .string()
+        .trim()
+        .max(512)
+        .refine(isValidClientTransactionRedirectUri, "Invalid redirect_uri."),
+    code_challenge: z
+        .string()
+        .trim()
+        .min(43)
+        .max(128)
+        .regex(/^[A-Za-z0-9\-_]+$/, "Invalid PKCE code_challenge."),
+    code_challenge_method: z.literal("S256").optional().default("S256"),
+    state: z.string().trim().min(16).max(255),
+    install_id: z.string().trim().min(8).max(128).optional(),
+    client: z
+        .strictObject({
+            kind: z.string().trim().min(1).max(64).optional(),
+            version: z.string().trim().min(1).max(64).optional(),
+        })
+        .optional(),
+});
+
+export const clientAuthTokenSchema = z.strictObject({
+    code: z.string().trim().min(16).max(256),
+    code_verifier: z
+        .string()
+        .trim()
+        .min(43)
+        .max(128)
+        .regex(/^[A-Za-z0-9\-_.~]+$/, "Invalid code_verifier."),
+    redirect_uri: z
+        .string()
+        .trim()
+        .max(512)
+        .refine(isValidClientTransactionRedirectUri, "Invalid redirect_uri.")
+        .optional(),
+    device: clientDeviceMetadataSchema.optional(),
 });
 
 export const refreshTokenSchema = z.strictObject({
@@ -100,9 +154,30 @@ export const refreshTokenSchema = z.strictObject({
     device_id: z.string().trim().min(8).max(64).optional(),
 });
 
+export const authRevokeSchema = z.strictObject({
+    refresh_token: z.string().trim().min(20).max(512),
+    device_id: z.string().trim().min(8).max(64).optional(),
+    reason: z.string().trim().min(1).max(64).optional(),
+});
+
+export const accessLeaseSchema = z.strictObject({
+    nonce: z.string().trim().min(8).max(128),
+    client_version: z.string().trim().min(1).max(64).optional().default("0.0.0"),
+});
+
 export const billingCheckoutSchema = z.strictObject({
     plan_code: z.enum(["pro", "enterprise"]),
 });
+
+export const billingCheckoutFlexibleSchema = z
+    .strictObject({
+        plan_code: z.enum(["pro", "enterprise"]).optional(),
+        package_code: z.string().trim().min(2).max(64).optional(),
+    })
+    .refine(
+        v => Boolean(v.plan_code || v.package_code),
+        "plan_code or package_code is required.",
+    );
 
 export const aiGenerateSchema = z.strictObject({
     prompt: z.string().trim().min(1).max(4000),

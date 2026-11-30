@@ -115,3 +115,12 @@ export async function withTransaction<T>(
         conn.release();
     }
 }
+
+export async function pingDb(): Promise<boolean> {
+    try {
+        await queryOne("SELECT 1 AS ok");
+        return true;
+    } catch {
+        return false;
+    }
+}

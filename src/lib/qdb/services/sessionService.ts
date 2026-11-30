@@ -1,21 +1,12 @@
 import { getQdbConfig } from "../config";
 import { randomToken, randomUuid, sha256Hex } from "../crypto";
 import { generateCsrfToken } from "../csrf";
-import { executeSql, queryOne, queryRows, withTransaction } from "../db";
+import { withTransaction } from "../db";
 import { logSecurityEvent } from "../rateLimit";
+import { authRepository, userRepository } from "../repositories";
 import { signAccessJwt, verifyAccessJwt } from "../security";
 import { recordAuditLog, toSafeUserDto } from "./userService";
-import { toBool, toIso, type ExtensionAuthContext, type UserRow, type WebSessionContext } from "./types";
-
-interface WebSessionRow {
-    id: string;
-    user_id: string;
-    session_hash: string;
-    csrf_token: string;
-    mfa_verified_at: Date | string | null;
-    expires_at: Date | string;
-    revoked_at: Date | string | null;
-}
+import { toBool, toIso, type ExtensionAuthContext, type SafeUserDto, type WebSessionContext } from "./types";
 
 export async function createWebSession(input: {
     userId: string;
@@ -26,11 +17,7 @@ export async function createWebSession(input: {
     const cfg = getQdbConfig();
     // Session fixation prevention: destroy any pre-auth session token first
     if (input.previousRawSessionToken) {
-        const oldHash = sha256Hex(input.previousRawSessionToken);
-        await executeSql(
-            `UPDATE web_sessions SET revoked_at = UTC_TIMESTAMP(6) WHERE session_hash = ? AND revoked_at IS NULL`,
-            [oldHash],
-        );
+        await authRepository.revokeWebSessionByHash(sha256Hex(input.previousRawSessionToken));
     }
 
     const rawSessionToken = randomToken(32);
@@ -38,20 +25,15 @@ export async function createWebSession(input: {
     const csrfToken = generateCsrfToken();
     const sessionId = randomUuid();
 
-    await executeSql(
-        `INSERT INTO web_sessions
-         (id, user_id, session_hash, csrf_token, mfa_verified_at, ip_address, user_agent, expires_at, last_seen_at, revoked_at, created_at)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND), UTC_TIMESTAMP(6), NULL, UTC_TIMESTAMP(6))`,
-        [
-            sessionId,
-            input.userId,
-            sessionHash,
-            csrfToken,
-            (input.ipAddress ?? "").slice(0, 45) || null,
-            (input.userAgent ?? "").slice(0, 512) || null,
-            cfg.webSessionTtlSeconds,
-        ],
-    );
+    await authRepository.insertWebSession({
+        id: sessionId,
+        userId: input.userId,
+        sessionHash,
+        csrfToken,
+        ipAddress: (input.ipAddress ?? "").slice(0, 45) || null,
+        userAgent: (input.userAgent ?? "").slice(0, 512) || null,
+        ttlSeconds: cfg.webSessionTtlSeconds,
+    });
 
     return { rawSessionToken, csrfToken, sessionId };
 }
@@ -60,24 +42,13 @@ export async function getWebSessionByToken(
     rawSessionToken: string | undefined,
 ): Promise<WebSessionContext | null> {
     if (!rawSessionToken) return null;
-    const sessionHash = sha256Hex(rawSessionToken);
-    const row = await queryOne<WebSessionRow>(
-        `SELECT id, user_id, session_hash, csrf_token, mfa_verified_at, expires_at, revoked_at
-         FROM web_sessions
-         WHERE session_hash = ?
-           AND revoked_at IS NULL
-           AND expires_at > UTC_TIMESTAMP(6)`,
-        [sessionHash],
-    );
+    const row = await authRepository.findActiveWebSessionByHash(sha256Hex(rawSessionToken));
     if (!row) return null;
 
-    const userRow = await queryOne<UserRow>(`SELECT * FROM users WHERE id = ?`, [row.user_id]);
+    const userRow = await userRepository.findById(row.user_id);
     if (!userRow) return null;
 
-    await executeSql(
-        `UPDATE web_sessions SET last_seen_at = UTC_TIMESTAMP(6) WHERE id = ?`,
-        [row.id],
-    );
+    await authRepository.touchWebSession(row.id);
 
     const user = await toSafeUserDto(userRow);
     return {
@@ -89,31 +60,19 @@ export async function getWebSessionByToken(
 }
 
 export async function markWebSessionMfaVerified(sessionId: string): Promise<void> {
-    await executeSql(
-        `UPDATE web_sessions SET mfa_verified_at = UTC_TIMESTAMP(6) WHERE id = ?`,
-        [sessionId],
-    );
+    await authRepository.markWebSessionMfaVerified(sessionId);
 }
 
 export async function revokeWebSessionByToken(rawSessionToken: string | undefined): Promise<void> {
     if (!rawSessionToken) return;
-    await executeSql(
-        `UPDATE web_sessions SET revoked_at = UTC_TIMESTAMP(6) WHERE session_hash = ? AND revoked_at IS NULL`,
-        [sha256Hex(rawSessionToken)],
-    );
+    await authRepository.revokeWebSessionByHash(sha256Hex(rawSessionToken));
 }
 
 export async function revokeWebSessionByIdForUser(
     sessionId: string,
     userId: string,
 ): Promise<boolean> {
-    const res = await executeSql(
-        `UPDATE web_sessions
-         SET revoked_at = UTC_TIMESTAMP(6)
-         WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
-        [sessionId, userId],
-    );
-    return res.affectedRows === 1;
+    return authRepository.revokeWebSessionByIdForUser(sessionId, userId);
 }
 
 export async function registerExtensionDeviceAndIssueTokens(input: {
@@ -128,6 +87,7 @@ export async function registerExtensionDeviceAndIssueTokens(input: {
     | {
           ok: true;
           deviceId: string;
+          sessionId: string;
           accessToken: string;
           refreshToken: string;
           expiresIn: number;
@@ -140,38 +100,26 @@ export async function registerExtensionDeviceAndIssueTokens(input: {
     );
 
     return withTransaction(async tx => {
-        const existingDevices = await tx.queryRows<{
-            id: string;
-            is_active: number | boolean;
-        }>(
-            `SELECT id, is_active
-             FROM extension_devices
-             WHERE user_id = ? AND device_fingerprint_hash = ?
-             FOR UPDATE`,
-            [input.userId, fpHash],
+        const existingDevice = await authRepository.findDeviceByFingerprintForUpdate(
+            input.userId,
+            fpHash,
+            tx,
         );
 
         let deviceId: string;
-        if (existingDevices.length > 0) {
-            deviceId = existingDevices[0].id;
-            await tx.executeSql(
-                `UPDATE extension_devices
-                 SET device_name = ?, platform = ?, extension_version = ?,
-                     is_active = TRUE, revoked_at = NULL, last_seen_at = UTC_TIMESTAMP(6)
-                 WHERE id = ?`,
-                [
-                    input.deviceName.slice(0, 255),
-                    input.platform.slice(0, 64),
-                    input.extensionVersion.slice(0, 64),
+        if (existingDevice) {
+            deviceId = existingDevice.id;
+            await authRepository.reactivateDevice(
+                {
                     deviceId,
-                ],
+                    deviceName: input.deviceName.slice(0, 255),
+                    platform: input.platform.slice(0, 64),
+                    extensionVersion: input.extensionVersion.slice(0, 64),
+                },
+                tx,
             );
         } else {
-            const activeCountRows = await tx.queryRows<{ cnt: number }>(
-                `SELECT COUNT(*) AS cnt FROM extension_devices WHERE user_id = ? AND is_active = TRUE`,
-                [input.userId],
-            );
-            const activeCount = Number(activeCountRows[0]?.cnt ?? 0);
+            const activeCount = await authRepository.countActiveDevices(input.userId, tx);
             if (activeCount >= input.deviceLimit) {
                 return {
                     ok: false,
@@ -181,18 +129,16 @@ export async function registerExtensionDeviceAndIssueTokens(input: {
             }
 
             deviceId = randomUuid();
-            await tx.executeSql(
-                `INSERT INTO extension_devices
-                 (id, user_id, device_name, platform, extension_version, device_fingerprint_hash, is_active, last_seen_at, created_at, revoked_at)
-                 VALUES (?, ?, ?, ?, ?, ?, TRUE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), NULL)`,
-                [
-                    deviceId,
-                    input.userId,
-                    input.deviceName.slice(0, 255),
-                    input.platform.slice(0, 64),
-                    input.extensionVersion.slice(0, 64),
+            await authRepository.insertDevice(
+                {
+                    id: deviceId,
+                    userId: input.userId,
+                    deviceName: input.deviceName.slice(0, 255),
+                    platform: input.platform.slice(0, 64),
+                    extensionVersion: input.extensionVersion.slice(0, 64),
                     fpHash,
-                ],
+                },
+                tx,
             );
         }
 
@@ -201,11 +147,17 @@ export async function registerExtensionDeviceAndIssueTokens(input: {
         const familyId = randomUuid();
         const refreshRowId = randomUuid();
 
-        await tx.executeSql(
-            `INSERT INTO extension_refresh_tokens
-             (id, user_id, device_id, token_hash, family_id, parent_token_id, expires_at, used_at, revoked_at, created_at)
-             VALUES (?, ?, ?, ?, ?, NULL, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND), NULL, NULL, UTC_TIMESTAMP(6))`,
-            [refreshRowId, input.userId, deviceId, refreshHash, familyId, cfg.refreshTokenTtlSeconds],
+        await authRepository.insertRefreshToken(
+            {
+                id: refreshRowId,
+                userId: input.userId,
+                deviceId,
+                tokenHash: refreshHash,
+                familyId,
+                parentTokenId: null,
+                ttlSeconds: cfg.refreshTokenTtlSeconds,
+            },
+            tx,
         );
 
         const jwt = signAccessJwt({
@@ -218,21 +170,12 @@ export async function registerExtensionDeviceAndIssueTokens(input: {
         return {
             ok: true,
             deviceId,
+            sessionId: familyId,
             accessToken: jwt.token,
             refreshToken: rawRefreshToken,
             expiresIn: jwt.expiresIn,
         };
     });
-}
-
-interface RefreshTokenLockRow {
-    id: string;
-    user_id: string;
-    device_id: string;
-    family_id: string;
-    expires_at: Date | string;
-    used_at: Date | string | null;
-    revoked_at: Date | string | null;
 }
 
 export type RefreshRotateResult =
@@ -241,8 +184,10 @@ export type RefreshRotateResult =
           accessToken: string;
           refreshToken: string;
           expiresIn: number;
+          sessionId: string;
           deviceId: string;
           userId: string;
+          user: SafeUserDto;
       }
     | {
           ok: false;
@@ -264,15 +209,8 @@ export async function rotateExtensionRefreshToken(input: {
     const tokenHash = sha256Hex(input.rawRefreshToken);
 
     const txOutcome = await withTransaction(async tx => {
-        const rows = await tx.queryRows<RefreshTokenLockRow>(
-            `SELECT id, user_id, device_id, family_id, expires_at, used_at, revoked_at
-             FROM extension_refresh_tokens
-             WHERE token_hash = ?
-             FOR UPDATE`,
-            [tokenHash],
-        );
-
-        if (rows.length === 0) {
+        const tokenRow = await authRepository.findRefreshTokenForUpdate(tokenHash, tx);
+        if (!tokenRow) {
             return {
                 ok: false as const,
                 status: 401 as const,
@@ -282,7 +220,6 @@ export async function rotateExtensionRefreshToken(input: {
             };
         }
 
-        const tokenRow = rows[0];
         if (input.expectedDeviceId && tokenRow.device_id !== input.expectedDeviceId) {
             return {
                 ok: false as const,
@@ -317,12 +254,7 @@ export async function rotateExtensionRefreshToken(input: {
                 };
             }
             // Outside race window => replay attack: revoke entire family!
-            await tx.executeSql(
-                `UPDATE extension_refresh_tokens
-                 SET revoked_at = UTC_TIMESTAMP(6)
-                 WHERE family_id = ? AND revoked_at IS NULL`,
-                [tokenRow.family_id],
-            );
+            await authRepository.revokeRefreshFamily(tokenRow.family_id, tx);
             return {
                 ok: false as const,
                 status: 401 as const,
@@ -345,11 +277,8 @@ export async function rotateExtensionRefreshToken(input: {
             };
         }
 
-        const userRows = await tx.queryRows<UserRow>(
-            `SELECT * FROM users WHERE id = ?`,
-            [tokenRow.user_id],
-        );
-        if (userRows.length === 0 || !toBool(userRows[0].is_active)) {
+        const userRow = await userRepository.findById(tokenRow.user_id, tx);
+        if (!userRow || !toBool(userRow.is_active)) {
             return {
                 ok: false as const,
                 status: 403 as const,
@@ -358,7 +287,7 @@ export async function rotateExtensionRefreshToken(input: {
                 reuseDetected: false,
             };
         }
-        if (!toBool(userRows[0].onboarding_completed)) {
+        if (!toBool(userRow.onboarding_completed)) {
             return {
                 ok: false as const,
                 status: 403 as const,
@@ -368,15 +297,12 @@ export async function rotateExtensionRefreshToken(input: {
             };
         }
 
-        const deviceRows = await tx.queryRows<{ is_active: number | boolean; revoked_at: Date | null }>(
-            `SELECT is_active, revoked_at FROM extension_devices WHERE id = ? AND user_id = ? FOR UPDATE`,
-            [tokenRow.device_id, tokenRow.user_id],
+        const device = await authRepository.findDeviceForUser(
+            tokenRow.device_id,
+            tokenRow.user_id,
+            tx,
         );
-        if (
-            deviceRows.length === 0 ||
-            !toBool(deviceRows[0].is_active) ||
-            deviceRows[0].revoked_at
-        ) {
+        if (!device || !toBool(device.is_active) || device.revoked_at) {
             return {
                 ok: false as const,
                 status: 403 as const,
@@ -386,47 +312,44 @@ export async function rotateExtensionRefreshToken(input: {
             };
         }
 
-        // Consume current refresh token and issue successor in same family
-        await tx.executeSql(
-            `UPDATE extension_refresh_tokens SET used_at = UTC_TIMESTAMP(6) WHERE id = ?`,
-            [tokenRow.id],
-        );
-        await tx.executeSql(
-            `UPDATE extension_devices SET last_seen_at = UTC_TIMESTAMP(6) WHERE id = ?`,
-            [tokenRow.device_id],
+        await authRepository.markRefreshTokenUsedAndTouchDevice(
+            tokenRow.id,
+            tokenRow.device_id,
+            tx,
         );
 
         const nextRawRefresh = randomToken(48);
-        const nextRefreshHash = sha256Hex(nextRawRefresh);
-        await tx.executeSql(
-            `INSERT INTO extension_refresh_tokens
-             (id, user_id, device_id, token_hash, family_id, parent_token_id, expires_at, used_at, revoked_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND), NULL, NULL, UTC_TIMESTAMP(6))`,
-            [
-                randomUuid(),
-                tokenRow.user_id,
-                tokenRow.device_id,
-                nextRefreshHash,
-                tokenRow.family_id,
-                tokenRow.id,
-                cfg.refreshTokenTtlSeconds,
-            ],
+        await authRepository.insertRefreshToken(
+            {
+                id: randomUuid(),
+                userId: tokenRow.user_id,
+                deviceId: tokenRow.device_id,
+                tokenHash: sha256Hex(nextRawRefresh),
+                familyId: tokenRow.family_id,
+                parentTokenId: tokenRow.id,
+                ttlSeconds: cfg.refreshTokenTtlSeconds,
+            },
+            tx,
         );
 
         const jwt = signAccessJwt({
             userId: tokenRow.user_id,
-            email: userRows[0].email,
+            email: userRow.email,
             sessionId: tokenRow.family_id,
             deviceId: tokenRow.device_id,
         });
+
+        const userDto = await toSafeUserDto(userRow, tx);
 
         return {
             ok: true as const,
             accessToken: jwt.token,
             refreshToken: nextRawRefresh,
             expiresIn: jwt.expiresIn,
+            sessionId: tokenRow.family_id,
             deviceId: tokenRow.device_id,
             userId: tokenRow.user_id,
+            user: userDto,
             reuseDetected: false,
         };
     });
@@ -467,8 +390,10 @@ export async function rotateExtensionRefreshToken(input: {
         accessToken: txOutcome.accessToken,
         refreshToken: txOutcome.refreshToken,
         expiresIn: txOutcome.expiresIn,
+        sessionId: txOutcome.sessionId,
         deviceId: txOutcome.deviceId,
         userId: txOutcome.userId,
+        user: txOutcome.user,
     };
 }
 
@@ -492,18 +417,11 @@ export async function authenticateExtensionBearer(
         };
     }
 
-    const revoked = await queryOne<{ jti: string }>(
-        `SELECT jti FROM token_revocation_list WHERE jti = ?`,
-        [claims.jti],
-    );
-    if (revoked) {
+    if (await authRepository.isJwtRevoked(claims.jti)) {
         return { ok: false, status: 401, code: "invalid_token", message: "Token has been revoked." };
     }
 
-    const device = await queryOne<{ is_active: number | boolean; revoked_at: Date | null }>(
-        `SELECT is_active, revoked_at FROM extension_devices WHERE id = ? AND user_id = ?`,
-        [claims.device_id, claims.sub],
-    );
+    const device = await authRepository.findDeviceForUser(claims.device_id, claims.sub);
     if (!device || !toBool(device.is_active) || device.revoked_at) {
         return {
             ok: false,
@@ -513,13 +431,7 @@ export async function authenticateExtensionBearer(
         };
     }
 
-    const activeFamily = await queryOne<{ id: string }>(
-        `SELECT id FROM extension_refresh_tokens
-         WHERE family_id = ? AND user_id = ? AND revoked_at IS NULL
-         LIMIT 1`,
-        [claims.session_id, claims.sub],
-    );
-    if (!activeFamily) {
+    if (!(await authRepository.hasActiveFamilySession(claims.session_id, claims.sub))) {
         return {
             ok: false,
             status: 403,
@@ -528,7 +440,7 @@ export async function authenticateExtensionBearer(
         };
     }
 
-    const userRow = await queryOne<UserRow>(`SELECT * FROM users WHERE id = ?`, [claims.sub]);
+    const userRow = await userRepository.findById(claims.sub);
     if (!userRow || !toBool(userRow.is_active)) {
         return {
             ok: false,
@@ -560,70 +472,32 @@ export async function authenticateExtensionBearer(
 }
 
 export async function revokeCurrentExtensionSession(ctx: ExtensionAuthContext): Promise<void> {
-    await executeSql(
-        `INSERT IGNORE INTO token_revocation_list (jti, user_id, expires_at, created_at)
-         VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 15 MINUTE), UTC_TIMESTAMP(6))`,
-        [ctx.jti, ctx.user.id],
-    );
-    await executeSql(
-        `UPDATE extension_refresh_tokens
-         SET revoked_at = UTC_TIMESTAMP(6)
-         WHERE family_id = ? AND user_id = ? AND revoked_at IS NULL`,
-        [ctx.sessionId, ctx.user.id],
-    );
+    await authRepository.revokeJwt(ctx.jti, ctx.user.id);
+    await authRepository.revokeRefreshFamily(ctx.sessionId);
 }
 
-export async function revokeDeviceForUser(deviceId: string, userId: string): Promise<boolean> {
+export async function revokeByRefreshToken(rawRefreshToken: string): Promise<boolean> {
+    const tokenHash = sha256Hex(rawRefreshToken);
     return withTransaction(async tx => {
-        const res = await tx.executeSql(
-            `UPDATE extension_devices
-             SET is_active = FALSE, revoked_at = UTC_TIMESTAMP(6)
-             WHERE id = ? AND user_id = ?`,
-            [deviceId, userId],
-        );
-        if (res.affectedRows !== 1) return false;
-        await tx.executeSql(
-            `UPDATE extension_refresh_tokens
-             SET revoked_at = UTC_TIMESTAMP(6)
-             WHERE device_id = ? AND user_id = ? AND revoked_at IS NULL`,
-            [deviceId, userId],
-        );
+        const tokenRow = await authRepository.findRefreshTokenForUpdate(tokenHash, tx);
+        if (!tokenRow) return false;
+        await authRepository.revokeRefreshFamily(tokenRow.family_id, tx);
         return true;
     });
 }
 
+export async function revokeDeviceForUser(deviceId: string, userId: string): Promise<boolean> {
+    return withTransaction(async tx =>
+        authRepository.revokeDeviceAndTokens(deviceId, userId, tx),
+    );
+}
+
 export async function revokeAllUserSessions(userId: string): Promise<void> {
     await withTransaction(async tx => {
-        await tx.executeSql(
-            `UPDATE web_sessions SET revoked_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND revoked_at IS NULL`,
-            [userId],
-        );
-        await tx.executeSql(
-            `UPDATE extension_devices SET is_active = FALSE, revoked_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND is_active = TRUE`,
-            [userId],
-        );
-        await tx.executeSql(
-            `UPDATE extension_refresh_tokens SET revoked_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND revoked_at IS NULL`,
-            [userId],
-        );
+        await authRepository.revokeAllForUser(userId, tx);
     });
 }
 
 export async function listUserDevices(userId: string) {
-    return queryRows<{
-        id: string;
-        device_name: string;
-        platform: string;
-        extension_version: string;
-        is_active: number | boolean;
-        last_seen_at: Date | string;
-        created_at: Date | string;
-        revoked_at: Date | string | null;
-    }>(
-        `SELECT id, device_name, platform, extension_version, is_active, last_seen_at, created_at, revoked_at
-         FROM extension_devices
-         WHERE user_id = ?
-         ORDER BY last_seen_at DESC`,
-        [userId],
-    );
+    return authRepository.listDevicesForUser(userId);
 }

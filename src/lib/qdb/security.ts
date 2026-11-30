@@ -26,6 +26,30 @@ export interface LeaseJwtClaims {
     nonce?: string;
 }
 
+export interface Ed25519Jwk {
+    kty: "OKP";
+    crv: "Ed25519";
+    x: string;
+    kid: string;
+    alg: "EdDSA";
+}
+
+export interface ClientLeaseClaims {
+    iss: string;
+    aud: string;
+    sub: string;
+    sid: string;
+    did: string;
+    plan: string;
+    status: string;
+    features: string[];
+    limits?: Record<string, number>;
+    minv?: string;
+    nonce: string;
+    iat: number;
+    exp: number;
+}
+
 function encodeB64Json(obj: unknown): string {
     return Buffer.from(JSON.stringify(obj), "utf8").toString("base64url");
 }
@@ -43,8 +67,9 @@ export function signEd25519Jwt(
     payload: Record<string, unknown>,
     privateKeyPem: string,
     kid: string,
+    typ = "JWT",
 ): string {
-    const headerSegment = encodeB64Json({ alg: "EdDSA", typ: "JWT", kid });
+    const headerSegment = encodeB64Json({ alg: "EdDSA", typ, kid });
     const payloadSegment = encodeB64Json(payload);
     const signingInput = `${headerSegment}.${payloadSegment}`;
     const privateKey = crypto.createPrivateKey(privateKeyPem);
@@ -177,6 +202,97 @@ export function verifyEntitlementLease(token: string): LeaseJwtClaims | null {
     );
 }
 
+export function exportPublicEd25519Jwk(privateOrPublicPem: string, kid: string): Ed25519Jwk | null {
+    if (!privateOrPublicPem) return null;
+    try {
+        const pubKey = privateOrPublicPem.includes("BEGIN PRIVATE KEY")
+            ? crypto.createPublicKey(crypto.createPrivateKey(privateOrPublicPem))
+            : crypto.createPublicKey(privateOrPublicPem);
+        const exported = pubKey.export({ format: "jwk" }) as {
+            kty?: string;
+            crv?: string;
+            x?: string;
+        };
+        if (exported.kty !== "OKP" || exported.crv !== "Ed25519" || !exported.x) {
+            return null;
+        }
+        return {
+            kty: "OKP",
+            crv: "Ed25519",
+            x: exported.x,
+            kid,
+            alg: "EdDSA",
+        };
+    } catch {
+        return null;
+    }
+}
+
+export function getLeaseJwks(): Ed25519Jwk[] {
+    const cfg = getQdbConfig();
+    const out: Ed25519Jwk[] = [];
+    const primary = exportPublicEd25519Jwk(cfg.leaseSigningKeyPem, cfg.leaseSigningKeyId);
+    if (primary) out.push(primary);
+    if (cfg.leaseNextPublicKeyPem) {
+        const next = exportPublicEd25519Jwk(cfg.leaseNextPublicKeyPem, cfg.leaseNextKeyId);
+        if (next) out.push(next);
+    }
+    return out;
+}
+
+export function signClientAccessLease(input: {
+    userId: string;
+    sessionId: string;
+    deviceId: string;
+    plan: string;
+    status: string;
+    features: string[];
+    limits?: Record<string, number>;
+    minClientVersion?: string;
+    nonce: string;
+    ttlSeconds?: number;
+}): { lease: string; expiresIn: number; expiresAt: string; serverTime: string } {
+    const cfg = getQdbConfig();
+    const now = Math.floor(Date.now() / 1000);
+    const ttl = input.ttlSeconds ?? 120;
+    const claims: ClientLeaseClaims = {
+        iss: "quickdb-lease",
+        aud: "quickdb-extension",
+        sub: input.userId,
+        sid: input.sessionId,
+        did: input.deviceId,
+        plan: input.plan,
+        status: input.status,
+        features: input.features,
+        ...(input.limits ? { limits: input.limits } : {}),
+        ...(input.minClientVersion ? { minv: input.minClientVersion } : {}),
+        nonce: input.nonce,
+        iat: now,
+        exp: now + ttl,
+    };
+    return {
+        lease: signEd25519Jwt(
+            claims as unknown as Record<string, unknown>,
+            cfg.leaseSigningKeyPem,
+            cfg.leaseSigningKeyId,
+            "qdb-lease",
+        ),
+        expiresIn: ttl,
+        expiresAt: new Date((now + ttl) * 1000).toISOString(),
+        serverTime: new Date(now * 1000).toISOString(),
+    };
+}
+
+export function verifyClientAccessLease(token: string): ClientLeaseClaims | null {
+    const cfg = getQdbConfig();
+    return verifyEd25519Jwt<ClientLeaseClaims>(
+        token,
+        cfg.leaseSigningKeyPem,
+        "quickdb-lease",
+        "quickdb-extension",
+    );
+}
+
 export function signCookiePayload(
     data: Record<string, unknown>,
     ttlSeconds: number,
@@ -254,4 +370,37 @@ export function isValidExtensionRedirectUri(uri: string): boolean {
     if (!match) return false;
     const port = Number(match[1]);
     return port >= 1 && port <= 65535;
+}
+
+const ALLOWED_CLIENT_URI_SCHEMES = new Set([
+    "vscode",
+    "vscode-insiders",
+    "vscodium",
+    "cursor",
+    "windsurf",
+    "positron",
+    "trae",
+    "kiro",
+    "antigravity",
+    "quickdb",
+]);
+
+/**
+ * Validates redirect URIs accepted by QuickDB desktop/IDE auth transactions:
+ * - Strict loopback http://127.0.0.1:<port>/callback
+ * - Electron desktop deep-link: quickdb://auth/callback
+ * - Allowed IDE extension handler: <scheme>://quickdb.quickdb/auth
+ */
+export function isValidClientTransactionRedirectUri(uri: string): boolean {
+    if (isValidExtensionRedirectUri(uri)) {
+        return true;
+    }
+    if (uri === "quickdb://auth/callback") {
+        return true;
+    }
+    const schemeMatch = /^([a-z][a-z0-9-]{1,30}):\/\/quickdb\.quickdb\/auth$/.exec(uri);
+    if (!schemeMatch) {
+        return false;
+    }
+    return ALLOWED_CLIENT_URI_SCHEMES.has(schemeMatch[1]);
 }

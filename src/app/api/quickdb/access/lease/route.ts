@@ -1,0 +1,41 @@
+import { NextRequest } from "next/server";
+import { apiError, apiJson, parseJsonBody } from "@src/lib/qdb/http";
+import { withExtensionAuth } from "@src/lib/qdb/routers/apiHelpers";
+import { accessLeaseSchema } from "@src/lib/qdb/sanitize";
+import { issueClientLease } from "@src/lib/qdb/services/accessPolicyService";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+    return withExtensionAuth(req, async ctx => {
+        const rawBody = await parseJsonBody(req);
+        const parsed = accessLeaseSchema.safeParse(rawBody);
+        if (!parsed.success) {
+            return apiError(
+                422,
+                "VALIDATION_ERROR",
+                parsed.error.issues[0]?.message || "Invalid lease request.",
+            );
+        }
+
+        const result = await issueClientLease({
+            ctx,
+            nonce: parsed.data.nonce,
+            clientVersion: parsed.data.client_version,
+        });
+
+        if (!result.ok) {
+            return apiError(result.status, result.code, result.message);
+        }
+
+        return apiJson({
+            lease: result.lease,
+            expires_in: result.expires_in,
+            expires_at: result.expires_at,
+            server_time: result.server_time,
+            plan: result.plan,
+            status: result.status,
+            features: result.features,
+        });
+    });
+}

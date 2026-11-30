@@ -1,6 +1,6 @@
 import { randomUuid } from "../crypto";
-import { executeSql, queryOne } from "../db";
 import { logSecurityEvent } from "../rateLimit";
+import { settingsRepository } from "../repositories";
 import { sanitizeAiPrompt } from "../sanitize";
 import { requireFeatureAndConsumeQuota } from "./entitlementService";
 import { parseJsonCol } from "./types";
@@ -23,10 +23,7 @@ export async function generateProtectedAiSql(input: {
       }
     | { ok: false; status: 403 | 429; code: string; message: string }
 > {
-    const prefRow = await queryOne<{ personalization_json: string | Record<string, unknown> }>(
-        `SELECT personalization_json FROM user_preferences WHERE user_id = ?`,
-        [input.userId],
-    );
+    const prefRow = await settingsRepository.findPreferencesRow(input.userId);
     const personalization = parseJsonCol<Record<string, unknown>>(
         prefRow?.personalization_json,
         {},
@@ -73,17 +70,12 @@ export async function generateProtectedAiSql(input: {
             : `-- Dialect: ${input.dialect.toUpperCase()} | Request: ${cleanComment}\nSELECT id, created_at\nFROM target_table\nWHERE status = 'active'\nORDER BY created_at DESC\nLIMIT 50;`;
 
     const conversationId = randomUuid();
-    await executeSql(
-        `INSERT INTO ai_conversations
-         (id, user_id, title, summary_text, is_archived, archived_at, deleted_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, FALSE, NULL, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
-        [
-            conversationId,
-            input.userId,
-            sanitized.cleanPrompt.slice(0, 120) || "AI Query Session",
-            generatedSql,
-        ],
-    );
+    await settingsRepository.insertAiConversation({
+        id: conversationId,
+        userId: input.userId,
+        title: sanitized.cleanPrompt.slice(0, 120) || "AI Query Session",
+        summaryText: generatedSql,
+    });
 
     const feat = check.entitlements.features.ai_generation;
     const remaining =

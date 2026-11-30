@@ -1,6 +1,5 @@
-import { randomUuid } from "../crypto";
-import { executeSql, queryOne, queryRows } from "../db";
 import { atomicCheckAndIncrementQuota, kvDel, kvGet, kvSetEx } from "../redis";
+import { entitlementRepository } from "../repositories";
 import {
     parseJsonCol,
     toBool,
@@ -14,23 +13,7 @@ function todayDateStr(): string {
 }
 
 export async function listActivePlans(): Promise<PlanSummary[]> {
-    const rows = await queryRows<{
-        id: string;
-        code: "free" | "pro" | "enterprise";
-        name: string;
-        price_cents: number;
-        currency: string;
-        billing_interval: string;
-        stripe_price_id: string | null;
-        device_limit: number;
-        storage_limit_mb: number;
-        description: string | null;
-    }>(
-        `SELECT id, code, name, price_cents, currency, billing_interval, stripe_price_id, device_limit, storage_limit_mb, description
-         FROM subscription_plans
-         WHERE is_active = TRUE
-         ORDER BY price_cents ASC`,
-    );
+    const rows = await entitlementRepository.listActivePlans();
     return rows.map(r => ({
         id: r.id,
         code: r.code,
@@ -53,29 +36,10 @@ export async function getUserEffectivePlanLimits(userId: string): Promise<{
     deviceLimit: number;
     storageLimitMb: number;
     expiresAt: string | null;
+    trialEndsAt: string | null;
     cancelAtPeriodEnd: boolean;
 }> {
-    const row = await queryOne<{
-        sub_id: string;
-        status: string;
-        current_period_end: Date | string | null;
-        cancel_at_period_end: number | boolean;
-        plan_code: "free" | "pro" | "enterprise";
-        plan_name: string;
-        device_limit: number;
-        storage_limit_mb: number;
-    }>(
-        `SELECT s.id AS sub_id, s.status, s.current_period_end, s.cancel_at_period_end,
-                p.code AS plan_code, p.name AS plan_name, p.device_limit, p.storage_limit_mb
-         FROM subscriptions s
-         INNER JOIN subscription_plans p ON p.id = s.plan_id
-         WHERE s.user_id = ?
-         ORDER BY
-           FIELD(s.status, 'active', 'trialing', 'past_due', 'unpaid', 'canceled'),
-           s.updated_at DESC
-         LIMIT 1`,
-        [userId],
-    );
+    const row = await entitlementRepository.findLatestUserSubscription(userId);
 
     if (!row) {
         return {
@@ -86,6 +50,7 @@ export async function getUserEffectivePlanLimits(userId: string): Promise<{
             deviceLimit: 1,
             storageLimitMb: 100,
             expiresAt: null,
+            trialEndsAt: null,
             cancelAtPeriodEnd: false,
         };
     }
@@ -107,8 +72,18 @@ export async function getUserEffectivePlanLimits(userId: string): Promise<{
         deviceLimit: Number(row.device_limit),
         storageLimitMb: Number(row.storage_limit_mb),
         expiresAt: toIso(row.current_period_end),
+        trialEndsAt: toIso(row.trial_end),
         cancelAtPeriodEnd: toBool(row.cancel_at_period_end),
     };
+}
+
+export async function isTrialEligible(userId: string): Promise<boolean> {
+    const [plan, usedTrialOrPaid] = await Promise.all([
+        getUserEffectivePlanLimits(userId),
+        entitlementRepository.hasUsedTrialOrPaid(userId),
+    ]);
+    if (usedTrialOrPaid) return false;
+    return plan.planCode === "free" || plan.status === "none";
 }
 
 export async function getEffectiveEntitlements(
@@ -127,45 +102,14 @@ export async function getEffectiveEntitlements(
 
     const plan = await getUserEffectivePlanLimits(userId);
     const subEligible = plan.status === "active" || plan.status === "trialing";
+    const today = todayDateStr();
 
-    const [entRows, parentalRow, usageRows, storageRow, deviceRows] = await Promise.all([
-        queryRows<{
-            feature_key: string;
-            is_enabled: number | boolean;
-            limit_value: number | null;
-            source: string;
-            expires_at: Date | string | null;
-        }>(
-            `SELECT feature_key, is_enabled, limit_value, source, expires_at
-             FROM user_entitlements
-             WHERE user_id = ?`,
-            [userId],
-        ),
-        queryOne<{
-            is_enabled: number | boolean;
-            restricted_features_json: string | string[];
-        }>(
-            `SELECT is_enabled, restricted_features_json
-             FROM parental_control_policies
-             WHERE user_id = ?`,
-            [userId],
-        ),
-        queryRows<{ feature_key: string; request_count: number }>(
-            `SELECT feature_key, request_count
-             FROM usage_metrics
-             WHERE user_id = ? AND period_date = ?`,
-            [userId, todayDateStr()],
-        ),
-        queryOne<{ total_bytes: number | null }>(
-            `SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes
-             FROM user_storage_files
-             WHERE user_id = ? AND deleted_at IS NULL`,
-            [userId],
-        ),
-        queryRows<{ id: string; is_active: number | boolean }>(
-            `SELECT id, is_active FROM extension_devices WHERE user_id = ? AND is_active = TRUE`,
-            [userId],
-        ),
+    const [entRows, parentalRow, usageRows, usedBytes, deviceRows] = await Promise.all([
+        entitlementRepository.listUserEntitlements(userId),
+        entitlementRepository.getParentalPolicy(userId),
+        entitlementRepository.listUsageForDate(userId, today),
+        entitlementRepository.getUserStorageBytes(userId),
+        entitlementRepository.listActiveDeviceIds(userId),
     ]);
 
     const restrictedSet = new Set<string>();
@@ -204,7 +148,6 @@ export async function getEffectiveEntitlements(
         ? deviceRows.some(d => d.id === deviceId && toBool(d.is_active))
         : true;
 
-    const usedBytes = Number(storageRow?.total_bytes ?? 0);
     const result: EffectiveEntitlements = {
         subscription: {
             id: plan.subscriptionId,
@@ -285,35 +228,13 @@ export async function requireFeatureAndConsumeQuota(
         }
     }
 
-    await executeSql(
-        `INSERT INTO usage_metrics
-         (id, user_id, feature_key, period_date, request_count, tokens_used, updated_at)
-         VALUES (?, ?, ?, ?, 1, ?, UTC_TIMESTAMP(6))
-         ON DUPLICATE KEY UPDATE
-           request_count = request_count + 1,
-           tokens_used = tokens_used + VALUES(tokens_used),
-           updated_at = UTC_TIMESTAMP(6)`,
-        [randomUuid(), userId, featureKey, today, tokensUsed],
-    );
-
+    await entitlementRepository.incrementUsageMetric(userId, featureKey, today, tokensUsed);
     await invalidateEntitlementCache(userId);
     return { ok: true, entitlements };
 }
 
 export async function getUserUsageSummary(userId: string) {
-    const rows = await queryRows<{
-        feature_key: string;
-        period_date: Date | string;
-        request_count: number;
-        tokens_used: number;
-    }>(
-        `SELECT feature_key, period_date, request_count, tokens_used
-         FROM usage_metrics
-         WHERE user_id = ?
-         ORDER BY period_date DESC, feature_key ASC
-         LIMIT 60`,
-        [userId],
-    );
+    const rows = await entitlementRepository.listUsageHistory(userId, 60);
 
     const today = todayDateStr();
     let requestsToday = 0;

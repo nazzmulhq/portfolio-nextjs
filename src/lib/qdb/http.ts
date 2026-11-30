@@ -17,9 +17,8 @@ export function buildSecureCookieOptions(maxAgeSeconds: number, httpOnly = true)
 
 export function redirect303(pathOrUrl: string): NextResponse {
     const cfg = getQdbConfig();
-    const target = pathOrUrl.startsWith("http")
-        ? new URL(pathOrUrl)
-        : new URL(pathOrUrl, cfg.siteUrl);
+    const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(pathOrUrl);
+    const target = hasScheme ? new URL(pathOrUrl) : new URL(pathOrUrl, cfg.siteUrl);
     const res = NextResponse.redirect(target, { status: 303 });
     res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.headers.set("Pragma", "no-cache");
