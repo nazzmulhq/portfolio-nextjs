@@ -439,7 +439,7 @@ export async function rotateExtensionRefreshToken(input: {
                 userId: txOutcome.userId,
                 ipAddress: input.ipAddress,
                 userAgent: input.userAgent,
-                requestPath: "/api/quickdb/v1/auth/refresh",
+                requestPath: "/api/quickdb/auth/refresh",
                 metadata: {
                     family_id: txOutcome.familyId,
                     device_id: txOutcome.deviceId,

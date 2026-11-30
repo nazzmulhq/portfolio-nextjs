@@ -44,7 +44,7 @@ export async function generateProtectedAiSql(input: {
             userId: input.userId,
             ipAddress: input.ipAddress,
             userAgent: input.userAgent,
-            requestPath: "/api/quickdb/v1/ai/generate",
+            requestPath: "/api/quickdb/ai/generate",
             metadata: { dialect: input.dialect },
         });
         return {
