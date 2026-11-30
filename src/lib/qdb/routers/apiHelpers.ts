@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
 import { apiError, ensureQdbReadyForRequest } from "../http";
 import { qdbLogger } from "../logger";
+import { getPlatformPolicy } from "../services/platformPolicyService";
 import { authenticateExtensionBearer } from "../services/sessionService";
-import type { ExtensionAuthContext } from "../services/types";
+import { hasAdminAccess, type ExtensionAuthContext } from "../services/types";
 
 export async function withExtensionAuth(
     req: NextRequest,
@@ -13,6 +14,14 @@ export async function withExtensionAuth(
         const auth = await authenticateExtensionBearer(req.headers.get("authorization"));
         if (!auth.ok) {
             return apiError(auth.status, auth.code, auth.message);
+        }
+        const policy = await getPlatformPolicy();
+        if (policy.maintenanceMode && !hasAdminAccess(auth.ctx.user)) {
+            return apiError(
+                503,
+                "MAINTENANCE_MODE",
+                policy.maintenanceMessage || "QuickDB is undergoing maintenance. Please try again soon.",
+            );
         }
         return await handler(auth.ctx);
     } catch (error) {

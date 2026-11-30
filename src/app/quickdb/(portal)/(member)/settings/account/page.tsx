@@ -1,127 +1,114 @@
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
+import type { Metadata } from "next";
+import CopyButton from "@src/components/quickdb-portal/client/CopyButton";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
+import { formatDate } from "@src/components/quickdb-portal/format";
+import { CsrfInput, Field, PageHeader, Panel } from "@src/components/quickdb-portal/ui";
 import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsAccountPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ ok?: string; error?: string }>;
-}) {
+export const metadata: Metadata = { title: "Profile" };
+
+const ACTION = "/api/quickdb/admin/settings/account";
+
+export default async function SettingsAccountPage({ searchParams }: PageProps<"/quickdb/settings/account">) {
     const params = await searchParams;
     const session = await requireOnboardedPortalSession();
+    const { user } = session;
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/settings/account"
-            pageTitle="Account Profile"
-            pageSubtitle="Update your display name, Role / Designation, organization, and account status."
-            okMessage={params.ok === "saved" ? "Account profile saved." : null}
-            errorMessage={params.error || null}
-        >
-            <div className="qdb-grid-2">
-                <form
-                    method="post"
-                    action="/api/quickdb/admin/settings/account"
-                    className="qdb-card qdb-form-stack"
-                >
-                    <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                    <h2 className="qdb-h2">Profile Details</h2>
+        <>
+            <PageHeader title="Profile" description="How you appear across QuickDB and to your administrators." />
+            <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />
 
-                    <div>
-                        <label htmlFor="email_ro" className="qdb-label">
-                            Email (Verified)
-                        </label>
-                        <input
-                            id="email_ro"
-                            type="email"
-                            disabled
-                            value={session.user.email}
-                            className="qdb-input opacity-70"
-                        />
-                    </div>
-
-                    <div>
-                        <label htmlFor="name" className="qdb-label">
-                            Full Name
-                        </label>
-                        <input
-                            id="name"
-                            name="name"
-                            required
-                            defaultValue={session.user.name || ""}
-                            className="qdb-input"
-                        />
-                    </div>
-
-                    <div>
-                        <label htmlFor="designation" className="qdb-label">
-                            Role / Designation
-                        </label>
-                        <input
-                            id="designation"
-                            name="designation"
-                            required
-                            defaultValue={session.user.designation || ""}
-                            className="qdb-input"
-                        />
-                    </div>
-
-                    <div>
-                        <label htmlFor="organization" className="qdb-label">
-                            Organization
-                        </label>
-                        <input
-                            id="organization"
-                            name="organization"
-                            defaultValue={session.user.onboardingMeta.organization || ""}
-                            className="qdb-input"
-                        />
-                    </div>
-
-                    <button type="submit" className="qdb-btn qdb-btn-primary">
-                        Save Profile
-                    </button>
+            <div className="qdb-cols-side">
+                <form method="post" action={ACTION}>
+                    <CsrfInput token={session.csrfToken} />
+                    <Panel
+                        title="Details"
+                        footer={
+                            <>
+                                <span className="qdb-hint">Your email comes from your sign-in and can&apos;t be changed here.</span>
+                                <SubmitButton pendingLabel="Saving">Save profile</SubmitButton>
+                            </>
+                        }
+                    >
+                        <div className="qdb-form">
+                            <Field label="Email" htmlFor="email_ro">
+                                <input id="email_ro" type="email" disabled value={user.email} className="qdb-input" />
+                            </Field>
+                            <div className="qdb-form-grid">
+                                <Field label="Full name" htmlFor="name">
+                                    <input
+                                        id="name"
+                                        name="name"
+                                        required
+                                        autoComplete="name"
+                                        defaultValue={user.name || ""}
+                                        className="qdb-input"
+                                    />
+                                </Field>
+                                <Field label="Role" htmlFor="designation" hint="Optional">
+                                    <input
+                                        id="designation"
+                                        name="designation"
+                                        defaultValue={user.designation || ""}
+                                        className="qdb-input"
+                                    />
+                                </Field>
+                            </div>
+                            <Field label="Organization" htmlFor="organization" hint="Optional">
+                                <input
+                                    id="organization"
+                                    name="organization"
+                                    autoComplete="organization"
+                                    defaultValue={user.onboardingMeta.organization || ""}
+                                    className="qdb-input"
+                                />
+                            </Field>
+                        </div>
+                    </Panel>
                 </form>
 
-                <div className="qdb-card qdb-form-stack">
-                    <h2 className="qdb-h2">Identity &amp; Compliance</h2>
-                    <div className="text-sm space-y-2 text-slate-300">
-                        <div>
-                            User ID: <span className="qdb-mono">{session.user.id}</span>
+                <div className="qdb-stack">
+                    <Panel title="Account record">
+                        <dl className="qdb-spec">
+                            <dt>Roles</dt>
+                            <dd>{user.roles.join(", ") || "user"}</dd>
+                            <dt>Member since</dt>
+                            <dd>{formatDate(user.createdAt)}</dd>
+                            <dt>Terms accepted</dt>
+                            <dd>
+                                {user.termsAcceptedAt
+                                    ? `${user.termsVersion || "v1.0"}, ${formatDate(user.termsAcceptedAt)}`
+                                    : "Not yet"}
+                            </dd>
+                        </dl>
+                        <div className="qdb-btn-row">
+                            <CopyButton text={user.id} label="Copy user ID" />
                         </div>
-                        <div>
-                            RBAC Roles:{" "}
-                            <span className="qdb-badge qdb-badge-slate">
-                                {session.user.roles.join(", ") || "user"}
-                            </span>
-                        </div>
-                        <div>
-                            Terms Accepted:{" "}
-                            {session.user.termsAcceptedAt
-                                ? `${session.user.termsVersion || "v1.0"} on ${new Date(
-                                      session.user.termsAcceptedAt,
-                                  ).toLocaleDateString()}`
-                                : "Pending"}
-                        </div>
-                    </div>
+                    </Panel>
 
-                    <div className="pt-4 border-t border-slate-800">
-                        <h3 className="text-sm font-semibold text-red-300 mb-2">Danger Zone</h3>
-                        <p className="qdb-muted mb-3">
-                            Deactivating your account immediately revokes all active web and VS Code sessions.
-                        </p>
-                        <form method="post" action="/api/quickdb/admin/settings/account">
-                            <input type="hidden" name="csrf_token" value={session.csrfToken} />
+                    <Panel
+                        title="Deactivate account"
+                        description="Signs you out of the web portal and every VS Code device immediately. An administrator can reactivate it."
+                        tone="danger"
+                    >
+                        <form method="post" action={ACTION}>
+                            <CsrfInput token={session.csrfToken} />
                             <input type="hidden" name="action" value="deactivate" />
-                            <button type="submit" className="qdb-btn qdb-btn-danger">
-                                Deactivate Account
-                            </button>
+                            <SubmitButton
+                                variant="danger"
+                                confirmLabel="Click again to deactivate"
+                                pendingLabel="Deactivating"
+                            >
+                                Deactivate my account
+                            </SubmitButton>
                         </form>
-                    </div>
+                    </Panel>
                 </div>
             </div>
-        </PortalShell>
+        </>
     );
 }

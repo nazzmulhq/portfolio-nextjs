@@ -1,17 +1,20 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
 
+// Nonce-based CSP needs a per-request render.
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Link expired" };
 
 export default function LinkExpiredPage() {
     return (
         <AuthCard
-            title="Login Link Expired or Already Used"
-            subtitle="For your security, VS Code launch links expire in 30 seconds and email magic links can only be used once."
-            errorMessage="Please generate a new login link from VS Code or request a fresh email link."
+            title="That link has expired"
+            subtitle="Sign-in links work once. Email links expire after 15 minutes and VS Code links after 30 seconds."
         >
-            <Link href="/quickdb/login" className="qdb-btn qdb-btn-primary qdb-btn-full">
-                Return to Sign In
+            <Link href="/quickdb/login" className="qdb-btn qdb-btn-primary qdb-btn-block">
+                Request a new link
             </Link>
         </AuthCard>
     );

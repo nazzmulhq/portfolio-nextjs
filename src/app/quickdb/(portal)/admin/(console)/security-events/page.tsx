@@ -1,54 +1,66 @@
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
+import type { Metadata } from "next";
+import { firstParam } from "@src/components/quickdb-portal/Flash";
+import { formatDateTime } from "@src/components/quickdb-portal/format";
+import { EmptyRow, FilterChips, PageHeader, Panel, StatusBadge, withQuery } from "@src/components/quickdb-portal/ui";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
 import { listSecurityEvents } from "@src/lib/qdb/services/adminService";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminSecurityEventsPage() {
-    const session = await requireAdminPortalSession("admin.security.read");
-    const events = await listSecurityEvents(100);
+export const metadata: Metadata = { title: "Security events" };
+
+const SEVERITIES = ["", "critical", "high", "medium", "low"];
+
+export default async function AdminSecurityEventsPage({ searchParams }: PageProps<"/quickdb/admin/security-events">) {
+    const params = await searchParams;
+    const severity = firstParam(params.severity) || "";
+    await requireAdminPortalSession("admin.security.read");
+    const events = await listSecurityEvents(200, severity);
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/security-events"
-            pageTitle="Security Events & Intrusion Telemetry"
-            pageSubtitle="Real-time alerts for token reuse, CSRF rejections, IDOR attempts, rate limits, and prompt injection."
-        >
-            <div className="qdb-card qdb-table-wrap">
-                <table className="qdb-table">
-                    <thead>
-                        <tr>
-                            <th>Event Type</th>
-                            <th>Severity</th>
-                            <th>Path</th>
-                            <th>IP</th>
-                            <th>Time</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {events.map(ev => (
-                            <tr key={ev.id}>
-                                <td className="qdb-mono">{ev.event_type}</td>
-                                <td>
-                                    <span
-                                        className={
-                                            ev.severity === "critical" || ev.severity === "high"
-                                                ? "qdb-badge qdb-badge-red"
-                                                : "qdb-badge qdb-badge-amber"
-                                        }
-                                    >
-                                        {ev.severity}
-                                    </span>
-                                </td>
-                                <td className="qdb-mono">{ev.request_path || "—"}</td>
-                                <td className="qdb-mono">{ev.ip_address || "—"}</td>
-                                <td className="qdb-muted">{new Date(ev.created_at).toISOString()}</td>
+        <>
+            <PageHeader
+                title="Security events"
+                description="Blocked requests and suspicious activity: token reuse, failed CSRF checks, refused admin sign-ins, rate limits. Latest 200 shown."
+            />
+            <Panel flush>
+                <div className="qdb-toolbar">
+                    <FilterChips
+                        items={SEVERITIES.map(s => ({
+                            href: withQuery("/quickdb/admin/security-events", { severity: s }),
+                            label: s ? s.charAt(0).toUpperCase() + s.slice(1) : "All",
+                            active: severity === s,
+                        }))}
+                    />
+                </div>
+                <div className="qdb-table-wrap">
+                    <table className="qdb-table">
+                        <thead>
+                            <tr>
+                                <th>When</th>
+                                <th>Event</th>
+                                <th>Severity</th>
+                                <th>Request</th>
+                                <th>IP</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-        </PortalShell>
+                        </thead>
+                        <tbody>
+                            {events.map(ev => (
+                                <tr key={ev.id}>
+                                    <td className="qdb-muted">{formatDateTime(ev.created_at)}</td>
+                                    <td className="qdb-data">{ev.event_type}</td>
+                                    <td>
+                                        <StatusBadge status={ev.severity} />
+                                    </td>
+                                    <td className="qdb-data qdb-cell-sub">{ev.request_path || "—"}</td>
+                                    <td className="qdb-data">{ev.ip_address || "—"}</td>
+                                </tr>
+                            ))}
+                            {events.length === 0 && <EmptyRow colSpan={5} title="Nothing recorded at this level" />}
+                        </tbody>
+                    </table>
+                </div>
+            </Panel>
+        </>
     );
 }

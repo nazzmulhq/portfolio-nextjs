@@ -13,15 +13,15 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
-        { errorRedirectBase: "/quickdb/admin/settings/trusted-contact" },
+        { errorRedirectBase: "/quickdb/settings/trusted-contact" },
         async ({ session, form, ipAddress }) => {
             if (form.action === "revoke" && form.contact_id) {
                 await revokeTrustedContact(form.contact_id, session.user.id, ipAddress);
-                return redirect303("/quickdb/admin/settings/trusted-contact?ok=revoked");
+                return redirect303("/quickdb/settings/trusted-contact?ok=revoked");
             }
             if (form.action === "verify" && form.contact_id) {
                 await verifyTrustedContactForUser(form.contact_id, session.user.id);
-                return redirect303("/quickdb/admin/settings/trusted-contact?ok=verified");
+                return redirect303("/quickdb/settings/trusted-contact?ok=verified");
             }
 
             const parsed = trustedContactSchema.safeParse({
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
                 csrf_token: form.csrf_token,
             });
             if (!parsed.success) {
-                return redirect303("/quickdb/admin/settings/trusted-contact?error=validation");
+                return redirect303("/quickdb/settings/trusted-contact?error=validation");
             }
 
             await addTrustedContact({
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
                 ipAddress,
             });
 
-            return redirect303("/quickdb/admin/settings/trusted-contact?ok=added");
+            return redirect303("/quickdb/settings/trusted-contact?ok=added");
         },
     );
 }

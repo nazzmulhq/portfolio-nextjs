@@ -33,7 +33,11 @@ export function proxy(req: NextRequest) {
         cspHeader = [
             "default-src 'self'",
             `script-src 'self' 'nonce-${nonce}' ${THEME_INIT_HASH}${isDev ? " 'unsafe-eval'" : ""}`,
-            `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com${isDev ? " 'unsafe-inline'" : ""}`,
+            // Browsers ignore 'unsafe-inline' whenever a nonce is listed, and the Next dev
+            // overlay injects un-nonced styles, so `next dev` gets 'unsafe-inline' alone.
+            process.env.NODE_ENV === "development"
+                ? "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"
+                : `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
             "font-src 'self' https://fonts.gstatic.com data:",
             "img-src 'self' data: https:",
             "connect-src 'self' https://api.stripe.com",
@@ -87,6 +91,8 @@ export function proxy(req: NextRequest) {
     return response;
 }
 
+// `:path+` (not `*`) leaves the bare /quickdb product doc out: it is a static,
+// indexable page, and a per-request CSP nonce would block its prerendered scripts.
 export const config = {
-    matcher: ["/quickdb/:path*", "/api/quickdb/:path*", "/p/quickdb/:path*"],
+    matcher: ["/quickdb/:path+", "/api/quickdb/:path*", "/p/quickdb/:path+"],
 };

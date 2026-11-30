@@ -1,20 +1,22 @@
 import { atomicCheckAndIncrementQuota, kvDel, kvGet, kvSetEx } from "../redis";
 import { entitlementRepository } from "../repositories";
+import type { PlanRow } from "../repositories/entitlementRepository";
+import { getPlatformPolicy, plansVisibleToMembers } from "./platformPolicyService";
 import {
     parseJsonCol,
     toBool,
     toIso,
     type EffectiveEntitlements,
     type PlanSummary,
+    type PlanWithFeatures,
 } from "./types";
 
 function todayDateStr(): string {
     return new Date().toISOString().slice(0, 10);
 }
 
-export async function listActivePlans(): Promise<PlanSummary[]> {
-    const rows = await entitlementRepository.listActivePlans();
-    return rows.map(r => ({
+function toPlanSummary(r: PlanRow): PlanSummary {
+    return {
         id: r.id,
         code: r.code,
         name: r.name,
@@ -25,27 +27,89 @@ export async function listActivePlans(): Promise<PlanSummary[]> {
         deviceLimit: Number(r.device_limit),
         storageLimitMb: Number(r.storage_limit_mb),
         description: r.description || "",
-    }));
+        isActive: toBool(r.is_active),
+        isPublic: toBool(r.is_public),
+        sortOrder: Number(r.sort_order ?? 0),
+        badgeLabel: r.badge_label || null,
+    };
 }
 
-export async function getUserEffectivePlanLimits(userId: string): Promise<{
+// Plan catalog changes only through the admin console, which calls
+// invalidatePlanCatalogCache(); the TTL bounds staleness on other instances.
+const PLAN_CACHE_TTL_MS = 30_000;
+const globalForPlans = globalThis as unknown as {
+    __qdbPlanCache?: { value: PlanWithFeatures[]; expiresAt: number };
+};
+
+export function invalidatePlanCatalogCache(): void {
+    globalForPlans.__qdbPlanCache = undefined;
+}
+
+async function loadActivePlanCatalog(): Promise<PlanWithFeatures[]> {
+    const cached = globalForPlans.__qdbPlanCache;
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+    const rows = await entitlementRepository.listPlans();
+    const featureRows = await entitlementRepository.listFeaturesForPlans(rows.map(r => r.id));
+    const value = rows.map(r => ({
+        ...toPlanSummary(r),
+        features: featureRows
+            .filter(f => f.plan_id === r.id)
+            .map(f => ({
+                featureKey: f.feature_key,
+                enabled: toBool(f.is_enabled),
+                limitValue: f.limit_value === null ? null : Number(f.limit_value),
+            })),
+    }));
+    globalForPlans.__qdbPlanCache = { value, expiresAt: Date.now() + PLAN_CACHE_TTL_MS };
+    return value;
+}
+
+/** All active plans, including ones hidden from members (admin use). */
+export async function listActivePlans(): Promise<PlanWithFeatures[]> {
+    return loadActivePlanCatalog();
+}
+
+/** Active plans members are allowed to see and choose. */
+export async function listPublicPlans(): Promise<PlanWithFeatures[]> {
+    const plans = await loadActivePlanCatalog();
+    return plans.filter(p => p.isPublic);
+}
+
+export async function findActivePlan(code: string): Promise<PlanWithFeatures | null> {
+    const plans = await loadActivePlanCatalog();
+    return plans.find(p => p.code === code) ?? null;
+}
+
+export interface EffectivePlanLimits {
     subscriptionId: string | null;
-    planCode: "free" | "pro" | "enterprise";
+    planCode: string;
     planName: string;
+    priceCents: number;
+    currency: string;
+    billingInterval: string;
+    isPaid: boolean;
     status: string;
     deviceLimit: number;
     storageLimitMb: number;
     expiresAt: string | null;
     trialEndsAt: string | null;
     cancelAtPeriodEnd: boolean;
-}> {
+}
+
+export async function getUserEffectivePlanLimits(userId: string): Promise<EffectivePlanLimits> {
     const row = await entitlementRepository.findLatestUserSubscription(userId);
 
     if (!row) {
         return {
+            // "free" keeps the extension's long-standing contract; status "none" marks the gap.
             subscriptionId: null,
             planCode: "free",
-            planName: "Free",
+            planName: "No plan",
+            priceCents: 0,
+            currency: "usd",
+            billingInterval: "month",
+            isPaid: false,
             status: "none",
             deviceLimit: 1,
             storageLimitMb: 100,
@@ -68,6 +132,10 @@ export async function getUserEffectivePlanLimits(userId: string): Promise<{
         subscriptionId: row.sub_id,
         planCode: row.plan_code,
         planName: row.plan_name,
+        priceCents: Number(row.price_cents),
+        currency: row.currency,
+        billingInterval: row.billing_interval,
+        isPaid: Number(row.price_cents) > 0,
         status,
         deviceLimit: Number(row.device_limit),
         storageLimitMb: Number(row.storage_limit_mb),
@@ -78,12 +146,15 @@ export async function getUserEffectivePlanLimits(userId: string): Promise<{
 }
 
 export async function isTrialEligible(userId: string): Promise<boolean> {
-    const [plan, usedTrialOrPaid] = await Promise.all([
+    const policy = await getPlatformPolicy();
+    if (!policy.trial.enabled || !plansVisibleToMembers(policy)) return false;
+    const [plan, usedTrialOrPaid, trialPlan] = await Promise.all([
         getUserEffectivePlanLimits(userId),
         entitlementRepository.hasUsedTrialOrPaid(userId),
+        findActivePlan(policy.trial.planCode),
     ]);
-    if (usedTrialOrPaid) return false;
-    return plan.planCode === "free" || plan.status === "none";
+    if (usedTrialOrPaid || !trialPlan) return false;
+    return !plan.isPaid || plan.status === "none";
 }
 
 export async function getEffectiveEntitlements(
@@ -153,6 +224,7 @@ export async function getEffectiveEntitlements(
             id: plan.subscriptionId,
             plan: plan.planCode,
             planName: plan.planName,
+            isPaid: plan.isPaid,
             status: plan.status,
             expiresAt: plan.expiresAt,
             cancelAtPeriodEnd: plan.cancelAtPeriodEnd,

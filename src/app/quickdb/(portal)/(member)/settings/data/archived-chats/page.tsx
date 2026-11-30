@@ -1,115 +1,94 @@
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
+import type { Metadata } from "next";
+import Form from "next/form";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
+import { formatDate } from "@src/components/quickdb-portal/format";
+import { CsrfInput, EmptyRow, PageHeader, Panel } from "@src/components/quickdb-portal/ui";
 import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import { listArchivedChats } from "@src/lib/qdb/services/settingsService";
 
 export const dynamic = "force-dynamic";
 
+export const metadata: Metadata = { title: "Archived chats" };
+
+const ACTION = "/api/quickdb/admin/settings/data/archived-chats";
+
 export default async function SettingsArchivedChatsPage({
     searchParams,
-}: {
-    searchParams: Promise<{ q?: string; ok?: string }>;
-}) {
+}: PageProps<"/quickdb/settings/data/archived-chats">) {
     const params = await searchParams;
+    const q = firstParam(params.q) || "";
     const session = await requireOnboardedPortalSession();
-    const chats = await listArchivedChats(session.user.id, params.q || "");
+    const chats = await listArchivedChats(session.user.id, q);
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/settings/data/archived-chats"
-            pageTitle="Archived AI Chats"
-            pageSubtitle="Search, restore, or permanently delete archived AI query conversations."
-            okMessage={params.ok ? `Chat ${params.ok}.` : null}
-        >
-            <form
-                method="get"
-                action="/quickdb/admin/settings/data/archived-chats"
-                className="qdb-card flex gap-3 items-end"
-            >
-                <div className="flex-1">
-                    <label htmlFor="q" className="qdb-label">
-                        Search Archived Chats
-                    </label>
-                    <input
-                        id="q"
-                        name="q"
-                        defaultValue={params.q || ""}
-                        placeholder="Search by title..."
-                        className="qdb-input"
-                    />
-                </div>
-                <button type="submit" className="qdb-btn qdb-btn-primary">
-                    Search
-                </button>
-            </form>
+        <>
+            <PageHeader
+                title="Archived chats"
+                description="Conversations with the AI assistant that you archived. Restore one to see it in VS Code again."
+            />
+            <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />
 
-            <div className="qdb-card qdb-table-wrap">
-                <table className="qdb-table">
-                    <thead>
-                        <tr>
-                            <th>Title</th>
-                            <th>Archived At</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {chats.map(c => (
-                            <tr key={c.id}>
-                                <td>
-                                    <div className="font-semibold">{c.title}</div>
-                                    {c.summary_text && (
-                                        <div className="qdb-muted qdb-mono">
-                                            {c.summary_text.slice(0, 80)}
-                                        </div>
-                                    )}
-                                </td>
-                                <td className="qdb-muted">
-                                    {c.archived_at ? new Date(c.archived_at).toISOString() : "—"}
-                                </td>
-                                <td className="flex gap-2">
-                                    <form
-                                        method="post"
-                                        action="/api/quickdb/admin/settings/data/archived-chats"
-                                    >
-                                        <input
-                                            type="hidden"
-                                            name="csrf_token"
-                                            value={session.csrfToken}
-                                        />
-                                        <input type="hidden" name="action" value="restore" />
-                                        <input type="hidden" name="chat_id" value={c.id} />
-                                        <button type="submit" className="qdb-btn qdb-btn-secondary">
-                                            Restore
-                                        </button>
-                                    </form>
-                                    <form
-                                        method="post"
-                                        action="/api/quickdb/admin/settings/data/archived-chats"
-                                    >
-                                        <input
-                                            type="hidden"
-                                            name="csrf_token"
-                                            value={session.csrfToken}
-                                        />
-                                        <input type="hidden" name="action" value="delete" />
-                                        <input type="hidden" name="chat_id" value={c.id} />
-                                        <button type="submit" className="qdb-btn qdb-btn-danger">
-                                            Delete
-                                        </button>
-                                    </form>
-                                </td>
-                            </tr>
-                        ))}
-                        {chats.length === 0 && (
+            <Panel flush>
+                <Form action="/quickdb/settings/data/archived-chats" className="qdb-toolbar">
+                    <div className="qdb-field qdb-grow">
+                        <label htmlFor="q" className="qdb-label">
+                            Search titles
+                        </label>
+                        <input id="q" name="q" type="search" defaultValue={q} className="qdb-input" />
+                    </div>
+                    <button type="submit" className="qdb-btn qdb-btn-secondary">
+                        Search
+                    </button>
+                </Form>
+                <div className="qdb-table-wrap">
+                    <table className="qdb-table">
+                        <thead>
                             <tr>
-                                <td colSpan={3} className="qdb-muted">
-                                    No archived AI conversations found.
-                                </td>
+                                <th>Conversation</th>
+                                <th>Archived</th>
+                                <th />
                             </tr>
-                        )}
-                    </tbody>
-                </table>
-            </div>
-        </PortalShell>
+                        </thead>
+                        <tbody>
+                            {chats.map(c => (
+                                <tr key={c.id}>
+                                    <td>
+                                        <div className="qdb-cell-main">{c.title}</div>
+                                        {c.summary_text && <div className="qdb-cell-sub">{c.summary_text.slice(0, 100)}</div>}
+                                    </td>
+                                    <td>{formatDate(c.archived_at)}</td>
+                                    <td className="qdb-actions">
+                                        <div className="qdb-btn-row">
+                                            <form method="post" action={ACTION} className="qdb-inline-form">
+                                                <CsrfInput token={session.csrfToken} />
+                                                <input type="hidden" name="action" value="restore" />
+                                                <input type="hidden" name="chat_id" value={c.id} />
+                                                <SubmitButton variant="secondary" size="sm" pendingLabel="Restoring">
+                                                    Restore
+                                                </SubmitButton>
+                                            </form>
+                                            <form method="post" action={ACTION} className="qdb-inline-form">
+                                                <CsrfInput token={session.csrfToken} />
+                                                <input type="hidden" name="action" value="delete" />
+                                                <input type="hidden" name="chat_id" value={c.id} />
+                                                <SubmitButton variant="danger" size="sm" confirmLabel="Confirm delete" pendingLabel="Deleting">
+                                                    Delete
+                                                </SubmitButton>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ))}
+                            {chats.length === 0 && (
+                                <EmptyRow colSpan={3} title={q ? "No archived chats match that search" : "Nothing archived"}>
+                                    {q ? "Try a shorter search." : "Archive a conversation in VS Code to keep it out of the way."}
+                                </EmptyRow>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </Panel>
+        </>
     );
 }

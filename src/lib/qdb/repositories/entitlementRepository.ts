@@ -1,55 +1,70 @@
 import { randomUuid } from "../crypto";
 import { executeSql, queryOne, queryRows, type QueryExecutor } from "../db";
 
+export interface PlanRow {
+    id: string;
+    code: string;
+    name: string;
+    price_cents: number;
+    currency: string;
+    billing_interval: string;
+    stripe_price_id: string | null;
+    device_limit: number;
+    storage_limit_mb: number;
+    description: string | null;
+    is_active: number | boolean;
+    is_public: number | boolean;
+    sort_order: number;
+    badge_label: string | null;
+}
+
+const PLAN_COLUMNS = `id, code, name, price_cents, currency, billing_interval, stripe_price_id, device_limit,
+    storage_limit_mb, description, is_active, is_public, sort_order, badge_label`;
+
 export const entitlementRepository = {
-    async listActivePlans() {
-        return queryRows<{
-            id: string;
-            code: "free" | "pro" | "enterprise";
-            name: string;
-            price_cents: number;
-            currency: string;
-            billing_interval: string;
-            stripe_price_id: string | null;
-            device_limit: number;
-            storage_limit_mb: number;
-            description: string | null;
-        }>(
-            `SELECT id, code, name, price_cents, currency, billing_interval, stripe_price_id, device_limit, storage_limit_mb, description
+    async listPlans(filter: { includeInactive?: boolean; publicOnly?: boolean } = {}) {
+        const where: string[] = [];
+        if (!filter.includeInactive) where.push("is_active = TRUE");
+        if (filter.publicOnly) where.push("is_public = TRUE");
+        return queryRows<PlanRow>(
+            `SELECT ${PLAN_COLUMNS}
              FROM subscription_plans
-             WHERE is_active = TRUE
-             ORDER BY price_cents ASC`,
+             ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+             ORDER BY sort_order ASC, price_cents ASC, name ASC`,
         );
     },
 
-    async findActivePlanByCode(code: string, tx?: QueryExecutor) {
-        const sql = `SELECT id, code, name, price_cents, currency, billing_interval, stripe_price_id, device_limit, storage_limit_mb
-                     FROM subscription_plans WHERE code = ? AND is_active = TRUE`;
+    async listFeaturesForPlans(planIds: string[]) {
+        if (planIds.length === 0) return [];
+        const placeholders = planIds.map(() => "?").join(", ");
+        return queryRows<{
+            plan_id: string;
+            feature_key: string;
+            is_enabled: number | boolean;
+            limit_value: number | null;
+        }>(
+            `SELECT plan_id, feature_key, is_enabled, limit_value
+             FROM plan_features WHERE plan_id IN (${placeholders})
+             ORDER BY feature_key ASC`,
+            planIds,
+        );
+    },
+
+    async findActivePlanByCode(code: string, tx?: QueryExecutor): Promise<PlanRow | null> {
+        const sql = `SELECT ${PLAN_COLUMNS} FROM subscription_plans WHERE code = ? AND is_active = TRUE`;
         if (tx) {
-            const rows = await tx.queryRows<{
-                id: string;
-                code: "free" | "pro" | "enterprise";
-                name: string;
-                price_cents: number;
-                currency: string;
-                billing_interval: string;
-                stripe_price_id: string | null;
-                device_limit: number;
-                storage_limit_mb: number;
-            }>(sql, [code]);
+            const rows = await tx.queryRows<PlanRow>(sql, [code]);
             return rows[0] ?? null;
         }
-        return queryOne<{
-            id: string;
-            code: "free" | "pro" | "enterprise";
-            name: string;
-            price_cents: number;
-            currency: string;
-            billing_interval: string;
-            stripe_price_id: string | null;
-            device_limit: number;
-            storage_limit_mb: number;
-        }>(sql, [code]);
+        return queryOne<PlanRow>(sql, [code]);
+    },
+
+    async findPlanById(planId: string): Promise<PlanRow | null> {
+        return queryOne<PlanRow>(`SELECT ${PLAN_COLUMNS} FROM subscription_plans WHERE id = ?`, [planId]);
+    },
+
+    async findPlanByCode(code: string): Promise<PlanRow | null> {
+        return queryOne<PlanRow>(`SELECT ${PLAN_COLUMNS} FROM subscription_plans WHERE code = ?`, [code]);
     },
 
     async findLatestUserSubscription(userId: string) {
@@ -59,13 +74,18 @@ export const entitlementRepository = {
             current_period_end: Date | string | null;
             cancel_at_period_end: number | boolean;
             trial_end: Date | string | null;
-            plan_code: "free" | "pro" | "enterprise";
+            plan_id: string;
+            plan_code: string;
             plan_name: string;
+            price_cents: number;
+            currency: string;
+            billing_interval: string;
             device_limit: number;
             storage_limit_mb: number;
         }>(
             `SELECT s.id AS sub_id, s.status, s.current_period_end, s.cancel_at_period_end, s.trial_end,
-                    p.code AS plan_code, p.name AS plan_name, p.device_limit, p.storage_limit_mb
+                    p.id AS plan_id, p.code AS plan_code, p.name AS plan_name, p.price_cents, p.currency,
+                    p.billing_interval, p.device_limit, p.storage_limit_mb
              FROM subscriptions s
              INNER JOIN subscription_plans p ON p.id = s.plan_id
              WHERE s.user_id = ?
@@ -79,7 +99,10 @@ export const entitlementRepository = {
 
     async hasActiveSubscription(userId: string, tx: QueryExecutor): Promise<boolean> {
         const rows = await tx.queryRows<{ id: string }>(
-            `SELECT id FROM subscriptions WHERE user_id = ? AND status IN ('active', 'trialing') LIMIT 1`,
+            `SELECT id FROM subscriptions
+             WHERE user_id = ? AND status IN ('active', 'trialing')
+               AND (current_period_end IS NULL OR current_period_end > UTC_TIMESTAMP(6))
+             LIMIT 1`,
             [userId],
         );
         return rows.length > 0;
@@ -240,8 +263,8 @@ export const entitlementRepository = {
              FROM usage_metrics
              WHERE user_id = ?
              ORDER BY period_date DESC, feature_key ASC
-             LIMIT ?`,
-            [userId, limit],
+             LIMIT ${Math.max(1, Math.min(500, Math.trunc(limit) || 1))}`,
+            [userId],
         );
     },
 
@@ -266,7 +289,7 @@ export const entitlementRepository = {
                      FROM subscriptions s
                      INNER JOIN subscription_plans p ON p.id = s.plan_id
                      WHERE s.user_id = ?
-                       AND (s.trial_end IS NOT NULL OR s.status = 'trialing' OR p.code IN ('pro', 'enterprise'))
+                       AND (s.trial_end IS NOT NULL OR s.status = 'trialing' OR p.price_cents > 0)
                      LIMIT 1`;
         if (tx) {
             const rows = await tx.queryRows<{ id: string }>(sql, [userId]);

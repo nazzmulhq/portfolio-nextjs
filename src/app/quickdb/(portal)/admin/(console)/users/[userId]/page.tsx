@@ -1,217 +1,264 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
+import CopyButton from "@src/components/quickdb-portal/client/CopyButton";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
+import { formatDate, formatRelative } from "@src/components/quickdb-portal/format";
+import { featureLabel } from "@src/components/quickdb-portal/PlanCard";
+import { Badge, CsrfInput, EmptyRow, Field, PageHeader, Panel, StatusBadge } from "@src/components/quickdb-portal/ui";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
 import { getAdminUserDetail } from "@src/lib/qdb/services/adminService";
-import { toBool } from "@src/lib/qdb/services/types";
+import { listActivePlans } from "@src/lib/qdb/services/entitlementService";
+import { hasAdminAccess, toBool } from "@src/lib/qdb/services/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminUserDetailPage({
-    params,
-    searchParams,
-}: {
-    params: Promise<{ userId: string }>;
-    searchParams: Promise<{ ok?: string; error?: string }>;
-}) {
+export const metadata: Metadata = { title: "User" };
+
+export default async function AdminUserDetailPage({ params, searchParams }: PageProps<"/quickdb/admin/users/[userId]">) {
     const { userId } = await params;
     const query = await searchParams;
     const session = await requireAdminPortalSession("admin.users.read");
-    const detail = await getAdminUserDetail(userId);
-    if (!detail) {
-        notFound();
-    }
+    const [detail, plans] = await Promise.all([getAdminUserDetail(userId), listActivePlans()]);
+    if (!detail) notFound();
 
     const { user, devices, subscriptions, entitlements, availableRoles } = detail;
+    const isSelf = user.id === session.user.id;
+    const canManageUsers = hasAdminAccess(session.user, "admin.users.manage");
+    const canManagePlans = hasAdminAccess(session.user, "admin.subscriptions.manage");
+    const canManageDevices = hasAdminAccess(session.user, "admin.devices.manage");
+    const actorIsSuper = session.user.roles.includes("super_admin");
+    const currentRole = user.roles.find(r => r !== "user") ?? user.roles[0] ?? "user";
+    const running = subscriptions.find(s => s.status === "active" || s.status === "trialing");
+    const base = `/api/quickdb/admin/users/${user.id}`;
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/users"
-            pageTitle={user.name || user.email}
-            pageSubtitle={`User ID: ${user.id} · Roles: ${user.roles.join(", ") || "user"}`}
-            okMessage={query.ok ? `Action completed: ${query.ok}` : null}
-            errorMessage={query.error || null}
-        >
-            <div className="qdb-grid-2">
-                <div className="qdb-card qdb-form-stack">
-                    <h2 className="qdb-h2">Account Governance</h2>
-                    <div className="text-sm text-slate-300">
-                        <div>Email: {user.email}</div>
-                        <div>Designation: {user.designation || "—"}</div>
-                        <div>Onboarded: {user.onboardingCompleted ? "Yes" : "No"}</div>
-                        <div>Status: {user.isActive ? "Active" : "Suspended"}</div>
+        <>
+            <PageHeader
+                title={user.name || user.email}
+                description={user.name ? user.email : undefined}
+                crumbs={[{ href: "/quickdb/admin/users", label: "Users" }]}
+                actions={
+                    <>
+                        {user.isActive ? <StatusBadge status="active" /> : <StatusBadge status="suspended" />}
+                        {!user.onboardingCompleted && <Badge tone="amber">Onboarding</Badge>}
+                        {user.mfaEnabled && <Badge tone="green">2FA on</Badge>}
+                    </>
+                }
+            />
+            <Flash ok={firstParam(query.ok) ?? null} error={firstParam(query.error) ?? null} />
+
+            <div className="qdb-cols">
+                <Panel title="Account">
+                    <dl className="qdb-spec">
+                        <dt>Role</dt>
+                        <dd>{user.roles.join(", ") || "user"}</dd>
+                        <dt>Job title</dt>
+                        <dd>{user.designation || "—"}</dd>
+                        <dt>Organization</dt>
+                        <dd>{user.onboardingMeta.organization || "—"}</dd>
+                        <dt>Joined</dt>
+                        <dd>{formatDate(user.createdAt)}</dd>
+                        <dt>Terms</dt>
+                        <dd>{user.termsAcceptedAt ? formatDate(user.termsAcceptedAt) : "Not accepted"}</dd>
+                    </dl>
+                    <div className="qdb-btn-row">
+                        <CopyButton text={user.id} label="Copy user ID" />
                     </div>
+                </Panel>
 
-                    <div className="flex flex-wrap gap-2">
-                        {user.isActive ? (
-                            <form method="post" action={`/api/quickdb/admin/users/${user.id}/suspend`}>
-                                <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                                <button type="submit" className="qdb-btn qdb-btn-danger">
-                                    Suspend User
-                                </button>
+                <div className="qdb-stack">
+                    {canManageUsers && !isSelf && (
+                        <Panel title="Role" description="Replaces the current role. Only super admins can grant or remove admin roles.">
+                            <form method="post" action={`${base}/role`} className="qdb-form">
+                                <CsrfInput token={session.csrfToken} />
+                                <Field label="Role" htmlFor="role_code">
+                                    <select id="role_code" name="role_code" defaultValue={currentRole} className="qdb-select">
+                                        {availableRoles
+                                            .filter(r => actorIsSuper || !["super_admin", "admin"].includes(r.code))
+                                            .map(r => (
+                                                <option key={r.id} value={r.code}>
+                                                    {r.name}
+                                                </option>
+                                            ))}
+                                    </select>
+                                </Field>
+                                <div>
+                                    <SubmitButton variant="secondary" pendingLabel="Saving">
+                                        Save role
+                                    </SubmitButton>
+                                </div>
                             </form>
-                        ) : (
-                            <form method="post" action={`/api/quickdb/admin/users/${user.id}/activate`}>
-                                <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                                <button type="submit" className="qdb-btn qdb-btn-primary">
-                                    Activate User
-                                </button>
-                            </form>
-                        )}
+                        </Panel>
+                    )}
 
-                        <form method="post" action={`/api/quickdb/admin/users/${user.id}/revoke-all`}>
-                            <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                            <button type="submit" className="qdb-btn qdb-btn-secondary">
-                                Revoke All Sessions &amp; Devices
-                            </button>
-                        </form>
-                    </div>
-                </div>
-
-                <div className="qdb-card qdb-form-stack">
-                    <h2 className="qdb-h2">RBAC Role &amp; Plan Override</h2>
-
-                    <form
-                        method="post"
-                        action={`/api/quickdb/admin/users/${user.id}/role`}
-                        className="flex gap-2 items-end"
-                    >
-                        <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                        <div className="flex-1">
-                            <label htmlFor="role_code" className="qdb-label">
-                                Assign RBAC Role
-                            </label>
-                            <select id="role_code" name="role_code" className="qdb-select">
-                                {availableRoles.map(r => (
-                                    <option key={r.id} value={r.code}>
-                                        {r.name} ({r.code})
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                        <button type="submit" className="qdb-btn qdb-btn-secondary">
-                            Assign Role
-                        </button>
-                    </form>
-
-                    <form
-                        method="post"
-                        action={`/api/quickdb/admin/users/${user.id}/change-plan`}
-                        className="flex gap-2 items-end"
-                    >
-                        <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                        <div className="flex-1">
-                            <label htmlFor="plan_code" className="qdb-label">
-                                Override Subscription Plan
-                            </label>
-                            <select id="plan_code" name="plan_code" className="qdb-select">
-                                <option value="free">Free</option>
-                                <option value="pro">Pro</option>
-                                <option value="enterprise">Enterprise</option>
-                            </select>
-                        </div>
-                        <button type="submit" className="qdb-btn qdb-btn-primary">
-                            Apply Plan
-                        </button>
-                    </form>
-                </div>
-            </div>
-
-            <div className="qdb-card qdb-table-wrap">
-                <h2 className="qdb-h2">Registered Devices ({devices.length})</h2>
-                <table className="qdb-table">
-                    <thead>
-                        <tr>
-                            <th>Device</th>
-                            <th>Platform</th>
-                            <th>Version</th>
-                            <th>Status</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {devices.map(d => (
-                            <tr key={d.id}>
-                                <td>{d.device_name}</td>
-                                <td>{d.platform}</td>
-                                <td className="qdb-mono">{d.extension_version}</td>
-                                <td>
-                                    <span
-                                        className={
-                                            toBool(d.is_active)
-                                                ? "qdb-badge qdb-badge-green"
-                                                : "qdb-badge qdb-badge-red"
-                                        }
-                                    >
-                                        {toBool(d.is_active) ? "Active" : "Revoked"}
-                                    </span>
-                                </td>
-                                <td>
-                                    {toBool(d.is_active) && (
-                                        <form
-                                            method="post"
-                                            action={`/api/quickdb/admin/devices/${d.id}/revoke`}
+                    {canManagePlans && (
+                        <Panel
+                            title="Grant a plan"
+                            description={
+                                running
+                                    ? `Currently on ${running.plan_name}. Granting replaces it without charging the member.`
+                                    : "Granted plans are free for the member and skip checkout."
+                            }
+                        >
+                            <form method="post" action={`${base}/change-plan`} className="qdb-form">
+                                <CsrfInput token={session.csrfToken} />
+                                <div className="qdb-form-grid">
+                                    <Field label="Plan" htmlFor="plan_code">
+                                        <select
+                                            id="plan_code"
+                                            name="plan_code"
+                                            defaultValue={running?.plan_code ?? plans[0]?.code}
+                                            className="qdb-select"
                                         >
-                                            <input
-                                                type="hidden"
-                                                name="csrf_token"
-                                                value={session.csrfToken}
-                                            />
-                                            <button type="submit" className="qdb-btn qdb-btn-danger">
-                                                Revoke
-                                            </button>
-                                        </form>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
+                                            {plans.map(p => (
+                                                <option key={p.code} value={p.code}>
+                                                    {p.name}
+                                                    {p.isPublic ? "" : " (hidden)"}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </Field>
+                                    <Field label="For" htmlFor="duration">
+                                        <select id="duration" name="duration" defaultValue="never" className="qdb-select">
+                                            <option value="30">30 days</option>
+                                            <option value="90">90 days</option>
+                                            <option value="365">1 year</option>
+                                            <option value="never">No end date</option>
+                                        </select>
+                                    </Field>
+                                </div>
+                                <div>
+                                    <SubmitButton pendingLabel="Granting">Grant plan</SubmitButton>
+                                </div>
+                            </form>
+                        </Panel>
+                    )}
+                </div>
             </div>
 
-            <div className="qdb-grid-2">
-                <div className="qdb-card qdb-table-wrap">
-                    <h2 className="qdb-h2">Subscriptions</h2>
+            <Panel title="Subscriptions" flush>
+                <div className="qdb-table-wrap">
                     <table className="qdb-table">
                         <thead>
                             <tr>
                                 <th>Plan</th>
                                 <th>Status</th>
+                                <th>Period ends</th>
                             </tr>
                         </thead>
                         <tbody>
                             {subscriptions.map(s => (
                                 <tr key={s.id}>
-                                    <td className="uppercase">{s.plan_code}</td>
-                                    <td>{s.status}</td>
+                                    <td>
+                                        <div className="qdb-cell-main">{s.plan_name}</div>
+                                        <div className="qdb-cell-sub qdb-data">{s.plan_code}</div>
+                                    </td>
+                                    <td>
+                                        <StatusBadge status={s.status} />
+                                        {toBool(s.cancel_at_period_end) && <Badge tone="amber">Ends at period end</Badge>}
+                                    </td>
+                                    <td>{formatDate(s.current_period_end)}</td>
                                 </tr>
                             ))}
+                            {subscriptions.length === 0 && <EmptyRow colSpan={3} title="No subscriptions" />}
                         </tbody>
                     </table>
                 </div>
+            </Panel>
 
-                <div className="qdb-card qdb-table-wrap">
-                    <h2 className="qdb-h2">User Entitlements</h2>
-                    <table className="qdb-table">
-                        <thead>
-                            <tr>
-                                <th>Feature</th>
-                                <th>Enabled</th>
-                                <th>Limit</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {entitlements.map(e => (
-                                <tr key={e.feature_key}>
-                                    <td className="qdb-mono">{e.feature_key}</td>
-                                    <td>{toBool(e.is_enabled) ? "Yes" : "No"}</td>
-                                    <td>{e.limit_value ?? "Unlimited"}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
+            <div className="qdb-cols">
+                <Panel title={`Devices (${devices.filter(d => toBool(d.is_active)).length} active)`} flush>
+                    <div className="qdb-table-wrap">
+                        <table className="qdb-table">
+                            <tbody>
+                                {devices.map(d => (
+                                    <tr key={d.id}>
+                                        <td>
+                                            <div className="qdb-cell-main">{d.device_name}</div>
+                                            <div className="qdb-cell-sub">
+                                                {d.platform}, extension {d.extension_version}, seen {formatRelative(d.last_seen_at)}
+                                            </div>
+                                        </td>
+                                        <td className="qdb-actions">
+                                            {toBool(d.is_active) ? (
+                                                canManageDevices && (
+                                                    <form
+                                                        method="post"
+                                                        action={`/api/quickdb/admin/devices/${d.id}/revoke`}
+                                                        className="qdb-inline-form"
+                                                    >
+                                                        <CsrfInput token={session.csrfToken} />
+                                                        <input type="hidden" name="return_to" value={`/quickdb/admin/users/${user.id}`} />
+                                                        <SubmitButton variant="danger" size="sm" confirmLabel="Confirm revoke" pendingLabel="Revoking">
+                                                            Revoke
+                                                        </SubmitButton>
+                                                    </form>
+                                                )
+                                            ) : (
+                                                <Badge tone="red">Revoked</Badge>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                                {devices.length === 0 && <EmptyRow colSpan={2} title="No devices" />}
+                            </tbody>
+                        </table>
+                    </div>
+                </Panel>
+
+                <Panel title="Effective features" flush>
+                    <div className="qdb-table-wrap">
+                        <table className="qdb-table">
+                            <tbody>
+                                {entitlements.map(e => (
+                                    <tr key={e.feature_key}>
+                                        <td>
+                                            <div className="qdb-cell-main">{featureLabel(e.feature_key)}</div>
+                                            <div className="qdb-cell-sub">from {e.source.replace("_", " ")}</div>
+                                        </td>
+                                        <td>
+                                            {toBool(e.is_enabled) ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}
+                                        </td>
+                                        <td className="qdb-num">{e.limit_value ?? "No limit"}</td>
+                                    </tr>
+                                ))}
+                                {entitlements.length === 0 && <EmptyRow colSpan={3} title="No features yet" />}
+                            </tbody>
+                        </table>
+                    </div>
+                </Panel>
             </div>
-        </PortalShell>
+
+            {canManageUsers && !isSelf && (
+                <Panel
+                    title="Access"
+                    description="Suspending signs the user out of the portal and every device, and blocks new sign-ins."
+                    tone="danger"
+                >
+                    <div className="qdb-btn-row">
+                        {user.isActive ? (
+                            <form method="post" action={`${base}/suspend`} className="qdb-inline-form">
+                                <CsrfInput token={session.csrfToken} />
+                                <SubmitButton variant="danger" confirmLabel="Click again to suspend" pendingLabel="Suspending">
+                                    Suspend user
+                                </SubmitButton>
+                            </form>
+                        ) : (
+                            <form method="post" action={`${base}/activate`} className="qdb-inline-form">
+                                <CsrfInput token={session.csrfToken} />
+                                <SubmitButton pendingLabel="Reactivating">Reactivate user</SubmitButton>
+                            </form>
+                        )}
+                        <form method="post" action={`${base}/revoke-all`} className="qdb-inline-form">
+                            <CsrfInput token={session.csrfToken} />
+                            <SubmitButton variant="secondary" confirmLabel="Confirm sign-out" pendingLabel="Signing out">
+                                Sign out of all sessions
+                            </SubmitButton>
+                        </form>
+                    </div>
+                </Panel>
+            )}
+        </>
     );
 }

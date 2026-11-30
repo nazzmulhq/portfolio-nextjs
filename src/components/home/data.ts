@@ -28,14 +28,36 @@ const info = {
         "Kubernetes",
         "Microservices",
     ],
+    // ── Home page only (the CV reads `skills`, `experience`, `education`, `works`) ──
+    hero: {
+        role: "Full-stack engineer working in Python and TypeScript.",
+        intro: "I build FastAPI and Django back ends, NestJS microservices, and the Next.js apps that sit on top of them — from enterprise ERP modules to multi-tenant SaaS.",
+        position: "Senior Software Specialist at SSL Wireless, Dhaka",
+        // `count` animates up from zero; `suffix` is appended after it.
+        facts: [
+            { count: 4, suffix: "+ yrs", label: "shipping production software" },
+            { count: 5, suffix: " roles", label: "across four companies" },
+            { count: 36, suffix: "+", label: "payment gateways integrated" },
+            { count: 4, suffix: "", label: "open-source dev tools published" },
+        ],
+    },
+    // Featured on the home page: the Python packages I reach for, and what for.
+    pythonStack: [
+        { name: "FastAPI", note: "Async REST APIs with typed request and response models" },
+        { name: "Django", note: "Django REST Framework for ERP and admin-heavy domains" },
+        { name: "Pydantic", note: "Validation and settings at every service boundary" },
+        { name: "SQLAlchemy", note: "ORM and query layer over PostgreSQL and MySQL" },
+        { name: "Celery", note: "Background jobs and scheduled tasks backed by Redis" },
+        { name: "pytest", note: "Unit and API tests that run in CI on every push" },
+    ],
     // Grouped view for the home page — the category is information, where a
     // flat list of pills is just decoration.
     skillGroups: [
-        { label: "Languages", items: ["TypeScript", "JavaScript", "Python", "Go (beginner)"] },
         { label: "Frontend", items: ["React.js", "Next.js", "Redux Toolkit", "TailwindCSS", "Ant Design"] },
-        { label: "Backend", items: ["Nest.js", "FastAPI", "Django", "REST APIs", "Microservices"] },
+        { label: "Node.js back end", items: ["Nest.js", "Node.js", "REST APIs", "Microservices"] },
         { label: "Data", items: ["PostgreSQL", "MySQL", "MongoDB", "Redis"] },
-        { label: "Infrastructure", items: ["Docker", "Kubernetes", "GitHub Actions", "CI/CD"] },
+        { label: "DevOps", items: ["Docker", "Kubernetes", "GitHub Actions", "CI/CD", "Linux"] },
+        { label: "Languages", items: ["Python", "TypeScript", "JavaScript", "SQL", "Go (beginner)"] },
     ],
     experience: [
         {

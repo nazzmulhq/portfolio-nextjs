@@ -1,145 +1,133 @@
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
+import type { Metadata } from "next";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
+import { formatDateTime } from "@src/components/quickdb-portal/format";
+import { CsrfInput, EmptyRow, Field, PageHeader, Panel, StatusBadge, Switch } from "@src/components/quickdb-portal/ui";
 import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import { getDataPrivacyControls } from "@src/lib/qdb/services/settingsService";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsDataControlsPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ ok?: string; error?: string }>;
-}) {
+export const metadata: Metadata = { title: "Privacy & export" };
+
+const ACTION = "/api/quickdb/admin/settings/data/controls";
+
+export default async function SettingsDataControlsPage({ searchParams }: PageProps<"/quickdb/settings/data/controls">) {
     const params = await searchParams;
     const session = await requireOnboardedPortalSession();
     const privacy = await getDataPrivacyControls(session.user.id);
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/settings/data/controls"
-            pageTitle="Data & Privacy Controls"
-            pageSubtitle="Control telemetry, model training opt-outs, data retention, and GDPR exports."
-            okMessage={params.ok ? `Privacy action completed (${params.ok}).` : null}
-            errorMessage={params.error || null}
-        >
-            <div className="qdb-grid-2">
-                <form
-                    method="post"
-                    action="/api/quickdb/admin/settings/data/controls"
-                    className="qdb-card qdb-form-stack"
-                >
-                    <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                    <h2 className="qdb-h2">Privacy &amp; Retention</h2>
+        <>
+            <PageHeader
+                title="Privacy & export"
+                description="Decide what QuickDB keeps, download a copy of your data, or erase your history."
+            />
+            <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />
 
-                    <label className="qdb-checkbox-row">
-                        <input
-                            type="checkbox"
-                            name="allow_telemetry"
-                            defaultChecked={privacy.allowTelemetry}
-                            className="mt-1"
-                        />
-                        <span>Allow diagnostic product telemetry</span>
-                    </label>
-
-                    <label className="qdb-checkbox-row">
-                        <input
-                            type="checkbox"
-                            name="allow_model_training"
-                            defaultChecked={privacy.allowModelTraining}
-                            className="mt-1"
-                        />
-                        <span>Allow anonymized queries to improve AI models</span>
-                    </label>
-
-                    <div>
-                        <label htmlFor="chat_retention_days" className="qdb-label">
-                            AI Chat Retention Period (Days, 0 = Zero Retention)
-                        </label>
-                        <input
-                            id="chat_retention_days"
-                            name="chat_retention_days"
-                            type="number"
-                            min={0}
-                            max={3650}
-                            defaultValue={privacy.chatRetentionDays}
-                            className="qdb-input"
-                        />
-                    </div>
-
-                    <button type="submit" className="qdb-btn qdb-btn-primary">
-                        Save Privacy Controls
-                    </button>
+            <div className="qdb-cols">
+                <form method="post" action={ACTION}>
+                    <CsrfInput token={session.csrfToken} />
+                    <Panel title="Data use" footer={<SubmitButton pendingLabel="Saving">Save privacy settings</SubmitButton>}>
+                        <div className="qdb-form">
+                            <div>
+                                <Switch
+                                    name="allow_telemetry"
+                                    title="Share diagnostics"
+                                    description="Crash reports and performance data. Never includes query contents."
+                                    defaultChecked={privacy.allowTelemetry}
+                                />
+                                <Switch
+                                    name="allow_model_training"
+                                    title="Help improve the AI assistant"
+                                    description="Allow anonymized prompts to be used for model improvement."
+                                    defaultChecked={privacy.allowModelTraining}
+                                />
+                            </div>
+                            <Field
+                                label="Keep AI chat history for"
+                                htmlFor="chat_retention_days"
+                                hint="Days. Use 0 to keep nothing."
+                            >
+                                <input
+                                    id="chat_retention_days"
+                                    name="chat_retention_days"
+                                    type="number"
+                                    min={0}
+                                    max={3650}
+                                    defaultValue={privacy.chatRetentionDays}
+                                    className="qdb-input"
+                                />
+                            </Field>
+                        </div>
+                    </Panel>
                 </form>
 
-                <div className="qdb-card qdb-form-stack">
-                    <h2 className="qdb-h2">GDPR Data Export &amp; Erasure</h2>
-                    <p className="qdb-muted">
-                        Generate a portable JSON archive of your profile, settings, AI history, and billing records.
-                    </p>
-                    <form method="post" action="/api/quickdb/admin/settings/data/controls">
-                        <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                        <input type="hidden" name="action" value="export" />
-                        <button type="submit" className="qdb-btn qdb-btn-secondary">
-                            Generate GDPR Data Export
-                        </button>
-                    </form>
-
-                    <div className="pt-4 border-t border-slate-800">
-                        <h3 className="text-sm font-semibold text-red-300 mb-2">
-                            Delete All History &amp; Storage
-                        </h3>
-                        <form method="post" action="/api/quickdb/admin/settings/data/controls">
-                            <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                            <input type="hidden" name="action" value="delete_all" />
-                            <button type="submit" className="qdb-btn qdb-btn-danger">
-                                Delete All Data / Clear History
-                            </button>
+                <div className="qdb-stack">
+                    <Panel
+                        title="Download your data"
+                        description="A JSON file with your profile, settings, AI history and billing records."
+                    >
+                        <form method="post" action={ACTION}>
+                            <CsrfInput token={session.csrfToken} />
+                            <input type="hidden" name="action" value="export" />
+                            <SubmitButton variant="secondary" pendingLabel="Preparing export">
+                                Prepare export
+                            </SubmitButton>
                         </form>
-                    </div>
+                    </Panel>
+                    <Panel
+                        title="Erase history and files"
+                        description="Permanently deletes AI conversations and stored files. Your account and plan stay."
+                        tone="danger"
+                    >
+                        <form method="post" action={ACTION}>
+                            <CsrfInput token={session.csrfToken} />
+                            <input type="hidden" name="action" value="delete_all" />
+                            <SubmitButton variant="danger" confirmLabel="Click again to erase everything" pendingLabel="Erasing">
+                                Erase history and files
+                            </SubmitButton>
+                        </form>
+                    </Panel>
                 </div>
             </div>
 
-            <div className="qdb-card qdb-table-wrap">
-                <h2 className="qdb-h2">Recent Data Exports</h2>
-                <table className="qdb-table">
-                    <thead>
-                        <tr>
-                            <th>Job ID</th>
-                            <th>Status</th>
-                            <th>Created</th>
-                            <th>Download</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {privacy.exportJobs.map(job => (
-                            <tr key={job.id}>
-                                <td className="qdb-mono">{job.id}</td>
-                                <td>
-                                    <span className="qdb-badge qdb-badge-green">{job.status}</span>
-                                </td>
-                                <td className="qdb-muted">{job.createdAt}</td>
-                                <td>
-                                    {job.status === "completed" && (
-                                        <a
-                                            href={`/api/quickdb/admin/settings/data/export/${encodeURIComponent(job.id)}`}
-                                            className="qdb-btn qdb-btn-secondary"
-                                        >
-                                            Download JSON
-                                        </a>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                        {privacy.exportJobs.length === 0 && (
+            <Panel title="Exports" flush>
+                <div className="qdb-table-wrap">
+                    <table className="qdb-table">
+                        <thead>
                             <tr>
-                                <td colSpan={4} className="qdb-muted">
-                                    No data exports requested yet.
-                                </td>
+                                <th>Requested</th>
+                                <th>Status</th>
+                                <th />
                             </tr>
-                        )}
-                    </tbody>
-                </table>
-            </div>
-        </PortalShell>
+                        </thead>
+                        <tbody>
+                            {privacy.exportJobs.map(job => (
+                                <tr key={job.id}>
+                                    <td>{formatDateTime(job.createdAt)}</td>
+                                    <td>
+                                        <StatusBadge status={job.status} />
+                                    </td>
+                                    <td className="qdb-actions">
+                                        {job.status === "completed" && (
+                                            <a
+                                                href={`/api/quickdb/admin/settings/data/export/${encodeURIComponent(job.id)}`}
+                                                className="qdb-btn qdb-btn-secondary qdb-btn-sm"
+                                            >
+                                                Download JSON
+                                            </a>
+                                        )}
+                                    </td>
+                                </tr>
+                            ))}
+                            {privacy.exportJobs.length === 0 && (
+                                <EmptyRow colSpan={3} title="No exports yet" />
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </Panel>
+        </>
     );
 }

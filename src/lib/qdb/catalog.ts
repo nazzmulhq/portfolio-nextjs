@@ -1,5 +1,5 @@
 export interface PlanCatalogEntry {
-    code: "free" | "pro" | "enterprise";
+    code: string;
     name: string;
     priceCents: number;
     currency: string;
@@ -7,6 +7,8 @@ export interface PlanCatalogEntry {
     deviceLimit: number;
     storageLimitMb: number;
     description: string;
+    sortOrder: number;
+    badgeLabel: string | null;
     features: Record<string, { enabled: boolean; limitValue: number | null }>;
 }
 
@@ -29,6 +31,8 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
         deviceLimit: 1,
         storageLimitMb: 100,
         description: "Essential tools for individual developers exploring QuickDB.",
+        sortOrder: 10,
+        badgeLabel: null,
         features: {
             basic_tools: { enabled: true, limitValue: null },
             ai_generation: { enabled: true, limitValue: 10 },
@@ -47,6 +51,8 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
         deviceLimit: 3,
         storageLimitMb: 5120,
         description: "Full AI generation, advanced code/query analysis, voice, and 3 devices.",
+        sortOrder: 20,
+        badgeLabel: "Popular",
         features: {
             basic_tools: { enabled: true, limitValue: null },
             ai_generation: { enabled: true, limitValue: 100 },
@@ -65,6 +71,8 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
         deviceLimit: 15,
         storageLimitMb: 51200,
         description: "Organization governance, policy controls, expanded quotas, and 15 devices.",
+        sortOrder: 30,
+        badgeLabel: null,
         features: {
             basic_tools: { enabled: true, limitValue: null },
             ai_generation: { enabled: true, limitValue: 1000 },

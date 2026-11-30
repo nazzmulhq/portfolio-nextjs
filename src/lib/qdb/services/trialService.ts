@@ -1,16 +1,16 @@
-import { getQdbConfig } from "../config";
 import { randomUuid } from "../crypto";
 import { withTransaction } from "../db";
 import { entitlementRepository, userRepository } from "../repositories";
 import { invalidateEntitlementCache } from "./entitlementService";
 import { syncUserEntitlementsFromPlan } from "./onboardingService";
+import { getPlatformPolicy, plansVisibleToMembers } from "./platformPolicyService";
 import { toBool } from "./types";
 import { recordAuditLog } from "./userService";
 
 export type ActivateTrialOutcome =
     | {
           ok: true;
-          plan: "pro";
+          plan: string;
           status: "trialing";
           trial_ends_at: string;
           trial_days: number;
@@ -26,8 +26,17 @@ export async function activateTrialForUser(input: {
     userId: string;
     ipAddress?: string;
 }): Promise<ActivateTrialOutcome> {
-    const cfg = getQdbConfig();
-    const trialEndDate = new Date(Date.now() + cfg.trialDays * 86_400_000);
+    const policy = await getPlatformPolicy();
+    if (!policy.trial.enabled || !plansVisibleToMembers(policy)) {
+        return {
+            ok: false,
+            status: 403,
+            code: "TRIAL_UNAVAILABLE",
+            message: "Free trials are not offered right now.",
+        };
+    }
+    const trialDays = policy.trial.days;
+    const trialEndDate = new Date(Date.now() + trialDays * 86_400_000);
 
     const txResult = await withTransaction(async tx => {
         const user = await userRepository.findByIdForUpdate(input.userId, tx);
@@ -59,9 +68,14 @@ export async function activateTrialForUser(input: {
             };
         }
 
-        const proPlan = await entitlementRepository.findActivePlanByCode("pro", tx);
-        if (!proPlan) {
-            throw new Error("Pro plan missing from subscription_plans.");
+        const trialPlan = await entitlementRepository.findActivePlanByCode(policy.trial.planCode, tx);
+        if (!trialPlan) {
+            return {
+                ok: false as const,
+                status: 403 as const,
+                code: "TRIAL_UNAVAILABLE",
+                message: "The trial plan is not available right now.",
+            };
         }
 
         await entitlementRepository.cancelActiveSubscriptions(input.userId, tx);
@@ -69,7 +83,7 @@ export async function activateTrialForUser(input: {
             {
                 id: randomUuid(),
                 userId: input.userId,
-                planId: proPlan.id,
+                planId: trialPlan.id,
                 stripeCustomerId: null,
                 stripeSubscriptionId: null,
                 status: "trialing",
@@ -79,8 +93,8 @@ export async function activateTrialForUser(input: {
             tx,
         );
 
-        await syncUserEntitlementsFromPlan(tx, input.userId, proPlan.id, "trial", trialEndDate);
-        return { ok: true as const };
+        await syncUserEntitlementsFromPlan(tx, input.userId, trialPlan.id, "trial", trialEndDate);
+        return { ok: true as const, planCode: trialPlan.code };
     });
 
     if (!txResult.ok) {
@@ -93,15 +107,15 @@ export async function activateTrialForUser(input: {
         targetUserId: input.userId,
         action: "TRIAL_ACTIVATED",
         resourceType: "subscriptions",
-        details: { plan_code: "pro", trial_days: cfg.trialDays },
+        details: { plan_code: txResult.planCode, trial_days: trialDays },
         ipAddress: input.ipAddress,
     });
 
     return {
         ok: true,
-        plan: "pro",
+        plan: txResult.planCode,
         status: "trialing",
         trial_ends_at: trialEndDate.toISOString(),
-        trial_days: cfg.trialDays,
+        trial_days: trialDays,
     };
 }

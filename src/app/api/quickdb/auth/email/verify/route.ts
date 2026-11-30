@@ -3,7 +3,10 @@ import { verifyWebFormCsrf } from "@src/lib/qdb/csrf";
 import { ensureQdbReadyForRequest, readExtAuthTxFromRequest, redirect303 } from "@src/lib/qdb/http";
 import { extractClientIp, logSecurityEvent } from "@src/lib/qdb/rateLimit";
 import { parseFormDataPayload } from "@src/lib/qdb/routers/formHelpers";
-import { finalizeWebAuthenticationRedirect } from "@src/lib/qdb/routers/webAuthHelper";
+import {
+    finalizeWebAuthenticationRedirect,
+    parseLoginIntent,
+} from "@src/lib/qdb/routers/webAuthHelper";
 import { consumeMagicLink } from "@src/lib/qdb/services/magicLinkService";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +16,8 @@ export async function POST(req: NextRequest) {
     const ipAddress = extractClientIp(req);
     const userAgent = req.headers.get("user-agent") || "";
     const form = await parseFormDataPayload(req);
+    const intent = parseLoginIntent(form.intent);
+    const loginPage = intent === "admin" ? "/quickdb/admin/login" : "/quickdb/login";
 
     const csrfCheck = verifyWebFormCsrf({
         req,
@@ -27,7 +32,7 @@ export async function POST(req: NextRequest) {
             requestPath: req.nextUrl.pathname,
             metadata: { reason: csrfCheck.reason },
         });
-        return redirect303("/quickdb/login?error=csrf_failed");
+        return redirect303(`${loginPage}?error=csrf_failed`);
     }
 
     const rawToken = (form.token || "").trim();
@@ -43,7 +48,10 @@ export async function POST(req: NextRequest) {
 
     if (!verified.ok) {
         if (verified.reason === "suspended") {
-            return redirect303("/quickdb/login?error=account_suspended");
+            return redirect303(`${loginPage}?error=account_suspended`);
+        }
+        if (verified.reason === "signups_closed" || verified.reason === "domain_not_allowed") {
+            return redirect303(`${loginPage}?error=${verified.reason}`);
         }
         return redirect303("/quickdb/link-expired");
     }
@@ -53,5 +61,6 @@ export async function POST(req: NextRequest) {
         req,
         user: verified.user,
         extAuthTxId: verified.extAuthTxId || cookieTx,
+        intent,
     });
 }

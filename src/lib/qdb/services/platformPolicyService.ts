@@ -1,0 +1,232 @@
+import { z } from "zod";
+import { getQdbConfig } from "../config";
+import { systemSettingsRepository, userRepository } from "../repositories";
+import { hasAdminAccess, parseJsonCol, type SafeUserDto } from "./types";
+
+export const PLAN_MODES = ["login_only", "default_plan", "plan_required"] as const;
+export type PlanMode = (typeof PLAN_MODES)[number];
+
+export const PLAN_MODE_META: Record<PlanMode, { label: string; summary: string }> = {
+    login_only: {
+        label: "Login only",
+        summary:
+            "Members just sign in. Plans and billing stay hidden and everyone is placed on the default plan automatically.",
+    },
+    default_plan: {
+        label: "Login + default plan, upgrades optional",
+        summary:
+            "Members start on the default plan right after sign-in and can browse plans and buy upgrades from Billing.",
+    },
+    plan_required: {
+        label: "Login + choose a plan",
+        summary:
+            "Members must pick a plan (free or paid) as the last onboarding step before they can use QuickDB.",
+    },
+};
+
+export interface PlatformPolicy {
+    planMode: PlanMode;
+    defaultPlanCode: string;
+    allowSignups: boolean;
+    allowedEmailDomains: string[];
+    loginMethods: { email: boolean; google: boolean; github: boolean };
+    requireProfileStep: boolean;
+    requireAdminMfa: boolean;
+    maintenanceMode: boolean;
+    maintenanceMessage: string;
+    announcement: string;
+    trial: { enabled: boolean; days: number; planCode: string };
+    updatedAt: string | null;
+}
+
+const POLICY_KEY = "platform_policy";
+const CACHE_TTL_MS = 15_000;
+
+const DOMAIN_RE = /^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+function defaultPolicy(): PlatformPolicy {
+    const cfg = getQdbConfig();
+    return {
+        planMode: "plan_required",
+        defaultPlanCode: "free",
+        allowSignups: true,
+        allowedEmailDomains: [],
+        loginMethods: { email: true, google: true, github: true },
+        requireProfileStep: true,
+        requireAdminMfa: false,
+        maintenanceMode: false,
+        maintenanceMessage: "",
+        announcement: "",
+        trial: {
+            enabled: true,
+            days: Math.max(1, Math.min(365, cfg.trialDays || 14)),
+            planCode: "pro",
+        },
+        updatedAt: null,
+    };
+}
+
+// Each field falls back individually so one malformed key never resets the rest.
+function buildStoredPolicySchema(d: PlatformPolicy) {
+    return z.object({
+        planMode: z.enum(PLAN_MODES).catch(d.planMode),
+        defaultPlanCode: z.string().min(1).max(64).catch(d.defaultPlanCode),
+        allowSignups: z.boolean().catch(d.allowSignups),
+        allowedEmailDomains: z.array(z.string().regex(DOMAIN_RE)).max(50).catch(d.allowedEmailDomains),
+        loginMethods: z
+            .object({
+                email: z.boolean().catch(true),
+                google: z.boolean().catch(true),
+                github: z.boolean().catch(true),
+            })
+            .catch(d.loginMethods),
+        requireProfileStep: z.boolean().catch(d.requireProfileStep),
+        requireAdminMfa: z.boolean().catch(d.requireAdminMfa),
+        maintenanceMode: z.boolean().catch(d.maintenanceMode),
+        maintenanceMessage: z.string().max(500).catch(d.maintenanceMessage),
+        announcement: z.string().max(300).catch(d.announcement),
+        trial: z
+            .object({
+                enabled: z.boolean().catch(d.trial.enabled),
+                days: z.number().int().min(1).max(365).catch(d.trial.days),
+                planCode: z.string().min(1).max(64).catch(d.trial.planCode),
+            })
+            .catch(d.trial),
+    });
+}
+
+const globalForPolicy = globalThis as unknown as {
+    __qdbPolicyCache?: { value: PlatformPolicy; expiresAt: number };
+};
+
+export function invalidatePlatformPolicyCache(): void {
+    globalForPolicy.__qdbPolicyCache = undefined;
+}
+
+export async function getPlatformPolicy(): Promise<PlatformPolicy> {
+    const cached = globalForPolicy.__qdbPolicyCache;
+    if (cached && cached.expiresAt > Date.now()) {
+        return cached.value;
+    }
+
+    const defaults = defaultPolicy();
+    const row = await systemSettingsRepository.getSetting(POLICY_KEY);
+
+    let value = defaults;
+    if (row) {
+        const stored = parseJsonCol<Record<string, unknown>>(row.value_json, {});
+        const parsed = buildStoredPolicySchema(defaults).parse({ ...defaults, ...stored });
+        value = {
+            ...parsed,
+            updatedAt:
+                row.updated_at instanceof Date
+                    ? row.updated_at.toISOString()
+                    : new Date(row.updated_at).toISOString(),
+        };
+    }
+
+    globalForPolicy.__qdbPolicyCache = { value, expiresAt: Date.now() + CACHE_TTL_MS };
+    return value;
+}
+
+export async function savePlatformPolicy(input: {
+    next: Omit<PlatformPolicy, "updatedAt">;
+    actorUserId: string;
+    ipAddress?: string | null;
+}): Promise<void> {
+    const previous = await getPlatformPolicy();
+    const json = JSON.stringify(input.next);
+
+    await systemSettingsRepository.upsertSetting(POLICY_KEY, json, input.actorUserId);
+    invalidatePlatformPolicyCache();
+
+    const changedKeys = (Object.keys(input.next) as (keyof typeof input.next)[]).filter(
+        key => JSON.stringify(previous[key]) !== JSON.stringify(input.next[key]),
+    );
+    await userRepository.insertAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_PLATFORM_POLICY_UPDATED",
+        resourceType: "system_settings",
+        resourceId: POLICY_KEY,
+        details: { changed: changedKeys },
+        ipAddress: input.ipAddress,
+    });
+}
+
+export function editablePolicy(policy: PlatformPolicy): Omit<PlatformPolicy, "updatedAt"> {
+    const copy: Partial<PlatformPolicy> = { ...policy };
+    delete copy.updatedAt;
+    return copy as Omit<PlatformPolicy, "updatedAt">;
+}
+
+export function plansVisibleToMembers(policy: PlatformPolicy): boolean {
+    return policy.planMode !== "login_only";
+}
+
+export function isPlanStepRequired(policy: PlatformPolicy, user: SafeUserDto): boolean {
+    return policy.planMode === "plan_required" && !hasAdminAccess(user);
+}
+
+export function isAdminMfaRequired(policy: PlatformPolicy, user: SafeUserDto): boolean {
+    return getQdbConfig().requireAdminMfa || policy.requireAdminMfa || user.mfaEnabled;
+}
+
+export function isAdminMfaForcedByEnv(): boolean {
+    return getQdbConfig().requireAdminMfa;
+}
+
+export function isEmailDomainAllowed(policy: PlatformPolicy, email: string): boolean {
+    if (policy.allowedEmailDomains.length === 0) return true;
+    const domain = email.trim().toLowerCase().split("@")[1] || "";
+    return policy.allowedEmailDomains.some(d => domain === d || domain.endsWith(`.${d}`));
+}
+
+export type SignupBlockReason = "signups_closed" | "domain_not_allowed";
+
+export function getSignupBlockReason(
+    policy: PlatformPolicy,
+    email: string,
+): SignupBlockReason | null {
+    if (!policy.allowSignups) return "signups_closed";
+    if (!isEmailDomainAllowed(policy, email)) return "domain_not_allowed";
+    return null;
+}
+
+export class SignupBlockedError extends Error {
+    constructor(public readonly reason: SignupBlockReason) {
+        super(reason === "signups_closed" ? "New sign-ups are closed." : "Email domain not allowed.");
+        this.name = "SignupBlockedError";
+    }
+}
+
+export function parseDomainList(raw: string): { domains: string[]; invalid: string[] } {
+    const parts = raw
+        .split(/[\s,;]+/)
+        .map(p => p.trim().toLowerCase().replace(/^@/, ""))
+        .filter(Boolean);
+    const domains: string[] = [];
+    const invalid: string[] = [];
+    for (const p of parts) {
+        if (DOMAIN_RE.test(p)) {
+            if (!domains.includes(p)) domains.push(p);
+        } else {
+            invalid.push(p);
+        }
+    }
+    return { domains, invalid };
+}
+
+export interface OnboardingStepDescriptor {
+    key: "step-1" | "step-2" | "step-3";
+    label: string;
+}
+
+export function onboardingStepsFor(
+    policy: PlatformPolicy,
+    user: SafeUserDto,
+): OnboardingStepDescriptor[] {
+    const steps: OnboardingStepDescriptor[] = [{ key: "step-1", label: "Terms & name" }];
+    if (policy.requireProfileStep) steps.push({ key: "step-2", label: "Role & profile" });
+    if (isPlanStepRequired(policy, user)) steps.push({ key: "step-3", label: "Choose plan" });
+    return steps;
+}

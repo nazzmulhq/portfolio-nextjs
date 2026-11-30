@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
+import { firstParam } from "@src/components/quickdb-portal/Flash";
 import { getPortalExtAuthTxId, requirePortalSession } from "@src/lib/qdb/portalAuth";
 import { verifyAndFulfillCheckoutSession } from "@src/lib/qdb/services/stripeService";
 
@@ -8,14 +9,12 @@ export const dynamic = "force-dynamic";
 
 export default async function OnboardingStep3CompletePage({
     searchParams,
-}: {
-    searchParams: Promise<{ session_id?: string }>;
-}) {
+}: PageProps<"/quickdb/onboarding/step-3/complete">) {
     const params = await searchParams;
     const session = await requirePortalSession();
     const extAuthTxIdCookie = await getPortalExtAuthTxId();
 
-    const checkoutSessionId = (params.session_id || "").trim();
+    const checkoutSessionId = (firstParam(params.session_id) || "").trim();
     if (!checkoutSessionId) {
         redirect("/quickdb/onboarding/step-3?error=missing_session_id");
     }
@@ -28,12 +27,15 @@ export default async function OnboardingStep3CompletePage({
     if (!result.ok) {
         return (
             <AuthCard
-                title="Payment Verification Failed"
-                subtitle="We could not verify this Stripe Checkout session on the server."
+                title="We couldn't confirm that payment"
+                subtitle="Your card may not have been charged. If it was, the plan activates as soon as Stripe confirms it."
                 errorMessage={result.message}
             >
-                <Link href="/quickdb/onboarding/step-3" className="qdb-btn qdb-btn-primary qdb-btn-full">
-                    Return to Plan Selection
+                <Link
+                    href={session.user.onboardingCompleted ? "/quickdb/settings/billing" : "/quickdb/onboarding/step-3"}
+                    className="qdb-btn qdb-btn-primary qdb-btn-block"
+                >
+                    {session.user.onboardingCompleted ? "Back to billing" : "Back to plans"}
                 </Link>
             </AuthCard>
         );
@@ -44,5 +46,5 @@ export default async function OnboardingStep3CompletePage({
         redirect(`/quickdb/extension/callback?tx_id=${encodeURIComponent(effectiveTxId)}`);
     }
 
-    redirect("/quickdb/dashboard?welcome=1");
+    redirect(session.user.onboardingCompleted ? "/quickdb/settings/billing?ok=plan_switched" : "/quickdb/dashboard?welcome=1");
 }

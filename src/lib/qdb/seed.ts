@@ -25,8 +25,9 @@ export async function seedCatalogAndRbac(): Promise<void> {
             if (existing.length === 0) {
                 await tx.executeSql(
                     `INSERT INTO subscription_plans
-                     (id, name, code, price_cents, currency, billing_interval, stripe_price_id, device_limit, storage_limit_mb, description, is_active, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
+                     (id, name, code, price_cents, currency, billing_interval, stripe_price_id, device_limit, storage_limit_mb,
+                      description, is_active, is_public, sort_order, badge_label, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, TRUE, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
                     [
                         planId,
                         plan.name,
@@ -38,26 +39,17 @@ export async function seedCatalogAndRbac(): Promise<void> {
                         plan.deviceLimit,
                         plan.storageLimitMb,
                         plan.description,
+                        plan.sortOrder,
+                        plan.badgeLabel,
                     ],
                 );
-            } else {
+            } else if (stripePriceId) {
+                // Plans are admin-managed once created: the catalog only seeds them.
+                // The env Stripe price fills in only where none was configured.
                 await tx.executeSql(
-                    `UPDATE subscription_plans
-                     SET name = ?, price_cents = ?, currency = ?, billing_interval = ?,
-                         stripe_price_id = COALESCE(?, stripe_price_id),
-                         device_limit = ?, storage_limit_mb = ?, description = ?, updated_at = UTC_TIMESTAMP(6)
-                     WHERE id = ?`,
-                    [
-                        plan.name,
-                        plan.priceCents,
-                        plan.currency,
-                        plan.billingInterval,
-                        stripePriceId,
-                        plan.deviceLimit,
-                        plan.storageLimitMb,
-                        plan.description,
-                        planId,
-                    ],
+                    `UPDATE subscription_plans SET stripe_price_id = ?, updated_at = UTC_TIMESTAMP(6)
+                     WHERE id = ? AND stripe_price_id IS NULL`,
+                    [stripePriceId, planId],
                 );
             }
 

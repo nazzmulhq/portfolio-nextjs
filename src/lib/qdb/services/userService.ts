@@ -2,7 +2,17 @@ import { FieldEncryptor, randomUuid } from "../crypto";
 import { withTransaction, type QueryExecutor } from "../db";
 import { userRepository } from "../repositories";
 import { normalizeEmail } from "../sanitize";
+import {
+    getPlatformPolicy,
+    getSignupBlockReason,
+    SignupBlockedError,
+} from "./platformPolicyService";
 import { parseJsonCol, toBool, toIso, type SafeUserDto, type UserRow } from "./types";
+
+async function assertSignupAllowed(email: string): Promise<void> {
+    const reason = getSignupBlockReason(await getPlatformPolicy(), email);
+    if (reason) throw new SignupBlockedError(reason);
+}
 
 export async function toSafeUserDto(
     row: UserRow,
@@ -68,6 +78,7 @@ export async function resolveOrCreatePasswordlessUser(input: {
             return { user: dto, isNew: !dto.onboardingCompleted };
         }
 
+        await assertSignupAllowed(email);
         const userId = randomUuid();
         await userRepository.createUser(
             {
@@ -119,6 +130,7 @@ export async function resolveOrCreateOAuthUser(input: {
                     await userRepository.markVerified(userId, tx);
                 }
             } else {
+                await assertSignupAllowed(email);
                 userId = randomUuid();
                 isNew = true;
                 await userRepository.createUser(

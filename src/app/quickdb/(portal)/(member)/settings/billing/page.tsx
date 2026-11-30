@@ -1,134 +1,184 @@
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
-import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
+import { formatDate, formatMoney } from "@src/components/quickdb-portal/format";
+import PlanCard from "@src/components/quickdb-portal/PlanCard";
+import { CsrfInput, EmptyRow, PageHeader, Panel, StatusBadge } from "@src/components/quickdb-portal/ui";
+import { getPortalPolicy, requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import {
     getUserEffectivePlanLimits,
-    listActivePlans,
+    isTrialEligible,
+    listPublicPlans,
 } from "@src/lib/qdb/services/entitlementService";
+import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyService";
 import { listUserPayments } from "@src/lib/qdb/services/stripeService";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsBillingPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ ok?: string; canceled?: string; error?: string }>;
-}) {
+export const metadata: Metadata = { title: "Plan & billing" };
+
+const ACTION = "/api/quickdb/admin/settings/billing";
+
+export default async function SettingsBillingPage({ searchParams }: PageProps<"/quickdb/settings/billing">) {
     const params = await searchParams;
-    const session = await requireOnboardedPortalSession();
-    const [currentPlan, plans, payments] = await Promise.all([
+    const [session, policy] = await Promise.all([requireOnboardedPortalSession(), getPortalPolicy()]);
+    if (!plansVisibleToMembers(policy)) {
+        redirect("/quickdb/dashboard?error=plans_disabled");
+    }
+
+    const [current, plans, payments, trialEligible] = await Promise.all([
         getUserEffectivePlanLimits(session.user.id),
-        listActivePlans(),
+        listPublicPlans(),
         listUserPayments(session.user.id),
+        isTrialEligible(session.user.id),
     ]);
+    const running = current.status === "active" || current.status === "trialing";
+    const runningPaid = running && current.isPaid;
+    const canceled = firstParam(params.canceled) === "1";
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/settings/billing"
-            pageTitle="Billing & Subscription"
-            pageSubtitle="Manage your active plan, Stripe Billing Portal, upgrades, and invoice history."
-            okMessage={params.ok ? `Billing updated (${params.ok}).` : null}
-            errorMessage={
-                params.canceled === "1"
-                    ? "Checkout canceled — no charges made."
-                    : params.error || null
-            }
-        >
-            <div className="qdb-card flex flex-wrap items-center justify-between gap-4">
-                <div>
-                    <div className="qdb-muted">Current Subscription</div>
-                    <div className="text-xl font-bold mt-1 uppercase">
-                        {currentPlan.planName}{" "}
-                        <span className="qdb-badge qdb-badge-green ml-2">{currentPlan.status}</span>
-                    </div>
-                    {currentPlan.cancelAtPeriodEnd && (
-                        <div className="text-xs text-amber-300 mt-1">
-                            Scheduled to cancel at end of billing period.
-                        </div>
-                    )}
-                </div>
+        <>
+            <PageHeader
+                title="Plan & billing"
+                description="Change plans, manage your card and download receipts. Upgrades take effect as soon as payment clears."
+            />
+            <Flash
+                ok={firstParam(params.ok) ?? null}
+                error={canceled ? "Checkout was canceled, so nothing was charged." : firstParam(params.error) ?? null}
+            />
 
-                <div className="flex flex-wrap gap-2">
-                    <form method="post" action="/api/quickdb/admin/settings/billing">
-                        <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                        <input type="hidden" name="action" value="portal" />
-                        <button type="submit" className="qdb-btn qdb-btn-secondary">
-                            Open Billing Portal
-                        </button>
-                    </form>
-                    {currentPlan.planCode !== "free" && !currentPlan.cancelAtPeriodEnd && (
-                        <form method="post" action="/api/quickdb/admin/settings/billing">
-                            <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                            <input type="hidden" name="action" value="cancel" />
-                            <button type="submit" className="qdb-btn qdb-btn-danger">
-                                Cancel Subscription
-                            </button>
-                        </form>
-                    )}
-                </div>
-            </div>
-
-            <div className="qdb-grid-3">
-                {plans
-                    .filter(p => p.code !== "free")
-                    .map(p => (
-                        <div key={p.id} className="qdb-card flex flex-col justify-between gap-4">
-                            <div>
-                                <h2 className="qdb-h2">{p.name}</h2>
-                                <div className="text-lg font-bold text-emerald-400">
-                                    ${(p.priceCents / 100).toFixed(2)} / {p.billingInterval}
-                                </div>
-                                <p className="qdb-muted mt-2">{p.description}</p>
-                            </div>
-                            <form method="post" action="/api/quickdb/admin/settings/billing">
-                                <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                                <input type="hidden" name="action" value="checkout" />
-                                <input type="hidden" name="plan_code" value={p.code} />
-                                <button
-                                    type="submit"
-                                    className="qdb-btn qdb-btn-primary qdb-btn-full"
-                                >
-                                    Switch to {p.name}
-                                </button>
+            <Panel
+                title="Current plan"
+                actions={
+                    <>
+                        {runningPaid && (
+                            <form method="post" action={ACTION} className="qdb-inline-form">
+                                <CsrfInput token={session.csrfToken} />
+                                <input type="hidden" name="action" value="portal" />
+                                <SubmitButton variant="secondary" size="sm" pendingLabel="Opening">
+                                    Manage card and invoices
+                                </SubmitButton>
                             </form>
-                        </div>
-                    ))}
-            </div>
-
-            <div className="qdb-card qdb-table-wrap">
-                <h2 className="qdb-h2">Payment History</h2>
-                <table className="qdb-table">
-                    <thead>
-                        <tr>
-                            <th>Amount</th>
-                            <th>Status</th>
-                            <th>Date</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {payments.map(pay => (
-                            <tr key={pay.id}>
-                                <td>
-                                    ${(pay.amount_cents / 100).toFixed(2)} {pay.currency.toUpperCase()}
-                                </td>
-                                <td>
-                                    <span className="qdb-badge qdb-badge-green">{pay.status}</span>
-                                </td>
-                                <td className="qdb-muted">
-                                    {new Date(pay.paid_at || pay.created_at).toISOString()}
-                                </td>
-                            </tr>
-                        ))}
-                        {payments.length === 0 && (
-                            <tr>
-                                <td colSpan={3} className="qdb-muted">
-                                    No paid invoices recorded.
-                                </td>
-                            </tr>
                         )}
-                    </tbody>
-                </table>
-            </div>
-        </PortalShell>
+                        {runningPaid && !current.cancelAtPeriodEnd && (
+                            <form method="post" action={ACTION} className="qdb-inline-form">
+                                <CsrfInput token={session.csrfToken} />
+                                <input type="hidden" name="action" value="cancel" />
+                                <SubmitButton
+                                    variant="danger"
+                                    size="sm"
+                                    confirmLabel="Click again to cancel"
+                                    pendingLabel="Canceling"
+                                >
+                                    Cancel subscription
+                                </SubmitButton>
+                            </form>
+                        )}
+                    </>
+                }
+            >
+                <dl className="qdb-spec">
+                    <dt>Plan</dt>
+                    <dd>{current.status === "none" ? "No plan yet" : current.planName}</dd>
+                    <dt>Price</dt>
+                    <dd>
+                        {current.priceCents === 0
+                            ? "Free"
+                            : `${formatMoney(current.priceCents, current.currency)} per ${current.billingInterval === "year" ? "year" : "month"}`}
+                    </dd>
+                    <dt>Status</dt>
+                    <dd>
+                        <StatusBadge status={current.status} />
+                    </dd>
+                    <dt>{current.cancelAtPeriodEnd ? "Ends on" : current.status === "trialing" ? "Trial ends" : "Renews"}</dt>
+                    <dd>
+                        {current.isPaid || current.status === "trialing" ? formatDate(current.expiresAt) : "Doesn't expire"}
+                    </dd>
+                </dl>
+                {trialEligible && (
+                    <p className="qdb-hint">
+                        You&apos;re eligible for a {policy.trial.days}-day free trial. Start it from the QuickDB extension in VS Code.
+                    </p>
+                )}
+            </Panel>
+
+            <section className="qdb-stack" aria-labelledby="plans-heading">
+                <h2 className="qdb-h2" id="plans-heading">
+                    Available plans
+                </h2>
+                <div className="qdb-plans">
+                    {plans.map(plan => {
+                        const isCurrent = running && plan.code === current.planCode;
+                        return (
+                            <PlanCard key={plan.id} plan={plan} current={isCurrent}>
+                                {isCurrent ? (
+                                    <span className="qdb-hint">You&apos;re on this plan.</span>
+                                ) : plan.priceCents > 0 ? (
+                                    <form method="post" action={ACTION}>
+                                        <CsrfInput token={session.csrfToken} />
+                                        <input type="hidden" name="action" value="checkout" />
+                                        <input type="hidden" name="plan_code" value={plan.code} />
+                                        <SubmitButton
+                                            block
+                                            variant={plan.priceCents > current.priceCents ? "primary" : "secondary"}
+                                            pendingLabel="Opening checkout"
+                                        >
+                                            {plan.priceCents > current.priceCents ? "Upgrade" : "Switch"} to {plan.name}
+                                        </SubmitButton>
+                                    </form>
+                                ) : runningPaid ? (
+                                    <span className="qdb-hint">
+                                        Cancel your paid plan to move here when the current period ends.
+                                    </span>
+                                ) : (
+                                    <form method="post" action={ACTION}>
+                                        <CsrfInput token={session.csrfToken} />
+                                        <input type="hidden" name="action" value="switch_free" />
+                                        <input type="hidden" name="plan_code" value={plan.code} />
+                                        <SubmitButton block variant="secondary" pendingLabel="Switching">
+                                            Switch to {plan.name}
+                                        </SubmitButton>
+                                    </form>
+                                )}
+                            </PlanCard>
+                        );
+                    })}
+                </div>
+            </section>
+
+            <Panel title="Payments" flush>
+                <div className="qdb-table-wrap">
+                    <table className="qdb-table">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Status</th>
+                                <th className="qdb-num">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {payments.map(pay => (
+                                <tr key={pay.id}>
+                                    <td>{formatDate(pay.paid_at || pay.created_at)}</td>
+                                    <td>
+                                        <StatusBadge status={pay.status} />
+                                    </td>
+                                    <td className="qdb-num">
+                                        {formatMoney(Number(pay.amount_cents), pay.currency)}
+                                    </td>
+                                </tr>
+                            ))}
+                            {payments.length === 0 && (
+                                <EmptyRow colSpan={3} title="No payments yet">
+                                    Receipts appear here after your first paid plan.
+                                </EmptyRow>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </Panel>
+        </>
     );
 }
+

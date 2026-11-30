@@ -1,56 +1,85 @@
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { firstParam } from "@src/components/quickdb-portal/Flash";
+import { formatDateTime } from "@src/components/quickdb-portal/format";
+import { EmptyRow, FilterChips, PageHeader, Panel, StatusBadge } from "@src/components/quickdb-portal/ui";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
 import { listGlobalLoginHistory } from "@src/lib/qdb/services/adminService";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminLoginHistoryPage() {
-    const session = await requireAdminPortalSession("admin.users.read");
-    const rows = await listGlobalLoginHistory(100);
+export const metadata: Metadata = { title: "Sign-in history" };
+
+const PROVIDER_LABELS: Record<string, string> = {
+    email_magic_link: "Email link",
+    google: "Google",
+    github: "GitHub",
+    google_dev: "Google (dev)",
+    github_dev: "GitHub (dev)",
+    vscode_pkce: "VS Code",
+};
+
+export default async function AdminLoginHistoryPage({ searchParams }: PageProps<"/quickdb/admin/login-history">) {
+    const params = await searchParams;
+    const status = firstParam(params.status) || "";
+    await requireAdminPortalSession("admin.users.read");
+    const rows = await listGlobalLoginHistory(200, status);
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/login-history"
-            pageTitle="Login History"
-            pageSubtitle="Authentication activity across Magic Link, Google/GitHub OAuth, and VS Code PKCE."
-        >
-            <div className="qdb-card qdb-table-wrap">
-                <table className="qdb-table">
-                    <thead>
-                        <tr>
-                            <th>Email</th>
-                            <th>Provider</th>
-                            <th>Surface</th>
-                            <th>Status</th>
-                            <th>IP</th>
-                            <th>Time</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {rows.map(r => (
-                            <tr key={r.id}>
-                                <td>{r.email || "—"}</td>
-                                <td className="qdb-mono">{r.provider}</td>
-                                <td>{r.surface}</td>
-                                <td>
-                                    <span
-                                        className={
-                                            r.status === "success"
-                                                ? "qdb-badge qdb-badge-green"
-                                                : "qdb-badge qdb-badge-red"
-                                        }
-                                    >
-                                        {r.status}
-                                    </span>
-                                </td>
-                                <td className="qdb-mono">{r.ip_address || "—"}</td>
-                                <td className="qdb-muted">{new Date(r.created_at).toISOString()}</td>
+        <>
+            <PageHeader
+                title="Sign-in history"
+                description="Web and VS Code sign-ins across all methods. Latest 200 shown."
+            />
+            <Panel flush>
+                <div className="qdb-toolbar">
+                    <FilterChips
+                        items={[
+                            { href: "/quickdb/admin/login-history", label: "All", active: !status },
+                            { href: "/quickdb/admin/login-history?status=success", label: "Succeeded", active: status === "success" },
+                            { href: "/quickdb/admin/login-history?status=failed", label: "Failed", active: status === "failed" },
+                        ]}
+                    />
+                </div>
+                <div className="qdb-table-wrap">
+                    <table className="qdb-table">
+                        <thead>
+                            <tr>
+                                <th>When</th>
+                                <th>Account</th>
+                                <th>Method</th>
+                                <th>Result</th>
+                                <th>IP</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-        </PortalShell>
+                        </thead>
+                        <tbody>
+                            {rows.map(r => (
+                                <tr key={r.id}>
+                                    <td className="qdb-muted">{formatDateTime(r.created_at)}</td>
+                                    <td>
+                                        {r.user_id ? (
+                                            <Link href={`/quickdb/admin/users/${r.user_id}`} className="qdb-link">
+                                                {r.email || r.user_id.slice(0, 8)}
+                                            </Link>
+                                        ) : (
+                                            r.email || "—"
+                                        )}
+                                    </td>
+                                    <td>
+                                        {PROVIDER_LABELS[r.provider] ?? r.provider}
+                                        <div className="qdb-cell-sub">{r.surface === "vscode" ? "from VS Code" : "web"}</div>
+                                    </td>
+                                    <td>
+                                        <StatusBadge status={r.status === "success" ? "success" : "failed"} label={r.status} />
+                                    </td>
+                                    <td className="qdb-data">{r.ip_address || "—"}</td>
+                                </tr>
+                            ))}
+                            {rows.length === 0 && <EmptyRow colSpan={5} title="No sign-ins recorded" />}
+                        </tbody>
+                    </table>
+                </div>
+            </Panel>
+        </>
     );
 }

@@ -1,61 +1,68 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam } from "@src/components/quickdb-portal/Flash";
+import { formatMoney } from "@src/components/quickdb-portal/format";
+import { CsrfInput } from "@src/components/quickdb-portal/ui";
 import { getQdbConfig } from "@src/lib/qdb/config";
 import { getPortalExtAuthTxId, requirePortalSession } from "@src/lib/qdb/portalAuth";
 import { kvGet } from "@src/lib/qdb/redis";
+import { validateSafeRelativeRedirect } from "@src/lib/qdb/security";
 
 export const dynamic = "force-dynamic";
 
-export default async function DevCheckoutPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ session_id?: string; cancel_url?: string }>;
-}) {
+export const metadata: Metadata = { title: "Test checkout" };
+
+export default async function DevCheckoutPage({ searchParams }: PageProps<"/quickdb/onboarding/step-3/dev-checkout">) {
     const cfg = getQdbConfig();
     if (!cfg.allowDevAuth) {
         redirect("/quickdb/onboarding/step-3?error=dev_checkout_disabled");
     }
 
     const params = await searchParams;
-    const session = await requirePortalSession();
-    const extAuthTxId = await getPortalExtAuthTxId();
-    const sessionId = params.session_id || "";
-    const cancelUrl = params.cancel_url || "/quickdb/onboarding/step-3?canceled=1";
+    const [session, extAuthTxId] = await Promise.all([requirePortalSession(), getPortalExtAuthTxId()]);
+    const sessionId = firstParam(params.session_id) || "";
+    const requestedCancel = firstParam(params.cancel_url) || "";
+    const cancelPath = requestedCancel.startsWith(cfg.siteUrl)
+        ? requestedCancel.slice(cfg.siteUrl.length)
+        : requestedCancel;
+    const cancelUrl = validateSafeRelativeRedirect(cancelPath, "/quickdb/onboarding/step-3?canceled=1");
 
     const raw = sessionId ? await kvGet(`dev_checkout:${sessionId}`) : null;
     if (!raw) {
         redirect("/quickdb/onboarding/step-3?error=checkout_expired");
     }
-    const rec = JSON.parse(raw) as { planCode: string; amountCents: number; currency: string };
+    const rec = JSON.parse(raw) as {
+        planCode: string;
+        planName?: string;
+        amountCents: number;
+        currency: string;
+        billingInterval?: string;
+    };
 
     return (
         <AuthCard
-            title="Test Stripe Checkout Confirmation"
-            subtitle="Stripe secret key is unset in .env — confirm simulated test payment below to complete onboarding."
-            step={3}
+            title="Test checkout"
+            subtitle="Stripe isn't configured in this environment, so this simulated checkout stands in for it. No card is charged."
             vscodeActive={Boolean(extAuthTxId)}
         >
-            <div className="qdb-card mb-4">
-                <div className="text-sm text-slate-300">
-                    Plan: <strong className="uppercase">{rec.planCode}</strong>
-                </div>
-                <div className="text-xl font-bold text-emerald-400 mt-1">
-                    ${(rec.amountCents / 100).toFixed(2)} {rec.currency.toUpperCase()} / month
-                </div>
-            </div>
-
-            <form
-                method="post"
-                action="/api/quickdb/onboarding/step-3/dev-confirm"
-                className="qdb-form-stack"
-            >
-                <input type="hidden" name="csrf_token" value={session.csrfToken} />
+            <dl className="qdb-spec">
+                <dt>Plan</dt>
+                <dd>{rec.planName ?? rec.planCode}</dd>
+                <dt>Amount</dt>
+                <dd>
+                    {formatMoney(rec.amountCents, rec.currency)} per {rec.billingInterval === "year" ? "year" : "month"}
+                </dd>
+            </dl>
+            <form method="post" action="/api/quickdb/onboarding/step-3/dev-confirm" className="qdb-form">
+                <CsrfInput token={session.csrfToken} />
                 <input type="hidden" name="session_id" value={sessionId} />
-                <button type="submit" className="qdb-btn qdb-btn-primary qdb-btn-full">
-                    Confirm Test Payment &amp; Activate
-                </button>
-                <a href={cancelUrl} className="qdb-btn qdb-btn-secondary qdb-btn-full">
-                    Cancel &amp; Choose Another Plan
+                <SubmitButton block pendingLabel="Activating">
+                    Confirm test payment
+                </SubmitButton>
+                <a href={cancelUrl} className="qdb-btn qdb-btn-secondary qdb-btn-block">
+                    Cancel
                 </a>
             </form>
         </AuthCard>

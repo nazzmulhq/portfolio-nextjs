@@ -9,6 +9,7 @@ import {
 import {
     beginMfaEnrollment,
     confirmAndEnableMfa,
+    stashRecoveryCodesForDisplay,
     verifyUserMfaChallenge,
 } from "@src/lib/qdb/services/settingsService";
 
@@ -17,13 +18,13 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
-        { errorRedirectBase: "/quickdb/admin/settings/security" },
+        { errorRedirectBase: "/quickdb/settings/security" },
         async ({ session, form, ipAddress }) => {
             const action = form.action;
 
             if (action === "mfa_start") {
                 await beginMfaEnrollment(session.user.id, session.user.email);
-                return redirect303("/quickdb/admin/settings/security?mfa_setup=1");
+                return redirect303("/quickdb/settings/security?mfa_setup=1");
             }
 
             if (action === "mfa_enable") {
@@ -35,10 +36,11 @@ export async function POST(req: NextRequest) {
                 });
                 if (!res.ok) {
                     return redirect303(
-                        `/quickdb/admin/settings/security?mfa_setup=1&error=${encodeURIComponent(res.message)}`,
+                        `/quickdb/settings/security?mfa_setup=1&error=${encodeURIComponent(res.message)}`,
                     );
                 }
-                return redirect303("/quickdb/admin/settings/security?ok=mfa_enabled");
+                await stashRecoveryCodesForDisplay(session.user.id, res.recoveryCodes);
+                return redirect303("/quickdb/settings/security?ok=mfa_enabled&codes=1");
             }
 
             if (action === "mfa_verify") {
@@ -49,7 +51,7 @@ export async function POST(req: NextRequest) {
                 });
                 if (!ok) {
                     return redirect303(
-                        "/quickdb/admin/settings/security?mfa_challenge=1&error=invalid_mfa_code",
+                        "/quickdb/admin/login/mfa?error=invalid_mfa_code",
                     );
                 }
                 return redirect303("/quickdb/admin?ok=mfa_verified");
@@ -57,12 +59,12 @@ export async function POST(req: NextRequest) {
 
             if (action === "revoke_web_session" && form.target_id) {
                 await revokeWebSessionByIdForUser(form.target_id, session.user.id);
-                return redirect303("/quickdb/admin/settings/security?ok=session_revoked");
+                return redirect303("/quickdb/settings/security?ok=session_revoked");
             }
 
             if (action === "revoke_device" && form.target_id) {
                 await revokeDeviceForUser(form.target_id, session.user.id);
-                return redirect303("/quickdb/admin/settings/security?ok=device_revoked");
+                return redirect303("/quickdb/settings/security?ok=device_revoked");
             }
 
             if (action === "logout_all") {
@@ -70,7 +72,7 @@ export async function POST(req: NextRequest) {
                 return redirect303("/quickdb/login?ok=logged_out_all");
             }
 
-            return redirect303("/quickdb/admin/settings/security");
+            return redirect303("/quickdb/settings/security");
         },
     );
 }

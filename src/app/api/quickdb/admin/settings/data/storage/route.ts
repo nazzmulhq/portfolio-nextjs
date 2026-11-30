@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
 
     const fileId = (req.nextUrl.searchParams.get("download") || "").trim();
     if (!fileId) {
-        return redirect303("/quickdb/admin/settings/data/storage");
+        return redirect303("/quickdb/settings/data/storage");
     }
 
     // Strict IDOR-guarded query: WHERE id = ? AND user_id = ?
@@ -74,19 +74,19 @@ export async function POST(req: NextRequest) {
             ipAddress,
             requestPath: req.nextUrl.pathname,
         });
-        return redirect303("/quickdb/admin/settings/data/storage?error=csrf_failed");
+        return redirect303("/quickdb/settings/data/storage?error=csrf_failed");
     }
 
     const action = typeof formData.get("action") === "string" ? String(formData.get("action")) : "upload";
     if (action === "delete") {
         const fileId = typeof formData.get("file_id") === "string" ? String(formData.get("file_id")) : "";
         await deleteUserStorageFile(fileId, session.user.id, ipAddress);
-        return redirect303("/quickdb/admin/settings/data/storage?ok=deleted");
+        return redirect303("/quickdb/settings/data/storage?ok=deleted");
     }
 
     const uploaded = formData.get("file");
     if (!uploaded || typeof uploaded === "string") {
-        return redirect303("/quickdb/admin/settings/data/storage?error=missing_file");
+        return redirect303("/quickdb/settings/data/storage?error=missing_file");
     }
 
     const arrayBuf = await uploaded.arrayBuffer();
@@ -100,9 +100,9 @@ export async function POST(req: NextRequest) {
 
     if (!res.ok) {
         return redirect303(
-            `/quickdb/admin/settings/data/storage?error=${encodeURIComponent(res.message)}`,
+            `/quickdb/settings/data/storage?error=${encodeURIComponent(res.message)}`,
         );
     }
 
-    return redirect303("/quickdb/admin/settings/data/storage?ok=uploaded");
+    return redirect303("/quickdb/settings/data/storage?ok=uploaded");
 }

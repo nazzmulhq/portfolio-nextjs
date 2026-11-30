@@ -1,4 +1,5 @@
 import { executeSql, queryOne, queryRows, type QueryExecutor } from "../db";
+import type { UserRow } from "../services/types";
 
 export interface WebSessionRow {
     id: string;
@@ -59,6 +60,20 @@ export const authRepository = {
             `SELECT id, user_id, session_hash, csrf_token, mfa_verified_at, expires_at, revoked_at
              FROM web_sessions
              WHERE session_hash = ? AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(6)`,
+            [sessionHash],
+        );
+    },
+
+    /** Session + owning user in one round trip (hot path for every portal request). */
+    async findActiveWebSessionWithUser(
+        sessionHash: string,
+    ): Promise<(UserRow & { ws_id: string; ws_csrf_token: string; ws_mfa_verified_at: Date | string | null; ws_last_seen_at: Date | string }) | null> {
+        return queryOne(
+            `SELECT u.*, ws.id AS ws_id, ws.csrf_token AS ws_csrf_token,
+                    ws.mfa_verified_at AS ws_mfa_verified_at, ws.last_seen_at AS ws_last_seen_at
+             FROM web_sessions ws
+             INNER JOIN users u ON u.id = ws.user_id
+             WHERE ws.session_hash = ? AND ws.revoked_at IS NULL AND ws.expires_at > UTC_TIMESTAMP(6)`,
             [sessionHash],
         );
     },

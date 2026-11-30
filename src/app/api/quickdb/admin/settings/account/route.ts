@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
-        { errorRedirectBase: "/quickdb/admin/settings/account" },
+        { errorRedirectBase: "/quickdb/settings/account" },
         async ({ session, form, ipAddress }) => {
             if (form.action === "deactivate") {
                 await deactivateUserAccount(session.user.id, ipAddress);
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
                 const msg = encodeURIComponent(
                     parsed.error.issues[0]?.message || "Invalid account profile inputs.",
                 );
-                return redirect303(`/quickdb/admin/settings/account?error=${msg}`);
+                return redirect303(`/quickdb/settings/account?error=${msg}`);
             }
 
             await updateAccountProfile({
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
                 organization: parsed.data.organization,
                 ipAddress,
             });
-            return redirect303("/quickdb/admin/settings/account?ok=saved");
+            return redirect303("/quickdb/settings/account?ok=saved");
         },
     );
 }

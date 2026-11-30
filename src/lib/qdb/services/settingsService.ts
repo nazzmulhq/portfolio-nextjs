@@ -10,7 +10,7 @@ import {
     verifyTotpCode,
 } from "../crypto";
 import { withTransaction } from "../db";
-import { kvDel, kvGet, kvSetEx } from "../redis";
+import { kvDel, kvGet, kvGetDel, kvSetEx } from "../redis";
 import { entitlementRepository, settingsRepository, userRepository } from "../repositories";
 import { inspectUploadedFile } from "../sanitize";
 import {
@@ -181,7 +181,7 @@ export async function verifyUserMfaChallenge(input: {
 export async function updateAccountProfile(input: {
     userId: string;
     name: string;
-    designation: string;
+    designation?: string | null;
     organization?: string;
     ipAddress?: string;
 }): Promise<void> {
@@ -192,7 +192,7 @@ export async function updateAccountProfile(input: {
     await userRepository.updateProfile({
         userId: input.userId,
         name: input.name.trim(),
-        designation: input.designation.trim(),
+        designation: input.designation?.trim() || null,
         onboardingMetaJson: JSON.stringify(meta),
     });
     await recordAuditLog({
@@ -554,4 +554,20 @@ export async function deactivateUserAccount(userId: string, ipAddress?: string):
         resourceId: userId,
         ipAddress,
     });
+}
+
+/** Recovery codes are shown exactly once, right after MFA is enabled. */
+export async function stashRecoveryCodesForDisplay(userId: string, codes: string[]): Promise<void> {
+    await kvSetEx(`mfa_recovery_display:${userId}`, JSON.stringify(codes), 600);
+}
+
+export async function takeRecoveryCodesForDisplay(userId: string): Promise<string[] | null> {
+    const raw = await kvGetDel(`mfa_recovery_display:${userId}`);
+    if (!raw) return null;
+    try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter((c): c is string => typeof c === "string") : null;
+    } catch {
+        return null;
+    }
 }

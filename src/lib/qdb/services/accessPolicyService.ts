@@ -2,6 +2,7 @@ import { getQdbConfig } from "../config";
 import { authRepository } from "../repositories";
 import { getLeaseJwks, signClientAccessLease } from "../security";
 import { getEffectiveEntitlements } from "./entitlementService";
+import { ensureFallbackPlan } from "./onboardingService";
 import type { ExtensionAuthContext } from "./types";
 
 export const FREE_EXTENSION_FEATURES = [
@@ -75,7 +76,13 @@ export async function issueClientLease(input: {
     | { ok: false; status: 403; code: string; message: string }
 > {
     const cfg = getQdbConfig();
-    const entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId);
+    let entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId);
+    const initialStatus = entitlements.subscription.status;
+    if (initialStatus !== "active" && initialStatus !== "trialing") {
+        if (await ensureFallbackPlan(input.ctx.user.id)) {
+            entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId);
+        }
+    }
 
     if (!entitlements.device.active) {
         return {
@@ -112,7 +119,7 @@ export async function issueClientLease(input: {
         }
     }
 
-    const isPaidOrTrial = plan === "pro" || plan === "enterprise" || status === "trialing";
+    const isPaidOrTrial = Boolean(entitlements.subscription.isPaid) || status === "trialing";
     if (isPaidOrTrial || entitlements.features.advanced_analysis?.enabled) {
         if (entitlements.features.advanced_analysis?.enabled !== false) {
             for (const key of PRO_PRODUCTIVITY_AND_INSIGHTS_FEATURES) {

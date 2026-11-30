@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server";
-import { getQdbConfig } from "../config";
 import { QDB_SESSION_COOKIE_NAME, verifyWebFormCsrf } from "../csrf";
 import { ensureQdbReadyForRequest, redirect303 } from "../http";
 import { qdbLogger } from "../logger";
 import { extractClientIp, logSecurityEvent } from "../rateLimit";
+import { getPlatformPolicy, isAdminMfaRequired } from "../services/platformPolicyService";
 import { getWebSessionByToken } from "../services/sessionService";
-import type { WebSessionContext } from "../services/types";
+import { hasAdminAccess, type WebSessionContext } from "../services/types";
 
 export async function parseFormDataPayload(req: NextRequest): Promise<Record<string, string>> {
     const contentType = req.headers.get("content-type") || "";
@@ -34,6 +34,7 @@ export async function withPortalSessionPost(
     options: {
         requireAdminPermission?: string;
         errorRedirectBase: string;
+        allowDuringMaintenance?: boolean;
     },
     handler: (ctx: {
         session: WebSessionContext;
@@ -56,6 +57,15 @@ export async function withPortalSessionPost(
             return redirect303("/quickdb/login?error=account_suspended");
         }
 
+        const policy = await getPlatformPolicy();
+        if (
+            policy.maintenanceMode &&
+            !options.allowDuringMaintenance &&
+            !hasAdminAccess(session.user)
+        ) {
+            return redirect303("/quickdb/maintenance");
+        }
+
         const form = await parseFormDataPayload(req);
         const csrfCheck = verifyWebFormCsrf({
             req,
@@ -76,10 +86,7 @@ export async function withPortalSessionPost(
         }
 
         if (options.requireAdminPermission) {
-            const hasPerm =
-                session.user.roles.includes("super_admin") ||
-                session.user.permissions.includes(options.requireAdminPermission);
-            if (!hasPerm) {
+            if (!hasAdminAccess(session.user, options.requireAdminPermission)) {
                 await logSecurityEvent({
                     eventType: "ADMIN_ESCALATION_BLOCKED",
                     severity: "high",
@@ -90,9 +97,8 @@ export async function withPortalSessionPost(
                 });
                 return redirect303("/quickdb/dashboard?error=forbidden");
             }
-            const cfg = getQdbConfig();
-            if ((cfg.requireAdminMfa || session.user.mfaEnabled) && !session.mfaVerifiedAt) {
-                return redirect303("/quickdb/admin/settings/security?mfa_challenge=1");
+            if (isAdminMfaRequired(policy, session.user) && !session.mfaVerifiedAt) {
+                return redirect303("/quickdb/admin/login/mfa");
             }
         }
 

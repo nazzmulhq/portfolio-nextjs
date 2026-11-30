@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
         const cfg = getQdbConfig();
         const res = await createBillingPortalUrl({
             userId: ctx.user.id,
-            returnUrl: `${cfg.siteUrl}/quickdb/admin/settings/billing`,
+            returnUrl: `${cfg.siteUrl}/quickdb/settings/billing`,
         });
         return apiJson(res);
     });

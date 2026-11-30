@@ -1,97 +1,126 @@
+import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam } from "@src/components/quickdb-portal/Flash";
+import { GitHubMark, GoogleMark, Icon } from "@src/components/quickdb-portal/icons";
+import { CsrfInput, Field } from "@src/components/quickdb-portal/ui";
 import {
     getPortalCsrfToken,
     getPortalExtAuthTxId,
+    getPortalPolicy,
     getPortalSession,
+    resolvePostLoginPath,
 } from "@src/lib/qdb/portalAuth";
-import { getRequiredOnboardingStep } from "@src/lib/qdb/services/onboardingService";
 
 export const dynamic = "force-dynamic";
 
-const ERROR_MESSAGES: Record<string, string> = {
-    csrf_failed: "Security token verification failed. Please submit the form again.",
-    invalid_email: "Please enter a valid email address.",
-    rate_limited: "Too many magic link requests. Please wait a minute before trying again.",
-    account_suspended: "Your account has been suspended. Contact an administrator.",
-    account_deactivated: "Your account has been deactivated.",
-    session_required: "Please sign in to continue.",
-    oauth_unavailable: "OAuth provider is not configured.",
-    oauth_state_invalid: "OAuth session expired or invalid. Please try again.",
-    oauth_failed: "Unable to verify your OAuth account. Ensure your email is verified.",
-};
+export const metadata: Metadata = { title: "Sign in" };
 
-export default async function QuickDbLoginPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ error?: string; logged_out?: string; ok?: string }>;
-}) {
+export default async function QuickDbLoginPage({ searchParams }: PageProps<"/quickdb/login">) {
     const params = await searchParams;
-    const session = await getPortalSession();
-    const extAuthTxId = await getPortalExtAuthTxId();
+    const [session, extAuthTxId, policy] = await Promise.all([
+        getPortalSession(),
+        getPortalExtAuthTxId(),
+        getPortalPolicy(),
+    ]);
 
     if (session && session.user.isActive) {
-        const pendingStep = getRequiredOnboardingStep(session.user);
-        if (pendingStep) {
-            redirect(`/quickdb/onboarding/${pendingStep}`);
-        }
-        if (extAuthTxId) {
-            redirect("/quickdb/extension/callback");
-        }
-        redirect("/quickdb/dashboard");
+        redirect(resolvePostLoginPath({ session, policy, extAuthTxId }));
     }
 
     const csrfToken = await getPortalCsrfToken(null);
-    const errorMsg = params.error ? ERROR_MESSAGES[params.error] || "Authentication error." : null;
-    const okMsg =
-        params.logged_out === "1"
-            ? "You have been signed out cleanly."
-            : params.ok === "logged_out_all"
-              ? "All web and extension sessions have been signed out."
+    const error = firstParam(params.error);
+    const ok =
+        firstParam(params.logged_out) === "1"
+            ? "You're signed out."
+            : firstParam(params.ok) === "logged_out_all"
+              ? "logged_out_all"
               : null;
+    const methods = policy.loginMethods;
+    const anyOAuth = methods.google || methods.github;
+
+    const notices = (
+        <>
+            {policy.maintenanceMode && (
+                <div className="qdb-alert qdb-alert-warn">
+                    <Icon name="alert" />
+                    <span>
+                        {policy.maintenanceMessage ||
+                            "QuickDB is undergoing maintenance. You can sign in, but the workspace opens once maintenance ends."}
+                    </span>
+                </div>
+            )}
+            {policy.announcement && (
+                <div className="qdb-alert qdb-alert-info">
+                    <Icon name="info" />
+                    <span>{policy.announcement}</span>
+                </div>
+            )}
+            {!policy.allowSignups && (
+                <p className="qdb-hint">New sign-ups are closed. Existing accounts can still sign in.</p>
+            )}
+            {policy.allowSignups && policy.allowedEmailDomains.length > 0 && (
+                <p className="qdb-hint">
+                    New accounts need an address at {policy.allowedEmailDomains.map(d => `@${d}`).join(", ")}.
+                </p>
+            )}
+        </>
+    );
 
     return (
         <AuthCard
-            title="Sign in or Create Account"
-            subtitle="Choose your preferred sign-in method. No password is ever required."
+            layout="split"
+            title="Sign in to QuickDB"
+            subtitle="New here? The same step creates your account. No password needed."
             vscodeActive={Boolean(extAuthTxId)}
-            errorMessage={errorMsg}
-            okMessage={okMsg}
+            notice={notices}
+            errorMessage={error ?? null}
+            okMessage={ok}
         >
-            <div className="qdb-form-stack">
-                <a href="/api/quickdb/auth/google" className="qdb-btn qdb-btn-secondary qdb-btn-full">
-                    Continue with Google
-                </a>
-                <a href="/api/quickdb/auth/github" className="qdb-btn qdb-btn-secondary qdb-btn-full">
-                    Continue with GitHub
-                </a>
-            </div>
-
-            <div className="qdb-divider">OR</div>
-
-            <form method="post" action="/api/quickdb/auth/email/request" className="qdb-form-stack">
-                <input type="hidden" name="csrf_token" value={csrfToken} />
-                <div>
-                    <label htmlFor="email" className="qdb-label">
-                        Email address
-                    </label>
-                    <input
-                        id="email"
-                        name="email"
-                        type="email"
-                        required
-                        autoComplete="email"
-                        placeholder="you@example.com"
-                        className="qdb-input"
-                    />
-                    <p className="qdb-muted mt-1.5">
-                        No password required — we email a single-use Magic Login Link.
-                    </p>
+            {anyOAuth && (
+                <div className="qdb-provider-list">
+                    {methods.google && (
+                        <a href="/api/quickdb/auth/google" className="qdb-btn qdb-btn-secondary qdb-btn-block qdb-provider">
+                            <GoogleMark />
+                            Continue with Google
+                        </a>
+                    )}
+                    {methods.github && (
+                        <a href="/api/quickdb/auth/github" className="qdb-btn qdb-btn-secondary qdb-btn-block qdb-provider">
+                            <GitHubMark />
+                            Continue with GitHub
+                        </a>
+                    )}
                 </div>
-                <button type="submit" className="qdb-btn qdb-btn-primary qdb-btn-full">
-                    Continue with Email
-                </button>
-            </form>
+            )}
+
+            {anyOAuth && methods.email && <div className="qdb-divider">or use your email</div>}
+
+            {methods.email && (
+                <form method="post" action="/api/quickdb/auth/email/request" className="qdb-form">
+                    <CsrfInput token={csrfToken} />
+                    <Field label="Email address" htmlFor="email" hint="We'll email you a one-time sign-in link.">
+                        <input
+                            id="email"
+                            name="email"
+                            type="email"
+                            required
+                            autoComplete="email"
+                            placeholder="you@company.com"
+                            className="qdb-input"
+                        />
+                    </Field>
+                    <SubmitButton block pendingLabel="Sending link">
+                        Email me a sign-in link
+                    </SubmitButton>
+                </form>
+            )}
+
+            <p className="qdb-hint">
+                Administrator? Use the <Link href="/quickdb/admin/login" className="qdb-link">admin sign-in</Link>.
+            </p>
         </AuthCard>
     );
 }

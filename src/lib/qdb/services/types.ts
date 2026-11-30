@@ -51,7 +51,7 @@ export interface ExtensionAuthContext {
 
 export interface PlanSummary {
     id: string;
-    code: "free" | "pro" | "enterprise";
+    code: string;
     name: string;
     priceCents: number;
     currency: string;
@@ -60,13 +60,28 @@ export interface PlanSummary {
     deviceLimit: number;
     storageLimitMb: number;
     description: string;
+    isActive: boolean;
+    isPublic: boolean;
+    sortOrder: number;
+    badgeLabel: string | null;
+}
+
+export interface PlanFeatureSummary {
+    featureKey: string;
+    enabled: boolean;
+    limitValue: number | null;
+}
+
+export interface PlanWithFeatures extends PlanSummary {
+    features: PlanFeatureSummary[];
 }
 
 export interface EffectiveEntitlements {
     subscription: {
         id: string | null;
-        plan: "free" | "pro" | "enterprise";
+        plan: string;
         planName: string;
+        isPaid?: boolean;
         status: string;
         expiresAt: string | null;
         cancelAtPeriodEnd: boolean;
@@ -89,6 +104,12 @@ export interface EffectiveEntitlements {
         used_mb: number;
         limit_mb: number;
     };
+}
+
+export const ADMIN_ROLE_CODES = ["super_admin", "admin", "support"] as const;
+
+export function hasAdminAccess(user: SafeUserDto, permission = "admin.access"): boolean {
+    return user.roles.includes("super_admin") || user.permissions.includes(permission);
 }
 
 export function toBool(v: unknown): boolean {

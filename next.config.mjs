@@ -13,6 +13,16 @@ const nextConfig = {
         },
     },
     serverExternalPackages: ["pdfkit", "mysql2", "nodemailer"],
+    async redirects() {
+        return [
+            {
+                // Member settings used to live under the admin path.
+                source: "/quickdb/admin/settings/:path*",
+                destination: "/quickdb/settings/:path*",
+                permanent: true,
+            },
+        ];
+    },
     async rewrites() {
         return [
             {

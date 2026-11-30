@@ -9,7 +9,11 @@ import {
 } from "@src/lib/qdb/http";
 import { escapeHtml } from "@src/lib/qdb/sanitize";
 import { issueExtensionAuthorizationCode } from "@src/lib/qdb/services/extensionAuthService";
-import { getRequiredOnboardingStep } from "@src/lib/qdb/services/onboardingService";
+import {
+    ensureFallbackPlan,
+    getRequiredOnboardingStep,
+} from "@src/lib/qdb/services/onboardingService";
+import { getPlatformPolicy } from "@src/lib/qdb/services/platformPolicyService";
 import { getWebSessionByToken } from "@src/lib/qdb/services/sessionService";
 
 export const dynamic = "force-dynamic";
@@ -61,7 +65,8 @@ export async function GET(req: NextRequest) {
         return redirect303("/quickdb/login?error=account_suspended");
     }
 
-    const pendingStep = getRequiredOnboardingStep(session.user);
+    const policy = await getPlatformPolicy();
+    const pendingStep = getRequiredOnboardingStep(session.user, policy);
     if (pendingStep) {
         return redirect303(`/quickdb/onboarding/${pendingStep}`);
     }
@@ -71,6 +76,7 @@ export async function GET(req: NextRequest) {
         return redirect303("/quickdb/dashboard");
     }
 
+    await ensureFallbackPlan(session.user.id);
     const issued = await issueExtensionAuthorizationCode({
         txId,
         userId: session.user.id,
@@ -81,7 +87,11 @@ export async function GET(req: NextRequest) {
             return redirect303("/quickdb/onboarding/step-1");
         }
         if (issued.code === "SUBSCRIPTION_REQUIRED") {
-            return redirect303("/quickdb/onboarding/step-3");
+            return redirect303(
+                policy.planMode === "login_only"
+                    ? "/quickdb/dashboard?error=no_active_plan"
+                    : "/quickdb/settings/billing?error=subscription_required",
+            );
         }
         return redirect303("/quickdb/link-expired");
     }

@@ -43,7 +43,7 @@ import {
 } from "../src/lib/qdb/security";
 import { resolveSafeUserSortClause } from "../src/lib/qdb/services/adminService";
 import {
-    resolvePlanCodeFromCheckoutInput,
+    matchPurchasablePlan,
     verifyStripeWebhookSignature,
 } from "../src/lib/qdb/services/stripeService";
 
@@ -293,11 +293,20 @@ describe("Security & Defense-in-Depth Controls", () => {
         assert.equal(isValidClientTransactionRedirectUri("https://evil.com/auth"), false);
 
         assert.equal(billingCheckoutFlexibleSchema.safeParse({ package_code: "pro-monthly" }).success, true);
-        assert.equal(resolvePlanCodeFromCheckoutInput({ package_code: "pro-monthly" }), "pro");
+        const catalog = [
+            { code: "free", priceCents: 0 },
+            { code: "pro", priceCents: 1900 },
+            { code: "pro_plus", priceCents: 2900 },
+            { code: "enterprise", priceCents: 7900 },
+        ];
+        assert.equal(matchPurchasablePlan(catalog, { package_code: "pro-monthly" })?.code, "pro");
         assert.equal(
-            resolvePlanCodeFromCheckoutInput({ package_code: "enterprise-monthly" }),
+            matchPurchasablePlan(catalog, { package_code: "enterprise-monthly" })?.code,
             "enterprise",
         );
+        assert.equal(matchPurchasablePlan(catalog, { package_code: "pro_plus-yearly" })?.code, "pro_plus");
+        assert.equal(matchPurchasablePlan(catalog, { plan_code: "free" }), null);
+        assert.equal(matchPurchasablePlan(catalog, { plan_code: "unknown" }), null);
     });
 
     it("enforces Route -> Service -> Repository layering with zero raw SQL outside repositories", () => {

@@ -9,11 +9,15 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
-        { errorRedirectBase: "/quickdb/dashboard" },
-        async () => {
+        { errorRedirectBase: "/quickdb/login", allowDuringMaintenance: true },
+        async ({ form }) => {
             const rawSession = req.cookies.get(QDB_SESSION_COOKIE_NAME)?.value;
             await revokeWebSessionByToken(rawSession);
-            const res = redirect303("/quickdb/login?logged_out=1");
+            const target =
+                form.return_to === "admin"
+                    ? "/quickdb/admin/login?logged_out=1"
+                    : "/quickdb/login?logged_out=1";
+            const res = redirect303(target);
             res.cookies.set(QDB_SESSION_COOKIE_NAME, "", buildSecureCookieOptions(0, true));
             return res;
         },

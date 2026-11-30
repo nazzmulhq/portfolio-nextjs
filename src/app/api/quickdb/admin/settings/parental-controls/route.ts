@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
-        { errorRedirectBase: "/quickdb/admin/settings/parental-controls" },
+        { errorRedirectBase: "/quickdb/settings/parental-controls" },
         async ({ session, form, ipAddress }) => {
             const rawRestricted = (form.restricted_features || "")
                 .split(",")
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
                 csrf_token: form.csrf_token,
             });
             if (!parsed.success) {
-                return redirect303("/quickdb/admin/settings/parental-controls?error=validation");
+                return redirect303("/quickdb/settings/parental-controls?error=validation");
             }
 
             await updateParentalControls({
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
                 ipAddress,
             });
 
-            return redirect303("/quickdb/admin/settings/parental-controls?ok=saved");
+            return redirect303("/quickdb/settings/parental-controls?ok=saved");
         },
     );
 }

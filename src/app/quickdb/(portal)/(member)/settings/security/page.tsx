@@ -1,274 +1,232 @@
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
+import type { Metadata } from "next";
+import CopyButton from "@src/components/quickdb-portal/client/CopyButton";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
+import { formatRelative } from "@src/components/quickdb-portal/format";
+import { Badge, CsrfInput, EmptyRow, Field, PageHeader, Panel } from "@src/components/quickdb-portal/ui";
 import { buildOtpAuthUri } from "@src/lib/qdb/crypto";
 import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import {
     getPendingMfaEnrollmentSecret,
     getSecuritySettingsSnapshot,
+    takeRecoveryCodesForDisplay,
 } from "@src/lib/qdb/services/settingsService";
 import { toBool } from "@src/lib/qdb/services/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsSecurityPage({
-    searchParams,
-}: {
-    searchParams: Promise<{
-        mfa_setup?: string;
-        mfa_challenge?: string;
-        ok?: string;
-        error?: string;
-    }>;
-}) {
+export const metadata: Metadata = { title: "Security & devices" };
+
+const ACTION = "/api/quickdb/admin/settings/security";
+
+export default async function SettingsSecurityPage({ searchParams }: PageProps<"/quickdb/settings/security">) {
     const params = await searchParams;
     const session = await requireOnboardedPortalSession();
-    const [snapshot, pendingSecret] = await Promise.all([
-        getSecuritySettingsSnapshot(session.user.id),
-        params.mfa_setup === "1" ? getPendingMfaEnrollmentSecret(session.user.id) : Promise.resolve(null),
+    const { user } = session;
+    const [snapshot, pendingSecret, recoveryCodes] = await Promise.all([
+        getSecuritySettingsSnapshot(user.id),
+        firstParam(params.mfa_setup) === "1" ? getPendingMfaEnrollmentSecret(user.id) : Promise.resolve(null),
+        firstParam(params.codes) === "1" ? takeRecoveryCodesForDisplay(user.id) : Promise.resolve(null),
     ]);
-
-    const otpAuthUri = pendingSecret
-        ? buildOtpAuthUri(session.user.email, pendingSecret, "QuickDB")
-        : null;
+    const otpAuthUri = pendingSecret ? buildOtpAuthUri(user.email, pendingSecret, "QuickDB") : null;
+    const activeDevices = snapshot.devices.filter(d => toBool(d.is_active));
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/settings/security"
-            pageTitle="Security and Login"
-            pageSubtitle="Manage TOTP Multi-Factor Authentication, linked OAuth providers, and active web/extension sessions."
-            okMessage={params.ok ? `Security setting updated (${params.ok}).` : null}
-            errorMessage={params.error || null}
-        >
-            {params.mfa_challenge === "1" && (
-                <div className="qdb-card">
-                    <h2 className="qdb-h2">Admin MFA Verification Required</h2>
-                    <p className="qdb-muted mb-4">
-                        Enter the 6-digit code from your authenticator app or a recovery code to unlock administrative routes.
-                    </p>
-                    <form
-                        method="post"
-                        action="/api/quickdb/admin/settings/security"
-                        className="flex flex-wrap gap-3 items-end"
-                    >
-                        <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                        <input type="hidden" name="action" value="mfa_verify" />
-                        <div className="flex-1 min-w-52">
-                            <label htmlFor="mfa-challenge-code" className="qdb-label">
-                                6-Digit Code / Recovery Code
-                            </label>
-                            <input
-                                id="mfa-challenge-code"
-                                name="totp_code"
-                                required
-                                placeholder="123456"
-                                className="qdb-input qdb-mono"
-                            />
-                        </div>
-                        <button type="submit" className="qdb-btn qdb-btn-primary">
-                            Verify MFA Session
-                        </button>
-                    </form>
-                </div>
+        <>
+            <PageHeader
+                title="Security & devices"
+                description="Two-factor authentication, linked sign-in providers, and everywhere you're signed in."
+            />
+            <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />
+
+            {recoveryCodes && recoveryCodes.length > 0 && (
+                <Panel
+                    title="Save your recovery codes"
+                    description="Each code signs you in once if you lose your authenticator. They won't be shown again."
+                    actions={<CopyButton text={recoveryCodes.join("\n")} label="Copy all" />}
+                >
+                    <ul className="qdb-codes" aria-label="Recovery codes">
+                        {recoveryCodes.map(code => (
+                            <li key={code}>{code}</li>
+                        ))}
+                    </ul>
+                </Panel>
             )}
 
-            <div className="qdb-grid-2">
-                <div className="qdb-card qdb-form-stack">
-                    <h2 className="qdb-h2">Two-Factor Authentication (TOTP MFA)</h2>
-                    <p className="qdb-muted">
-                        TOTP secrets are encrypted at rest with AES-256-GCM bound to your user ID.
-                    </p>
-                    <div>
-                        Status:{" "}
-                        <span
-                            className={
-                                session.user.mfaEnabled
-                                    ? "qdb-badge qdb-badge-green"
-                                    : "qdb-badge qdb-badge-amber"
-                            }
-                        >
-                            {session.user.mfaEnabled ? "Enabled" : "Not Enabled"}
-                        </span>
-                    </div>
-
+            <div className="qdb-cols">
+                <Panel
+                    title="Two-factor authentication"
+                    description="Adds a 6-digit code from an authenticator app at sign-in. Required for administrators when the console enforces it."
+                    actions={user.mfaEnabled ? <Badge tone="green">On</Badge> : <Badge tone="amber">Off</Badge>}
+                >
                     {pendingSecret && otpAuthUri ? (
-                        <form
-                            method="post"
-                            action="/api/quickdb/admin/settings/security"
-                            className="qdb-form-stack"
-                        >
-                            <input type="hidden" name="csrf_token" value={session.csrfToken} />
+                        <form method="post" action={ACTION} className="qdb-form">
+                            <CsrfInput token={session.csrfToken} />
                             <input type="hidden" name="action" value="mfa_enable" />
-                            <div className="qdb-alert qdb-alert-info">
-                                <div className="font-semibold">Authenticator Secret (Base32)</div>
-                                <div className="qdb-mono mt-1 break-all">{pendingSecret}</div>
-                                <div className="text-xs mt-2 break-all text-slate-300">
-                                    URI: {otpAuthUri}
+                            <div className="qdb-field">
+                                <span className="qdb-label">Setup key</span>
+                                <div className="qdb-code-block">{pendingSecret}</div>
+                                <div className="qdb-btn-row">
+                                    <CopyButton text={pendingSecret} label="Copy key" />
+                                    <CopyButton text={otpAuthUri} label="Copy otpauth link" />
                                 </div>
                             </div>
-                            <div>
-                                <label htmlFor="totp_code" className="qdb-label">
-                                    Enter 6-digit Verification Code
-                                </label>
+                            <Field label="Code from your app" htmlFor="totp_code">
                                 <input
                                     id="totp_code"
                                     name="totp_code"
                                     required
                                     pattern="[0-9]{6}"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
                                     placeholder="000000"
-                                    className="qdb-input qdb-mono"
+                                    className="qdb-input qdb-data"
                                 />
-                            </div>
-                            <button type="submit" className="qdb-btn qdb-btn-primary">
-                                Confirm &amp; Enable MFA
-                            </button>
+                            </Field>
+                            <SubmitButton pendingLabel="Verifying">Turn on two-factor</SubmitButton>
                         </form>
                     ) : (
-                        <form method="post" action="/api/quickdb/admin/settings/security">
-                            <input type="hidden" name="csrf_token" value={session.csrfToken} />
+                        <form method="post" action={ACTION}>
+                            <CsrfInput token={session.csrfToken} />
                             <input type="hidden" name="action" value="mfa_start" />
-                            <button type="submit" className="qdb-btn qdb-btn-secondary">
-                                {session.user.mfaEnabled ? "Rotate TOTP Secret" : "Set Up TOTP MFA"}
-                            </button>
+                            <SubmitButton variant={user.mfaEnabled ? "secondary" : "primary"} pendingLabel="Generating key">
+                                {user.mfaEnabled ? "Replace authenticator" : "Set up two-factor"}
+                            </SubmitButton>
                         </form>
                     )}
-                </div>
+                </Panel>
 
-                <div className="qdb-card qdb-form-stack">
-                    <h2 className="qdb-h2">Passwordless &amp; Linked Providers</h2>
-                    <p className="qdb-muted">
-                        Primary email sign-in uses single-use Magic Login URLs (no password stored).
-                    </p>
-                    <ul className="space-y-2 text-sm">
+                <Panel
+                    title="Sign-in methods"
+                    description="Email links always work. Google and GitHub link automatically when their verified email matches."
+                >
+                    <dl className="qdb-spec">
+                        <dt>Email link</dt>
+                        <dd>{user.email}</dd>
                         {snapshot.oauthLinks.map(link => (
-                            <li key={link.provider} className="flex justify-between">
-                                <span className="capitalize font-semibold">{link.provider}</span>
-                                <span className="qdb-muted">{link.provider_email || "Linked"}</span>
-                            </li>
+                            <FragmentRow key={link.provider} label={link.provider} value={link.provider_email || "Linked"} />
                         ))}
-                        {snapshot.oauthLinks.length === 0 && (
-                            <li className="qdb-muted">No external OAuth providers linked yet.</li>
-                        )}
-                    </ul>
-                    <form method="post" action="/api/quickdb/admin/settings/security">
-                        <input type="hidden" name="csrf_token" value={session.csrfToken} />
+                    </dl>
+                </Panel>
+            </div>
+
+            <Panel
+                title={`Web sessions (${snapshot.webSessions.length})`}
+                flush
+                actions={
+                    <form method="post" action={ACTION} className="qdb-inline-form">
+                        <CsrfInput token={session.csrfToken} />
                         <input type="hidden" name="action" value="logout_all" />
-                        <button type="submit" className="qdb-btn qdb-btn-danger">
-                            Sign Out All Web &amp; Extension Sessions
-                        </button>
+                        <SubmitButton
+                            variant="danger"
+                            size="sm"
+                            confirmLabel="Click again to sign out everywhere"
+                            pendingLabel="Signing out"
+                        >
+                            Sign out everywhere
+                        </SubmitButton>
                     </form>
-                </div>
-            </div>
-
-            <div className="qdb-card qdb-table-wrap">
-                <h2 className="qdb-h2">Active Web Sessions ({snapshot.webSessions.length})</h2>
-                <table className="qdb-table">
-                    <thead>
-                        <tr>
-                            <th>Session ID</th>
-                            <th>IP Address</th>
-                            <th>MFA Verified</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {snapshot.webSessions.map(ws => (
-                            <tr key={ws.id}>
-                                <td className="qdb-mono">
-                                    {ws.id.slice(0, 8)}...{" "}
-                                    {ws.id === session.sessionId && (
-                                        <span className="qdb-badge qdb-badge-green ml-1">Current</span>
-                                    )}
-                                </td>
-                                <td className="qdb-mono">{ws.ip_address || "—"}</td>
-                                <td>{ws.mfa_verified_at ? "Yes" : "No"}</td>
-                                <td>
-                                    <form method="post" action="/api/quickdb/admin/settings/security">
-                                        <input
-                                            type="hidden"
-                                            name="csrf_token"
-                                            value={session.csrfToken}
-                                        />
-                                        <input
-                                            type="hidden"
-                                            name="action"
-                                            value="revoke_web_session"
-                                        />
-                                        <input type="hidden" name="target_id" value={ws.id} />
-                                        <button type="submit" className="qdb-btn qdb-btn-danger">
-                                            Revoke
-                                        </button>
-                                    </form>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-
-            <div className="qdb-card qdb-table-wrap">
-                <h2 className="qdb-h2">Connected VS Code Extension Devices</h2>
-                <table className="qdb-table">
-                    <thead>
-                        <tr>
-                            <th>Device</th>
-                            <th>Platform</th>
-                            <th>Status</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {snapshot.devices.map(dev => (
-                            <tr key={dev.id}>
-                                <td>{dev.device_name}</td>
-                                <td className="qdb-mono">
-                                    {dev.platform} · v{dev.extension_version}
-                                </td>
-                                <td>
-                                    <span
-                                        className={
-                                            toBool(dev.is_active)
-                                                ? "qdb-badge qdb-badge-green"
-                                                : "qdb-badge qdb-badge-red"
-                                        }
-                                    >
-                                        {toBool(dev.is_active) ? "Active" : "Revoked"}
-                                    </span>
-                                </td>
-                                <td>
-                                    {toBool(dev.is_active) && (
-                                        <form
-                                            method="post"
-                                            action="/api/quickdb/admin/settings/security"
-                                        >
-                                            <input
-                                                type="hidden"
-                                                name="csrf_token"
-                                                value={session.csrfToken}
-                                            />
-                                            <input
-                                                type="hidden"
-                                                name="action"
-                                                value="revoke_device"
-                                            />
-                                            <input type="hidden" name="target_id" value={dev.id} />
-                                            <button type="submit" className="qdb-btn qdb-btn-danger">
-                                                Revoke
-                                            </button>
-                                        </form>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                        {snapshot.devices.length === 0 && (
+                }
+            >
+                <div className="qdb-table-wrap">
+                    <table className="qdb-table">
+                        <thead>
                             <tr>
-                                <td colSpan={4} className="qdb-muted">
-                                    No connected extension devices yet.
-                                </td>
+                                <th>Session</th>
+                                <th>IP address</th>
+                                <th>Two-factor</th>
+                                <th />
                             </tr>
-                        )}
-                    </tbody>
-                </table>
-            </div>
-        </PortalShell>
+                        </thead>
+                        <tbody>
+                            {snapshot.webSessions.map(ws => (
+                                <tr key={ws.id}>
+                                    <td>
+                                        <span className="qdb-data">{ws.id.slice(0, 8)}</span>{" "}
+                                        {ws.id === session.sessionId && <Badge tone="green">This browser</Badge>}
+                                    </td>
+                                    <td className="qdb-data">{ws.ip_address || "—"}</td>
+                                    <td>{ws.mfa_verified_at ? "Verified" : "—"}</td>
+                                    <td className="qdb-actions">
+                                        {ws.id !== session.sessionId && (
+                                            <form method="post" action={ACTION} className="qdb-inline-form">
+                                                <CsrfInput token={session.csrfToken} />
+                                                <input type="hidden" name="action" value="revoke_web_session" />
+                                                <input type="hidden" name="target_id" value={ws.id} />
+                                                <SubmitButton variant="ghost" size="sm" pendingLabel="Revoking">
+                                                    Sign out
+                                                </SubmitButton>
+                                            </form>
+                                        )}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </Panel>
+
+            <Panel title={`VS Code devices (${activeDevices.length} active)`} flush>
+                <div className="qdb-table-wrap">
+                    <table className="qdb-table">
+                        <thead>
+                            <tr>
+                                <th>Device</th>
+                                <th>Last seen</th>
+                                <th>Status</th>
+                                <th />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {snapshot.devices.map(dev => (
+                                <tr key={dev.id}>
+                                    <td>
+                                        <div className="qdb-cell-main">{dev.device_name}</div>
+                                        <div className="qdb-cell-sub">
+                                            {dev.platform}, extension {dev.extension_version}
+                                        </div>
+                                    </td>
+                                    <td>{formatRelative(dev.last_seen_at)}</td>
+                                    <td>
+                                        {toBool(dev.is_active) ? <Badge tone="green">Active</Badge> : <Badge tone="red">Revoked</Badge>}
+                                    </td>
+                                    <td className="qdb-actions">
+                                        {toBool(dev.is_active) && (
+                                            <form method="post" action={ACTION} className="qdb-inline-form">
+                                                <CsrfInput token={session.csrfToken} />
+                                                <input type="hidden" name="action" value="revoke_device" />
+                                                <input type="hidden" name="target_id" value={dev.id} />
+                                                <SubmitButton
+                                                    variant="danger"
+                                                    size="sm"
+                                                    confirmLabel="Confirm revoke"
+                                                    pendingLabel="Revoking"
+                                                >
+                                                    Revoke
+                                                </SubmitButton>
+                                            </form>
+                                        )}
+                                    </td>
+                                </tr>
+                            ))}
+                            {snapshot.devices.length === 0 && (
+                                <EmptyRow colSpan={4} title="No devices yet">
+                                    Sign in from the QuickDB extension and the device appears here.
+                                </EmptyRow>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </Panel>
+        </>
+    );
+}
+
+function FragmentRow({ label, value }: { label: string; value: string }) {
+    return (
+        <>
+            <dt>{label === "github" ? "GitHub" : label === "google" ? "Google" : label}</dt>
+            <dd>{value}</dd>
+        </>
     );
 }

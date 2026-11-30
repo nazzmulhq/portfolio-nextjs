@@ -13,16 +13,16 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
-        { errorRedirectBase: "/quickdb/admin/settings/data/controls" },
+        { errorRedirectBase: "/quickdb/settings/data/controls" },
         async ({ session, form, ipAddress }) => {
             if (form.action === "export") {
                 await createGdprExportJob(session.user.id, ipAddress);
-                return redirect303("/quickdb/admin/settings/data/controls?ok=export_ready");
+                return redirect303("/quickdb/settings/data/controls?ok=export_ready");
             }
 
             if (form.action === "delete_all") {
                 await deleteAllUserDataAndHistory(session.user.id, ipAddress);
-                return redirect303("/quickdb/admin/settings/data/controls?ok=history_cleared");
+                return redirect303("/quickdb/settings/data/controls?ok=history_cleared");
             }
 
             const parsed = dataPrivacyControlsSchema.safeParse({
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
                 csrf_token: form.csrf_token,
             });
             if (!parsed.success) {
-                return redirect303("/quickdb/admin/settings/data/controls?error=validation");
+                return redirect303("/quickdb/settings/data/controls?error=validation");
             }
 
             await updateDataPrivacyControls({
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
                 ipAddress,
             });
 
-            return redirect303("/quickdb/admin/settings/data/controls?ok=saved");
+            return redirect303("/quickdb/settings/data/controls?ok=saved");
         },
     );
 }

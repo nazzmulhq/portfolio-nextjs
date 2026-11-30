@@ -2,20 +2,46 @@ import { NextRequest, NextResponse } from "next/server";
 import { getQdbConfig } from "../config";
 import { QDB_EXT_TX_COOKIE_NAME, QDB_SESSION_COOKIE_NAME } from "../csrf";
 import { buildSecureCookieOptions, redirect303 } from "../http";
-import { extractClientIp } from "../rateLimit";
+import { extractClientIp, logSecurityEvent } from "../rateLimit";
 import { signCookiePayload } from "../security";
 import { getRequiredOnboardingStep } from "../services/onboardingService";
+import { getPlatformPolicy, isAdminMfaRequired } from "../services/platformPolicyService";
 import { createWebSession } from "../services/sessionService";
-import type { SafeUserDto } from "../services/types";
+import { hasAdminAccess, type SafeUserDto } from "../services/types";
+
+export type WebLoginIntent = "member" | "admin";
+
+export function parseLoginIntent(raw: string | null | undefined): WebLoginIntent {
+    return raw === "admin" ? "admin" : "member";
+}
 
 export async function finalizeWebAuthenticationRedirect(input: {
     req: NextRequest;
     user: SafeUserDto;
     extAuthTxId?: string | null;
+    intent?: WebLoginIntent;
 }): Promise<NextResponse> {
     const cfg = getQdbConfig();
+    const intent = input.intent ?? "member";
     if (!input.user.isActive) {
-        return redirect303("/quickdb/login?error=account_suspended");
+        return redirect303(
+            intent === "admin"
+                ? "/quickdb/admin/login?error=account_suspended"
+                : "/quickdb/login?error=account_suspended",
+        );
+    }
+
+    // The admin sign-in page never mints a session for a non-admin account.
+    if (intent === "admin" && !hasAdminAccess(input.user)) {
+        await logSecurityEvent({
+            eventType: "ADMIN_LOGIN_DENIED",
+            severity: "medium",
+            userId: input.user.id,
+            ipAddress: extractClientIp(input.req),
+            userAgent: input.req.headers.get("user-agent") || "",
+            requestPath: input.req.nextUrl.pathname,
+        });
+        return redirect303("/quickdb/admin/login?error=not_admin");
     }
 
     const previousRaw = input.req.cookies.get(QDB_SESSION_COOKIE_NAME)?.value;
@@ -26,17 +52,16 @@ export async function finalizeWebAuthenticationRedirect(input: {
         previousRawSessionToken: previousRaw,
     });
 
-    const pendingStep = getRequiredOnboardingStep(input.user);
+    const policy = await getPlatformPolicy();
+    const pendingStep = getRequiredOnboardingStep(input.user, policy);
     let targetPath = "/quickdb/dashboard";
     if (pendingStep) {
         targetPath = `/quickdb/onboarding/${pendingStep}`;
-    } else if (input.extAuthTxId) {
+    } else if (input.extAuthTxId && intent !== "admin") {
         targetPath = "/quickdb/extension/callback";
-    } else if (
-        input.user.roles.includes("super_admin") ||
-        input.user.permissions.includes("admin.access")
-    ) {
-        targetPath = "/quickdb/admin";
+    } else if (hasAdminAccess(input.user)) {
+        // A brand-new session is never MFA-verified yet.
+        targetPath = isAdminMfaRequired(policy, input.user) ? "/quickdb/admin/login/mfa" : "/quickdb/admin";
     }
 
     const response = redirect303(targetPath);

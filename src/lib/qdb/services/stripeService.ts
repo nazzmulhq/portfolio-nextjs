@@ -5,33 +5,52 @@ import { qdbLogger } from "../logger";
 import { kvGetDel, kvSetEx } from "../redis";
 import { billingRepository, entitlementRepository } from "../repositories";
 import {
+    findActivePlan,
     getUserEffectivePlanLimits,
     invalidateEntitlementCache,
     isTrialEligible,
-    listActivePlans,
+    listPublicPlans,
 } from "./entitlementService";
-import { activatePaidPlanAndCompleteOnboarding } from "./onboardingService";
-import { toIso } from "./types";
+import { activatePaidPlanAndCompleteOnboarding, ensureFallbackPlan } from "./onboardingService";
+import { getPlatformPolicy, plansVisibleToMembers } from "./platformPolicyService";
+import { toIso, type PlanWithFeatures } from "./types";
 
 interface DevCheckoutSessionRecord {
     sessionId: string;
     userId: string;
-    planCode: "pro" | "enterprise";
+    planCode: string;
     amountCents: number;
     currency: string;
     extAuthTxId: string | null;
     paid: boolean;
+    planName?: string;
+    billingInterval?: string;
 }
 
-export function resolvePlanCodeFromCheckoutInput(input: {
-    plan_code?: "pro" | "enterprise";
-    package_code?: string;
-}): "pro" | "enterprise" {
-    if (input.plan_code === "enterprise") return "enterprise";
-    if (input.plan_code === "pro") return "pro";
+/**
+ * Resolves the plan a member may buy: active, public and paid. Legacy clients
+ * send package codes like "enterprise_monthly", so prefixes are honored too.
+ */
+export function matchPurchasablePlan<T extends { code: string; priceCents: number }>(
+    publicPlans: T[],
+    input: { plan_code?: string; package_code?: string },
+): T | null {
+    const plans = publicPlans.filter(p => p.priceCents > 0);
+    const direct = (input.plan_code || input.package_code || "").trim().toLowerCase();
+    const exact = plans.find(p => p.code === direct);
+    if (exact) return exact;
     const pkg = (input.package_code || "").trim().toLowerCase();
-    if (pkg.startsWith("enterprise")) return "enterprise";
-    return "pro";
+    if (!pkg) return null;
+    // Longest code first so "pro" never shadows "pro_plus".
+    const byLength = [...plans].sort((a, b) => b.code.length - a.code.length);
+    return byLength.find(p => pkg.startsWith(p.code)) ?? null;
+}
+
+export async function resolvePurchasablePlan(input: {
+    plan_code?: string;
+    package_code?: string;
+}): Promise<PlanWithFeatures | null> {
+    return matchPurchasablePlan(await listPublicPlans(), input);
 }
 
 async function stripeRequest<T = Record<string, unknown>>(
@@ -64,7 +83,7 @@ async function stripeRequest<T = Record<string, unknown>>(
 export async function createCheckoutSessionForPlan(input: {
     userId: string;
     userEmail: string;
-    planCode: "pro" | "enterprise";
+    planCode: string;
     successUrl: string;
     cancelUrl: string;
     extAuthTxId?: string | null;
@@ -72,8 +91,8 @@ export async function createCheckoutSessionForPlan(input: {
     const cfg = getQdbConfig();
     const plan = await entitlementRepository.findActivePlanByCode(input.planCode);
 
-    if (!plan || plan.code === "free") {
-        throw new Error(`Plan ${input.planCode} not found.`);
+    if (!plan || Number(plan.price_cents) <= 0) {
+        throw new Error(`Plan ${input.planCode} is not purchasable.`);
     }
 
     if (cfg.stripeSecretKey) {
@@ -94,7 +113,10 @@ export async function createCheckoutSessionForPlan(input: {
             params.set("line_items[0][price_data][currency]", plan.currency);
             params.set("line_items[0][price_data][unit_amount]", String(plan.price_cents));
             params.set("line_items[0][price_data][product_data][name]", `QuickDB ${plan.name}`);
-            params.set("line_items[0][price_data][recurring][interval]", "month");
+            params.set(
+                "line_items[0][price_data][recurring][interval]",
+                plan.billing_interval === "year" ? "year" : "month",
+            );
         }
         params.set("line_items[0][quantity]", "1");
 
@@ -118,6 +140,8 @@ export async function createCheckoutSessionForPlan(input: {
         amountCents: Number(plan.price_cents),
         currency: plan.currency,
         extAuthTxId: input.extAuthTxId ?? null,
+        planName: plan.name,
+        billingInterval: plan.billing_interval,
         paid: false,
     };
     await kvSetEx(`dev_checkout:${sessionId}`, JSON.stringify(record), 1800);
@@ -149,7 +173,7 @@ export async function verifyAndFulfillCheckoutSession(input: {
     currentUserId: string;
     ipAddress?: string;
 }): Promise<
-    | { ok: true; planCode: "pro" | "enterprise"; extAuthTxId: string | null }
+    | { ok: true; planCode: string; extAuthTxId: string | null }
     | { ok: false; message: string }
 > {
     const cfg = getQdbConfig();
@@ -204,7 +228,11 @@ export async function verifyAndFulfillCheckoutSession(input: {
         return { ok: false, message: "Stripe session does not belong to current user." };
     }
 
-    const planCode = session.metadata?.plan_code === "enterprise" ? "enterprise" : "pro";
+    const planCode = (session.metadata?.plan_code || "").trim();
+    const plan = planCode ? await findActivePlan(planCode) : null;
+    if (!plan) {
+        return { ok: false, message: "The purchased plan is no longer available. Contact support." };
+    }
     const subId =
         typeof session.subscription === "string"
             ? session.subscription
@@ -219,8 +247,8 @@ export async function verifyAndFulfillCheckoutSession(input: {
         planCode,
         stripeCustomerId: session.customer ?? null,
         stripeSubscriptionId: subId,
-        amountCents: Number(session.amount_total ?? 1900),
-        currency: session.currency || "usd",
+        amountCents: Number(session.amount_total ?? plan.priceCents),
+        currency: session.currency || plan.currency,
         periodEndIso: periodEnd,
         ipAddress: input.ipAddress,
     });
@@ -252,7 +280,7 @@ export async function createBillingPortalUrl(input: {
         return { url: portal.url, simulated: false };
     }
 
-    return { url: `${cfg.siteUrl}/quickdb/admin/settings/billing`, simulated: true };
+    return { url: `${cfg.siteUrl}/quickdb/settings/billing`, simulated: true };
 }
 
 export async function cancelActiveSubscription(userId: string): Promise<boolean> {
@@ -345,14 +373,15 @@ export async function processStripeWebhook(input: {
     try {
         if (event.type === "checkout.session.completed") {
             const meta = (obj.metadata as Record<string, string> | undefined) ?? {};
-            if (meta.user_id && (meta.plan_code === "pro" || meta.plan_code === "enterprise")) {
+            const paidPlan = meta.plan_code ? await findActivePlan(meta.plan_code) : null;
+            if (meta.user_id && paidPlan) {
                 await activatePaidPlanAndCompleteOnboarding({
                     userId: meta.user_id,
-                    planCode: meta.plan_code,
+                    planCode: paidPlan.code,
                     stripeCustomerId: typeof obj.customer === "string" ? obj.customer : null,
                     stripeSubscriptionId:
                         typeof obj.subscription === "string" ? obj.subscription : null,
-                    amountCents: Number(obj.amount_total ?? 1900),
+                    amountCents: Number(obj.amount_total ?? paidPlan.priceCents),
                     currency: typeof obj.currency === "string" ? obj.currency : "usd",
                 });
             }
@@ -392,6 +421,9 @@ export async function processStripeWebhook(input: {
 
             for (const uid of affectedUserIds) {
                 await invalidateEntitlementCache(uid);
+                if (newStatus === "canceled") {
+                    await ensureFallbackPlan(uid);
+                }
             }
         } else if (event.type === "invoice.payment_failed") {
             const stripeSubId = typeof obj.subscription === "string" ? obj.subscription : "";
@@ -416,16 +448,18 @@ export async function listUserPayments(userId: string) {
     return billingRepository.listPaymentsForUser(userId, 50);
 }
 
-function formatCentsUsd(cents: number, currency = "usd"): string {
+function formatCents(cents: number, currency = "usd"): string {
     const amount = (cents / 100).toFixed(2);
     return currency.toLowerCase() === "usd" ? `$${amount}` : `${amount} ${currency.toUpperCase()}`;
 }
 
 export async function getBillingSummary(userId: string) {
     const cfg = getQdbConfig();
+    const policy = await getPlatformPolicy();
+    const visible = plansVisibleToMembers(policy);
     const [limits, plans, payments, trialEligible, stripeCustomerId] = await Promise.all([
         getUserEffectivePlanLimits(userId),
-        listActivePlans(),
+        visible ? listPublicPlans() : Promise.resolve([]),
         billingRepository.listPaymentsForUser(userId, 20),
         isTrialEligible(userId),
         billingRepository.findStripeCustomerId(userId),
@@ -434,7 +468,10 @@ export async function getBillingSummary(userId: string) {
     return {
         plan: limits.planCode,
         status: limits.status,
+        plan_mode: policy.planMode,
+        plans_visible: visible,
         trial_eligible: trialEligible,
+        trial_days: policy.trial.days,
         trial_ends_at: limits.trialEndsAt,
         subscription: limits.subscriptionId
             ? {
@@ -465,20 +502,23 @@ export async function getBillingSummary(userId: string) {
             interval_count: 1,
             price_cents: p.priceCents,
             price_display:
-                p.priceCents === 0 ? "Free" : `${formatCentsUsd(p.priceCents, p.currency)}/mo`,
+                p.priceCents === 0
+                    ? "Free"
+                    : `${formatCents(p.priceCents, p.currency)}/${p.billingInterval === "year" ? "yr" : "mo"}`,
             currency: p.currency,
             billing_interval: p.billingInterval,
             device_limit: p.deviceLimit,
             storage_limit_mb: p.storageLimitMb,
             description: p.description,
-            badge: p.code === "pro" ? "Popular" : null,
+            badge: p.badgeLabel,
+            purchasable: p.priceCents > 0,
         })),
         payments: payments.map(p => ({
             id: p.id,
             kind: "subscription",
             provider: "stripe",
             amount_cents: Number(p.amount_cents),
-            amount_display: formatCentsUsd(Number(p.amount_cents), p.currency),
+            amount_display: formatCents(Number(p.amount_cents), p.currency),
             currency: p.currency,
             status: p.status,
             paid_at: toIso(p.paid_at),

@@ -1,4 +1,5 @@
 import { getQdbConfig } from "../config";
+import { qdbLogger } from "../logger";
 import { randomToken, randomUuid, sha256Hex } from "../crypto";
 import { generateCsrfToken } from "../csrf";
 import { withTransaction } from "../db";
@@ -38,23 +39,31 @@ export async function createWebSession(input: {
     return { rawSessionToken, csrfToken, sessionId };
 }
 
+const SESSION_TOUCH_INTERVAL_MS = 5 * 60_000;
+
 export async function getWebSessionByToken(
     rawSessionToken: string | undefined,
 ): Promise<WebSessionContext | null> {
     if (!rawSessionToken) return null;
-    const row = await authRepository.findActiveWebSessionByHash(sha256Hex(rawSessionToken));
+    const row = await authRepository.findActiveWebSessionWithUser(sha256Hex(rawSessionToken));
     if (!row) return null;
 
-    const userRow = await userRepository.findById(row.user_id);
-    if (!userRow) return null;
+    const { ws_id, ws_csrf_token, ws_mfa_verified_at, ws_last_seen_at, ...userRow } = row;
 
-    await authRepository.touchWebSession(row.id);
+    // Activity tracking only needs coarse granularity; skip the write on most requests.
+    if (Date.now() - new Date(ws_last_seen_at).getTime() > SESSION_TOUCH_INTERVAL_MS) {
+        authRepository.touchWebSession(ws_id).catch(error => {
+            qdbLogger.error("web_session_touch_failed", {
+                message: error instanceof Error ? error.message : String(error),
+            });
+        });
+    }
 
     const user = await toSafeUserDto(userRow);
     return {
-        sessionId: row.id,
-        csrfToken: row.csrf_token,
-        mfaVerifiedAt: toIso(row.mfa_verified_at),
+        sessionId: ws_id,
+        csrfToken: ws_csrf_token,
+        mfaVerifiedAt: toIso(ws_mfa_verified_at),
         user,
     };
 }

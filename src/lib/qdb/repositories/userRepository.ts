@@ -88,7 +88,7 @@ export const userRepository = {
     },
 
     async updateProfile(
-        input: { userId: string; name: string; designation: string; onboardingMetaJson: string },
+        input: { userId: string; name: string; designation: string | null; onboardingMetaJson: string },
         tx?: QueryExecutor,
     ): Promise<void> {
         await runner(tx).exec(

@@ -135,8 +135,8 @@ export const billingRepository = {
             created_at: Date | string;
         }>(
             `SELECT id, amount_cents, currency, status, paid_at, created_at
-             FROM payments WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`,
-            [userId, limit],
+             FROM payments WHERE user_id = ? ORDER BY created_at DESC LIMIT ${Math.max(1, Math.min(500, Math.trunc(limit) || 1))}`,
+            [userId],
         );
     },
 };

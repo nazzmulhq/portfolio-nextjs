@@ -1,163 +1,116 @@
-import PortalShell from "@src/components/quickdb-portal/PortalShell";
+import type { Metadata } from "next";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
+import { CsrfInput, EmptyRow, Field, PageHeader, Panel, StatusBadge } from "@src/components/quickdb-portal/ui";
 import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import { listTrustedContacts } from "@src/lib/qdb/services/settingsService";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsTrustedContactPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ ok?: string; error?: string }>;
-}) {
+export const metadata: Metadata = { title: "Trusted contacts" };
+
+const ACTION = "/api/quickdb/admin/settings/trusted-contact";
+
+export default async function SettingsTrustedContactPage({ searchParams }: PageProps<"/quickdb/settings/trusted-contact">) {
     const params = await searchParams;
     const session = await requireOnboardedPortalSession();
     const contacts = await listTrustedContacts(session.user.id);
 
     return (
-        <PortalShell
-            session={session}
-            currentPath="/quickdb/admin/settings/trusted-contact"
-            pageTitle="Trusted Contacts"
-            pageSubtitle="Designate verified emergency or recovery contacts for account governance workflows."
-            okMessage={params.ok ? `Trusted contact updated (${params.ok}).` : null}
-            errorMessage={params.error || null}
-        >
-            <div className="qdb-grid-2">
-                <form
-                    method="post"
-                    action="/api/quickdb/admin/settings/trusted-contact"
-                    className="qdb-card qdb-form-stack"
-                >
-                    <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                    <h2 className="qdb-h2">Add Trusted Contact</h2>
+        <>
+            <PageHeader
+                title="Trusted contacts"
+                description="People your administrators can reach to help recover or verify this account."
+            />
+            <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />
 
-                    <div>
-                        <label htmlFor="contact_name" className="qdb-label">
-                            Full Name
-                        </label>
-                        <input
-                            id="contact_name"
-                            name="contact_name"
-                            required
-                            className="qdb-input"
-                        />
-                    </div>
-                    <div>
-                        <label htmlFor="contact_email" className="qdb-label">
-                            Email Address
-                        </label>
-                        <input
-                            id="contact_email"
-                            name="contact_email"
-                            type="email"
-                            required
-                            className="qdb-input"
-                        />
-                    </div>
-                    <div>
-                        <label htmlFor="relationship" className="qdb-label">
-                            Relationship / Role
-                        </label>
-                        <input
-                            id="relationship"
-                            name="relationship"
-                            required
-                            placeholder="Team Lead, Security Officer, Guardian"
-                            className="qdb-input"
-                        />
-                    </div>
-                    <button type="submit" className="qdb-btn qdb-btn-primary">
-                        Add Contact
-                    </button>
-                </form>
-
-                <div className="qdb-card qdb-table-wrap">
-                    <h2 className="qdb-h2">Configured Contacts</h2>
-                    <table className="qdb-table">
-                        <thead>
-                            <tr>
-                                <th>Contact</th>
-                                <th>Status</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {contacts.map(c => (
-                                <tr key={c.id}>
-                                    <td>
-                                        <div className="font-semibold">{c.contact_name}</div>
-                                        <div className="qdb-muted">
-                                            {c.contact_email} · {c.relationship}
-                                        </div>
-                                    </td>
-                                    <td>
-                                        <span
-                                            className={
-                                                c.status === "verified"
-                                                    ? "qdb-badge qdb-badge-green"
-                                                    : c.status === "revoked"
-                                                      ? "qdb-badge qdb-badge-red"
-                                                      : "qdb-badge qdb-badge-amber"
-                                            }
-                                        >
-                                            {c.status}
-                                        </span>
-                                    </td>
-                                    <td className="flex gap-2">
-                                        {c.status === "pending" && (
-                                            <form
-                                                method="post"
-                                                action="/api/quickdb/admin/settings/trusted-contact"
-                                            >
-                                                <input
-                                                    type="hidden"
-                                                    name="csrf_token"
-                                                    value={session.csrfToken}
-                                                />
-                                                <input type="hidden" name="action" value="verify" />
-                                                <input type="hidden" name="contact_id" value={c.id} />
-                                                <button
-                                                    type="submit"
-                                                    className="qdb-btn qdb-btn-secondary"
-                                                >
-                                                    Verify
-                                                </button>
-                                            </form>
-                                        )}
-                                        {c.status !== "revoked" && (
-                                            <form
-                                                method="post"
-                                                action="/api/quickdb/admin/settings/trusted-contact"
-                                            >
-                                                <input
-                                                    type="hidden"
-                                                    name="csrf_token"
-                                                    value={session.csrfToken}
-                                                />
-                                                <input type="hidden" name="action" value="revoke" />
-                                                <input type="hidden" name="contact_id" value={c.id} />
-                                                <button
-                                                    type="submit"
-                                                    className="qdb-btn qdb-btn-danger"
-                                                >
-                                                    Revoke
-                                                </button>
-                                            </form>
-                                        )}
-                                    </td>
-                                </tr>
-                            ))}
-                            {contacts.length === 0 && (
+            <div className="qdb-cols-side">
+                <Panel title={`Contacts (${contacts.length})`} flush>
+                    <div className="qdb-table-wrap">
+                        <table className="qdb-table">
+                            <thead>
                                 <tr>
-                                    <td colSpan={3} className="qdb-muted">
-                                        No trusted contacts configured.
-                                    </td>
+                                    <th>Contact</th>
+                                    <th>Status</th>
+                                    <th />
                                 </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+                            </thead>
+                            <tbody>
+                                {contacts.map(c => (
+                                    <tr key={c.id}>
+                                        <td>
+                                            <div className="qdb-cell-main">{c.contact_name}</div>
+                                            <div className="qdb-cell-sub">
+                                                {c.contact_email}, {c.relationship}
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <StatusBadge status={c.status} />
+                                        </td>
+                                        <td className="qdb-actions">
+                                            <div className="qdb-btn-row">
+                                                {c.status === "pending" && (
+                                                    <form method="post" action={ACTION} className="qdb-inline-form">
+                                                        <CsrfInput token={session.csrfToken} />
+                                                        <input type="hidden" name="action" value="verify" />
+                                                        <input type="hidden" name="contact_id" value={c.id} />
+                                                        <SubmitButton variant="secondary" size="sm" pendingLabel="Verifying">
+                                                            Mark verified
+                                                        </SubmitButton>
+                                                    </form>
+                                                )}
+                                                {c.status !== "revoked" && (
+                                                    <form method="post" action={ACTION} className="qdb-inline-form">
+                                                        <CsrfInput token={session.csrfToken} />
+                                                        <input type="hidden" name="action" value="revoke" />
+                                                        <input type="hidden" name="contact_id" value={c.id} />
+                                                        <SubmitButton
+                                                            variant="danger"
+                                                            size="sm"
+                                                            confirmLabel="Confirm remove"
+                                                            pendingLabel="Removing"
+                                                        >
+                                                            Remove
+                                                        </SubmitButton>
+                                                    </form>
+                                                )}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                                {contacts.length === 0 && (
+                                    <EmptyRow colSpan={3} title="No trusted contacts">
+                                        Add someone you trust, such as a team lead or security officer.
+                                    </EmptyRow>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </Panel>
+
+                <form method="post" action={ACTION}>
+                    <CsrfInput token={session.csrfToken} />
+                    <Panel title="Add a contact" footer={<SubmitButton pendingLabel="Adding">Add contact</SubmitButton>}>
+                        <div className="qdb-form">
+                            <Field label="Full name" htmlFor="contact_name">
+                                <input id="contact_name" name="contact_name" required className="qdb-input" />
+                            </Field>
+                            <Field label="Email" htmlFor="contact_email">
+                                <input id="contact_email" name="contact_email" type="email" required className="qdb-input" />
+                            </Field>
+                            <Field label="Relationship" htmlFor="relationship">
+                                <input
+                                    id="relationship"
+                                    name="relationship"
+                                    required
+                                    placeholder="Team lead, security officer, guardian"
+                                    className="qdb-input"
+                                />
+                            </Field>
+                        </div>
+                    </Panel>
+                </form>
             </div>
-        </PortalShell>
+        </>
     );
 }

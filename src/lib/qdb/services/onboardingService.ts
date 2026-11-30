@@ -3,19 +3,31 @@ import { randomUuid } from "../crypto";
 import { withTransaction, type QueryExecutor } from "../db";
 import { kvDel } from "../redis";
 import { billingRepository, entitlementRepository, userRepository } from "../repositories";
+import { getUserEffectivePlanLimits, invalidateEntitlementCache } from "./entitlementService";
+import {
+    getPlatformPolicy,
+    isPlanStepRequired,
+    type PlatformPolicy,
+} from "./platformPolicyService";
 import { parseJsonCol, toBool, type SafeUserDto } from "./types";
 import { findUserById, recordAuditLog } from "./userService";
 
 export type OnboardingStepName = "step-1" | "step-2" | "step-3";
 
-export function getRequiredOnboardingStep(user: SafeUserDto): OnboardingStepName | null {
+// Granted plans (default / zero-price / admin) carry a far-future period end.
+const GRANTED_PLAN_DAYS = 3650;
+
+export function getRequiredOnboardingStep(
+    user: SafeUserDto,
+    policy: PlatformPolicy,
+): OnboardingStepName | null {
     if (user.onboardingCompleted && user.termsAcceptedAt) {
         return null;
     }
     if (!user.termsAcceptedAt || !user.name) {
         return "step-1";
     }
-    if (!user.designation) {
+    if (policy.requireProfileStep && !user.designation) {
         return "step-2";
     }
     return "step-3";
@@ -102,57 +114,167 @@ export async function syncUserEntitlementsFromPlan(
     await kvDel(`entitlements:${userId}`);
 }
 
-export async function activateFreePlanAndCompleteOnboarding(input: {
+/**
+ * Activates a plan without payment (the default plan, a zero-price plan, or an
+ * admin grant) and marks onboarding complete.
+ */
+async function grantPlanInTransaction(
+    tx: QueryExecutor,
+    input: { userId: string; planId: string; days: number },
+): Promise<void> {
+    await entitlementRepository.cancelActiveSubscriptions(input.userId, tx);
+    await entitlementRepository.insertSubscription(
+        {
+            id: randomUuid(),
+            userId: input.userId,
+            planId: input.planId,
+            stripeCustomerId: null,
+            stripeSubscriptionId: null,
+            status: "active",
+            periodEndDays: input.days,
+        },
+        tx,
+    );
+    await syncUserEntitlementsFromPlan(tx, input.userId, input.planId, "plan");
+}
+
+function onboardingRedirectFor(step: OnboardingStepName): string {
+    return `/quickdb/onboarding/${step}`;
+}
+
+export async function activateNoPaymentPlanAndCompleteOnboarding(input: {
     userId: string;
+    planCode: string;
     ipAddress?: string;
-}): Promise<{ ok: true } | { ok: false; redirectTo: string }> {
-    const user = await findUserById(input.userId);
+}): Promise<{ ok: true } | { ok: false; redirectTo: string; error?: string }> {
+    const [user, policy] = await Promise.all([findUserById(input.userId), getPlatformPolicy()]);
     if (!user) return { ok: false, redirectTo: "/quickdb/login" };
-    if (!user.termsAcceptedAt || !user.name) {
-        return { ok: false, redirectTo: "/quickdb/onboarding/step-1" };
-    }
-    if (!user.designation) {
-        return { ok: false, redirectTo: "/quickdb/onboarding/step-2" };
+    const pending = getRequiredOnboardingStep(user, policy);
+    if (pending && pending !== "step-3") {
+        return { ok: false, redirectTo: onboardingRedirectFor(pending) };
     }
 
-    const freePlan = await entitlementRepository.findActivePlanByCode("free");
-    if (!freePlan) {
-        throw new Error("Free plan missing from subscription_plans.");
+    const plan = await entitlementRepository.findActivePlanByCode(input.planCode);
+    const isDefault = input.planCode === policy.defaultPlanCode;
+    if (!plan || (Number(plan.price_cents) > 0 && !isDefault)) {
+        return { ok: false, redirectTo: "/quickdb/onboarding/step-3", error: "invalid_plan" };
+    }
+    if (!isDefault && !toBool(plan.is_public)) {
+        return { ok: false, redirectTo: "/quickdb/onboarding/step-3", error: "invalid_plan" };
     }
 
     await withTransaction(async tx => {
-        await entitlementRepository.cancelActiveSubscriptions(input.userId, tx);
-        await entitlementRepository.insertSubscription(
-            {
-                id: randomUuid(),
-                userId: input.userId,
-                planId: freePlan.id,
-                stripeCustomerId: null,
-                stripeSubscriptionId: null,
-                status: "active",
-                periodEndDays: 3650,
-            },
-            tx,
-        );
-        await syncUserEntitlementsFromPlan(tx, input.userId, freePlan.id, "plan");
+        await grantPlanInTransaction(tx, { userId: input.userId, planId: plan.id, days: GRANTED_PLAN_DAYS });
         await userRepository.markOnboardingCompleted(input.userId, tx);
     });
+    await invalidateEntitlementCache(input.userId);
 
     await recordAuditLog({
         actorUserId: input.userId,
         targetUserId: input.userId,
-        action: "ONBOARDING_COMPLETED_FREE_PLAN",
+        action: "ONBOARDING_COMPLETED",
         resourceType: "subscriptions",
-        details: { plan_code: "free" },
+        details: { plan_code: plan.code, granted: true },
         ipAddress: input.ipAddress,
     });
 
     return { ok: true };
 }
 
+/**
+ * Completes onboarding on the admin-configured default plan. Keeps an existing
+ * active subscription (e.g. an admin grant made before the member finished).
+ */
+export async function completeOnboardingWithDefaultPlan(input: {
+    userId: string;
+    ipAddress?: string;
+}): Promise<void> {
+    const policy = await getPlatformPolicy();
+    const plan = await entitlementRepository.findActivePlanByCode(policy.defaultPlanCode);
+    if (!plan) {
+        throw new Error(`Default plan "${policy.defaultPlanCode}" is missing or archived.`);
+    }
+
+    await withTransaction(async tx => {
+        const hasSub = await entitlementRepository.hasActiveSubscription(input.userId, tx);
+        if (!hasSub) {
+            await grantPlanInTransaction(tx, { userId: input.userId, planId: plan.id, days: GRANTED_PLAN_DAYS });
+        }
+        await userRepository.markOnboardingCompleted(input.userId, tx);
+    });
+    await invalidateEntitlementCache(input.userId);
+
+    await recordAuditLog({
+        actorUserId: input.userId,
+        targetUserId: input.userId,
+        action: "ONBOARDING_COMPLETED",
+        resourceType: "subscriptions",
+        details: { plan_code: plan.code, via: "default_plan" },
+        ipAddress: input.ipAddress,
+    });
+}
+
+/** True when the member already holds a running plan (e.g. an admin grant on invite). */
+export async function hasRunningPlan(userId: string): Promise<boolean> {
+    const limits = await getUserEffectivePlanLimits(userId);
+    return limits.status === "active" || limits.status === "trialing";
+}
+
+/**
+ * Re-reads the user after an onboarding step was saved and either returns the
+ * next step to show or finishes onboarding on the default plan when no plan
+ * choice is required.
+ */
+export async function advanceOnboarding(input: {
+    userId: string;
+    ipAddress?: string;
+}): Promise<{ next: OnboardingStepName } | { next: "done" }> {
+    const [user, policy] = await Promise.all([findUserById(input.userId), getPlatformPolicy()]);
+    if (!user) return { next: "step-1" };
+    const step = getRequiredOnboardingStep(user, policy);
+    if (!step) return { next: "done" };
+    if (step === "step-3" && (!isPlanStepRequired(policy, user) || (await hasRunningPlan(user.id)))) {
+        await completeOnboardingWithDefaultPlan(input);
+        return { next: "done" };
+    }
+    return { next: step };
+}
+
+/**
+ * When members are not required to choose a plan, a member whose subscription
+ * ended (canceled, expired) silently falls back to the default plan.
+ */
+export async function ensureFallbackPlan(userId: string): Promise<boolean> {
+    const policy = await getPlatformPolicy();
+    if (policy.planMode === "plan_required") return false;
+
+    const plan = await entitlementRepository.findActivePlanByCode(policy.defaultPlanCode);
+    if (!plan) return false;
+
+    const granted = await withTransaction(async tx => {
+        const user = await userRepository.findByIdForUpdate(userId, tx);
+        if (!user || !toBool(user.is_active) || !toBool(user.onboarding_completed)) return false;
+        const hasSub = await entitlementRepository.hasActiveSubscription(userId, tx);
+        if (hasSub) return false;
+        await grantPlanInTransaction(tx, { userId, planId: plan.id, days: GRANTED_PLAN_DAYS });
+        return true;
+    });
+
+    if (granted) {
+        await invalidateEntitlementCache(userId);
+        await recordAuditLog({
+            targetUserId: userId,
+            action: "DEFAULT_PLAN_FALLBACK_GRANTED",
+            resourceType: "subscriptions",
+            details: { plan_code: plan.code },
+        });
+    }
+    return granted;
+}
+
 export async function activatePaidPlanAndCompleteOnboarding(input: {
     userId: string;
-    planCode: "pro" | "enterprise";
+    planCode: string;
     stripeCustomerId?: string | null;
     stripeSubscriptionId?: string | null;
     stripePaymentIntentId?: string | null;

@@ -1,40 +1,31 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import Link from "next/link";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
-import { getPortalExtAuthTxId, requirePortalSession } from "@src/lib/qdb/portalAuth";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam } from "@src/components/quickdb-portal/Flash";
+import { CsrfInput, Field } from "@src/components/quickdb-portal/ui";
+import { loadOnboardingStep } from "@src/lib/qdb/onboardingContext";
 
 export const dynamic = "force-dynamic";
 
-export default async function OnboardingStep2Page({
-    searchParams,
-}: {
-    searchParams: Promise<{ error?: string }>;
-}) {
-    const params = await searchParams;
-    const session = await requirePortalSession();
-    const extAuthTxId = await getPortalExtAuthTxId();
+export const metadata: Metadata = { title: "About you" };
 
-    if (session.user.onboardingCompleted) {
-        redirect(extAuthTxId ? "/quickdb/extension/callback" : "/quickdb/dashboard");
-    }
-    if (!session.user.termsAcceptedAt || !session.user.name) {
-        redirect("/quickdb/onboarding/step-1");
-    }
+export default async function OnboardingStep2Page({ searchParams }: PageProps<"/quickdb/onboarding/step-2">) {
+    const params = await searchParams;
+    const { session, extAuthTxId, stepper, nextLabel } = await loadOnboardingStep("step-2");
+    const meta = session.user.onboardingMeta;
 
     return (
         <AuthCard
-            title="Tell us about your role"
-            subtitle="Step 2: Personalize your workspace presets and team configuration."
-            step={2}
+            title="What do you work on?"
+            subtitle="This sets sensible defaults for your workspace. You can change it later in your profile."
+            steps={stepper}
             vscodeActive={Boolean(extAuthTxId)}
-            errorMessage={params.error || null}
+            errorMessage={firstParam(params.error) ?? null}
         >
-            <form method="post" action="/api/quickdb/onboarding/step-2" className="qdb-form-stack">
-                <input type="hidden" name="csrf_token" value={session.csrfToken} />
-
-                <div>
-                    <label htmlFor="designation" className="qdb-label">
-                        Role / Designation
-                    </label>
+            <form method="post" action="/api/quickdb/onboarding/step-2" className="qdb-form">
+                <CsrfInput token={session.csrfToken} />
+                <Field label="Role" htmlFor="designation">
                     <input
                         id="designation"
                         name="designation"
@@ -42,67 +33,46 @@ export default async function OnboardingStep2Page({
                         required
                         minLength={2}
                         maxLength={120}
+                        autoComplete="organization-title"
                         defaultValue={session.user.designation || ""}
-                        placeholder="e.g. Senior Software Engineer, Tech Lead, Student"
+                        placeholder="Backend engineer, data analyst, student"
                         className="qdb-input"
                     />
-                </div>
-
-                <div>
-                    <label htmlFor="team_size" className="qdb-label">
-                        Team Size
-                    </label>
-                    <select
-                        id="team_size"
-                        name="team_size"
-                        defaultValue={session.user.onboardingMeta.team_size || "solo"}
-                        className="qdb-select"
-                    >
-                        <option value="solo">Just me (Solo)</option>
-                        <option value="2-10">2 – 10 engineers</option>
-                        <option value="11-50">11 – 50 engineers</option>
-                        <option value="51-200">51 – 200 engineers</option>
-                        <option value="200+">200+ organization</option>
+                </Field>
+                <Field label="Team size" htmlFor="team_size">
+                    <select id="team_size" name="team_size" defaultValue={meta.team_size || "solo"} className="qdb-select">
+                        <option value="solo">Just me</option>
+                        <option value="2-10">2 to 10 people</option>
+                        <option value="11-50">11 to 50 people</option>
+                        <option value="51-200">51 to 200 people</option>
+                        <option value="200+">More than 200</option>
                     </select>
-                </div>
-
-                <div>
-                    <label htmlFor="primary_use_case" className="qdb-label">
-                        Primary Use Case
-                    </label>
+                </Field>
+                <Field label="Main use" htmlFor="primary_use_case">
                     <input
                         id="primary_use_case"
                         name="primary_use_case"
                         type="text"
-                        defaultValue={
-                            session.user.onboardingMeta.primary_use_case || "Database & SQL workflow"
-                        }
-                        placeholder="Database inspection, AI SQL generation, schema audits"
+                        defaultValue={meta.primary_use_case || "Database and SQL workflow"}
+                        placeholder="Schema reviews, AI-written SQL, reporting"
                         className="qdb-input"
                     />
-                </div>
-
-                <div>
-                    <label htmlFor="organization" className="qdb-label">
-                        Organization (Optional)
-                    </label>
+                </Field>
+                <Field label="Organization" htmlFor="organization" hint="Optional">
                     <input
                         id="organization"
                         name="organization"
                         type="text"
-                        defaultValue={session.user.onboardingMeta.organization || ""}
-                        placeholder="Company or team name"
+                        autoComplete="organization"
+                        defaultValue={meta.organization || ""}
                         className="qdb-input"
                     />
-                </div>
-
-                <div className="flex gap-3">
-                    <a href="/quickdb/onboarding/step-1" className="qdb-btn qdb-btn-secondary">
+                </Field>
+                <div className="qdb-btn-row">
+                    <Link href="/quickdb/onboarding/step-1" className="qdb-btn qdb-btn-secondary">
                         Back
-                    </a>
-                    <button type="submit" className="qdb-btn qdb-btn-primary flex-1">
-                        Next: Subscribe to a Plan
-                    </button>
+                    </Link>
+                    <SubmitButton pendingLabel="Saving">{nextLabel ? "Continue" : "Finish setup"}</SubmitButton>
                 </div>
             </form>
         </AuthCard>

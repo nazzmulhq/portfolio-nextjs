@@ -35,13 +35,13 @@ export async function POST(
 ) {
     const { category } = await ctx.params;
     if (!ALLOWED_CATEGORIES.has(category as AppPreferenceCategory)) {
-        return redirect303("/quickdb/admin/settings/app/general?error=invalid_category");
+        return redirect303("/quickdb/settings/app/general?error=invalid_category");
     }
     const cat = category as AppPreferenceCategory;
 
     return withPortalSessionPost(
         req,
-        { errorRedirectBase: `/quickdb/admin/settings/app/${cat}` },
+        { errorRedirectBase: `/quickdb/settings/app/${cat}` },
         async ({ session, form, ipAddress, userAgent }) => {
             let payload: Record<string, unknown> = {};
 
@@ -90,7 +90,7 @@ export async function POST(
                         requestPath: req.nextUrl.pathname,
                     });
                     return redirect303(
-                        "/quickdb/admin/settings/app/personalization?error=disallowed_instructions",
+                        "/quickdb/settings/app/personalization?error=disallowed_instructions",
                     );
                 }
                 payload = {
@@ -119,7 +119,7 @@ export async function POST(
             }
 
             await updateUserPreferenceCategory(session.user.id, cat, payload);
-            return redirect303(`/quickdb/admin/settings/app/${cat}?ok=saved`);
+            return redirect303(`/quickdb/settings/app/${cat}?ok=saved`);
         },
     );
 }

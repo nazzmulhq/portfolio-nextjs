@@ -1,94 +1,80 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
-import { getPortalExtAuthTxId, requirePortalSession } from "@src/lib/qdb/portalAuth";
-import { listActivePlans } from "@src/lib/qdb/services/entitlementService";
+import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { firstParam } from "@src/components/quickdb-portal/Flash";
+import PlanCard from "@src/components/quickdb-portal/PlanCard";
+import { CsrfInput } from "@src/components/quickdb-portal/ui";
+import { loadOnboardingStep } from "@src/lib/qdb/onboardingContext";
+import { listPublicPlans } from "@src/lib/qdb/services/entitlementService";
+import { hasRunningPlan } from "@src/lib/qdb/services/onboardingService";
+import { isPlanStepRequired } from "@src/lib/qdb/services/platformPolicyService";
 
 export const dynamic = "force-dynamic";
 
-export default async function OnboardingStep3Page({
-    searchParams,
-}: {
-    searchParams: Promise<{ error?: string; canceled?: string }>;
-}) {
+export const metadata: Metadata = { title: "Choose a plan" };
+
+const ACTION = "/api/quickdb/onboarding/step-3";
+
+export default async function OnboardingStep3Page({ searchParams }: PageProps<"/quickdb/onboarding/step-3">) {
     const params = await searchParams;
-    const session = await requirePortalSession();
-    const extAuthTxId = await getPortalExtAuthTxId();
+    const { session, policy, extAuthTxId, stepper } = await loadOnboardingStep("step-3");
+    const error = firstParam(params.error);
+    const canceled = firstParam(params.canceled) === "1";
 
-    if (session.user.onboardingCompleted) {
-        redirect(extAuthTxId ? "/quickdb/extension/callback" : "/quickdb/dashboard");
-    }
-    if (!session.user.termsAcceptedAt || !session.user.name) {
-        redirect("/quickdb/onboarding/step-1");
-    }
-    if (!session.user.designation) {
-        redirect("/quickdb/onboarding/step-2");
+    // Plans were switched off mid-onboarding, or an admin already granted one.
+    if (!isPlanStepRequired(policy, session.user) || (await hasRunningPlan(session.user.id))) {
+        return (
+            <AuthCard
+                title="You're all set"
+                subtitle="Your account is ready. Finish setup to open your workspace."
+                steps={stepper}
+                vscodeActive={Boolean(extAuthTxId)}
+                errorMessage={error ?? null}
+            >
+                <form method="post" action={ACTION} className="qdb-form">
+                    <CsrfInput token={session.csrfToken} />
+                    <SubmitButton block pendingLabel="Finishing">
+                        Finish setup
+                    </SubmitButton>
+                </form>
+            </AuthCard>
+        );
     }
 
-    const plans = await listActivePlans();
-    const errorMsg = params.error
-        ? `Unable to process subscription (${params.error}).`
-        : params.canceled === "1"
-          ? "Stripe Checkout was canceled. Choose a plan below to finish onboarding."
-          : null;
+    const plans = await listPublicPlans();
 
     return (
         <AuthCard
-            title="Subscribe to a Plan"
-            subtitle="Step 3: Select your QuickDB plan to unlock your workspace and extension access."
-            step={3}
-            wide
+            layout="wide"
+            title="Choose a plan"
+            subtitle="Pick the plan that fits how you work. Paid plans can be changed or canceled any time from Billing."
+            steps={stepper}
             vscodeActive={Boolean(extAuthTxId)}
-            errorMessage={errorMsg}
+            errorMessage={canceled ? "Checkout was canceled, so nothing was charged. Pick a plan to continue." : error ?? null}
         >
-            <div className="qdb-grid-3">
-                {plans.map(plan => {
-                    const priceText =
-                        plan.priceCents === 0
-                            ? "$0 / mo"
-                            : `$${(plan.priceCents / 100).toFixed(0)} / ${plan.billingInterval}`;
-
-                    return (
-                        <div key={plan.id} className="qdb-card flex flex-col justify-between gap-4">
-                            <div>
-                                <div className="flex items-center justify-between">
-                                    <h2 className="qdb-h2 mb-0">{plan.name}</h2>
-                                    <span className="qdb-badge qdb-badge-green">{priceText}</span>
-                                </div>
-                                <p className="qdb-muted mt-2">{plan.description}</p>
-                                <ul className="mt-4 space-y-1.5 text-xs text-slate-300">
-                                    <li>Device limit: {plan.deviceLimit}</li>
-                                    <li>Cloud storage: {plan.storageLimitMb} MB</li>
-                                    <li>
-                                        AI quota:{" "}
-                                        {plan.code === "free"
-                                            ? "10 / day"
-                                            : plan.code === "pro"
-                                              ? "100 / day"
-                                              : "1,000 / day"}
-                                    </li>
-                                </ul>
-                            </div>
-
-                            <form method="post" action="/api/quickdb/onboarding/step-3">
-                                <input type="hidden" name="csrf_token" value={session.csrfToken} />
+            {plans.length === 0 ? (
+                <div className="qdb-alert qdb-alert-warn">
+                    <span>No plans are open for sign-up right now. Contact your administrator.</span>
+                </div>
+            ) : (
+                <div className="qdb-plans">
+                    {plans.map(plan => (
+                        <PlanCard key={plan.id} plan={plan}>
+                            <form method="post" action={ACTION}>
+                                <CsrfInput token={session.csrfToken} />
                                 <input type="hidden" name="plan_code" value={plan.code} />
-                                <button
-                                    type="submit"
-                                    className={
-                                        plan.code === "pro"
-                                            ? "qdb-btn qdb-btn-primary qdb-btn-full"
-                                            : "qdb-btn qdb-btn-secondary qdb-btn-full"
-                                    }
+                                <SubmitButton
+                                    block
+                                    variant={plan.badgeLabel ? "primary" : "secondary"}
+                                    pendingLabel={plan.priceCents === 0 ? "Setting up" : "Opening checkout"}
                                 >
-                                    {plan.priceCents === 0
-                                        ? "Start with Free Plan"
-                                        : `Subscribe to ${plan.name}`}
-                                </button>
+                                    {plan.priceCents === 0 ? `Start with ${plan.name}` : `Choose ${plan.name}`}
+                                </SubmitButton>
                             </form>
-                        </div>
-                    );
-                })}
-            </div>
+                        </PlanCard>
+                    ))}
+                </div>
+            )}
         </AuthCard>
     );
 }

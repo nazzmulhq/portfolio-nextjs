@@ -29,6 +29,12 @@ export function safeTextField(minLen: number, maxLen: number, label: string) {
         .refine(v => SAFE_TEXT_RE.test(v), `${label} contains disallowed characters.`);
 }
 
+export const planCodeSchema = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9_-]{1,31}$/, "Invalid plan code.");
+
 export const magicLinkRequestSchema = z.strictObject({
     email: z.email("Please enter a valid email address.").trim().max(255),
     csrf_token: z.string().min(10).max(256),
@@ -56,7 +62,7 @@ export const onboardingStep2Schema = z.strictObject({
 });
 
 export const onboardingStep3Schema = z.strictObject({
-    plan_code: z.enum(["free", "pro", "enterprise"]),
+    plan_code: planCodeSchema,
     csrf_token: z.string().min(10).max(256),
 });
 
@@ -166,12 +172,12 @@ export const accessLeaseSchema = z.strictObject({
 });
 
 export const billingCheckoutSchema = z.strictObject({
-    plan_code: z.enum(["pro", "enterprise"]),
+    plan_code: planCodeSchema,
 });
 
 export const billingCheckoutFlexibleSchema = z
     .strictObject({
-        plan_code: z.enum(["pro", "enterprise"]).optional(),
+        plan_code: planCodeSchema.optional(),
         package_code: z.string().trim().min(2).max(64).optional(),
     })
     .refine(
@@ -187,7 +193,7 @@ export const aiGenerateSchema = z.strictObject({
 
 export const accountProfileSchema = z.strictObject({
     name: safeTextField(2, 100, "Full name"),
-    designation: safeTextField(2, 120, "Role / Designation"),
+    designation: safeTextField(2, 120, "Role / Designation").optional().or(z.literal("")),
     organization: safeTextField(1, 120, "Organization").optional().or(z.literal("")),
     csrf_token: z.string().min(10).max(256),
 });

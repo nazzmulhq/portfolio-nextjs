@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { redirect303 } from "@src/lib/qdb/http";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import { onboardingStep1Schema } from "@src/lib/qdb/sanitize";
+import { redirectToNextOnboardingStep } from "@src/lib/qdb/routers/onboardingRedirect";
 import { saveOnboardingStep1 } from "@src/lib/qdb/services/onboardingService";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { errorRedirectBase: "/quickdb/onboarding/step-1" },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const parsed = onboardingStep1Schema.safeParse({
                 full_name: form.full_name,
                 terms_accepted: form.terms_accepted === "on" || form.terms_accepted === "true",
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
                 termsAccepted: parsed.data.terms_accepted,
             });
 
-            return redirect303("/quickdb/onboarding/step-2");
+            return redirectToNextOnboardingStep({ req, session, ipAddress });
         },
     );
 }
