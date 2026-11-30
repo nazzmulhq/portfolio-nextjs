@@ -12,7 +12,7 @@ const nextConfig = {
             bodySizeLimit: "10mb",
         },
     },
-    serverExternalPackages: ["pdfkit", "mongodb"],
+    serverExternalPackages: ["pdfkit"],
     async rewrites() {
         return [
             {
