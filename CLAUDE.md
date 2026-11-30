@@ -6,19 +6,35 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 npm run dev      # Start dev server at http://localhost:3000
-npm run build    # Static export build → outputs to ./out
+npm run build    # Production build (next build --webpack)
 npm run start    # Serve the production build
-npm run lint     # next lint (ESLint flat config + Prettier)
+npm run lint     # ESLint flat config + Prettier
+
+# QuickDB backend (MySQL) — see "QuickDB backend" below
+npm run qdb:migrate                   # apply pending migrations (also auto-runs on server start)
+npm run qdb:status                    # applied / pending migrations
+npm run qdb:make-migration <name>     # new src/lib/qdb/migrations/<utc-ts>_<name>.ts (+ regenerates index.ts)
+npm run qdb:rollback                  # revert last migration (needs a `down` step)
+npm run qdb:seed                      # re-sync catalog.json plans/features/packages + RBAC
+npm run qdb:make-admin <email>        # promote a user who has signed in once
+npm run qdb:generate-keys             # Ed25519 auth/lease keys + AES field key for .env
 ```
 
 There is no test suite. `npm install` requires `legacy-peer-deps=true` (set in `.npmrc`) because of React 19 peer-dependency conflicts.
 
 ## Architecture
 
-Single-developer portfolio site. Next.js 16 (App Router) + React 19 + Tailwind CSS v4, statically exported.
+Single-developer portfolio site plus the QuickDB account backend. Next.js 16 (App Router) + React 19 + Tailwind CSS v4, running with a Node server (route handlers under `src/app/api/`).
 
-- **`output: "export"` in [next.config.ts](next.config.ts)** — the whole site builds to static HTML in `./out` and is deployed to Vercel (`https://nazzmulhaque.vercel.app`). Consequences: no server runtime at deploy time, no SSR/ISR, no API routes, no `next/image` optimization server. Every page must be statically renderable; pages set `export const dynamic = "force-static"`. `basePath` is read from `NEXT_PUBLIC_BASE_PATH` env at build time.
-- **`src/proxy.ts`** is a no-op middleware-style file (not active Next.js middleware) kept for reference; static export does not run middleware.
+- **[next.config.mjs](next.config.mjs)** — no static export anymore. Portfolio pages still set `export const dynamic = "force-static"`; QuickDB portal pages are `force-dynamic`. `basePath` is read from `NEXT_PUBLIC_BASE_PATH` env at build time.
+- **[src/proxy.ts](src/proxy.ts)** (Next 16's renamed middleware) only acts on QuickDB paths: security headers and issuing the `qdb_csrf` cookie before portal pages render. Everything else passes through.
+
+### QuickDB backend (port of the FastAPI service in `../quickdb/backend`)
+
+- **Backend = `src/app/api/quickdb/**/route.ts`** (111 thin re-exports) → handlers in [src/lib/qdb/routers/](src/lib/qdb/routers/) (`v1.ts`, `extensionApi.ts`, `portal.ts`, `adminPortal.ts`) → domain logic in [src/lib/qdb/services/](src/lib/qdb/services/). API base for clients = `<origin>/api/quickdb` (extension calls `<base>/v1/...` and `<base>/api/v1/...`).
+- **Portal UI = `src/app/(quickdb-portal)/quickdb/**`** (login, onboarding, dashboard, billing, account, admin). Plain HTML forms POST to `/api/quickdb/...` with a `csrf_token` field; handlers answer 303 redirects. Server Components can't set cookies — that's why proxy.ts issues the CSRF cookie. Styles are [portal.css](src/app/(quickdb-portal)/quickdb/portal.css), the backend's dark CSS scoped under `.qdb-root` (intentionally not the portfolio's theme tokens).
+- **DB:** MySQL/MariaDB via `mysql2` ([db.ts](src/lib/qdb/db.ts)); env vars are all `QUICKDB_*` ([.env.example](.env.example)). Migrations are TS files in [src/lib/qdb/migrations/](src/lib/qdb/migrations/) tracked in `qdb_schema_migrations`, serialized with `GET_LOCK`, auto-applied from [src/instrumentation.ts](src/instrumentation.ts) and lazily before the first query. Never edit an applied migration — add a new one.
+- No Redis: rate limits are per-instance memory, except magic-link limits (`rate_limit_counters` table); uploads/exports live in `storage_objects` (no local disk).
 
 ### Routing & pages
 
