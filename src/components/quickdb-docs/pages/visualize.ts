@@ -81,21 +81,43 @@ export const VISUALIZE: DocSection = {
                     t: "p",
                     text: "**Swap** in the toolbar swaps the X and Y fields (turning columns into bars), and the reset button returns to the fields QuickDB first picked.",
                 },
+                { t: "h3", text: "Check the data first" },
+                {
+                    t: "p",
+                    text: "Under the fields, the **Data Inspector** shows how many rows and columns the chart is drawing from, a badge with each column's detected kind (text, number, date or true/false) and the first three rows as JSON. If a number column shows up as text, cast it in your query (for example `CAST(total AS REAL)`) so it can be plotted and summed.",
+                },
+                {
+                    t: "tip",
+                    text: "Charts are drawn in the panel, so keep them to a few tens of thousands of points (the panel's help suggests at most 50,000 rows). For bigger tables, group in SQL (`GROUP BY` month, category…) and chart the totals.",
+                },
                 { t: "h2", text: "Style & Options" },
                 {
                     t: "p",
                     text: "Click **Add option** {{2}} to add guided settings: chart title and subtitle, legend position, data labels, colors and gradients, gridlines, axis formats, radius, smoothing, animation and more (about 29, depending on the chart type). Search them {{1}}; each one you add appears in the panel with its own control and updates the preview live. Remove one with its trash icon.",
                 },
                 { t: "shot", id: "viz-07-options" },
+                { t: "h3", text: "JSON Editor" },
                 {
-                    t: "tip",
-                    text: "For complete control, **JSON Editor** shows the full chart specification and lets you override any part of it. **Copy Spec** copies it.",
+                    t: "p",
+                    text: "For complete control, click **JSON Editor** above the chart. A resizable console opens under the preview with two panes:",
+                },
+                {
+                    t: "list",
+                    items: [
+                        '**Advanced Overrides** (left): type a JSON or JavaScript object with only the settings you want to change, for example `{ "legend": { "color": { "position": "top" } } }`. It is merged over the generated chart and the preview updates live; a badge shows **✓ Valid Object** or **✗ Invalid Syntax**.',
+                        "**Insert Snippet ▾** adds ready-made overrides: a custom color, a thick line, the legend on top, a smooth (curved) line, X/Y scrollbars, or a slider for zooming along the X axis. **Format** tidies the text, and the trash icon clears all overrides.",
+                        "**Generated Full Spec** (right, read-only): the complete specification QuickDB builds from your fields, options and overrides. The copy button puts it on the clipboard.",
+                    ],
+                },
+                {
+                    t: "note",
+                    text: "Any Ant Design Charts setting works as an override. Your query's rows fill the chart's `data` automatically unless the override sets its own.",
                 },
                 { t: "h2", text: "Save and export" },
                 {
                     t: "list",
                     items: [
-                        "**Save** stores the chart (query result, fields and styling) under a name; saved charts are listed in the panel so you can reopen them.",
+                        "**Save** stores the chart under a name. Saved charts are listed under **Saved Charts** in the panel's left column, in every workspace: click one to load it again, or use its delete icon. A chart of up to 2,000 rows keeps a copy of its data; for bigger results only the chart settings are kept, so run the query again before loading it.",
                         "**Download** saves it as **PNG**, **SVG**, a standalone **HTML** page, or the chart's **JSON** spec.",
                         "The sun and moon buttons next to **JSON Editor** switch the chart between a light and a dark background before you export.",
                     ],
@@ -146,13 +168,22 @@ export const VISUALIZE: DocSection = {
                         },
                         {
                             title: "Add a KPI card",
-                            body: "Click **+ Card**. Enter a title, choose the connection, and write a query that returns one number {{1}}, for example `SELECT ROUND(SUM(total), 2) AS revenue FROM orders WHERE status <> 'cancelled'`. Click **Run query → load fields & preview** {{2}}, pick the value field, format and label, then **Save widget** {{3}}.",
+                            body: "Click **+ Card**. Enter a title, choose the connection, and write a query that returns one number {{1}}, for example `SELECT ROUND(SUM(total), 2) AS revenue FROM orders WHERE status <> 'cancelled'`. Click **Run query → load fields & preview** {{2}}, then set the card: **Value field** (the first row's value in that column is shown), **Format** (**Number**, **Currency** in US dollars, or **Percent**, which multiplies by 100, so return `0.25` for 25%), a **Label** under the number, and a **Color**. Click **Save widget** {{3}}.",
                             shot: "dash-03-card",
                         },
                         {
                             title: "Add a chart",
                             body: "Click **+ Chart**, write the query (for example orders per month), run it, then pick a **Chart type** from the same gallery as the Visualization panel and choose the category and value fields. The preview on the right updates as you go.",
                             shot: "dash-04-chart",
+                        },
+                        {
+                            title: "Fine-tune the chart",
+                            list: [
+                                "**Aggregation**: **No aggregation (raw rows)**, or group by the category (and series) and take the **Sum**, **Average**, **Minimum** or **Maximum** of Y, or the **Count of rows**. Use it when the query returns raw rows instead of totals.",
+                                "**Series / color**: a column that splits the data into several colored series (not offered for pie-style charts).",
+                                "**X axis label** and **Y axis label**: replace the automatic axis titles.",
+                                "**Style & options**: **+ Add option** adds the same guided settings as the Visualization panel (legend, data labels, colors and more), each updating the preview live.",
+                            ],
                         },
                         {
                             title: "Add a table",

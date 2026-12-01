@@ -26,12 +26,12 @@ export const AI_MCP: DocSection = {
                         [
                             "**Cloud (API key)**",
                             "A key from Anthropic, OpenAI, Google Gemini, Hugging Face, OpenRouter, Groq, Mistral, DeepSeek or xAI.",
-                            "Each provider keeps its own key in VS Code's secret storage; save, replace or remove it per provider (or run **QuickDB: Set AI API Key**).",
+                            "Each provider keeps its own key in VS Code's secret storage; save, replace or remove it per provider (or run **QuickDB: Set AI API Key**). Pick the **Cloud model**, or leave it empty for the vendor's default. **Custom API base URL** points the OpenAI option at any compatible endpoint (Azure, Together, a gateway).",
                         ],
                         [
                             "**Local**",
                             "A model server on your machine.",
-                            "**Ollama** (QuickDB can pull models), or any OpenAI-compatible server: LM Studio, llama.cpp, Hugging Face TGI, vLLM, LocalAI, Jan, GPT4All or your own URL. Nothing leaves your machine.",
+                            "**Ollama**: set the server URL (default `http://localhost:11434`) and pick an installed model, or type a name such as `qwen2.5-coder:7b` under **Pull a model** to download it from the panel. Or any OpenAI-compatible server: LM Studio, llama.cpp, Hugging Face TGI, vLLM, LocalAI, Jan, GPT4All or your own URL, with an optional key. Nothing leaves your machine.",
                         ],
                     ],
                 },
@@ -115,14 +115,94 @@ export const AI_MCP: DocSection = {
                 { t: "h2", text: "@quickdb in Copilot Chat" },
                 {
                     t: "p",
-                    text: "In VS Code's Chat view, type `@quickdb` and ask about your data. The model you picked in the chat answers from the connection's schema, running queries through QuickDB's tools (shown with their SQL and results) and drawing charts. You don't need to name a connection: QuickDB uses the one you mention, or the one whose tables your question names, and says which it chose. Changes still need your approval in QuickDB's write dialog. Slash commands such as `/execute-query` and `/describe-table` work too, and QuickDB's 32 tools are available to Copilot's agent mode.",
+                    text: "In VS Code's Chat view, type `@quickdb` and ask about your data. The model you picked in the chat answers from the connection's schema, running queries through QuickDB's tools (shown with their SQL and results) and drawing charts, then answers from the results. Follow-up questions remember the earlier queries.",
                 },
-                { t: "h2", text: "AI Advisor and AI Data Quality" },
                 {
                     t: "list",
                     items: [
-                        "**AI Advisor (Index & Performance)**: pick a table and get index and performance advice for it.",
-                        "**AI Data Quality**: pick a table and get a data-quality report plus the statements that would fix what it found, which you review before running anything.",
+                        "**No need to name a connection**: @quickdb uses the one you mention; else the one the conversation is about; else the open connection whose tables your question names (“orders” → the shop database); else the one you used last, and it says which it chose. Connections that aren't open are never opened just to look.",
+                        "**Writes still ask**: anything that changes data needs your approval once, in QuickDB's write dialog.",
+                        "**Works with Copilot's Auto model**: if the chat's model fails or answers with nothing, another model of the same provider answers.",
+                    ],
+                },
+                {
+                    t: "table",
+                    head: ["Slash command", "What it does"],
+                    rows: [
+                        [
+                            "`/list-connections`",
+                            "List all database connections",
+                        ],
+                        ["`/list-tables`", "List the tables in a database"],
+                        [
+                            "`/describe-table`",
+                            "Show a table's columns, types and keys",
+                        ],
+                        ["`/get-schema`", "The complete schema of a database"],
+                        ["`/execute-query`", "Run a SQL query"],
+                        [
+                            "`/get-rows`",
+                            "Get rows from a table with filters and sorting",
+                        ],
+                        [
+                            "`/count-rows`",
+                            "Count rows, with an optional filter",
+                        ],
+                        [
+                            "`/search-value`",
+                            "Search for a text value across a table's columns",
+                        ],
+                        ["`/insert-row`", "Insert a row (asks first)"],
+                        [
+                            "`/update-rows`",
+                            "Update rows matching a filter (asks first)",
+                        ],
+                        [
+                            "`/delete-rows`",
+                            "Delete rows matching a filter (asks first)",
+                        ],
+                        ["`/history`", "View and re-run query history"],
+                    ],
+                },
+                { t: "h3", text: "QuickDB tools in Copilot agent mode" },
+                {
+                    t: "p",
+                    text: "QuickDB also registers 32 tools with VS Code, so Copilot's agent mode (and any chat that can use tools) can call them directly. You can also point a chat at one with `#`, for example `#quickdb-schema` or `#quickdb-query`. They cover connections and schema (`list_connections`, `list_databases`, `list_tables`, `describe_table`, `get_schema`, `get_foreign_keys`, `find_in_database`, `database_objects`, `get_object_definition`), reading data (`execute_query`, `get_rows`, `count_rows`, `search_value`, `sample_rows`, `distinct_values`, `table_stats`, `explain_query`), writing (`execute_write`, `insert_row`, `update_rows`, `delete_rows`, always confirmed), insights (`database_health`, `index_analysis`, `data_profile`, `server_status`, `list_users`, `health_check`), and visuals (`visualize_query`, `visualize_data`, `chart_types`, `chart_gallery`, `design_erd`). Each name starts with `quickdb_`.",
+                },
+                { t: "h2", text: "AI Advisor" },
+                {
+                    t: "steps",
+                    items: [
+                        {
+                            title: "Open it",
+                            body: "Run **QuickDB: AI Advisor (Index & Performance)**, or click **AI Advisor (Index/Perf)** in the Tools view.",
+                        },
+                        {
+                            title: "Pick the connection and table",
+                            body: "Optionally paste a **Workload query**, a slow or representative query that uses the table; leave it empty to use your recent history for that table.",
+                        },
+                        {
+                            title: "Click Analyze",
+                            body: "You get **Recommendations** in plain words and **Recommended statements** (such as `CREATE INDEX`). **Copy** them, or **Open in Console** to review and run them.",
+                        },
+                    ],
+                },
+                { t: "h2", text: "AI Data Quality" },
+                {
+                    t: "steps",
+                    items: [
+                        {
+                            title: "Open it",
+                            body: "Run **QuickDB: AI Data Quality**, or click it in the Tools view. Pick the connection and table, then **Analyze**.",
+                        },
+                        {
+                            title: "QuickDB profiles the table first",
+                            body: "It measures each column (NULLs, distinct values, ranges), the same numbers as [Data Profile](/quickdb/docs/tools/health), and sends that column summary (which includes each column's minimum and maximum) to the model, not the rows themselves.",
+                        },
+                        {
+                            title: "Read the findings",
+                            body: "**Findings** lists the problems the model spotted (missing values, suspicious ranges, likely duplicates…). **Diagnostic queries** let you check each one against the data; **Open in Console** runs them, nothing runs on its own.",
+                        },
                     ],
                 },
             ],

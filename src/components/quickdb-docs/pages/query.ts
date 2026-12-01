@@ -53,13 +53,46 @@ export const QUERY: DocSection = {
                         "The header shows rows, columns and time {{2}}; hover the time to see how much was the database and how much the network.",
                         "**Filter rows** {{3}} narrows the result as you type. Click a column header to sort.",
                         "**Visualize** {{4}} sends the result to the [Visualization panel](/quickdb/docs/visualize/charts).",
-                        "**Export** {{5}} saves the result to a file (CSV, JSON and more).",
-                        "Drag the divider to resize the result, or double-click it (or press **Maximize**) to give the grid the whole height. The grid stays smooth with 100,000+ rows.",
+                        "**Export** {{5}} saves the result to a file (formats below).",
+                        "Hover a column header to see that column's statistics in the result: distinct values, NULLs (with a percentage), minimum and maximum.",
+                        "Right-click a row to **Copy row**, **Copy as JSON** or **Copy as INSERT**.",
+                        "Large results are paged (choose the page size at the bottom right). Drag the divider to resize the result, or double-click it (or press **Maximize**) to give the grid the whole height. The grid stays smooth with 100,000+ rows.",
                     ],
                 },
                 {
                     t: "p",
                     text: "If a query returns no rows, the console lists the likely reasons (an inner join on unrelated columns, a WHERE or HAVING that filters everything, an OFFSET past the end) and offers **Ask AI why**.",
+                },
+                { t: "h3", text: "Export the result" },
+                {
+                    t: "p",
+                    text: "**Export** saves every row of the result as **CSV**, **TSV**, **JSON**, **Excel (.xlsx)**, **SQL INSERTs** or a **Markdown table**. For bigger exports with more options (JSON Lines, HTML, XML, quoting, BOM, compression), use [Export → A query's result](/quickdb/docs/data/import-export).",
+                },
+                { t: "shot", id: "console-12-export" },
+                { t: "h2", text: "Query parameters" },
+                {
+                    t: "p",
+                    text: "Use named parameters (`:status`, `:min_total`) or positional ones (`?`) instead of pasting values into the SQL. When you run the statement, a **Bind query parameters** dialog asks for each value; placeholders inside quoted strings are ignored.",
+                },
+                {
+                    t: "code",
+                    lang: "sql",
+                    code: "SELECT id, customer_id, status, total\nFROM orders\nWHERE status = :status\n  AND total > :min_total\nORDER BY total DESC;",
+                },
+                {
+                    t: "shot",
+                    id: "console-09-params",
+                    caption: "Fill in the values and click **Run**.",
+                },
+                { t: "h2", text: "Safety check before destructive SQL" },
+                {
+                    t: "p",
+                    text: "Before running `DROP TABLE`, `DROP DATABASE` / `DROP SCHEMA`, `TRUNCATE`, or a `DELETE` / `UPDATE` with no `WHERE`, the console stops and asks **Potentially destructive SQL detected… Execute anyway?** Click **Cancel** and nothing runs. (Comments are ignored, so `-- DROP TABLE` doesn't trigger it.) The editor also underlines an UPDATE or DELETE without WHERE as you type.",
+                },
+                { t: "shot", id: "console-10-danger" },
+                {
+                    t: "tip",
+                    text: "For a database that must never change, switch the console to **read-only** (below): then non-SELECT statements are refused outright.",
                 },
                 { t: "h2", text: "Toolbar" },
                 {
@@ -83,7 +116,7 @@ export const QUERY: DocSection = {
                         ["Clear", "Empties the editor."],
                         [
                             "**Templates…**",
-                            "Inserts a ready-made statement for this database.",
+                            "Inserts a ready-made starting statement (below).",
                         ],
                         [
                             "**Go to ▾**",
@@ -91,10 +124,16 @@ export const QUERY: DocSection = {
                         ],
                     ],
                 },
+                { t: "h3", text: "Templates" },
+                {
+                    t: "p",
+                    text: "**Templates…** inserts a starting point at the cursor: **SELECT top rows**, **INSERT row**, **UPDATE with WHERE**, **DELETE with WHERE**, **JOIN two tables**, **Count per group**, **Find duplicates**, **Pagination**, **Create table**, **Add column** and **Create index**. They use placeholder names (`your_table`, `column_name`) and standard SQL with `LIMIT`; replace the names, and adjust paging on engines such as SQL Server or Oracle that use `TOP` / `FETCH FIRST` instead. The linter and autocomplete help with both.",
+                },
+                { t: "shot", id: "console-11-templates" },
                 { t: "h2", text: "Side panels" },
                 {
                     t: "p",
-                    text: "The strip on the right edge {{6}} opens four panels beside the editor: **Schema explorer** (click a name to insert it), **Query history** ([[Ctrl/Cmd+Alt+E]]), **Saved queries** and **SQL snippets**.",
+                    text: "The strip on the right edge {{6}} opens four panels beside the editor: **Schema explorer** (search tables or columns, click a name to insert it), **Query history** ([[Ctrl/Cmd+Alt+E]]), **Saved queries** (load, rename, delete) and **SQL snippets** (insert one, or save the current SQL as a new snippet).",
                 },
                 { t: "shot", id: "console-08-schema-panel" },
                 { t: "h2", text: "Read-only mode and transactions" },
@@ -265,7 +304,7 @@ export const QUERY: DocSection = {
                 {
                     t: "list",
                     items: [
-                        "In a console: the history panel on the right {{1}}, or [[Ctrl/Cmd+Alt+E]]. Click an entry to load it into the editor.",
+                        "In a console: the history panel on the right {{1}}, or [[Ctrl/Cmd+Alt+E]]. Click an entry to load it into the editor, or copy it; **Clear** empties the history (after a confirmation).",
                         "In the sidebar: the **Query History** view. Right-click an entry for **Open in Query Console**, **Copy Query** or **Ask AI About Query (Chat)**.",
                     ],
                 },
@@ -288,6 +327,24 @@ export const QUERY: DocSection = {
                         },
                     ],
                 },
+                { t: "h3", text: "The query library (Workspaces)" },
+                {
+                    t: "p",
+                    text: "**QuickDB: Workspaces (Shared Queries)** shows your saved queries as a library with the full SQL of each. Click **Open** on **Local Library**. The library and the Saved Queries view are the same list, so a query saved in either place shows up in both.",
+                },
+                {
+                    t: "list",
+                    items: [
+                        "**+ Share query** {{1}} adds a query: a name and the SQL.",
+                        "**Run** {{2}} opens the query in a [Query Console](/quickdb/docs/query/console), ready to run (it asks which connection to use if you have more than one).",
+                        "**✕** deletes the query (after a confirmation).",
+                    ],
+                },
+                { t: "shot", id: "workspaces-01-library" },
+                {
+                    t: "note",
+                    text: "Creating or joining a shared workspace with a code, and comments on queries, need the optional team service, which isn't part of the local release. Everything else here works offline.",
+                },
                 { t: "h2", text: "SQL snippets" },
                 {
                     t: "p",
@@ -296,11 +353,17 @@ export const QUERY: DocSection = {
                 {
                     t: "list",
                     items: [
-                        "Open the library with **QuickDB: SQL Snippets** (or **SQL Snippets** in the Tools view) to create, edit and delete snippets.",
                         "In a console, open the snippets panel {{1}} and click a snippet to insert it at the cursor.",
+                        "To keep the SQL you are writing, use the save form at the top of the same panel: a **Snippet name**, an optional description, and tags (pick existing ones or type new ones).",
                     ],
                 },
                 { t: "shot", id: "console-07-snippets" },
+                { t: "h3", text: "The snippet library" },
+                {
+                    t: "p",
+                    text: "**QuickDB: SQL Snippets** (or **SQL Snippets** in the Tools view) opens the whole library in its own tab. Filter by text or tag, then **Insert at cursor** (into the console you used last), **Copy**, **Edit** or **Delete** a snippet; **New** creates one with a name, description, tags and the SQL.",
+                },
+                { t: "shot", id: "tools-snippets" },
             ],
         },
     ],

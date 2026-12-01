@@ -74,11 +74,22 @@ export const DATA: DocSection = {
                 {
                     t: "list",
                     items: [
-                        "Each column header also has its own filter and sort buttons.",
-                        "Right-click a cell for **Filter: column = value** and **Exclude: column ≠ value**.",
+                        "Click a column's sort arrows to sort by it.",
+                        "Right-click a cell for **Filter: column = value**, **Exclude: column ≠ value**, and **Sort Ascending / Descending**.",
                         "**Go to row** ([[Ctrl/Cmd+G]]) jumps to a row number.",
                         "**Rows per page** at the bottom: **Auto** fits the window, or pick 25 to 500. The default page size is the `quickdb.maxRowsPerPage` setting.",
                     ],
+                },
+                { t: "h3", text: "Column filters" },
+                {
+                    t: "p",
+                    text: "Each column header has a filter button. It opens a small filter for that column: **Quick values** lists the most common values with their counts (click one to filter by it), or choose an **Operator** and a **Value**. The operators fit the column type: text has **Contains** and **Equals**, numbers have =, >, <, ≥, ≤ and **Between**, and dates have **Equals**, **Before**, **After**, **On or before**, **On or after** and **Between**. **Join** combines it with the other filters using AND or OR; **Apply** runs it and **Clear** removes it.",
+                },
+                {
+                    t: "shot",
+                    id: "table-15-column-filter",
+                    caption:
+                        "The `status` column filter: quick values with their counts, an operator and a value.",
                 },
                 { t: "h2", text: "Views" },
                 { t: "h3", text: "Transpose" },
@@ -99,13 +110,20 @@ export const DATA: DocSection = {
                     text: "Each row as an expandable object, with every value's type. Useful for JSON columns and document databases.",
                 },
                 { t: "shot", id: "table-11-tree" },
+                { t: "h3", text: "Single record" },
+                {
+                    t: "p",
+                    text: "Right-click a row and choose **View as Single Record** ([[Ctrl/Cmd+Shift+Enter]]) to see one row as a form, every column with its type. The arrows step to the previous / next row (or the first / last), and you can edit values here too.",
+                },
+                { t: "shot", id: "table-12-record" },
                 { t: "h2", text: "Selecting and copying" },
                 {
                     t: "list",
                     items: [
                         "Drag across cells to select a range; the status bar shows its size, and [[Ctrl/Cmd+C]] copies it as tab-separated text that pastes straight into Excel or Sheets.",
-                        "[[Shift]]+click row numbers to select several rows.",
-                        "Right-click a cell for **Copy Cell**, **Copy Cell as JSON**, **Copy Row as JSON** and **Copy Row as CSV**.",
+                        "Tick rows, or [[Shift]]+click row numbers to select several. The filter bar then shows a quick summary of the selected rows: how many values, and the **Σ sum** and **x̄ average** of the numeric ones.",
+                        "Right-click a cell for **Copy Cell**, **Copy Cell as JSON**, **Copy Row as JSON** and **Copy Row as CSV**. With rows selected, the same menu copies just those rows as CSV or JSON (**Export Selected**).",
+                        "**Freeze / Unfreeze** (cell menu) pins a column so it stays in view while you scroll sideways.",
                     ],
                 },
             ],
@@ -174,6 +192,12 @@ export const DATA: DocSection = {
                         ["[[Ctrl/Cmd+G]]", "Go to row"],
                     ],
                 },
+                { t: "h2", text: "Long text and JSON: the value editor" },
+                {
+                    t: "p",
+                    text: "Right-click a cell and choose **Open in Value Editor** ([[Shift+Enter]]) to edit a long value in a side panel. **Wrap** toggles soft wrapping, **{ }** formats or compacts JSON, and there are buttons to set the value to NULL or to the current time. **Confirm** ([[Ctrl+Enter]]) keeps the change as a pending edit; [[Esc]] cancels.",
+                },
+                { t: "shot", id: "table-13-value-editor" },
                 { t: "h2", text: "Bulk changes" },
                 {
                     t: "list",
@@ -365,7 +389,7 @@ export const DATA: DocSection = {
                         },
                         {
                             title: "Read the result",
-                            body: "Counters show how many rows were added, removed and modified. Each row is marked **Removed** (only in the source), **Added** (only in the target) or **Modified**; changed cells show the old value struck through above the new one. **Only differences** hides identical rows.",
+                            body: "Counters show how many rows were added, removed and modified. Each row is marked **Removed** (only in the source), **Added** (only in the target) or **Modified**; changed cells show the old value struck through above the new one. **Only differences** hides identical rows, and the filter beside it shows **All**, **Added only**, **Removed only** or **Modified only**.",
                             shot: "compare-05-data-result",
                         },
                     ],
@@ -389,12 +413,23 @@ export const DATA: DocSection = {
                             body: "Run **QuickDB: Generate Seed Data**, or click **Seed Data** in the Tools view.",
                         },
                         {
-                            title: "Pick the connection, table and number of rows",
-                            body: "QuickDB chooses a generator for each column from its name and type: an `email` column gets email addresses, a `city` column gets cities, dates get dates.",
+                            title: "Pick the connection, the table and how many rows",
+                            body: "The **Columns** list shows every column with its type, and the INSERT statements appear on the right straight away.",
+                            shot: "gen-seed-config",
                         },
                         {
-                            title: "Generate",
-                            body: "On SQL databases the INSERT statements open in a Query Console, so you can review and edit them before you run them.",
+                            title: "Adjust the generators",
+                            body: "Each column starts on **Auto**, which picks a generator from the column's name and type (an `email` column gets email addresses, a `city` column gets cities, dates get dates). Change any of them:",
+                            list: [
+                                "**Sequence (1, 2, 3…)**, **Random int**, **Random decimal**, **Boolean**",
+                                "**Date**, **Datetime**, **UUID**",
+                                "**First name**, **Full name**, **Email**, **Word**, **Sentence**",
+                                "**NULL**, or **Skip column** to leave it out of the INSERT",
+                            ],
+                        },
+                        {
+                            title: "Use the statements",
+                            body: "Seed Data only writes SQL; nothing runs yet. **Copy** the statements, or click **Open in Console** to review and run them in a [Query Console](/quickdb/docs/query/console). Auto-increment primary keys are skipped so the database fills them.",
                             shot: "gen-seed",
                         },
                     ],

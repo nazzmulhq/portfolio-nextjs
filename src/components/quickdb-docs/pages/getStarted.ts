@@ -48,6 +48,11 @@ export const GET_STARTED: DocSection = {
                     t: "note",
                     text: "QuickDB runs entirely on your machine. Connections, saved queries, history, charts and dashboards are stored locally; nothing is sent to a QuickDB server.",
                 },
+                { t: "h2", text: "Desktop app" },
+                {
+                    t: "p",
+                    text: "A standalone QuickDB desktop app for Windows (`.exe`), macOS (`.dmg`) and Linux (`.AppImage` / `.deb`) is in development, built on the same panels and database core as the extension. Until it ships, everything in this guide is about the VS Code extension.",
+                },
             ],
         },
         {
@@ -93,6 +98,12 @@ export const GET_STARTED: DocSection = {
                     t: "tip",
                     text: "Have a connection URL already? For server engines, paste a `postgres://`, `mysql://`, `mongodb://` or `redis://` URL into **Quick fill from connection URL** and the host, port, user, password and database fill themselves in.",
                 },
+                { t: "h2", text: "No database yet? Use the sample" },
+                {
+                    t: "p",
+                    text: "Click **Create Sample DB** in the empty Connections view, or run **QuickDB: Create Sample Database**. QuickDB adds a connection called **Sample Database**: an in-memory SQLite database with `users`, `products` and `orders` tables and a `user_orders_view` view, filled with demo rows. It is ideal for trying every feature in this guide; because it is an in-memory database, use it for experimenting rather than for data you want to keep.",
+                },
+                { t: "shot", id: "sample-01" },
                 { t: "h2", text: "What next" },
                 {
                     t: "cards",
@@ -233,6 +244,26 @@ export const GET_STARTED: DocSection = {
                 {
                     t: "p",
                     text: "Every QuickDB action is also a command. Press [[Ctrl/Cmd+Shift+P]] and type `QuickDB` to list them. The [commands reference](/quickdb/docs/reference/commands) lists them all.",
+                },
+                { t: "h2", text: "Pickers when nothing is selected" },
+                {
+                    t: "p",
+                    text: "Commands that act on a connection, database or table can be started from the Command Palette or the Tools view with nothing selected. QuickDB then opens a picker tab with cards: choose the connection, then the database (on servers with several) and the table. **← Back** steps back; the last step either runs the action there (create or drop a database, drop a table, remove a connection) with the result shown in place, or hands over to the right panel (the connection form, the table designer, a query console).",
+                },
+                {
+                    t: "shot",
+                    id: "wizard-01",
+                    caption:
+                        "**QuickDB: Edit Table** run from the Command Palette: first pick the connection…",
+                },
+                {
+                    t: "shot",
+                    id: "wizard-02-tables",
+                    caption: "…then the table to open in the designer.",
+                },
+                {
+                    t: "p",
+                    text: "Dropping a table from the picker asks for confirmation and lets you choose **Use CASCADE** (disable foreign-key checks, the default) or **No CASCADE** (fail if other tables reference it). **Do another** repeats the action without closing the tab.",
                 },
                 { t: "h2", text: "Go to" },
                 {

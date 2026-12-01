@@ -34,7 +34,7 @@ export const CONNECTIONS: DocSection = {
                     rows: [
                         [
                             "**File** (SQLite, DuckDB, CSV, Excel, Parquet, Access…)",
-                            "**Connection name** and **Database file**: type a path or click **Browse…**.",
+                            "**Connection name** and **Database file**: type a path or click **Browse…**. For SQLite, `:memory:` opens a temporary in-memory database.",
                         ],
                         [
                             "**Server** (PostgreSQL, MySQL, SQL Server, Oracle, ClickHouse…)",
@@ -46,7 +46,7 @@ export const CONNECTIONS: DocSection = {
                         ],
                         [
                             "**Redis**",
-                            "Host, port, an optional **Password** and the **Database index** (0 by default).",
+                            "Host, port, an optional **Password** (leave it empty when there is no authentication) and the **Database index** (0–15, 0 by default).",
                         ],
                         [
                             "**Cloud warehouses** (Snowflake, BigQuery, Databricks…)",
@@ -208,7 +208,11 @@ export const CONNECTIONS: DocSection = {
                 },
                 {
                     t: "p",
-                    text: "On servers with several databases (PostgreSQL, MySQL, SQL Server…), each database node has its own menu with **Rename Database**, **Empty Database**, **Drop All Tables** and **Delete Database**.",
+                    text: "On servers with several databases (PostgreSQL, MySQL, SQL Server…), each database node has its own menu with **Refresh**, **New Query**, **Query Builder**, **ERD Diagram**, **Export Database**, **Import Database**, **Rename Database**, **Empty Database**, **Drop All Tables** and **Delete Database**. On engines with schemas (PostgreSQL, SQL Server…), each schema node has **New Query**, **Query Builder**, **ERD Diagram** and **Delete Schema**.",
+                },
+                {
+                    t: "p",
+                    text: "The same actions are also commands, useful from the Command Palette: **QuickDB: Create Database**, **Rename Database…**, **Drop Database…**, **Drop Schema**, **Drop View**, **Create Index** and **Delete Index**. Started without a selection, they open a [picker](/quickdb/docs/get-started/interface#pickers-when-nothing-is-selected).",
                 },
             ],
         },
@@ -251,6 +255,10 @@ export const CONNECTIONS: DocSection = {
                         "**Move table to database…** on multi-database servers.",
                     ],
                 },
+                {
+                    t: "p",
+                    text: "Views have **View Data**, **Export Data (CSV/JSON)**, **Refresh Columns** and **Delete View**.",
+                },
                 { t: "h2", text: "Find a table" },
                 {
                     t: "p",
@@ -260,6 +268,10 @@ export const CONNECTIONS: DocSection = {
                 {
                     t: "tip",
                     text: "**Speed Search**: with the Connections view focused, press [[Ctrl/Cmd+F]] and type to filter the whole tree across every connection. [[Esc]] clears it.",
+                },
+                {
+                    t: "p",
+                    text: "Looking for a column rather than a table, or for views, procedures and triggers? Use [Find in database](/quickdb/docs/schema/find) and [Database objects](/quickdb/docs/schema/objects).",
                 },
             ],
         },

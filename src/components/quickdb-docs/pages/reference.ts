@@ -87,7 +87,7 @@ export const REFERENCE: DocSection = {
                     t: "list",
                     items: [
                         "**QuickDB: New SQL Query** · **Open Query Builder** · **View Table Data**",
-                        "**QuickDB: Browse Query History** · **Open Saved Query** · **SQL Snippets**",
+                        "**QuickDB: Browse Query History** · **Open Saved Query** · **SQL Snippets** · **Workspaces (Shared Queries)**",
                         "**QuickDB: Go To Row** · **Set Cell to NULL** · **Set Cell to DEFAULT** · **Revert Cell**",
                     ],
                 },
@@ -115,6 +115,7 @@ export const REFERENCE: DocSection = {
                         "**QuickDB: Database Health** · **Profile Table Data** · **Index Analysis** · **Query Profiler** · **Server Monitor**",
                         "**QuickDB: Generate Code from Schema…** · **Generate Schema Docs…** · **Generate Migration…**",
                         "**QuickDB: Users & Privileges**",
+                        "**QuickDB: Team Ops (Jobs / Monitoring / Audit)** · **Run Due Scheduled Jobs Now**",
                     ],
                 },
                 { t: "h2", text: "AI and MCP" },
@@ -249,6 +250,11 @@ export const REFERENCE: DocSection = {
                             "empty",
                             "Folder for backups; empty means a “QuickDB Backups” folder in your home directory",
                         ],
+                        [
+                            "`quickdb.scheduledJobs.enabled`",
+                            "`true`",
+                            "Run [scheduled jobs](/quickdb/docs/tools/jobs) automatically when they are due; when off, jobs only run with **Run now**",
+                        ],
                     ],
                 },
                 { t: "h2", text: "AI" },
@@ -374,7 +380,15 @@ export const REFERENCE: DocSection = {
                 { t: "h3", text: "Is QuickDB free?" },
                 {
                     t: "p",
-                    text: "Yes. Install it from the VS Code Marketplace or Open VSX.",
+                    text: "Yes. Install it from the VS Code Marketplace or Open VSX. Every feature is unlocked, with no account and no sign-in.",
+                },
+                {
+                    t: "h3",
+                    text: "What are the Plans, License Key and Account commands?",
+                },
+                {
+                    t: "p",
+                    text: "**Plans (Free / Pro)**, **Enter License Key**, **Account / Backend**, **Sign in to Backend** and **Backend Status** belong to an optional account service that isn't part of the local release. You don't need them: **Plans** confirms that every feature is unlocked, and the account commands only report that QuickDB is running in local mode. For the same reason the `quickdb.licensing.enforce` and `quickdb.requireLogin` settings have no effect.",
                 },
                 { t: "h3", text: "Does my data leave my machine?" },
                 {

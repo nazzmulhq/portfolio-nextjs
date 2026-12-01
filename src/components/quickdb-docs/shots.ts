@@ -171,6 +171,30 @@ export const SHOTS = {
         alt: "The schema panel beside the editor; click a name to insert it",
         marks: [{ n: 1, x: 98.37, y: 14.56, label: "Schema explorer" }],
     },
+    "console-09-params": {
+        w: 1600,
+        h: 1000,
+        alt: "Named parameters (:status, :min_total) open the Bind query parameters dialog",
+        marks: [],
+    },
+    "console-10-danger": {
+        w: 1600,
+        h: 1000,
+        alt: "A DELETE without WHERE (or DROP / TRUNCATE) asks before it runs",
+        marks: [],
+    },
+    "console-11-templates": {
+        w: 1600,
+        h: 1000,
+        alt: "Templates insert ready-made statements for this database",
+        marks: [],
+    },
+    "console-12-export": {
+        w: 1600,
+        h: 1000,
+        alt: "Export the result as CSV, TSV, JSON, Excel, Markdown or SQL INSERTs",
+        marks: [],
+    },
     "dash-00-list": {
         w: 1600,
         h: 1000,
@@ -264,6 +288,18 @@ export const SHOTS = {
             { n: 2, x: 90.73, y: 6.44, label: "Zoom to fit" },
         ],
     },
+    "erd-03-make-empty": {
+        w: 1600,
+        h: 1000,
+        alt: "Make ER Diagram mode starts from an empty canvas with instructions",
+        marks: [],
+    },
+    "erd-04-make-draft": {
+        w: 1600,
+        h: 1000,
+        alt: "A new draft table on the design canvas; nothing is created until Submit",
+        marks: [],
+    },
     "explorer-01-tables": {
         w: 1600,
         h: 1200,
@@ -302,6 +338,12 @@ export const SHOTS = {
         alt: "Find table narrows the tree as you type",
         marks: [{ n: 1, x: 33.19, y: 30.09, label: "Type part of a name" }],
     },
+    "find-01": {
+        w: 1600,
+        h: 1000,
+        alt: "Find in Database lists every table and column whose name matches",
+        marks: [{ n: 1, x: 78.89, y: 10.33, label: "Search term" }],
+    },
     "gen-code": {
         w: 1600,
         h: 1485,
@@ -318,6 +360,12 @@ export const SHOTS = {
         w: 1600,
         h: 1000,
         alt: "Migration Generator: up / down scripts for your migration tool",
+        marks: [],
+    },
+    "gen-seed-config": {
+        w: 1600,
+        h: 1000,
+        alt: "Seed Data: a generator per column, picked automatically and changeable",
         marks: [],
     },
     "gen-seed": {
@@ -357,6 +405,24 @@ export const SHOTS = {
         marks: [],
     },
     "ml-playground": { w: 1600, h: 1000, alt: "ML Playground", marks: [] },
+    "objects-01": {
+        w: 1600,
+        h: 1000,
+        alt: "Database Objects: views, procedures, functions and triggers, with the selected object's definition",
+        marks: [],
+    },
+    "objects-02-trigger": {
+        w: 1600,
+        h: 1000,
+        alt: "A trigger and its source",
+        marks: [],
+    },
+    "sample-01": {
+        w: 1600,
+        h: 1400,
+        alt: "Create Sample Database adds an in-memory SQLite database with demo tables",
+        marks: [{ n: 1, x: 32.19, y: 62.62, label: "Sample Database" }],
+    },
     "table-01-viewer": {
         w: 1600,
         h: 1000,
@@ -446,6 +512,58 @@ export const SHOTS = {
         h: 1000,
         alt: "Tree view of the rows",
         marks: [],
+    },
+    "table-12-record": {
+        w: 1600,
+        h: 1000,
+        alt: "Single record view: one row as a form, with previous / next navigation",
+        marks: [],
+    },
+    "table-13-value-editor": {
+        w: 1600,
+        h: 1000,
+        alt: "The value editor for long text and JSON: soft wrap, format JSON, NULL and current time",
+        marks: [],
+    },
+    "table-15-column-filter": {
+        w: 1600,
+        h: 598,
+        alt: "Each column header has its own filter",
+        marks: [],
+    },
+    "teamops-01-new-job": {
+        w: 1100,
+        h: 600,
+        alt: "New scheduled job: a name, a cron schedule, the connection name and the SQL to run",
+        marks: [
+            { n: 1, x: 56.37, y: 26.33, label: "Job name" },
+            {
+                n: 2,
+                x: 36.37,
+                y: 34.34,
+                label: "Cron schedule (here 02:00 every day)",
+            },
+            { n: 3, x: 78.18, y: 34.34, label: "Connection to run on" },
+            { n: 4, x: 81.82, y: 59.99, label: "SQL to run" },
+            { n: 5, x: 87.32, y: 83.66, label: "Create" },
+        ],
+    },
+    "teamops-02-jobs": {
+        w: 1600,
+        h: 556,
+        alt: "Team Ops: a scheduled job with its schedule, connection, last status and run history",
+        marks: [
+            {
+                n: 1,
+                x: 5.07,
+                y: 23.8,
+                label: "Scheduled Jobs · Monitoring History · Audit Log",
+            },
+            { n: 2, x: 37.24, y: 42.8, label: "Cron schedule" },
+            { n: 3, x: 64.52, y: 42.8, label: "Enable or pause the schedule" },
+            { n: 4, x: 66.33, y: 42.8, label: "Run now" },
+            { n: 5, x: 71.41, y: 42.8, label: "Run history (last 50)" },
+        ],
     },
     "tools-aggregation": {
         w: 1600,
@@ -556,6 +674,27 @@ export const SHOTS = {
         h: 390,
         alt: "Download the chart as PNG, SVG, standalone HTML or its JSON spec",
         marks: [],
+    },
+    "wizard-01": {
+        w: 1600,
+        h: 1000,
+        alt: "Run without a selection, a command opens a picker: choose the connection, then the database and table",
+        marks: [],
+    },
+    "wizard-02-tables": {
+        w: 1600,
+        h: 1000,
+        alt: "The picker's next step lists the tables of the chosen connection",
+        marks: [],
+    },
+    "workspaces-01-library": {
+        w: 1600,
+        h: 556,
+        alt: "Workspaces: the local query library, holding every saved query",
+        marks: [
+            { n: 1, x: 71.91, y: 25.2, label: "Add a query to the library" },
+            { n: 2, x: 69.24, y: 34.2, label: "Open it in a Query Console" },
+        ],
     },
 } satisfies Record<string, Shot>;
 

@@ -42,7 +42,34 @@ export const SCHEMA: DocSection = {
                 { t: "h2", text: "Design new tables on the canvas" },
                 {
                     t: "p",
-                    text: "Switch to **+ Make ER Diagram** (or run **QuickDB: ERD Diagram (Make Mode)**, also **ERD Diagram** in the Tools view) to design on a blank canvas: add tables and columns, mark primary keys, and draw foreign keys from a column to another table. New tables are drafts until you submit them; nothing is created in the database before that.",
+                    text: "The ERD is also a designer. Nothing touches the database until you press **Submit** and approve the DDL.",
+                },
+                {
+                    t: "steps",
+                    items: [
+                        {
+                            title: "Switch to Make ER Diagram",
+                            body: "Click **✛ Make ER Diagram** in the toolbar (**Current DB ERD** switches back). You can also run **QuickDB: ERD Diagram (Make Mode)** or click **ERD Diagram** in the Tools view, which first asks for the connection and database. The canvas starts empty, with instructions.",
+                            shot: "erd-03-make-empty",
+                        },
+                        {
+                            title: "Bring in existing tables, or design new ones",
+                            body: "**＋ Add table…** (top left) searches the database and pulls existing tables onto the canvas. **＋ Add table** in the toolbar creates a new **DRAFT** table: name it, add columns with **+ column**, set types and mark the primary key.",
+                            shot: "erd-04-make-draft",
+                        },
+                        {
+                            title: "Draw relationships",
+                            body: "Pick a cardinality (**one-to-one**, **one-to-many**, **many-to-one** or **many-to-many**), then right-click a column and click a column on another table. The relationship line appears; click it to change or remove it.",
+                        },
+                        {
+                            title: "Submit",
+                            body: "**✓ Submit (n)** shows the number of new tables and relationships. Click it to review the generated DDL; after you confirm, QuickDB creates the tables and foreign keys.",
+                        },
+                    ],
+                },
+                {
+                    t: "tip",
+                    text: "AI agents can start a design for you: the `quickdb_design_erd` tool (Copilot and MCP) opens this designer pre-loaded with a proposed schema for you to review and submit.",
                 },
             ],
         },
@@ -230,9 +257,69 @@ export const SCHEMA: DocSection = {
                     items: [
                         "Run **QuickDB: Generate Migration…** (or **Migration Generator** in the Tools view).",
                         "QuickDB writes a migration that recreates the schema on an empty database, plus its down script: extensions, enum and domain types, sequences, tables, routines, views in dependency order, indexes, foreign keys last (so cycles work), triggers and comments.",
-                        "Pick the objects to include. A table brings the types, sequences and functions it needs, and the generator warns when a foreign key's table is left out.",
-                        "Choose the output: plain up / down SQL, **Flyway**, **Liquibase**, **golang-migrate**, **goose**, **dbmate**, **Prisma Migrate**, **Drizzle Kit**, **Knex**, **TypeORM** or **Alembic**, then **Save** the files.",
+                        "Pick the objects to include: filter by kind (**Extensions**, **Types**, **Sequences**, **Tables**, **Views**, **Routines**) and tick individual objects. A table brings the types, sequences and functions it needs, and the generator warns when a foreign key's table is left out.",
+                        "Choose the **Migration format**: plain up / down SQL, **Flyway**, **Liquibase** (a changeset per object, with rollbacks), **golang-migrate**, **goose**, **dbmate**, **Prisma Migrate**, **Drizzle Kit**, **Knex**, **TypeORM** or **Alembic**. Set the **Migration name** and the version / timestamp used in the file names.",
+                        "**Copy**, **Open in editor**, or **Save** the files (an up and a down file for most formats). **Read again** reloads the schema after changes.",
                     ],
+                },
+            ],
+        },
+        {
+            slug: "schema/objects",
+            title: "Browse database objects",
+            lead: "See a database's views, stored procedures, functions and triggers, and read the source of each one.",
+            blocks: [
+                {
+                    t: "steps",
+                    items: [
+                        {
+                            title: "Open Database Objects",
+                            body: "Run **QuickDB: Browse Database Objects** from the Command Palette. Pick the connection (and database or schema) and click **Load**.",
+                        },
+                        {
+                            title: "Pick an object",
+                            body: "Objects are grouped into **Views**, **Procedures**, **Functions** and **Triggers**, with a count for each group. Click one to read its definition on the right.",
+                            shot: "objects-01",
+                        },
+                        {
+                            title: "Work with the definition",
+                            body: "**Open in Console** puts the definition in a [Query Console](/quickdb/docs/query/console), ready to change and re-create. Triggers show the full `CREATE TRIGGER` statement.",
+                            shot: "objects-02-trigger",
+                        },
+                    ],
+                },
+                {
+                    t: "note",
+                    text: "Which kinds exist depends on the engine: SQLite has views and triggers but no procedures or functions; PostgreSQL, MySQL, SQL Server and Oracle have all four. AI agents can read the same information with the `quickdb_database_objects` and `quickdb_get_object_definition` tools.",
+                },
+            ],
+        },
+        {
+            slug: "schema/find",
+            title: "Find in database",
+            lead: "Search every table and column name in a database at once, then jump straight to the table.",
+            blocks: [
+                {
+                    t: "steps",
+                    items: [
+                        {
+                            title: "Open Find in Database",
+                            body: "Run **QuickDB: Find in Database…** from the Command Palette. Pick the connection (and database or schema).",
+                        },
+                        {
+                            title: "Type part of a name",
+                            body: "Type in **Table or column name…** {{1}} and press [[Enter]]. The result lists every table whose name matches and every table with a matching column, with the column's type, and counts both.",
+                            shot: "find-01",
+                        },
+                        {
+                            title: "Open a table",
+                            body: "Click **Open** next to a result to open that table in the [Table Viewer](/quickdb/docs/data/table-viewer).",
+                        },
+                    ],
+                },
+                {
+                    t: "tip",
+                    text: "This searches names, not data. To find a value inside the rows, filter in the [Table Viewer](/quickdb/docs/data/table-viewer), or ask an AI agent, which can use the `quickdb_search_value` tool.",
                 },
             ],
         },
