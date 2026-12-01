@@ -31,7 +31,7 @@ const info = {
     // ── Home page only (the CV reads `skills`, `experience`, `education`, `works`) ──
     hero: {
         role: "Full-stack engineer working in Python and TypeScript.",
-        intro: "I build FastAPI and Django back ends, NestJS microservices, and the Next.js apps that sit on top of them — from enterprise ERP modules to multi-tenant SaaS.",
+        intro: "I build FastAPI, Django, NestJS, Microservices, and the Next.js apps that sit on top of them — from enterprise ERP modules to multi-tenant SaaS.",
         position: "Senior Software Specialist at SSL Wireless, Dhaka",
         // `count` animates up from zero; `suffix` is appended after it.
         facts: [

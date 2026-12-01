@@ -24,7 +24,10 @@ const Home: FC = () => {
                     {/* Unified IDE Window Titlebar */}
                     <div className="hero-ide-titlebar" data-hero>
                         <div className="flex min-w-0 items-center gap-3">
-                            <span aria-hidden className="code-dots hero-ide-dots">
+                            <span
+                                aria-hidden
+                                className="code-dots hero-ide-dots"
+                            >
                                 <i />
                                 <i />
                                 <i />
@@ -168,7 +171,7 @@ const Home: FC = () => {
                                     <code className="hero-inline-code">
                                         Django
                                     </code>{" "}
-                                    back ends,{" "}
+                                    backends,{" "}
                                     <code className="hero-inline-code">
                                         NestJS
                                     </code>{" "}
