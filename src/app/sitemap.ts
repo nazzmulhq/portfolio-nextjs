@@ -1,9 +1,24 @@
 import type { MetadataRoute } from "next";
+import {
+    ALL_PAGES,
+    DOCS_BASE,
+    docHref,
+} from "@src/components/quickdb-docs/nav";
 
 export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
     const baseUrl = "https://nazzmulhaque.vercel.app";
+    // QuickDB user guide: the docs home plus every page.
+    const docs: MetadataRoute.Sitemap = [
+        DOCS_BASE,
+        ...ALL_PAGES.map(p => docHref(p.slug)),
+    ].map(path => ({
+        url: `${baseUrl}${path}`,
+        lastModified: new Date(),
+        changeFrequency: "monthly",
+        priority: path === DOCS_BASE ? 0.85 : 0.7,
+    }));
     return [
         {
             url: baseUrl,
@@ -35,5 +50,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
             changeFrequency: "daily",
             priority: 0.8,
         },
+        ...docs,
     ];
 }

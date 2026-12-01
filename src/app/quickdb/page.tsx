@@ -114,6 +114,7 @@ export default function QuickDbDocPage() {
                         QuickDB
                     </Link>
                     <nav className="qdoc-toplinks" aria-label="Site">
+                        <Link href="/quickdb/docs">User guide</Link>
                         <Link href="/">Portfolio</Link>
                         <Link href="/quickdb/login" prefetch={false}>
                             Sign in
@@ -133,6 +134,9 @@ export default function QuickDbDocPage() {
                             <a href={LINKS.vscodeInstall} className="btn-accent">
                                 Install in VS Code
                             </a>
+                            <Link href="/quickdb/docs" className="btn-ghost">
+                                User guide
+                            </Link>
                             <a href={LINKS.marketplace} className="btn-ghost" target="_blank" rel="noopener noreferrer">
                                 Marketplace
                             </a>

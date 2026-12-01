@@ -93,6 +93,8 @@ export function proxy(req: NextRequest) {
 
 // `:path+` (not `*`) leaves the bare /quickdb product doc out: it is a static,
 // indexable page, and a per-request CSP nonce would block its prerendered scripts.
+// The user guide under /quickdb/docs is static for the same reason, so it is
+// excluded too (the lookahead also stops at "docs" exactly, not "docsfoo").
 export const config = {
-    matcher: ["/quickdb/:path+", "/api/quickdb/:path*", "/p/quickdb/:path+"],
+    matcher: ["/quickdb/((?!docs(?:/|$)).+)", "/api/quickdb/:path*", "/p/quickdb/((?!docs(?:/|$)).+)"],
 };

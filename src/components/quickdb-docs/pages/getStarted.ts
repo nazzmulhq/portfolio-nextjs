@@ -1,0 +1,245 @@
+import type { DocSection } from "../types";
+
+export const GET_STARTED: DocSection = {
+    title: "Get started",
+    pages: [
+        {
+            slug: "get-started/install",
+            title: "Install QuickDB",
+            lead: "Add the QuickDB extension to VS Code (or any editor that uses Open VSX) and open it from the Activity Bar.",
+            blocks: [
+                { t: "h2", text: "Install from the Marketplace" },
+                {
+                    t: "steps",
+                    items: [
+                        {
+                            title: "Open the Extensions view",
+                            body: "Press [[Ctrl/Cmd+Shift+X]], or click the Extensions icon in the Activity Bar on the left.",
+                        },
+                        {
+                            title: "Search for QuickDB and click Install",
+                            body: "The publisher is **QuickDB**. You can also install it straight from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=QuickDB.quickdb).",
+                        },
+                        {
+                            title: "Open QuickDB",
+                            body: "A new **QuickDB** icon (a brain) appears in the Activity Bar {{1}}. Click it to open the QuickDB sidebar. The first time, it shows an empty Connections view with an **Add Connection** button {{3}}.",
+                            shot: "connect-01-empty-sidebar",
+                        },
+                    ],
+                },
+                {
+                    t: "h2",
+                    text: "Cursor, Windsurf, VSCodium and other editors",
+                },
+                {
+                    t: "p",
+                    text: "Editors that use the Open VSX registry install QuickDB from [Open VSX](https://open-vsx.org/extension/quickdb/quickdb). Everything in this guide works the same way there; only the AI features that borrow the editor's own model depend on the editor (see [Set up AI](/quickdb/docs/ai/settings)).",
+                },
+                { t: "h2", text: "What you need" },
+                {
+                    t: "list",
+                    items: [
+                        "VS Code 1.85 or newer (or a compatible editor).",
+                        "Network access to the database you want to open. File databases (SQLite, DuckDB, CSV, Excel, Parquet) only need the file.",
+                        "Node.js 18 or newer only if you connect external AI clients through MCP; QuickDB writes the path to your Node.js into their config for you.",
+                    ],
+                },
+                {
+                    t: "note",
+                    text: "QuickDB runs entirely on your machine. Connections, saved queries, history, charts and dashboards are stored locally; nothing is sent to a QuickDB server.",
+                },
+            ],
+        },
+        {
+            slug: "get-started/connect",
+            title: "Connect to your first database",
+            lead: "Create a connection in four clicks: pick the engine, fill in what it asks for, test it, and save it.",
+            blocks: [
+                {
+                    t: "p",
+                    text: "This walkthrough connects to a SQLite file, because it needs nothing but a path. The same form handles all 85 engines; it changes its fields to match the engine you pick (host and port for servers, an account for Snowflake, a file for SQLite and DuckDB). See [Create a connection](/quickdb/docs/connections/create) for the server engines.",
+                },
+                { t: "h2", text: "Steps" },
+                {
+                    t: "steps",
+                    items: [
+                        {
+                            title: "Open the New Connection form",
+                            body: "In the QuickDB sidebar, click **+** in the Connections title bar {{2}}, or the **Add Connection** button {{3}}. You can also run **QuickDB: Add Connection** from the Command Palette ([[Ctrl/Cmd+Shift+P]]).",
+                            shot: "connect-01-empty-sidebar",
+                        },
+                        {
+                            title: "Pick the database engine",
+                            body: "The left column lists every engine. Type in the search box {{1}} (for example `postgres`, `cockroach` or `duck`) and click a tile {{2}}. Here, **SQLite** is selected, so the form asks for a **Connection name** {{3}} and a **Database file** {{4}}.",
+                            shot: "connect-02-form",
+                        },
+                        {
+                            title: "Fill in the details",
+                            body: "Give the connection a name you will recognise in the sidebar, then the engine's own fields. For SQLite, type the path or click **Browse…** to pick the file. Optionally pick a **color** {{5}} (red for production is a common habit) and decide whether AI clients may use this connection {{6}}.",
+                        },
+                        {
+                            title: "Test the connection",
+                            body: "Click **Test connection** {{2}}. QuickDB opens a real connection with the settings in the form and reports the result underneath {{3}}. If it fails, the message is the driver's own error, so it tells you exactly what is wrong (host, port, password, SSL, file path).",
+                            shot: "connect-03-test",
+                        },
+                        {
+                            title: "Create it",
+                            body: "Click **Create connection** {{4}}. The tab closes and the connection appears in the Connections view, ready to expand.",
+                            shot: "connect-04-created",
+                        },
+                    ],
+                },
+                {
+                    t: "tip",
+                    text: "Have a connection URL already? For server engines, paste a `postgres://`, `mysql://`, `mongodb://` or `redis://` URL into **Quick fill from connection URL** and the host, port, user, password and database fill themselves in.",
+                },
+                { t: "h2", text: "What next" },
+                {
+                    t: "cards",
+                    items: [
+                        {
+                            title: "Run your first query",
+                            href: "/quickdb/docs/get-started/first-query",
+                            body: "Open a console and run SQL against the new connection.",
+                        },
+                        {
+                            title: "Browse tables",
+                            href: "/quickdb/docs/connections/explorer",
+                            body: "Expand the connection to see tables, row counts and columns.",
+                        },
+                        {
+                            title: "Open a table",
+                            href: "/quickdb/docs/data/table-viewer",
+                            body: "Look at rows, filter them and edit them in a grid.",
+                        },
+                    ],
+                },
+            ],
+        },
+        {
+            slug: "get-started/first-query",
+            title: "Run your first query",
+            lead: "Open a Query Console on a connection, write SQL with autocomplete, and run it with Ctrl/Cmd+Enter.",
+            blocks: [
+                { t: "h2", text: "Steps" },
+                {
+                    t: "steps",
+                    items: [
+                        {
+                            title: "Open a console on the connection",
+                            body: "Hover the connection in the sidebar. A row of action icons appears; the first one, **New query** {{1}}, opens a Query Console bound to that connection. Right-click the connection and choose **New SQL Query** for the same thing.",
+                            shot: "console-00-hover",
+                        },
+                        {
+                            title: "Write the query",
+                            body: "Type SQL in the editor. Suggestions come from the live schema: table names after `FROM` and `JOIN`, columns after `SELECT` and `WHERE`, plus the keywords and functions of this database's dialect. Press [[Enter]] or [[Tab]] to accept one.",
+                            shot: "console-02-autocomplete",
+                        },
+                        {
+                            title: "Run it",
+                            body: "Press [[Ctrl/Cmd+Enter]] or click **Run** {{1}}. QuickDB runs the statement under the cursor (or the selected text). **Run all** runs every statement in the editor in order.",
+                        },
+                        {
+                            title: "Read the result",
+                            body: "Rows appear in the grid below the editor, with the row count, column count and time {{2}}. Type in **Filter rows** {{3}} to narrow the result, click **Visualize** {{4}} to chart it, or **Export** {{5}} it to a file.",
+                            shot: "console-03-results",
+                        },
+                    ],
+                },
+                {
+                    t: "p",
+                    text: "The query used above, against the sample shop database, adds up revenue per country:",
+                },
+                {
+                    t: "code",
+                    lang: "sql",
+                    code: "SELECT c.country,\n       COUNT(*)               AS orders,\n       ROUND(SUM(o.total), 2) AS revenue\nFROM orders o\nJOIN customers c ON c.id = o.customer_id\nWHERE o.status <> 'cancelled'\nGROUP BY c.country\nORDER BY revenue DESC;",
+                },
+                {
+                    t: "tip",
+                    text: "Not comfortable writing SQL yet? The [Query Builder](/quickdb/docs/query/builder) builds the same query from clicks, and the [AI SQL Assistant](/quickdb/docs/ai/assistants) writes it from a sentence.",
+                },
+            ],
+        },
+        {
+            slug: "get-started/interface",
+            title: "Find your way around",
+            lead: "The QuickDB sidebar has four views: Connections, Tools, Query History and Saved Queries. Everything else opens as an editor tab.",
+            blocks: [
+                {
+                    t: "shot",
+                    id: "connect-04-created",
+                    caption:
+                        "The QuickDB sidebar: **Connections** at the top, the **Tools** tree, then **Query History** and **Saved Queries**.",
+                },
+                { t: "h2", text: "Connections" },
+                {
+                    t: "p",
+                    text: "Your databases. Expand one to browse its databases, schemas, tables, views and columns; hover it for quick actions; right-click for everything else. See [Browse with the schema explorer](/quickdb/docs/connections/explorer).",
+                },
+                { t: "h2", text: "Tools" },
+                {
+                    t: "p",
+                    text: "Every QuickDB tool, grouped the way this guide is. Click one to open it; tools that need a connection or table ask for it inside the panel.",
+                },
+                {
+                    t: "table",
+                    head: ["Group", "Tools"],
+                    rows: [
+                        [
+                            "**Dashboard**",
+                            "[Dashboards](/quickdb/docs/visualize/dashboards)",
+                        ],
+                        [
+                            "**Query**",
+                            "SQL Console, [Query Builder](/quickdb/docs/query/builder), [ERD Diagram](/quickdb/docs/schema/erd), [Aggregation Builder and Pivot Table](/quickdb/docs/visualize/pivot-aggregate), [SQL Snippets](/quickdb/docs/query/history)",
+                        ],
+                        [
+                            "**Import / Export & Backup**",
+                            "[Import, Export](/quickdb/docs/data/import-export), [Backup, Restore, Transfer](/quickdb/docs/data/backup)",
+                        ],
+                        [
+                            "**Compare & Move Data**",
+                            "[Data Compare](/quickdb/docs/data/compare), [Schema Compare](/quickdb/docs/schema/compare), [Seed Data](/quickdb/docs/data/seed)",
+                        ],
+                        [
+                            "**Insights & Health**",
+                            "[Database Health, Data Profile](/quickdb/docs/tools/health), [Index Analysis, Query Profiler, Server Monitor](/quickdb/docs/tools/performance)",
+                        ],
+                        [
+                            "**Design & Generate**",
+                            "[Code Generator, Schema Docs, Migration Generator](/quickdb/docs/schema/generate)",
+                        ],
+                        [
+                            "**Security**",
+                            "[Users & Privileges](/quickdb/docs/tools/users)",
+                        ],
+                        [
+                            "**AI**",
+                            "[AI Settings](/quickdb/docs/ai/settings), [AI SQL Assistant, AI Chat, Advisor, Data Quality](/quickdb/docs/ai/assistants), [ML Playground](/quickdb/docs/tools/ml)",
+                        ],
+                        [
+                            "**MCP**",
+                            "[MCP Tools, Setup MCP for AI Clients](/quickdb/docs/mcp/setup)",
+                        ],
+                    ],
+                },
+                { t: "h2", text: "Query History and Saved Queries" },
+                {
+                    t: "p",
+                    text: "Every query you run is kept in **Query History** (turn this off with the `quickdb.saveHistory` setting). Queries you save from a console go to **Saved Queries**. Click either to open it in a console. See [History, saved queries and snippets](/quickdb/docs/query/history).",
+                },
+                { t: "h2", text: "The Command Palette" },
+                {
+                    t: "p",
+                    text: "Every QuickDB action is also a command. Press [[Ctrl/Cmd+Shift+P]] and type `QuickDB` to list them. The [commands reference](/quickdb/docs/reference/commands) lists them all.",
+                },
+                { t: "h2", text: "Go to" },
+                {
+                    t: "p",
+                    text: "Most panels have a **Go to ▾** menu in their toolbar. It jumps to another QuickDB tool with the same connection already selected, for example from a query result straight to the Visualization panel or the ERD.",
+                },
+            ],
+        },
+    ],
+};

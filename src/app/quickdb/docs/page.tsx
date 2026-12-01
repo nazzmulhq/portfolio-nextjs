@@ -1,0 +1,127 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import Figure from "@src/components/quickdb-docs/Figure";
+import DocsShell from "@src/components/quickdb-docs/DocsShell";
+import {
+    ALL_PAGES,
+    DOCS_BASE,
+    SECTIONS,
+    docHref,
+} from "@src/components/quickdb-docs/nav";
+
+export const dynamic = "force-static";
+
+const TITLE =
+    "QuickDB documentation: user guide for the VS Code database client";
+const DESCRIPTION = `Step-by-step guide to QuickDB with real screenshots: connect to 85 databases, query, edit tables, build charts and dashboards, draw ER diagrams, compare schemas and connect AI agents over MCP. ${ALL_PAGES.length} pages.`;
+
+export const metadata: Metadata = {
+    title: TITLE,
+    description: DESCRIPTION,
+    alternates: { canonical: DOCS_BASE },
+    openGraph: {
+        title: TITLE,
+        description: DESCRIPTION,
+        url: DOCS_BASE,
+        type: "website",
+        images: [
+            {
+                url: "/images/quickdb-docs/viz-05-line.webp",
+                width: 1600,
+                height: 1000,
+                alt: "A QuickDB chart built from a query",
+            },
+        ],
+    },
+    twitter: {
+        card: "summary_large_image",
+        title: TITLE,
+        description: DESCRIPTION,
+        images: ["/images/quickdb-docs/viz-05-line.webp"],
+    },
+};
+
+const SECTION_BLURB: Record<string, string> = {
+    "Get started":
+        "Install QuickDB, connect your first database and run a query.",
+    Connections:
+        "Every engine's fields, SSL and SSH tunnels, and the schema explorer.",
+    Query: "The SQL console, autocomplete and linting, the visual builder and history.",
+    Data: "Browse and edit tables, follow foreign keys, import, export, back up and compare.",
+    Visualize:
+        "Charts from any query, a 252-style gallery, dashboards and pivots.",
+    Schema: "ER diagrams, the table designer, schema compare and code generators.",
+    Tools: "Health, data profiles, indexes, query plans, users and machine learning.",
+    "AI & MCP":
+        "AI assistants on your schema, and AI agents connected through MCP.",
+    Reference: "Databases, commands, shortcuts, settings and troubleshooting.",
+};
+
+export default function QuickDbDocsHome() {
+    return (
+        <DocsShell current="">
+            <p className="qd-breadcrumb">
+                <span>Docs</span>
+            </p>
+            <h1 className="qd-h1">QuickDB documentation</h1>
+            <p className="qd-lead">
+                QuickDB is a database client for VS Code. This guide walks
+                through every feature step by step, with screenshots of the real
+                extension, so you always know where to click and what happens
+                next.
+            </p>
+
+            <Figure
+                id="viz-05-line"
+                caption="From a query to a chart in three clicks: see [Create a chart](/quickdb/docs/visualize/charts)."
+                priority
+            />
+
+            <h2 className="qd-h2" id="start-here">
+                Start here
+            </h2>
+            <ol className="qd-start">
+                {SECTIONS[0].pages.map((p, i) => (
+                    <li key={p.slug}>
+                        <span className="qd-start-n">{i + 1}</span>
+                        <Link href={docHref(p.slug)}>
+                            <strong>{p.title}</strong>
+                            <span>{p.lead}</span>
+                        </Link>
+                    </li>
+                ))}
+            </ol>
+
+            <h2 className="qd-h2" id="explore">
+                Explore the docs
+            </h2>
+            <ul className="qd-cards">
+                {SECTIONS.map(s => (
+                    <li key={s.title}>
+                        <div className="qd-card qd-card-section">
+                            <Link
+                                href={docHref(s.pages[0].slug)}
+                                className="qd-card-title"
+                            >
+                                <strong>{s.title}</strong>
+                                <span className="qd-count">
+                                    {s.pages.length}
+                                </span>
+                            </Link>
+                            <span>{SECTION_BLURB[s.title]}</span>
+                            <ul className="qd-card-links">
+                                {s.pages.map(p => (
+                                    <li key={p.slug}>
+                                        <Link href={docHref(p.slug)}>
+                                            {p.title}
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    </li>
+                ))}
+            </ul>
+        </DocsShell>
+    );
+}
