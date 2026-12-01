@@ -283,7 +283,7 @@ export const SCHEMA: DocSection = {
                         },
                         {
                             title: "Work with the definition",
-                            body: "**Open in Console** puts the definition in a [Query Console](/quickdb/docs/query/console), ready to change and re-create. Triggers show the full `CREATE TRIGGER` statement.",
+                            body: "**Open in Console** puts the definition in a [Query Console](/quickdb/query/console), ready to change and re-create. Triggers show the full `CREATE TRIGGER` statement.",
                             shot: "objects-02-trigger",
                         },
                     ],
@@ -313,13 +313,13 @@ export const SCHEMA: DocSection = {
                         },
                         {
                             title: "Open a table",
-                            body: "Click **Open** next to a result to open that table in the [Table Viewer](/quickdb/docs/data/table-viewer).",
+                            body: "Click **Open** next to a result to open that table in the [Table Viewer](/quickdb/data/table-viewer).",
                         },
                     ],
                 },
                 {
                     t: "tip",
-                    text: "This searches names, not data. To find a value inside the rows, filter in the [Table Viewer](/quickdb/docs/data/table-viewer), or ask an AI agent, which can use the `quickdb_search_value` tool.",
+                    text: "This searches names, not data. To find a value inside the rows, filter in the [Table Viewer](/quickdb/data/table-viewer), or ask an AI agent, which can use the `quickdb_search_value` tool.",
                 },
             ],
         },

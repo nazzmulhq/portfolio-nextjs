@@ -197,7 +197,7 @@ export const AI_MCP: DocSection = {
                         },
                         {
                             title: "QuickDB profiles the table first",
-                            body: "It measures each column (NULLs, distinct values, ranges), the same numbers as [Data Profile](/quickdb/docs/tools/health), and sends that column summary (which includes each column's minimum and maximum) to the model, not the rows themselves.",
+                            body: "It measures each column (NULLs, distinct values, ranges), the same numbers as [Data Profile](/quickdb/tools/health), and sends that column summary (which includes each column's minimum and maximum) to the model, not the rows themselves.",
                         },
                         {
                             title: "Read the findings",

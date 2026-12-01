@@ -44,7 +44,7 @@ export const TOOLS: DocSection = {
                 },
                 {
                     t: "tip",
-                    text: "The profile marks columns worth a second look: **All values distinct (candidate key)** and **Single value across all rows**. A column that is mostly NULL may be unused. For a fuller report with suggested fixes, try [AI Data Quality](/quickdb/docs/ai/assistants).",
+                    text: "The profile marks columns worth a second look: **All values distinct (candidate key)** and **Single value across all rows**. A column that is mostly NULL may be unused. For a fuller report with suggested fixes, try [AI Data Quality](/quickdb/ai/assistants).",
                 },
                 {
                     t: "note",
@@ -71,13 +71,13 @@ export const TOOLS: DocSection = {
                 },
                 {
                     t: "p",
-                    text: "Unique indexes are never flagged, because they enforce a rule as well as speed up lookups. **Only issues** hides the healthy ones; the filter box narrows by table or index name. For index suggestions based on how a table is queried, use the [AI Advisor](/quickdb/docs/ai/assistants).",
+                    text: "Unique indexes are never flagged, because they enforce a rule as well as speed up lookups. **Only issues** hides the healthy ones; the filter box narrows by table or index name. For index suggestions based on how a table is queried, use the [AI Advisor](/quickdb/ai/assistants).",
                 },
                 { t: "shot", id: "tools-index" },
                 { t: "h2", text: "Query Profiler" },
                 {
                     t: "p",
-                    text: "Run **QuickDB: Query Profiler** (or click the profile icon in a [Query Console](/quickdb/docs/query/console)). Paste a SELECT, then:",
+                    text: "Run **QuickDB: Query Profiler** (or click the profile icon in a [Query Console](/quickdb/query/console)). Paste a SELECT, then:",
                 },
                 {
                     t: "list",
@@ -167,11 +167,11 @@ export const TOOLS: DocSection = {
                 { t: "h2", text: "Monitoring history" },
                 {
                     t: "p",
-                    text: "[Server Monitor](/quickdb/docs/tools/performance) shows the server right now; **Monitoring History** keeps a record. Click **📸 Capture now** and pick a connection: QuickDB saves the number of open connections, active queries and the server's uptime. Snapshots are listed with their time, and a bar chart shows connections over time, so capturing at busy and quiet moments shows how load changes.",
+                    text: "[Server Monitor](/quickdb/tools/performance) shows the server right now; **Monitoring History** keeps a record. Click **📸 Capture now** and pick a connection: QuickDB saves the number of open connections, active queries and the server's uptime. Snapshots are listed with their time, and a bar chart shows connections over time, so capturing at busy and quiet moments shows how load changes.",
                 },
                 {
                     t: "note",
-                    text: "Snapshots need an engine with live server statistics (MySQL, PostgreSQL, SQL Server, MongoDB, Redis…). A file database such as SQLite has no sessions, so its values stay empty. The **Audit Log** tab belongs to the optional team service and is empty in a local install; your own executed statements are in [Query History](/quickdb/docs/query/history).",
+                    text: "Snapshots need an engine with live server statistics (MySQL, PostgreSQL, SQL Server, MongoDB, Redis…). A file database such as SQLite has no sessions, so its values stay empty. The **Audit Log** tab belongs to the optional team service and is empty in a local install; your own executed statements are in [Query History](/quickdb/query/history).",
                 },
             ],
         },

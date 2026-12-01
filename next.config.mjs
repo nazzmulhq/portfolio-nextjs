@@ -21,6 +21,17 @@ const nextConfig = {
                 destination: "/quickdb/settings/:path*",
                 permanent: true,
             },
+            {
+                // The user guide moved from /quickdb/docs to /quickdb.
+                source: "/quickdb/docs",
+                destination: "/quickdb",
+                permanent: true,
+            },
+            {
+                source: "/quickdb/docs/:path*",
+                destination: "/quickdb/:path*",
+                permanent: true,
+            },
         ];
     },
     async rewrites() {

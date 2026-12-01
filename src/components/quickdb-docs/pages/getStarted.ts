@@ -33,7 +33,7 @@ export const GET_STARTED: DocSection = {
                 },
                 {
                     t: "p",
-                    text: "Editors that use the Open VSX registry install QuickDB from [Open VSX](https://open-vsx.org/extension/quickdb/quickdb). Everything in this guide works the same way there; only the AI features that borrow the editor's own model depend on the editor (see [Set up AI](/quickdb/docs/ai/settings)).",
+                    text: "Editors that use the Open VSX registry install QuickDB from [Open VSX](https://open-vsx.org/extension/quickdb/quickdb). Everything in this guide works the same way there; only the AI features that borrow the editor's own model depend on the editor (see [Set up AI](/quickdb/ai/settings)).",
                 },
                 { t: "h2", text: "What you need" },
                 {
@@ -62,7 +62,7 @@ export const GET_STARTED: DocSection = {
             blocks: [
                 {
                     t: "p",
-                    text: "This walkthrough connects to a SQLite file, because it needs nothing but a path. The same form handles all 85 engines; it changes its fields to match the engine you pick (host and port for servers, an account for Snowflake, a file for SQLite and DuckDB). See [Create a connection](/quickdb/docs/connections/create) for the server engines.",
+                    text: "This walkthrough connects to a SQLite file, because it needs nothing but a path. The same form handles all 85 engines; it changes its fields to match the engine you pick (host and port for servers, an account for Snowflake, a file for SQLite and DuckDB). See [Create a connection](/quickdb/connections/create) for the server engines.",
                 },
                 { t: "h2", text: "Steps" },
                 {
@@ -110,17 +110,17 @@ export const GET_STARTED: DocSection = {
                     items: [
                         {
                             title: "Run your first query",
-                            href: "/quickdb/docs/get-started/first-query",
+                            href: "/quickdb/get-started/first-query",
                             body: "Open a console and run SQL against the new connection.",
                         },
                         {
                             title: "Browse tables",
-                            href: "/quickdb/docs/connections/explorer",
+                            href: "/quickdb/connections/explorer",
                             body: "Expand the connection to see tables, row counts and columns.",
                         },
                         {
                             title: "Open a table",
-                            href: "/quickdb/docs/data/table-viewer",
+                            href: "/quickdb/data/table-viewer",
                             body: "Look at rows, filter them and edit them in a grid.",
                         },
                     ],
@@ -168,7 +168,7 @@ export const GET_STARTED: DocSection = {
                 },
                 {
                     t: "tip",
-                    text: "Not comfortable writing SQL yet? The [Query Builder](/quickdb/docs/query/builder) builds the same query from clicks, and the [AI SQL Assistant](/quickdb/docs/ai/assistants) writes it from a sentence.",
+                    text: "Not comfortable writing SQL yet? The [Query Builder](/quickdb/query/builder) builds the same query from clicks, and the [AI SQL Assistant](/quickdb/ai/assistants) writes it from a sentence.",
                 },
             ],
         },
@@ -186,7 +186,7 @@ export const GET_STARTED: DocSection = {
                 { t: "h2", text: "Connections" },
                 {
                     t: "p",
-                    text: "Your databases. Expand one to browse its databases, schemas, tables, views and columns; hover it for quick actions; right-click for everything else. See [Browse with the schema explorer](/quickdb/docs/connections/explorer).",
+                    text: "Your databases. Expand one to browse its databases, schemas, tables, views and columns; hover it for quick actions; right-click for everything else. See [Browse with the schema explorer](/quickdb/connections/explorer).",
                 },
                 { t: "h2", text: "Tools" },
                 {
@@ -199,51 +199,51 @@ export const GET_STARTED: DocSection = {
                     rows: [
                         [
                             "**Dashboard**",
-                            "[Dashboards](/quickdb/docs/visualize/dashboards)",
+                            "[Dashboards](/quickdb/visualize/dashboards)",
                         ],
                         [
                             "**Query**",
-                            "SQL Console, [Query Builder](/quickdb/docs/query/builder), [ERD Diagram](/quickdb/docs/schema/erd), [Aggregation Builder and Pivot Table](/quickdb/docs/visualize/pivot-aggregate), [SQL Snippets](/quickdb/docs/query/history)",
+                            "SQL Console, [Query Builder](/quickdb/query/builder), [ERD Diagram](/quickdb/schema/erd), [Aggregation Builder and Pivot Table](/quickdb/visualize/pivot-aggregate), [SQL Snippets](/quickdb/query/history)",
                         ],
                         [
                             "**Import / Export & Backup**",
-                            "[Import, Export](/quickdb/docs/data/import-export), [Backup, Restore, Transfer](/quickdb/docs/data/backup)",
+                            "[Import, Export](/quickdb/data/import-export), [Backup, Restore, Transfer](/quickdb/data/backup)",
                         ],
                         [
                             "**Compare & Move Data**",
-                            "[Data Compare](/quickdb/docs/data/compare), [Schema Compare](/quickdb/docs/schema/compare), [Seed Data](/quickdb/docs/data/seed)",
+                            "[Data Compare](/quickdb/data/compare), [Schema Compare](/quickdb/schema/compare), [Seed Data](/quickdb/data/seed)",
                         ],
                         [
                             "**Insights & Health**",
-                            "[Database Health, Data Profile](/quickdb/docs/tools/health), [Index Analysis, Query Profiler, Server Monitor](/quickdb/docs/tools/performance)",
+                            "[Database Health, Data Profile](/quickdb/tools/health), [Index Analysis, Query Profiler, Server Monitor](/quickdb/tools/performance)",
                         ],
                         [
                             "**Design & Generate**",
-                            "[Code Generator, Schema Docs, Migration Generator](/quickdb/docs/schema/generate)",
+                            "[Code Generator, Schema Docs, Migration Generator](/quickdb/schema/generate)",
                         ],
                         [
                             "**Security**",
-                            "[Users & Privileges](/quickdb/docs/tools/users)",
+                            "[Users & Privileges](/quickdb/tools/users)",
                         ],
                         [
                             "**AI**",
-                            "[AI Settings](/quickdb/docs/ai/settings), [AI SQL Assistant, AI Chat, Advisor, Data Quality](/quickdb/docs/ai/assistants), [ML Playground](/quickdb/docs/tools/ml)",
+                            "[AI Settings](/quickdb/ai/settings), [AI SQL Assistant, AI Chat, Advisor, Data Quality](/quickdb/ai/assistants), [ML Playground](/quickdb/tools/ml)",
                         ],
                         [
                             "**MCP**",
-                            "[MCP Tools, Setup MCP for AI Clients](/quickdb/docs/mcp/setup)",
+                            "[MCP Tools, Setup MCP for AI Clients](/quickdb/mcp/setup)",
                         ],
                     ],
                 },
                 { t: "h2", text: "Query History and Saved Queries" },
                 {
                     t: "p",
-                    text: "Every query you run is kept in **Query History** (turn this off with the `quickdb.saveHistory` setting). Queries you save from a console go to **Saved Queries**. Click either to open it in a console. See [History, saved queries and snippets](/quickdb/docs/query/history).",
+                    text: "Every query you run is kept in **Query History** (turn this off with the `quickdb.saveHistory` setting). Queries you save from a console go to **Saved Queries**. Click either to open it in a console. See [History, saved queries and snippets](/quickdb/query/history).",
                 },
                 { t: "h2", text: "The Command Palette" },
                 {
                     t: "p",
-                    text: "Every QuickDB action is also a command. Press [[Ctrl/Cmd+Shift+P]] and type `QuickDB` to list them. The [commands reference](/quickdb/docs/reference/commands) lists them all.",
+                    text: "Every QuickDB action is also a command. Press [[Ctrl/Cmd+Shift+P]] and type `QuickDB` to list them. The [commands reference](/quickdb/reference/commands) lists them all.",
                 },
                 { t: "h2", text: "Pickers when nothing is selected" },
                 {

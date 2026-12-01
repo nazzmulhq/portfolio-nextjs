@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { DB_CATEGORIES } from "@src/components/quickdb-doc/content";
+import { DB_CATEGORIES } from "./product";
 import Figure from "./Figure";
 import { GALLERY } from "./gallery";
 import Inline, { slugify } from "./Inline";

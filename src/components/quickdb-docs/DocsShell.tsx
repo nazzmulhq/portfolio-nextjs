@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import ThemeToggle from "@src/components/ThemeToggle";
-import { LINKS } from "@src/components/quickdb-doc/content";
+import { LINKS } from "./product";
 import DocsSearch from "./DocsSearch";
 import Inline from "./Inline";
 import {
@@ -93,13 +93,15 @@ export default function DocsShell({
                     </Link>
                     <DocsSearch index={SEARCH_INDEX} />
                     <nav className="qd-top-links" aria-label="Site">
-                        <Link href="/quickdb">Product</Link>
+                        <Link href={docHref("get-started/install")}>
+                            Install
+                        </Link>
                         <a
                             href={LINKS.marketplace}
                             target="_blank"
                             rel="noopener noreferrer"
                         >
-                            Install
+                            Marketplace
                         </a>
                         <Link href="/">Portfolio</Link>
                     </nav>
@@ -158,7 +160,6 @@ export default function DocsShell({
                             Code with a sample SQLite shop database.
                         </span>
                         <span>
-                            <Link href="/quickdb">Product overview</Link> ·{" "}
                             <a
                                 href={LINKS.marketplace}
                                 target="_blank"

@@ -17,7 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
         url: `${baseUrl}${path}`,
         lastModified: new Date(),
         changeFrequency: "monthly",
-        priority: path === DOCS_BASE ? 0.85 : 0.7,
+        priority: path === DOCS_BASE ? 0.9 : 0.7,
     }));
     return [
         {
@@ -37,12 +37,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
             lastModified: new Date(),
             changeFrequency: "monthly",
             priority: 0.8,
-        },
-        {
-            url: `${baseUrl}/quickdb`,
-            lastModified: new Date(),
-            changeFrequency: "monthly",
-            priority: 0.9,
         },
         {
             url: `${baseUrl}/quickdb/activity`,

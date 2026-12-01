@@ -25,7 +25,7 @@ export const CONNECTIONS: DocSection = {
                 { t: "h2", text: "Choose the engine" },
                 {
                     t: "p",
-                    text: "Search the grid by name or nickname (`cockroach`, `tidb`, `redshift`, `mongo`…). The selected tile is highlighted and the form switches to that engine. The full list is in [Supported databases](/quickdb/docs/reference/databases).",
+                    text: "Search the grid by name or nickname (`cockroach`, `tidb`, `redshift`, `mongo`…). The selected tile is highlighted and the form switches to that engine. The full list is in [Supported databases](/quickdb/reference/databases).",
                 },
                 { t: "h2", text: "Fill in the fields" },
                 {
@@ -66,10 +66,10 @@ export const CONNECTIONS: DocSection = {
                 {
                     t: "list",
                     items: [
-                        "**Use SSL/TLS connection**: encrypts the connection. See [SSL and SSH tunnels](/quickdb/docs/connections/ssl-ssh).",
+                        "**Use SSL/TLS connection**: encrypts the connection. See [SSL and SSH tunnels](/quickdb/connections/ssl-ssh).",
                         "**SSH tunnel**: reach a database that is only visible from a bastion host.",
                         "**Color coding**: tints the connection's icon so you can tell environments apart at a glance (for example red for production).",
-                        "**Expose to AI clients via MCP**: lets AI tools such as Cursor or Claude Desktop use this connection once you have [set up MCP](/quickdb/docs/mcp/setup). Turn it off for databases AI should never see.",
+                        "**Expose to AI clients via MCP**: lets AI tools such as Cursor or Claude Desktop use this connection once you have [set up MCP](/quickdb/mcp/setup). Turn it off for databases AI should never see.",
                     ],
                 },
                 { t: "h2", text: "Test, then create" },
@@ -178,23 +178,23 @@ export const CONNECTIONS: DocSection = {
                     rows: [
                         [
                             "**New SQL Query**",
-                            "Opens a [Query Console](/quickdb/docs/query/console) on the connection.",
+                            "Opens a [Query Console](/quickdb/query/console) on the connection.",
                         ],
                         [
                             "**Open Query Builder**",
-                            "Opens the [visual Query Builder](/quickdb/docs/query/builder).",
+                            "Opens the [visual Query Builder](/quickdb/query/builder).",
                         ],
                         [
                             "**Open ERD Diagram**",
-                            "Draws the [entity-relationship diagram](/quickdb/docs/schema/erd).",
+                            "Draws the [entity-relationship diagram](/quickdb/schema/erd).",
                         ],
                         [
                             "**Create Table** / **Create Database**",
-                            "Opens the [table designer](/quickdb/docs/schema/designer), or creates a database on multi-database servers.",
+                            "Opens the [table designer](/quickdb/schema/designer), or creates a database on multi-database servers.",
                         ],
                         [
                             "**Export Database** / **Import Database**",
-                            "Opens [Import and export](/quickdb/docs/data/import-export).",
+                            "Opens [Import and export](/quickdb/data/import-export).",
                         ],
                         [
                             "**Empty Database**",
@@ -212,7 +212,7 @@ export const CONNECTIONS: DocSection = {
                 },
                 {
                     t: "p",
-                    text: "The same actions are also commands, useful from the Command Palette: **QuickDB: Create Database**, **Rename Database…**, **Drop Database…**, **Drop Schema**, **Drop View**, **Create Index** and **Delete Index**. Started without a selection, they open a [picker](/quickdb/docs/get-started/interface#pickers-when-nothing-is-selected).",
+                    text: "The same actions are also commands, useful from the Command Palette: **QuickDB: Create Database**, **Rename Database…**, **Drop Database…**, **Drop Schema**, **Drop View**, **Create Index** and **Delete Index**. Started without a selection, they open a [picker](/quickdb/get-started/interface#pickers-when-nothing-is-selected).",
                 },
             ],
         },
@@ -232,7 +232,7 @@ export const CONNECTIONS: DocSection = {
                         },
                         {
                             title: "Expand a table to see its columns",
-                            body: "Click the arrow next to a table {{1}}. Each column shows its name and type {{2}}; keys are marked. Click the table name itself to open it in the [Table Viewer](/quickdb/docs/data/table-viewer).",
+                            body: "Click the arrow next to a table {{1}}. Each column shows its name and type {{2}}; keys are marked. Click the table name itself to open it in the [Table Viewer](/quickdb/data/table-viewer).",
                             shot: "explorer-02-columns",
                         },
                     ],
@@ -248,8 +248,8 @@ export const CONNECTIONS: DocSection = {
                     t: "list",
                     items: [
                         "**View Data**: open the table in the grid.",
-                        "**Edit Table**: open the [table designer](/quickdb/docs/schema/designer).",
-                        "**Import Data** / **Export Data (CSV/JSON)**: [move data in or out](/quickdb/docs/data/import-export).",
+                        "**Edit Table**: open the [table designer](/quickdb/schema/designer).",
+                        "**Import Data** / **Export Data (CSV/JSON)**: [move data in or out](/quickdb/data/import-export).",
                         "**Refresh Columns**: reload this table's columns.",
                         "**Empty (Truncate) Table** and **Delete Table**: destructive, so they ask first.",
                         "**Move table to database…** on multi-database servers.",
@@ -271,7 +271,7 @@ export const CONNECTIONS: DocSection = {
                 },
                 {
                     t: "p",
-                    text: "Looking for a column rather than a table, or for views, procedures and triggers? Use [Find in database](/quickdb/docs/schema/find) and [Database objects](/quickdb/docs/schema/objects).",
+                    text: "Looking for a column rather than a table, or for views, procedures and triggers? Use [Find in database](/quickdb/schema/find) and [Database objects](/quickdb/schema/objects).",
                 },
             ],
         },

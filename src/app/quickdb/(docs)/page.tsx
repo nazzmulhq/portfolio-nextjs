@@ -8,11 +8,12 @@ import {
     SECTIONS,
     docHref,
 } from "@src/components/quickdb-docs/nav";
+import { LINKS } from "@src/components/quickdb-docs/product";
 
 export const dynamic = "force-static";
 
 const TITLE =
-    "QuickDB documentation: user guide for the VS Code database client";
+    "QuickDB: database client for VS Code, documentation and user guide";
 const DESCRIPTION = `Step-by-step guide to QuickDB with real screenshots: connect to 85 databases, query, edit tables, build charts and dashboards, draw ER diagrams, compare schemas and connect AI agents over MCP. ${ALL_PAGES.length} pages.`;
 
 export const metadata: Metadata = {
@@ -57,9 +58,36 @@ const SECTION_BLURB: Record<string, string> = {
     Reference: "Databases, commands, shortcuts, settings and troubleshooting.",
 };
 
+const SITE = "https://nazzmulhaque.vercel.app";
+
+// /quickdb is QuickDB's home on the site, so it also describes the app itself.
+const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "QuickDB",
+    url: `${SITE}${DOCS_BASE}`,
+    image: `${SITE}/images/quickdb-docs/viz-05-line.webp`,
+    operatingSystem: "Windows, macOS, Linux",
+    applicationCategory: "DeveloperApplication",
+    downloadUrl: LINKS.marketplace,
+    installUrl: LINKS.marketplace,
+    description: DESCRIPTION,
+    featureList: SECTIONS.map(s => s.title),
+    softwareHelp: { "@type": "CreativeWork", url: `${SITE}${DOCS_BASE}` },
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    author: { "@type": "Person", name: "Nazmul Haque", url: SITE },
+};
+
 export default function QuickDbDocsHome() {
     return (
         <DocsShell current="">
+            <script
+                type="application/ld+json"
+                // Static JSON-LD with "<" escaped.
+                dangerouslySetInnerHTML={{
+                    __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+                }}
+            />
             <p className="qd-breadcrumb">
                 <span>Docs</span>
             </p>
@@ -73,7 +101,7 @@ export default function QuickDbDocsHome() {
 
             <Figure
                 id="viz-05-line"
-                caption="From a query to a chart in three clicks: see [Create a chart](/quickdb/docs/visualize/charts)."
+                caption="From a query to a chart in three clicks: see [Create a chart](/quickdb/visualize/charts)."
                 priority
             />
 

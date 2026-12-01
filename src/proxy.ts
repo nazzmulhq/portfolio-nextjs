@@ -91,10 +91,17 @@ export function proxy(req: NextRequest) {
     return response;
 }
 
-// `:path+` (not `*`) leaves the bare /quickdb product doc out: it is a static,
-// indexable page, and a per-request CSP nonce would block its prerendered scripts.
-// The user guide under /quickdb/docs is static for the same reason, so it is
-// excluded too (the lookahead also stops at "docs" exactly, not "docsfoo").
+// The QuickDB user guide is static and indexable: /quickdb itself plus one URL
+// space per guide section (/quickdb/get-started/…, /quickdb/query/…). A
+// per-request CSP nonce would block its prerendered inline scripts, so the
+// matcher requires a path after /quickdb/ and skips the guide's sections (each
+// name exactly: "data" but not "database"). Keep the list in step with the
+// sections in src/components/quickdb-docs/nav.ts; tests/quickdb-docs.test.ts
+// checks it. Next needs the matcher as literal strings.
 export const config = {
-    matcher: ["/quickdb/((?!docs(?:/|$)).+)", "/api/quickdb/:path*", "/p/quickdb/((?!docs(?:/|$)).+)"],
+    matcher: [
+        "/quickdb/((?!(?:get-started|connections|query|data|visualize|schema|tools|ai|mcp|reference)(?:/|$)).+)",
+        "/api/quickdb/:path*",
+        "/p/quickdb/((?!(?:get-started|connections|query|data|visualize|schema|tools|ai|mcp|reference)(?:/|$)).+)",
+    ],
 };

@@ -253,7 +253,7 @@ export const REFERENCE: DocSection = {
                         [
                             "`quickdb.scheduledJobs.enabled`",
                             "`true`",
-                            "Run [scheduled jobs](/quickdb/docs/tools/jobs) automatically when they are due; when off, jobs only run with **Run now**",
+                            "Run [scheduled jobs](/quickdb/tools/jobs) automatically when they are due; when off, jobs only run with **Run now**",
                         ],
                     ],
                 },
@@ -398,7 +398,7 @@ export const REFERENCE: DocSection = {
                 { t: "h3", text: "Can AI tools change my data?" },
                 {
                     t: "p",
-                    text: "Only with your approval. Every write an AI client or the AI Chat wants to run asks you first, and you can give a client read-only access in [MCP setup](/quickdb/docs/mcp/setup) or turn MCP off per connection.",
+                    text: "Only with your approval. Every write an AI client or the AI Chat wants to run asks you first, and you can give a client read-only access in [MCP setup](/quickdb/mcp/setup) or turn MCP off per connection.",
                 },
                 { t: "h3", text: "How do I protect a production database?" },
                 {

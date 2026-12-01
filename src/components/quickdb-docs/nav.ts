@@ -23,7 +23,7 @@ export const SECTIONS: DocSection[] = [
     REFERENCE,
 ];
 
-export const DOCS_BASE = "/quickdb/docs";
+export const DOCS_BASE = "/quickdb";
 /** The QuickDB build these pages and screenshots describe. */
 export const DOCS_VERSION = "1.2.27";
 

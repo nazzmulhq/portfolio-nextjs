@@ -46,7 +46,7 @@ export const VISUALIZE: DocSection = {
                 { t: "h2", text: "Browse the visual gallery" },
                 {
                     t: "p",
-                    text: "Prefer to choose by picture? Click **Browse visual gallery →** next to Chart type. Filter by category {{1}} or search {{2}}; selecting a template shows the fields it expects {{3}} and an example row. Click **Apply Template** {{4}} to use it. The [chart gallery](/quickdb/docs/visualize/gallery) page shows every style.",
+                    text: "Prefer to choose by picture? Click **Browse visual gallery →** next to Chart type. Filter by category {{1}} or search {{2}}; selecting a template shows the fields it expects {{3}} and an example row. Click **Apply Template** {{4}} to use it. The [chart gallery](/quickdb/visualize/gallery) page shows every style.",
                 },
                 { t: "shot", id: "viz-06-gallery" },
                 { t: "h2", text: "Fields and aggregation" },
@@ -127,9 +127,9 @@ export const VISUALIZE: DocSection = {
                 {
                     t: "list",
                     items: [
-                        "**Visualize** in the [Query Builder](/quickdb/docs/query/builder) toolbar.",
+                        "**Visualize** in the [Query Builder](/quickdb/query/builder) toolbar.",
                         "**QuickDB: Open Visualization**, then **Load Examples** to explore with sample data.",
-                        "From an AI agent: QuickDB's MCP tools `quickdb_visualize_query` and `quickdb_visualize_data` draw charts on request (see [MCP](/quickdb/docs/mcp/setup)).",
+                        "From an AI agent: QuickDB's MCP tools `quickdb_visualize_query` and `quickdb_visualize_data` draw charts on request (see [MCP](/quickdb/mcp/setup)).",
                     ],
                 },
             ],

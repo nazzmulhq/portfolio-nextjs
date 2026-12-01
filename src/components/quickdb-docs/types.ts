@@ -1,5 +1,5 @@
 /**
- * Content model for the QuickDB user guide (/quickdb/docs).
+ * Content model for the QuickDB user guide (/quickdb).
  *
  * Pages are plain data so every route stays a statically generated Server
  * Component. Text fields accept a small inline markup, rendered by Inline.tsx:
@@ -46,7 +46,7 @@ export type Block =
     | { t: "databases" };
 
 export interface DocPage {
-    /** URL path under /quickdb/docs, e.g. "connections/create". */
+    /** URL path under /quickdb, e.g. "connections/create". */
     slug: string;
     title: string;
     /** One-sentence lead under the title; also the meta description. */

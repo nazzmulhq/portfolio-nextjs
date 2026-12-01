@@ -42,7 +42,7 @@ export const QUERY: DocSection = {
                         ],
                         [
                             "See the query plan",
-                            "The plan icon next to **Run all** runs `EXPLAIN` inline; the gauge icon opens the [Query Profiler](/quickdb/docs/tools/performance)",
+                            "The plan icon next to **Run all** runs `EXPLAIN` inline; the gauge icon opens the [Query Profiler](/quickdb/tools/performance)",
                         ],
                     ],
                 },
@@ -52,7 +52,7 @@ export const QUERY: DocSection = {
                     items: [
                         "The header shows rows, columns and time {{2}}; hover the time to see how much was the database and how much the network.",
                         "**Filter rows** {{3}} narrows the result as you type. Click a column header to sort.",
-                        "**Visualize** {{4}} sends the result to the [Visualization panel](/quickdb/docs/visualize/charts).",
+                        "**Visualize** {{4}} sends the result to the [Visualization panel](/quickdb/visualize/charts).",
                         "**Export** {{5}} saves the result to a file (formats below).",
                         "Hover a column header to see that column's statistics in the result: distinct values, NULLs (with a percentage), minimum and maximum.",
                         "Right-click a row to **Copy row**, **Copy as JSON** or **Copy as INSERT**.",
@@ -66,7 +66,7 @@ export const QUERY: DocSection = {
                 { t: "h3", text: "Export the result" },
                 {
                     t: "p",
-                    text: "**Export** saves every row of the result as **CSV**, **TSV**, **JSON**, **Excel (.xlsx)**, **SQL INSERTs** or a **Markdown table**. For bigger exports with more options (JSON Lines, HTML, XML, quoting, BOM, compression), use [Export → A query's result](/quickdb/docs/data/import-export).",
+                    text: "**Export** saves every row of the result as **CSV**, **TSV**, **JSON**, **Excel (.xlsx)**, **SQL INSERTs** or a **Markdown table**. For bigger exports with more options (JSON Lines, HTML, XML, quoting, BOM, compression), use [Export → A query's result](/quickdb/data/import-export).",
                 },
                 { t: "shot", id: "console-12-export" },
                 { t: "h2", text: "Query parameters" },
@@ -101,7 +101,7 @@ export const QUERY: DocSection = {
                     rows: [
                         [
                             "**AI**",
-                            "Opens the [AI SQL Assistant](/quickdb/docs/ai/assistants) with this query. Its menu has **Explain query (AI)** and **Optimize query (AI)**.",
+                            "Opens the [AI SQL Assistant](/quickdb/ai/assistants) with this query. Its menu has **Explain query (AI)** and **Optimize query (AI)**.",
                         ],
                         ["Format", "Reformats the SQL, one clause per line."],
                         [
@@ -283,7 +283,7 @@ export const QUERY: DocSection = {
                     t: "list",
                     items: [
                         "**Subquery** and **Subquery JOIN**: use a hand-written subquery as the FROM table or as a joined table.",
-                        "**Visualize**: chart the result in the [Visualization panel](/quickdb/docs/visualize/charts).",
+                        "**Visualize**: chart the result in the [Visualization panel](/quickdb/visualize/charts).",
                         "**Save** / **Saved**: keep builder queries and reopen them later.",
                         "INSERT, UPDATE and DELETE modes write values the way each column expects (numbers stay numbers, `NULL` is NULL, `=NOW()` passes an expression through) and ask before running, with an extra warning when there is no WHERE.",
                         "On engines without SQL (MongoDB, Redis, Kafka…) the builder runs its SELECT over a snapshot of the tables involved, and sends simple writes to the engine's own API.",
@@ -336,7 +336,7 @@ export const QUERY: DocSection = {
                     t: "list",
                     items: [
                         "**+ Share query** {{1}} adds a query: a name and the SQL.",
-                        "**Run** {{2}} opens the query in a [Query Console](/quickdb/docs/query/console), ready to run (it asks which connection to use if you have more than one).",
+                        "**Run** {{2}} opens the query in a [Query Console](/quickdb/query/console), ready to run (it asks which connection to use if you have more than one).",
                         "**✕** deletes the query (after a confirmation).",
                     ],
                 },

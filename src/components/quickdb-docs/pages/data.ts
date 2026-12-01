@@ -31,11 +31,11 @@ export const DATA: DocSection = {
                         ],
                         [
                             "**Edit Table**",
-                            "Open the [table designer](/quickdb/docs/schema/designer).",
+                            "Open the [table designer](/quickdb/schema/designer).",
                         ],
                         [
                             "**Add** · **Paste** · **Clone** · **Delete** {{1}}",
-                            "Change rows. See [Edit data](/quickdb/docs/data/edit).",
+                            "Change rows. See [Edit data](/quickdb/data/edit).",
                         ],
                         [
                             "**Save** · **Discard**",
@@ -396,7 +396,7 @@ export const DATA: DocSection = {
                 },
                 {
                     t: "tip",
-                    text: "To compare structure instead of rows (columns, indexes, keys), use [Schema Compare](/quickdb/docs/schema/compare).",
+                    text: "To compare structure instead of rows (columns, indexes, keys), use [Schema Compare](/quickdb/schema/compare).",
                 },
             ],
         },
@@ -429,7 +429,7 @@ export const DATA: DocSection = {
                         },
                         {
                             title: "Use the statements",
-                            body: "Seed Data only writes SQL; nothing runs yet. **Copy** the statements, or click **Open in Console** to review and run them in a [Query Console](/quickdb/docs/query/console). Auto-increment primary keys are skipped so the database fills them.",
+                            body: "Seed Data only writes SQL; nothing runs yet. **Copy** the statements, or click **Open in Console** to review and run them in a [Query Console](/quickdb/query/console). Auto-increment primary keys are skipped so the database fills them.",
                             shot: "gen-seed",
                         },
                     ],
