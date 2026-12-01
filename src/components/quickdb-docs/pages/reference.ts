@@ -79,7 +79,7 @@ export const REFERENCE: DocSection = {
                         "**QuickDB: Create Index** · **Delete Index**",
                         "**QuickDB: Create Sample Database**",
                         "**QuickDB: Speed Search (Filter Tree)** · **Clear Speed Search Filter**",
-                        "**QuickDB: Browse Database Objects** · **Find in Database…**",
+                        "**QuickDB: Browse Database Objects**",
                     ],
                 },
                 { t: "h2", text: "Query and data" },

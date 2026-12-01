@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Blocks, { tocOf } from "@src/components/quickdb-docs/Blocks";
-import DocsShell from "@src/components/quickdb-docs/DocsShell";
+import DocsPage from "@src/components/quickdb-docs/DocsPage";
 import Inline, { plain } from "@src/components/quickdb-docs/Inline";
 import {
     ALL_PAGES,
@@ -129,12 +129,7 @@ export default async function QuickDbDocPage({
     };
 
     return (
-        <DocsShell
-            current={page.slug}
-            toc={tocOf(page.blocks)}
-            prev={prev}
-            next={next}
-        >
+        <DocsPage toc={tocOf(page.blocks)} prev={prev} next={next}>
             <script
                 type="application/ld+json"
                 // Static JSON-LD with "<" escaped.
@@ -152,6 +147,6 @@ export default async function QuickDbDocPage({
                 <Inline text={page.lead} />
             </p>
             <Blocks blocks={page.blocks} />
-        </DocsShell>
+        </DocsPage>
     );
 }

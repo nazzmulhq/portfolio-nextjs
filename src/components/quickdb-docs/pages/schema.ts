@@ -294,34 +294,5 @@ export const SCHEMA: DocSection = {
                 },
             ],
         },
-        {
-            slug: "schema/find",
-            title: "Find in database",
-            lead: "Search every table and column name in a database at once, then jump straight to the table.",
-            blocks: [
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open Find in Database",
-                            body: "Run **QuickDB: Find in Database…** from the Command Palette. Pick the connection (and database or schema).",
-                        },
-                        {
-                            title: "Type part of a name",
-                            body: "Type in **Table or column name…** {{1}} and press [[Enter]]. The result lists every table whose name matches and every table with a matching column, with the column's type, and counts both.",
-                            shot: "find-01",
-                        },
-                        {
-                            title: "Open a table",
-                            body: "Click **Open** next to a result to open that table in the [Table Viewer](/quickdb/data/table-viewer).",
-                        },
-                    ],
-                },
-                {
-                    t: "tip",
-                    text: "This searches names, not data. To find a value inside the rows, filter in the [Table Viewer](/quickdb/data/table-viewer), or ask an AI agent, which can use the `quickdb_search_value` tool.",
-                },
-            ],
-        },
     ],
 };

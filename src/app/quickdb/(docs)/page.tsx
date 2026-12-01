@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Figure from "@src/components/quickdb-docs/Figure";
-import DocsShell from "@src/components/quickdb-docs/DocsShell";
+import DocsPage from "@src/components/quickdb-docs/DocsPage";
 import {
     ALL_PAGES,
     DOCS_BASE,
@@ -51,7 +51,7 @@ const SECTION_BLURB: Record<string, string> = {
     Data: "Browse and edit tables, follow foreign keys, import, export, back up and compare.",
     Visualize:
         "Charts from any query, a 252-style gallery, dashboards and pivots.",
-    Schema: "ER diagrams, the table designer, object browser and search, schema compare and code generators.",
+    Schema: "ER diagrams, the table designer, object browser, schema compare and code generators.",
     Tools: "Health, data profiles, indexes, query plans, scheduled jobs, users and machine learning.",
     "AI & MCP":
         "AI assistants on your schema, and AI agents connected through MCP.",
@@ -80,7 +80,7 @@ const jsonLd = {
 
 export default function QuickDbDocsHome() {
     return (
-        <DocsShell current="">
+        <DocsPage>
             <script
                 type="application/ld+json"
                 // Static JSON-LD with "<" escaped.
@@ -150,6 +150,6 @@ export default function QuickDbDocsHome() {
                     </li>
                 ))}
             </ul>
-        </DocsShell>
+        </DocsPage>
     );
 }

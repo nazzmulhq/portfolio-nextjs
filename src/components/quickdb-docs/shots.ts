@@ -338,12 +338,6 @@ export const SHOTS = {
         alt: "Find table narrows the tree as you type",
         marks: [{ n: 1, x: 33.19, y: 30.09, label: "Type part of a name" }],
     },
-    "find-01": {
-        w: 1600,
-        h: 1000,
-        alt: "Find in Database lists every table and column whose name matches",
-        marks: [{ n: 1, x: 78.89, y: 10.33, label: "Search term" }],
-    },
     "gen-code": {
         w: 1600,
         h: 1485,

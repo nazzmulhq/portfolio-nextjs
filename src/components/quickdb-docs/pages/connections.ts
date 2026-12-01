@@ -271,7 +271,7 @@ export const CONNECTIONS: DocSection = {
                 },
                 {
                     t: "p",
-                    text: "Looking for a column rather than a table, or for views, procedures and triggers? Use [Find in database](/quickdb/schema/find) and [Database objects](/quickdb/schema/objects).",
+                    text: "Looking for views, procedures and triggers? Use [Database objects](/quickdb/schema/objects).",
                 },
             ],
         },

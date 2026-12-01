@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SearchEntry } from "./nav";
 
@@ -15,6 +16,7 @@ export default function DocsSearch({ index }: { index: SearchEntry[] }) {
     const [active, setActive] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
     const listId = useId();
+    const router = useRouter();
 
     const results = useMemo(() => {
         const terms = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -48,10 +50,12 @@ export default function DocsSearch({ index }: { index: SearchEntry[] }) {
         return () => window.removeEventListener("keydown", onKey);
     }, []);
 
+    // Client-side navigation keeps the header and sidebar mounted.
     const go = (href: string) => {
         setOpen(false);
         setQ("");
-        window.location.assign(href);
+        inputRef.current?.blur();
+        router.push(href);
     };
 
     return (
@@ -108,7 +112,10 @@ export default function DocsSearch({ index }: { index: SearchEntry[] }) {
                                 <Link
                                     href={r.href}
                                     onMouseDown={ev => ev.preventDefault()}
-                                    onClick={() => setOpen(false)}
+                                    onClick={() => {
+                                        setOpen(false);
+                                        setQ("");
+                                    }}
                                 >
                                     <strong>{r.title}</strong>
                                     <span>{r.section}</span>

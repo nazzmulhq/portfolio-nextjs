@@ -1,11 +1,15 @@
 import type { ReactNode } from "react";
+import DocsShell from "@src/components/quickdb-docs/DocsShell";
 import "./docs.css";
 
-/** Styles for the QuickDB user guide. Each page renders its own DocsShell. */
+/**
+ * The guide's header and sidebar live here, so they stay mounted (sidebar
+ * scroll position included) while you move between pages.
+ */
 export default function QuickDbDocsLayout({
     children,
 }: {
     children: ReactNode;
 }) {
-    return children;
+    return <DocsShell>{children}</DocsShell>;
 }
