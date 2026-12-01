@@ -111,10 +111,10 @@ export const REFERENCE: DocSection = {
                 {
                     t: "list",
                     items: [
-                        "**QuickDB: Database Health** · **Profile Table Data** · **Index Analysis** · **Query Profiler** · **Server Monitor**",
+                        "**QuickDB: Database Health** · **Profile Table Data** · **Index Analysis** · **Query Profiler** · **Server Monitor** · **Monitoring History** · **Scheduled Jobs**",
                         "**QuickDB: Generate Code from Schema…** · **Generate Schema Docs…** · **Generate Migration…**",
                         "**QuickDB: Users & Privileges**",
-                        "**QuickDB: Team Ops (Jobs / Monitoring / Audit)** · **Run Due Scheduled Jobs Now**",
+                        "**QuickDB: Run Due Scheduled Jobs Now** · **Team Ops (Scheduled Jobs & Monitoring)** (the same panel, under its old name)",
                     ],
                 },
                 { t: "h2", text: "AI and MCP" },
@@ -253,6 +253,11 @@ export const REFERENCE: DocSection = {
                             "`quickdb.scheduledJobs.enabled`",
                             "`true`",
                             "Run [scheduled jobs](/quickdb/tools/jobs) automatically when they are due; when off, jobs only run with **Run now**",
+                        ],
+                        [
+                            "`quickdb.monitoring.enabled`",
+                            "`true`",
+                            "Sample the connections watched in [Monitoring History](/quickdb/tools/monitoring) at their interval; when off, snapshots are only taken with **Capture now**",
                         ],
                     ],
                 },

@@ -386,6 +386,91 @@ export const SHOTS = {
         alt: "Import: preview, map columns, then insert, upsert or update",
         marks: [],
     },
+    "jobs-00-tools": {
+        w: 880,
+        h: 354,
+        alt: "The Tools view: Monitoring History and Scheduled Jobs under Insights & Health",
+        marks: [
+            { n: 1, x: 6.14, y: 80.81, label: "Monitoring History" },
+            { n: 2, x: 6.14, y: 93.22, label: "Scheduled Jobs" },
+        ],
+    },
+    "jobs-02-editor": {
+        w: 1600,
+        h: 1421,
+        alt: "The job editor: name, Connection → Database → Schema, the SQL, the schedule builder with the next runs, and options",
+        marks: [
+            { n: 1, x: 6.12, y: 12.76, label: "Name and description" },
+            {
+                n: 2,
+                x: 20.47,
+                y: 21.02,
+                label: "Connection → Database → Schema",
+            },
+            {
+                n: 3,
+                x: 6.36,
+                y: 28.48,
+                label: "The SQL (read-only unless writes are allowed)",
+            },
+            {
+                n: 4,
+                x: 6.12,
+                y: 48.26,
+                label: "Schedule presets, or a cron expression",
+            },
+            {
+                n: 5,
+                x: 7.64,
+                y: 61.24,
+                label: "What it means and the next runs",
+            },
+            {
+                n: 6,
+                x: 6.12,
+                y: 70.68,
+                label: "Timeout, retries, rows kept, notifications",
+            },
+        ],
+    },
+    "jobs-03-list": {
+        w: 1600,
+        h: 622,
+        alt: "A job: on/off switch, schedule, target, last status, Run now, History, Edit, Duplicate; its runs below",
+        marks: [
+            { n: 1, x: 17.99, y: 42.77, label: "Enable or pause" },
+            { n: 2, x: 38.54, y: 42.77, label: "Schedule" },
+            { n: 3, x: 64.92, y: 42.77, label: "Run now" },
+            {
+                n: 4,
+                x: 17.01,
+                y: 69.64,
+                label: "Every run: status, trigger, time, rows",
+            },
+            { n: 5, x: 83.36, y: 74.91, label: "The rows kept with a run" },
+        ],
+    },
+    "jobs-04-rows": {
+        w: 1600,
+        h: 800,
+        alt: "The result rows kept with a run",
+        marks: [],
+    },
+    "jobs-05-refused": {
+        w: 1600,
+        h: 1421,
+        alt: 'A job that deletes rows is refused until "Allow writes" is ticked',
+        marks: [
+            { n: 1, x: 5.24, y: 12.05, label: "Why it was refused" },
+            { n: 2, x: 3, y: 89.66, label: "Allow writes" },
+        ],
+    },
+    "jobs-06-log": {
+        w: 1600,
+        h: 578,
+        alt: "The Run Log: every run of every job, filterable by status",
+        marks: [],
+    },
     "mcp-setup": {
         w: 1600,
         h: 1000,
@@ -399,6 +484,18 @@ export const SHOTS = {
         marks: [],
     },
     "ml-playground": { w: 1600, h: 1000, alt: "ML Playground", marks: [] },
+    "monitor-history": {
+        w: 1600,
+        h: 911,
+        alt: "Monitoring History: the watched connection with its interval and alerts, charts of connections and active queries, and every snapshot",
+        marks: [
+            { n: 1, x: 16.77, y: 22.19, label: "Watched connections" },
+            { n: 2, x: 52.12, y: 26.46, label: "Alert thresholds" },
+            { n: 3, x: 75.68, y: 30.12, label: "Capture now" },
+            { n: 4, x: 39.49, y: 37.2, label: "Time range" },
+            { n: 5, x: 16.77, y: 46.22, label: "Charts over time" },
+        ],
+    },
     "sample-01": {
         w: 1600,
         h: 1400,
@@ -896,40 +993,6 @@ export const SHOTS = {
         h: 598,
         alt: "Each column header has its own filter",
         marks: [],
-    },
-    "teamops-01-new-job": {
-        w: 1100,
-        h: 600,
-        alt: "New scheduled job: a name, a cron schedule, the connection name and the SQL to run",
-        marks: [
-            { n: 1, x: 56.37, y: 26.33, label: "Job name" },
-            {
-                n: 2,
-                x: 36.37,
-                y: 34.34,
-                label: "Cron schedule (here 02:00 every day)",
-            },
-            { n: 3, x: 78.18, y: 34.34, label: "Connection to run on" },
-            { n: 4, x: 81.82, y: 59.99, label: "SQL to run" },
-            { n: 5, x: 87.32, y: 83.66, label: "Create" },
-        ],
-    },
-    "teamops-02-jobs": {
-        w: 1600,
-        h: 556,
-        alt: "Team Ops: a scheduled job with its schedule, connection, last status and run history",
-        marks: [
-            {
-                n: 1,
-                x: 5.07,
-                y: 23.8,
-                label: "Scheduled Jobs · Monitoring History · Audit Log",
-            },
-            { n: 2, x: 37.24, y: 42.8, label: "Cron schedule" },
-            { n: 3, x: 64.52, y: 42.8, label: "Enable or pause the schedule" },
-            { n: 4, x: 66.33, y: 42.8, label: "Run now" },
-            { n: 5, x: 71.41, y: 42.8, label: "Run history (last 50)" },
-        ],
     },
     "tools-aggregation": {
         w: 1600,

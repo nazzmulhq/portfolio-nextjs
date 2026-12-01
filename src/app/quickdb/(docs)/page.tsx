@@ -54,7 +54,7 @@ const SECTION_BLURB: Record<string, string> = {
         "Import Database, Export Database, Backup Database, Restore Database and Transfer Data.",
     "Compare & Move Data": "Data Compare, Schema Compare and Seed Data.",
     "Insights & Health":
-        "Database Health, Data Profile, Index Analysis, Query Profiler and Server Monitor.",
+        "Database Health, Data Profile, Index Analysis, Query Profiler, Server Monitor, Monitoring History and Scheduled Jobs.",
     "Design & Generate": "Code Generator, Schema Docs and Migration Generator.",
     Security: "Users & Privileges: roles, grants and row-level security.",
     AI: "AI Settings, AI SQL Assistant, AI Chat, AI Advisor, AI Data Quality and ML Playground.",
@@ -62,7 +62,7 @@ const SECTION_BLURB: Record<string, string> = {
     "Query History": "Every query you ran, with its connection and time.",
     "Saved Queries": "Queries you keep under a name, and the query library.",
     Charts: "Charts from any query result, and the 252-style chart gallery.",
-    "More features": "Autocomplete and linting, and scheduled SQL jobs.",
+    "More features": "Autocomplete and linting in the SQL editor.",
     Reference: "Databases, commands, shortcuts, settings and troubleshooting.",
 };
 

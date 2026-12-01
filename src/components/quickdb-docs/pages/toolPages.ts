@@ -552,7 +552,7 @@ export const TOOL_PAGES: DocPage[] = [
             },
             {
                 t: "tip",
-                text: "To keep a history of these numbers over time, capture snapshots in [Scheduled jobs and monitoring history](/quickdb/tools/jobs).",
+                text: "To keep a history of these numbers over time, with charts and alerts, watch the connection in [Monitoring History](/quickdb/tools/monitoring).",
             },
         ],
     },

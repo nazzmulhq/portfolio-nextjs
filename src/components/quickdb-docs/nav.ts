@@ -129,6 +129,8 @@ export const NAV: NavSection[] = [
                     { slug: "tools/indexes", icon: "list-tree" },
                     { slug: "tools/profiler", icon: "watch" },
                     { slug: "tools/monitor", icon: "dashboard" },
+                    { slug: "tools/monitoring", icon: "history" },
+                    { slug: "tools/jobs", icon: "calendar" },
                 ],
             },
             {
@@ -185,7 +187,7 @@ export const NAV: NavSection[] = [
     },
     {
         title: "More features",
-        items: leaves(["query/autocomplete", "tools/jobs"]),
+        items: leaves(["query/autocomplete"]),
     },
     {
         title: "Reference",
