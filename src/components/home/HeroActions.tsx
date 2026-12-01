@@ -4,7 +4,10 @@ import Link from "next/link";
 import { FC, useEffect, useRef, useState } from "react";
 import MagneticButton from "./MagneticButton";
 
-const HeroActions: FC<{ email: string }> = ({ email }) => {
+const HeroActions: FC<{ email: string; className?: string }> = ({
+    email,
+    className = "mt-8",
+}) => {
     const [copied, setCopied] = useState(false);
     const resetTimer = useRef<number | undefined>(undefined);
 
@@ -26,7 +29,7 @@ const HeroActions: FC<{ email: string }> = ({ email }) => {
     };
 
     return (
-        <div className="mt-8 flex flex-wrap items-center gap-3">
+        <div className={`${className} flex flex-wrap items-center gap-3`}>
             <MagneticButton
                 className="pf-btn pf-btn--primary"
                 onClick={() =>
