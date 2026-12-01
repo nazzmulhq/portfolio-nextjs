@@ -96,6 +96,29 @@ export default function DocsSearch({ index }: { index: SearchEntry[] }) {
             <span className="qd-search-hint" aria-hidden="true">
                 Ctrl K
             </span>
+            {q && (
+                <button
+                    type="button"
+                    className="qd-search-clear"
+                    aria-label="Clear search"
+                    // Keep focus in the box, so the results don't blink shut.
+                    onMouseDown={ev => ev.preventDefault()}
+                    onClick={() => {
+                        setQ("");
+                        setActive(0);
+                        inputRef.current?.focus();
+                    }}
+                >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path
+                            d="M4 4l8 8M12 4l-8 8"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                        />
+                    </svg>
+                </button>
+            )}
             {open && q.trim() && (
                 <ul id={listId} className="qd-search-results" role="listbox">
                     {results.length === 0 ? (
