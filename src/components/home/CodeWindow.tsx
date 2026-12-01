@@ -17,24 +17,20 @@ import { TechGlyph } from "./TechChip";
 const SKILLS_SRC = `// Python back end, TypeScript UI & DevOps infra
 export const skills = {
   languages: [
-    "Python", "TypeScript", "JavaScript",
-    "SQL", "Go (beginner)",
+    "Python", "TypeScript", "JavaScript", "SQL", "Go",
   ],
   pythonBackend: {
     fastapi: "Async REST APIs & typed models",
     django: "DRF for ERP & admin domains",
     pydantic: "Validation at service boundaries",
-    sqlalchemy: "ORM over PostgreSQL & MySQL",
-    celery: "Redis jobs & pytest CI suites",
+    sqlalchemy_celery: "ORM over PG/MySQL & Redis jobs",
+    pytest: "Unit & API suites running in CI",
   },
   frontend: [
     "Next.js", "React.js", "Redux Toolkit",
     "TailwindCSS", "Ant Design",
   ],
-  backend: [
-    "Nest.js", "Node.js", "REST APIs",
-    "Microservices",
-  ],
+  backend: ["Nest.js", "Node.js", "REST", "Microservices"],
   data: ["PostgreSQL", "MySQL", "MongoDB", "Redis"],
   devops: [
     "Docker", "Kubernetes", "GitHub Actions",
@@ -42,32 +38,24 @@ export const skills = {
   ],
 };`;
 
-const EXPERIENCE_SRC = `// 4 roles · 4 Dhaka companies · Jul 2021 - Present
+const EXPERIENCE_SRC = `// 4 roles · 4 companies · Jul 2021 - Present
 const roles = [
-  {
-    company: "SSL Wireless Ltd., Dhaka",
-    role: "Senior Software Specialist · Oct 2023+",
+  { company: "SSL Wireless · Oct 2023 - Present",
+    role: "Senior Software Specialist",
     work: "Zcommerz (36+ gateways), ERP & SSL LMS",
-    stack: ["Next.js 16", "NestJS", "Docker", "K8s"],
-  },
-  {
-    company: "APSIS Solutions Ltd., Dhaka",
-    role: "Software Engineer · Nov 2022 - Oct 2023",
+    stack: ["Next.js 16", "NestJS", "Docker", "K8s"] },
+  { company: "APSIS Solutions · Nov 2022 - Oct 2023",
+    role: "Software Engineer",
     work: "e-Tender & Banking ERP (deadlock-free)",
-    stack: ["Next.js", "NestJS", "PostgreSQL", "Redis"],
-  },
-  {
-    company: "mPower Social Enterprises Ltd.",
-    role: "Software Engineer · Nov 2021 - Nov 2022",
-    work: "AI Cattle Biometrics & Agri-Tech suite",
-    stack: ["Python", "FastAPI", "Django", "React.js"],
-  },
-  {
-    company: "ROTech Ltd., Dhaka (Internship)",
-    role: "Associate Engineer · Jul 2021 - Nov 2021",
+    stack: ["Next.js", "NestJS", "PostgreSQL", "Redis"] },
+  { company: "mPower Social · Nov 2021 - Nov 2022",
+    role: "Software Engineer",
+    work: "AI Cattle Biometrics & Agri-Tech APIs",
+    stack: ["Python", "FastAPI", "Django", "React.js"] },
+  { company: "ROTech Ltd. · Jul 2021 - Nov 2021",
+    role: "Associate Software Engineer (Intern)",
     work: "ERP Raw Material, MRP, BOM & PO flows",
-    stack: ["Python", "Django", "PostgreSQL", "Git"],
-  },
+    stack: ["Python", "Django", "PostgreSQL", "Git"] },
 ];
 export default () => <Timeline roles={roles} />;`;
 
@@ -92,40 +80,35 @@ education = [
         "years": "2010 - 2012",
     },
 ]
-languages = {
-    "Bengali": "Native",
-    "English": "Conversational",
-}
+langs = {"Bengali": "Native", "English": "Conversational"}
 location = "Dhaka, Bangladesh"`;
 
-const WORK_SRC = `{
-  "projects": [
-    {
-      "name": "QuickDB — VS Code Extension",
-      "info": "DataGrip-style DB explorer, ERD & MCP",
-      "db": ["SQLite", "MySQL", "PG", "Mongo", "Redis"],
-      "url": "/quickdb"
-    },
-    {
-      "name": "Zcommerz — E-Commerce SaaS",
-      "info": "Multi-tenant stores & 36+ pay gateways",
-      "stack": ["Next.js", "NestJS", "PostgreSQL"],
-      "url": "https://zcommerz.com"
-    },
-    {
-      "name": "SSL Wireless LMS",
-      "info": "Course builder, quizzes & certificates",
-      "stack": ["Next.js", "NestJS"],
-      "url": "https://lms.sslwireless.com"
-    },
-    {
-      "name": "quick-cicd — OSS CLI",
-      "info": "Auto Dockerfiles & CI/CD workflows",
-      "stack": ["Node.js", "TypeScript", "Docker"],
-      "url": "/quick-cicd"
-    }
-  ]
-}`;
+const WORK_SRC = `[
+  {
+    "name": "QuickDB — VS Code Extension",
+    "info": "DataGrip-style DB explorer, ERD & MCP",
+    "db": ["SQLite", "MySQL", "PG", "Mongo", "Redis"],
+    "url": "/quickdb"
+  },
+  {
+    "name": "Zcommerz — E-Commerce SaaS",
+    "info": "Multi-tenant stores & 36+ pay gateways",
+    "stack": ["Next.js", "NestJS", "PostgreSQL"],
+    "url": "https://zcommerz.com"
+  },
+  {
+    "name": "SSL Wireless LMS",
+    "info": "Course builder, quizzes & certificates",
+    "stack": ["Next.js", "NestJS"],
+    "url": "https://lms.sslwireless.com"
+  },
+  {
+    "name": "quick-cicd — OSS CLI",
+    "info": "Auto Dockerfiles & CI/CD workflows",
+    "stack": ["Node.js", "TS", "Docker", "Actions"],
+    "url": "/quick-cicd"
+  }
+]`;
 
 type TermKind = "cmd" | "out" | "ok" | "json";
 type CodeLang = "py" | "ts" | "json";
@@ -152,9 +135,8 @@ const FILES: CodeFile[] = [
         src: SKILLS_SRC,
         terminal: [
             { k: "cmd", t: "npx tsx skills.ts --verify" },
-            { k: "ok", t: "✓ Languages: Python, TypeScript, JS, SQL, Go" },
-            { k: "json", t: "✓ APIs: FastAPI, Django, NestJS · DB: PG/MySQL/Redis" },
-            { k: "out", t: "UI & Infra: Next.js, Docker, Kubernetes, CI/CD" },
+            { k: "ok", t: "✓ Python (FastAPI/Django) & TS (Next/NestJS)" },
+            { k: "json", t: "✓ Infra: PG · MySQL · Redis · Docker · K8s" },
         ],
     },
     {
@@ -167,9 +149,8 @@ const FILES: CodeFile[] = [
         src: EXPERIENCE_SRC,
         terminal: [
             { k: "cmd", t: "npx tsx experience.tsx --summary" },
-            { k: "ok", t: "✓ 4 roles across 4 companies · 4+ yrs shipped" },
-            { k: "json", t: "✓ Current: Sr. Software Specialist @ SSL Wireless" },
-            { k: "out", t: "Domains: Multi-tenant SaaS, ERP, FinTech, Agri-AI" },
+            { k: "ok", t: "✓ 4 roles at 4 companies · 5+ yrs shipped" },
+            { k: "json", t: "✓ Now: Sr. Software Specialist @ SSL Wireless" },
         ],
     },
     {
@@ -182,9 +163,8 @@ const FILES: CodeFile[] = [
         src: EDUCATION_SRC,
         terminal: [
             { k: "cmd", t: "python3 education.py --transcript" },
-            { k: "ok", t: "✓ 3 degrees · Diploma (4yr) + B.Sc. CSE (4yr)" },
-            { k: "json", t: "✓ Daffodil Intl. University · Meherpur College" },
-            { k: "out", t: "Languages: Bengali (Native), English · Dhaka" },
+            { k: "ok", t: "✓ B.Sc. CSE (2016–20) + Diploma (2012–16)" },
+            { k: "json", t: "✓ Languages: Bengali, English · Dhaka, BD" },
         ],
     },
     {
@@ -197,9 +177,8 @@ const FILES: CodeFile[] = [
         src: WORK_SRC,
         terminal: [
             { k: "cmd", t: "curl -s localhost:3000/api/works | jq" },
-            { k: "ok", t: "✓ 4 flagship products & OSS dev tools shipped" },
-            { k: "json", t: "✓ Payments: 36+ gateways · QuickDB: 5 DB engines" },
-            { k: "out", t: "Live: /quickdb, /quick-cicd, zcommerz.com, lms" },
+            { k: "ok", t: "✓ 4 products shipped · 36+ payment gateways" },
+            { k: "json", t: "✓ Open source: QuickDB & quick-cicd CLI" },
         ],
     },
 ];
@@ -300,9 +279,9 @@ const TOTALS = FILES.map(f => f.src.length);
 const MAX_LINES = Math.max(...FILES.map(f => f.src.split("\n").length));
 const MAX_TERM = Math.max(...FILES.map(f => f.terminal.length));
 
-/** Characters typed per millisecond. Keeps detailed tabs under ~2.3s. */
-const SPEED = 0.42;
-const TERM_STEP = 280;
+/** Characters typed per millisecond. Finishes tabs crisply without delay. */
+const SPEED = 0.68;
+const TERM_STEP = 160;
 
 /** Renders the first `upto` characters, and reports where the caret sits. */
 const renderCode = (lines: Seg[][], upto: number) => {
@@ -358,10 +337,42 @@ const TabIcon: FC<{ name: string }> = ({ name }) => {
 
 const CodeWindow: FC<{ embedded?: boolean }> = ({ embedded = false }) => {
     const [active, setActive] = useState(0);
+    const [runId, setRunId] = useState(0);
     const [chars, setChars] = useState(0);
     const [termLines, setTermLines] = useState(0);
-    const finished = useRef<boolean[]>(FILES.map(() => false));
+    const figureRef = useRef<HTMLElement>(null);
+    const wasOut = useRef(false);
     const firstRun = useRef(true);
+
+    useEffect(() => {
+        const el = figureRef.current;
+        if (!el || typeof IntersectionObserver === "undefined") return;
+
+        const reduce = window.matchMedia(
+            "(prefers-reduced-motion: reduce)",
+        ).matches;
+        if (reduce) return;
+
+        const io = new IntersectionObserver(
+            ([entry]) => {
+                if (!entry.isIntersecting) {
+                    wasOut.current = true;
+                    setChars(0);
+                    setTermLines(0);
+                } else if (wasOut.current) {
+                    wasOut.current = false;
+                    firstRun.current = false;
+                    setChars(0);
+                    setTermLines(0);
+                    setRunId(n => n + 1);
+                }
+            },
+            { threshold: 0.05 },
+        );
+
+        io.observe(el);
+        return () => io.disconnect();
+    }, []);
 
     useEffect(() => {
         const file = FILES[active];
@@ -373,14 +384,13 @@ const CodeWindow: FC<{ embedded?: boolean }> = ({ embedded = false }) => {
             "(prefers-reduced-motion: reduce)",
         ).matches;
 
-        if (reduce || finished.current[active]) {
+        if (reduce) {
             timers.push(
                 window.setTimeout(() => {
                     setChars(total);
                     setTermLines(file.terminal.length);
                 }, 0),
             );
-            finished.current[active] = true;
             return () => timers.forEach(clearTimeout);
         }
 
@@ -393,11 +403,6 @@ const CodeWindow: FC<{ embedded?: boolean }> = ({ embedded = false }) => {
                     ),
                 );
             });
-            timers.push(
-                window.setTimeout(() => {
-                    finished.current[active] = true;
-                }, TERM_STEP * file.terminal.length),
-            );
         };
 
         let start = 0;
@@ -409,8 +414,8 @@ const CodeWindow: FC<{ embedded?: boolean }> = ({ embedded = false }) => {
             else runTerminal();
         };
 
-        // Wait briefly for the hero entrance to settle on initial load.
-        const delay = firstRun.current ? 850 : 120;
+        // Start quickly on load and immediately on tab switch / scroll-back.
+        const delay = firstRun.current ? 320 : 40;
         firstRun.current = false;
         timers.push(
             window.setTimeout(() => {
@@ -422,15 +427,14 @@ const CodeWindow: FC<{ embedded?: boolean }> = ({ embedded = false }) => {
             cancelAnimationFrame(raf);
             timers.forEach(clearTimeout);
         };
-    }, [active]);
+    }, [active, runId]);
 
     const select = (i: number) => {
-        if (i === active) return;
-        if (!finished.current[i]) {
-            setChars(0);
-            setTermLines(0);
-        }
+        firstRun.current = false;
+        setChars(0);
+        setTermLines(0);
         setActive(i);
+        setRunId(n => n + 1);
     };
 
     const file = FILES[active];
@@ -443,6 +447,7 @@ const CodeWindow: FC<{ embedded?: boolean }> = ({ embedded = false }) => {
             className={
                 embedded ? "code-window code-window--embedded" : "code-window"
             }
+            ref={figureRef}
         >
             <div className="code-titlebar">
                 {!embedded && (
@@ -544,7 +549,10 @@ const CodeWindow: FC<{ embedded?: boolean }> = ({ embedded = false }) => {
                         <span>{file.shellLabel}</span>
                     </p>
                     {file.terminal.slice(0, termLines).map(l => (
-                        <p className={`term-line term-${l.k}`} key={l.t}>
+                        <p
+                            className={`term-line term-${l.k}`}
+                            key={`${active}-${runId}-${l.t}`}
+                        >
                             {l.t}
                         </p>
                     ))}

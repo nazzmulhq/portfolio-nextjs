@@ -5,7 +5,7 @@ const info = {
         email: "nazmul2018s@gmail.com",
         phone: "+8801893585697",
         whatsapp: "+8801917003822",
-        experience: "4+ years",
+        experience: "5+ years",
         image: "/images/person.png",
         mysite: "https://nazzmulhaque.vercel.app",
         linkedin: "https://www.linkedin.com/in/nazzmulhq/",
@@ -33,17 +33,6 @@ const info = {
         role: "Full-stack engineer working in Python and TypeScript.",
         intro: "I build FastAPI, Django, NestJS, Microservices, and the Next.js apps that sit on top of them — from enterprise ERP modules to multi-tenant SaaS.",
         position: "Senior Software Specialist at SSL Wireless, Dhaka",
-        // `count` animates up from zero; `suffix` is appended after it.
-        facts: [
-            {
-                count: 4,
-                suffix: "+ yrs",
-                label: "shipping production software",
-            },
-            { count: 4, suffix: " roles", label: "across four companies" },
-            { count: 36, suffix: "+", label: "payment gateways integrated" },
-            { count: 4, suffix: "", label: "open-source dev tools published" },
-        ],
     },
     // Featured on the home page: the Python packages I reach for, and what for.
     pythonStack: [

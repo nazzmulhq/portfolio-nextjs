@@ -155,7 +155,7 @@ async function renderCv(theme: Theme): Promise<Buffer> {
     sy += 14;
 
     // Badge
-    const badgeText = "4+ Years Professional Exp.";
+    const badgeText = "5+ Years Professional Exp.";
     doc.font("Helvetica-Bold").fontSize(7);
     const badgeW = doc.widthOfString(badgeText) + 12;
     const badgeX = (sidebarWidth - badgeW) / 2;
