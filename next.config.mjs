@@ -32,6 +32,18 @@ const nextConfig = {
                 destination: "/quickdb/:path*",
                 permanent: true,
             },
+            // Guide pages that covered several tools, now one page per tool.
+            ...[
+                ["visualize/pivot-aggregate", "query/pivot"],
+                ["data/import-export", "data/import"],
+                ["schema/generate", "schema/code"],
+                ["tools/performance", "tools/indexes"],
+                ["ai/assistants", "ai/sql"],
+            ].map(([from, to]) => ({
+                source: `/quickdb/${from}`,
+                destination: `/quickdb/${to}`,
+                permanent: true,
+            })),
         ];
     },
     async rewrites() {

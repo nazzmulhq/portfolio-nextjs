@@ -247,124 +247,8 @@ export const DATA: DocSection = {
             ],
         },
         {
-            slug: "data/import-export",
-            title: "Import and export",
-            lead: "Move tables or query results in and out as SQL, CSV, JSON, Excel and more, with a preview and column mapping on the way in.",
-            blocks: [
-                {
-                    t: "p",
-                    text: "Import, Export, Backup, Restore and Transfer live in one panel; switch between them with the buttons at the top right. Open it from a connection's hover icons, from **Export Database** / **Import Database** in the right-click menu, or from **Import / Export & Backup** in the Tools view.",
-                },
-                { t: "h2", text: "Export" },
-                { t: "shot", id: "io-export" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Choose what to export",
-                            body: "Under **Export from**, pick **Tables** (tick the ones you want; **Select all** / **Clear**) or **A query's result** to export the rows a SELECT returns.",
-                        },
-                        {
-                            title: "Choose the format",
-                            list: [
-                                "**SQL** (recommended): schema plus INSERT statements that restore on the same engine, with indexes, constraints and foreign keys after the data. Options: schema / data / both, DROP, IF NOT EXISTS, rows per INSERT, a transaction, `.sql.gz` compression, and upserts so the file replays over existing rows.",
-                                "**JSON**: one file with all tables. **JSON Lines**: one object per line, one file per table.",
-                                "**CSV**: one file per table; choose the quote policy, LF or CRLF, and a UTF-8 BOM for Excel.",
-                                "**Excel**: one workbook, one sheet per table.",
-                                "**HTML**, **XML** and **Markdown** for reading and sharing.",
-                            ],
-                        },
-                        {
-                            title: "Run it",
-                            body: "Pick where to save. Progress is shown, and you can cancel.",
-                        },
-                    ],
-                },
-                { t: "h2", text: "Import" },
-                { t: "shot", id: "io-import" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Choose a file",
-                            body: "Click **Choose a file to import**, or pick one of the QuickDB backups listed on the right. QuickDB looks at the file's real format, not just its extension: `.sql` / `.sql.gz` scripts, PostgreSQL `pg_dump` archives, SQLite database files, JSON, JSON Lines, Excel and CSV.",
-                        },
-                        {
-                            title: "Check the reading options and preview (CSV / JSON)",
-                            body: "Delimiter, header row, encoding (including Windows-1252 and UTF-16), quote character, trimming, lines to skip and the NULL marker. The live preview suggests a type for each column.",
-                        },
-                        {
-                            title: "Map the columns",
-                            body: "Into an existing table, columns are matched by name; change or skip any of them. Into a new table, set the column names and types.",
-                        },
-                        {
-                            title: "Choose how rows meet existing ones",
-                            body: "**Insert**, **skip duplicates**, **upsert** or **update only**, on the key columns you pick (QuickDB uses `ON DUPLICATE KEY` on MySQL, `ON CONFLICT` on PostgreSQL and SQLite, `MERGE` on SQL Server and Oracle).",
-                        },
-                        {
-                            title: "Decide what happens on errors, then import",
-                            body: "Continue past bad rows, stop at the first error, or all-or-nothing in one transaction (PostgreSQL, SQLite, MySQL). Replacing or emptying an existing table always asks first.",
-                        },
-                    ],
-                },
-                {
-                    t: "tip",
-                    text: "For a single table, right-click it and choose **Import Data** or **Export Data (CSV/JSON)**. The table viewer's **CSV** and **JSON** buttons export just the rows on screen.",
-                },
-            ],
-        },
-        {
-            slug: "data/backup",
-            title: "Backup, restore and transfer",
-            lead: "Take timestamped backups with compression and retention, restore them anywhere, or copy tables to another database, even on a different engine.",
-            blocks: [
-                { t: "h2", text: "Back up a database" },
-                { t: "shot", id: "io-backup" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open Backup",
-                            body: "Run **QuickDB: Backup Database**, or click **Backup** at the top of the Import / Export panel.",
-                        },
-                        {
-                            title: "Pick the tables",
-                            body: "Every table is ticked by default.",
-                        },
-                        {
-                            title: "Check the options",
-                            list: [
-                                "**Backup folder**: where files go (the `quickdb.backupDir` setting; **Change…** to pick another). Each backup is a new timestamped file named after the connection and database.",
-                                "**Compress (.gz)**: usually 5 to 10 times smaller; Restore reads it directly.",
-                                "**Keep**: for example **The newest 10 backups**. Older backups of this database are deleted after a successful backup; other files are never touched.",
-                                "**Schema only**: table definitions without rows.",
-                            ],
-                        },
-                        {
-                            title: "Click Back up now",
-                            body: "Earlier backups of this database are listed underneath.",
-                        },
-                    ],
-                },
-                {
-                    t: "note",
-                    text: "MongoDB backups use canonical Extended JSON, so ObjectId, Date, Decimal128 and Long values survive the round trip.",
-                },
-                { t: "h2", text: "Restore" },
-                {
-                    t: "p",
-                    text: "Run **QuickDB: Restore Database from Backup** (or click **Restore**). Pick a backup from the list (**This database** or **All databases**, so a backup can go into another database or server) or any dump file. QuickDB asks for confirmation and reports exactly what failed, if anything. When the backup creates tables that already exist, you choose to keep them (the file's rows are added) or replace them (dropped and recreated, after a confirmation that lists each table).",
-                },
-                { t: "h2", text: "Transfer to another database" },
-                {
-                    t: "p",
-                    text: "Run **QuickDB: Transfer Data to Another Database** (or click **Transfer**) to copy tables to another connection or database, on the same engine or a different one (MySQL ↔ PostgreSQL ↔ SQLite…). QuickDB maps column types, keeps primary keys and converts values (booleans, binary, JSON, dates). Choose whether to add to, empty first or recreate existing tables, and whether rows insert, skip or update.",
-                },
-            ],
-        },
-        {
             slug: "data/compare",
-            title: "Compare data",
+            title: "Data Compare",
             lead: "Diff two tables row by row, by key columns: see what was added, removed and changed, cell by cell.",
             blocks: [
                 {
@@ -376,11 +260,12 @@ export const DATA: DocSection = {
                     items: [
                         {
                             title: "Open Data Compare",
-                            body: "Run **QuickDB: Compare Data**, or click **Data Compare** in the Tools view.",
+                            body: "Click **Compare & Move Data → Data Compare** in the Tools view, or run **QuickDB: Compare Data**.",
                         },
                         {
                             title: "Pick the source and target tables",
-                            body: "Choose a connection and table on the left (**Source**) and on the right (**Target**).",
+                            body: "Each side has the same four pickers: **Connection**, **Database** (on servers with several), **Schema** and **Table**. Fill the **Source (left)** card {{1}} and the **Target (right)** card {{2}}. Here `products` in the PostgreSQL `shop` database is compared with its copy in `shop_staging`. Pick the **Key columns** {{3}} (usually the primary key) and click **Compare** {{4}}. Changed cells show the old value struck through above the new one.",
+                            shot: "t-datacompare",
                         },
                         {
                             title: "Pick the key columns",
@@ -402,7 +287,7 @@ export const DATA: DocSection = {
         },
         {
             slug: "data/seed",
-            title: "Generate seed data",
+            title: "Seed Data",
             lead: "Fill a table with realistic sample rows: names, emails, cities and dates that fit each column.",
             blocks: [
                 {
@@ -410,12 +295,12 @@ export const DATA: DocSection = {
                     items: [
                         {
                             title: "Open Seed Data",
-                            body: "Run **QuickDB: Generate Seed Data**, or click **Seed Data** in the Tools view.",
+                            body: "Click **Compare & Move Data → Seed Data** in the Tools view, or run **QuickDB: Generate Seed Data**.",
                         },
                         {
-                            title: "Pick the connection, the table and how many rows",
-                            body: "The **Columns** list shows every column with its type, and the INSERT statements appear on the right straight away.",
-                            shot: "gen-seed-config",
+                            title: "Pick the table and how many rows",
+                            body: "At the top right choose the **Connection** {{1}}, **Database** {{2}}, **Schema** {{3}} and **Table** {{4}}, and set **Rows** {{5}} (20 by default, up to 5,000). The **Columns** list shows every column with its type and generator, and the INSERT statements appear on the right straight away.",
+                            shot: "t-seed",
                         },
                         {
                             title: "Adjust the generators",

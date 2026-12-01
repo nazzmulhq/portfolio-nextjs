@@ -168,7 +168,7 @@ export const GET_STARTED: DocSection = {
                 },
                 {
                     t: "tip",
-                    text: "Not comfortable writing SQL yet? The [Query Builder](/quickdb/query/builder) builds the same query from clicks, and the [AI SQL Assistant](/quickdb/ai/assistants) writes it from a sentence.",
+                    text: "Not comfortable writing SQL yet? The [Query Builder](/quickdb/query/builder) builds the same query from clicks, and the [AI SQL Assistant](/quickdb/ai/chat) writes it from a sentence.",
                 },
             ],
         },
@@ -199,15 +199,15 @@ export const GET_STARTED: DocSection = {
                     rows: [
                         [
                             "**Dashboard**",
-                            "[Dashboards](/quickdb/visualize/dashboards)",
+                            "[Dashboard](/quickdb/visualize/dashboards)",
                         ],
                         [
                             "**Query**",
-                            "SQL Console, [Query Builder](/quickdb/query/builder), [ERD Diagram](/quickdb/schema/erd), [Aggregation Builder and Pivot Table](/quickdb/visualize/pivot-aggregate), [SQL Snippets](/quickdb/query/history)",
+                            "[SQL Console](/quickdb/query/console), [Query Builder](/quickdb/query/builder), [ERD Diagram](/quickdb/schema/erd), [Aggregation Builder](/quickdb/query/aggregation), [Pivot Table](/quickdb/query/pivot), [SQL Snippets](/quickdb/query/snippets)",
                         ],
                         [
                             "**Import / Export & Backup**",
-                            "[Import, Export](/quickdb/data/import-export), [Backup, Restore, Transfer](/quickdb/data/backup)",
+                            "[Import Database](/quickdb/data/import), [Export Database](/quickdb/data/export), [Backup Database](/quickdb/data/backup), [Restore Database](/quickdb/data/restore), [Transfer Data](/quickdb/data/transfer)",
                         ],
                         [
                             "**Compare & Move Data**",
@@ -215,11 +215,11 @@ export const GET_STARTED: DocSection = {
                         ],
                         [
                             "**Insights & Health**",
-                            "[Database Health, Data Profile](/quickdb/tools/health), [Index Analysis, Query Profiler, Server Monitor](/quickdb/tools/performance)",
+                            "[Database Health](/quickdb/tools/health), [Data Profile](/quickdb/tools/profile), [Index Analysis](/quickdb/tools/indexes), [Query Profiler](/quickdb/tools/profiler), [Server Monitor](/quickdb/tools/monitor)",
                         ],
                         [
                             "**Design & Generate**",
-                            "[Code Generator, Schema Docs, Migration Generator](/quickdb/schema/generate)",
+                            "[Code Generator](/quickdb/schema/code), [Schema Docs](/quickdb/schema/docs), [Migration Generator](/quickdb/schema/migrations)",
                         ],
                         [
                             "**Security**",
@@ -227,11 +227,11 @@ export const GET_STARTED: DocSection = {
                         ],
                         [
                             "**AI**",
-                            "[AI Settings](/quickdb/ai/settings), [AI SQL Assistant, AI Chat, Advisor, Data Quality](/quickdb/ai/assistants), [ML Playground](/quickdb/tools/ml)",
+                            "[AI Settings (Provider / Key)](/quickdb/ai/settings), [AI SQL Assistant](/quickdb/ai/sql), [AI Chat](/quickdb/ai/chat), [AI Advisor (Index/Perf)](/quickdb/ai/advisor), [AI Data Quality](/quickdb/ai/quality), [ML Playground](/quickdb/tools/ml)",
                         ],
                         [
                             "**MCP**",
-                            "[MCP Tools, Setup MCP for AI Clients](/quickdb/mcp/setup)",
+                            "[MCP Tools](/quickdb/mcp/tools), [Setup MCP for AI Clients](/quickdb/mcp/setup)",
                         ],
                     ],
                 },

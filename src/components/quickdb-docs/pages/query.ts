@@ -5,22 +5,38 @@ export const QUERY: DocSection = {
     pages: [
         {
             slug: "query/console",
-            title: "Query console",
+            title: "SQL Console",
             lead: "An SQL editor with tabs, autocomplete and linting, and a fast results grid underneath. One console per connection.",
             blocks: [
                 { t: "shot", id: "console-03-results" },
                 { t: "h2", text: "Open a console" },
                 {
-                    t: "list",
+                    t: "p",
+                    text: "From a connection, the console opens already pointed at it: hover the connection and click **New query** (the first hover icon), or right-click a connection or a database and choose **New SQL Query**. From the Tools view it starts blank:",
+                },
+                {
+                    t: "steps",
                     items: [
-                        "Hover a connection and click **New query** (the first hover icon).",
-                        "Right-click a connection (or a database) and choose **New SQL Query**.",
-                        "Run **QuickDB: New SQL Query**, or click **SQL Console** in the Tools view.",
+                        {
+                            title: "Click Query → SQL Console in the Tools view",
+                            body: "Or run **QuickDB: New SQL Query**. A start page opens: **New Query** {{1}} for a blank console, or one of your saved queries {{2}} to reopen it.",
+                            shot: "t-console-wizard",
+                        },
+                        {
+                            title: "Pick the connection at the top right",
+                            body: "A blank console asks for a connection first: open **Select connection** {{1}} at the top right. The SQL editor opens once a connection and database are set.",
+                            shot: "t-console-blank",
+                        },
+                        {
+                            title: "Pick the database and schema",
+                            body: "On servers with several databases, choose the **Database** {{2}} the queries run in, and the **Schema** {{3}} where the database has schemas (on PostgreSQL it becomes the search path, so `orders` means `public.orders` here). Change any of the three at any time without losing your SQL.",
+                            shot: "t-console",
+                        },
                     ],
                 },
                 {
                     t: "p",
-                    text: "The connection is shown at the top right of the console. Click it to switch the console to another connection or database without losing your SQL. Click **+** next to the tabs for another query tab.",
+                    text: "Click **+** next to the tabs for another query tab; each tab keeps its own SQL.",
                 },
                 { t: "h2", text: "Run SQL" },
                 {
@@ -42,7 +58,7 @@ export const QUERY: DocSection = {
                         ],
                         [
                             "See the query plan",
-                            "The plan icon next to **Run all** runs `EXPLAIN` inline; the gauge icon opens the [Query Profiler](/quickdb/tools/performance)",
+                            "The plan icon next to **Run all** runs `EXPLAIN` inline; the gauge icon opens the [Query Profiler](/quickdb/tools/indexes)",
                         ],
                     ],
                 },
@@ -66,7 +82,7 @@ export const QUERY: DocSection = {
                 { t: "h3", text: "Export the result" },
                 {
                     t: "p",
-                    text: "**Export** saves every row of the result as **CSV**, **TSV**, **JSON**, **Excel (.xlsx)**, **SQL INSERTs** or a **Markdown table**. For bigger exports with more options (JSON Lines, HTML, XML, quoting, BOM, compression), use [Export → A query's result](/quickdb/data/import-export).",
+                    text: "**Export** saves every row of the result as **CSV**, **TSV**, **JSON**, **Excel (.xlsx)**, **SQL INSERTs** or a **Markdown table**. For bigger exports with more options (JSON Lines, HTML, XML, quoting, BOM, compression), use [Export → A query's result](/quickdb/data/import).",
                 },
                 { t: "shot", id: "console-12-export" },
                 { t: "h2", text: "Query parameters" },
@@ -101,7 +117,7 @@ export const QUERY: DocSection = {
                     rows: [
                         [
                             "**AI**",
-                            "Opens the [AI SQL Assistant](/quickdb/ai/assistants) with this query. Its menu has **Explain query (AI)** and **Optimize query (AI)**.",
+                            "Opens the [AI SQL Assistant](/quickdb/ai/chat) with this query. Its menu has **Explain query (AI)** and **Optimize query (AI)**.",
                         ],
                         ["Format", "Reformats the SQL, one clause per line."],
                         [
@@ -232,7 +248,7 @@ export const QUERY: DocSection = {
         },
         {
             slug: "query/builder",
-            title: "Visual query builder",
+            title: "Query Builder",
             lead: "Build SELECT queries without writing SQL: put tables on a canvas, link them, tick columns, and run.",
             blocks: [
                 {
@@ -293,10 +309,9 @@ export const QUERY: DocSection = {
         },
         {
             slug: "query/history",
-            title: "History, saved queries and snippets",
-            lead: "Find any query you ran before, keep the ones you reuse, and build a library of SQL snippets.",
+            title: "Query History",
+            lead: "Find any query you ran before, with its connection and time, and run it again.",
             blocks: [
-                { t: "h2", text: "Query history" },
                 {
                     t: "p",
                     text: "Every query you run is recorded with its connection and time (unless you turn off `quickdb.saveHistory`). Open it in two places:",
@@ -309,7 +324,17 @@ export const QUERY: DocSection = {
                     ],
                 },
                 { t: "shot", id: "console-06-history" },
-                { t: "h2", text: "Saved queries" },
+                {
+                    t: "tip",
+                    text: "Queries you want to keep under a name belong in [Saved Queries](/quickdb/query/saved); reusable fragments in [SQL Snippets](/quickdb/query/snippets).",
+                },
+            ],
+        },
+        {
+            slug: "query/saved",
+            title: "Saved Queries",
+            lead: "Keep the queries you reuse under a name, and reopen them from the sidebar, a console or the query library.",
+            blocks: [
                 {
                     t: "steps",
                     items: [
@@ -327,7 +352,7 @@ export const QUERY: DocSection = {
                         },
                     ],
                 },
-                { t: "h3", text: "The query library (Workspaces)" },
+                { t: "h2", text: "The query library (Workspaces)" },
                 {
                     t: "p",
                     text: "**QuickDB: Workspaces (Shared Queries)** shows your saved queries as a library with the full SQL of each. Click **Open** on **Local Library**. The library and the Saved Queries view are the same list, so a query saved in either place shows up in both.",
@@ -336,7 +361,7 @@ export const QUERY: DocSection = {
                     t: "list",
                     items: [
                         "**+ Share query** {{1}} adds a query: a name and the SQL.",
-                        "**Run** {{2}} opens the query in a [Query Console](/quickdb/query/console), ready to run (it asks which connection to use if you have more than one).",
+                        "**Run** {{2}} opens the query in a [SQL Console](/quickdb/query/console), ready to run (it asks which connection to use if you have more than one).",
                         "**✕** deletes the query (after a confirmation).",
                     ],
                 },
@@ -345,25 +370,6 @@ export const QUERY: DocSection = {
                     t: "note",
                     text: "Creating or joining a shared workspace with a code, and comments on queries, need the optional team service, which isn't part of the local release. Everything else here works offline.",
                 },
-                { t: "h2", text: "SQL snippets" },
-                {
-                    t: "p",
-                    text: "Snippets are reusable SQL with a name, description and tags. QuickDB starts you off with worked examples: newest rows, counts per group, duplicate finder, joins, monthly totals, NULL audits, running totals and a safe preview-before-DELETE.",
-                },
-                {
-                    t: "list",
-                    items: [
-                        "In a console, open the snippets panel {{1}} and click a snippet to insert it at the cursor.",
-                        "To keep the SQL you are writing, use the save form at the top of the same panel: a **Snippet name**, an optional description, and tags (pick existing ones or type new ones).",
-                    ],
-                },
-                { t: "shot", id: "console-07-snippets" },
-                { t: "h3", text: "The snippet library" },
-                {
-                    t: "p",
-                    text: "**QuickDB: SQL Snippets** (or **SQL Snippets** in the Tools view) opens the whole library in its own tab. Filter by text or tag, then **Insert at cursor** (into the console you used last), **Copy**, **Edit** or **Delete** a snippet; **New** creates one with a name, description, tags and the SQL.",
-                },
-                { t: "shot", id: "tools-snippets" },
             ],
         },
     ],

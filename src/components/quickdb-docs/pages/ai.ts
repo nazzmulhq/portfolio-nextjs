@@ -5,7 +5,7 @@ export const AI_MCP: DocSection = {
     pages: [
         {
             slug: "ai/settings",
-            title: "Set up AI",
+            title: "AI Settings (Provider / Key)",
             lead: "Choose which model powers QuickDB's AI features: your editor's own model, a cloud API key, or a model running on your machine.",
             blocks: [
                 {
@@ -68,148 +68,8 @@ export const AI_MCP: DocSection = {
             ],
         },
         {
-            slug: "ai/assistants",
-            title: "AI assistants",
-            lead: "Write SQL from a sentence, chat about your data, and get index advice and data-quality reports, all with your schema as context.",
-            blocks: [
-                { t: "h2", text: "AI SQL Assistant" },
-                { t: "shot", id: "ai-sql" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open it",
-                            body: "Run **QuickDB: AI SQL Assistant**, click **AI SQL Assistant** in the Tools view, or click **AI** in a Query Console (which sends the current query).",
-                        },
-                        {
-                            title: "Pick the connection and the task",
-                            body: "**NL → SQL** writes a query from a description; **Explain**, **Optimize**, **Fix** and **Document** work on SQL you paste.",
-                        },
-                        {
-                            title: "Describe what you want and click Generate",
-                            body: "For example: *revenue per country last quarter, top 5*. The schema is sent as context so column names are right.",
-                        },
-                        {
-                            title: "Use the result",
-                            body: "**Open in Console** puts it in a Query Console to run and edit.",
-                        },
-                    ],
-                },
-                { t: "h2", text: "AI Chat" },
-                {
-                    t: "shot",
-                    id: "ai-chat",
-                    caption:
-                        "A new chat about **Shop (SQLite)**: the header shows what the model sees (9 tables, 9 foreign keys), with starter questions.",
-                },
-                {
-                    t: "list",
-                    items: [
-                        "Run **QuickDB: AI Chat** and pick a connection (and database or schema). Ask in plain words; answers stream in, and **Stop**, **Regenerate** and editing a question (↑ in an empty box) work as you'd expect.",
-                        "SQL in an answer has **Run**, **Open in Console** and **Copy**. Nothing runs until you click Run, and statements that change data ask first.",
-                        "Results show inline: sort, filter, click a cell for its full value, or switch to a **Chart**. **Copy** as CSV, TSV, JSON or Markdown, or **Save** every row to a file.",
-                        "The header shows the tables in context; **pin** tables to always include them. Row data is never sent unless you click **Ask about this** on a result (at most 30 rows).",
-                        "Conversations are saved locally with search, rename, delete and **Export as Markdown**.",
-                    ],
-                },
-                { t: "h2", text: "@quickdb in Copilot Chat" },
-                {
-                    t: "p",
-                    text: "In VS Code's Chat view, type `@quickdb` and ask about your data. The model you picked in the chat answers from the connection's schema, running queries through QuickDB's tools (shown with their SQL and results) and drawing charts, then answers from the results. Follow-up questions remember the earlier queries.",
-                },
-                {
-                    t: "list",
-                    items: [
-                        "**No need to name a connection**: @quickdb uses the one you mention; else the one the conversation is about; else the open connection whose tables your question names (“orders” → the shop database); else the one you used last, and it says which it chose. Connections that aren't open are never opened just to look.",
-                        "**Writes still ask**: anything that changes data needs your approval once, in QuickDB's write dialog.",
-                        "**Works with Copilot's Auto model**: if the chat's model fails or answers with nothing, another model of the same provider answers.",
-                    ],
-                },
-                {
-                    t: "table",
-                    head: ["Slash command", "What it does"],
-                    rows: [
-                        [
-                            "`/list-connections`",
-                            "List all database connections",
-                        ],
-                        ["`/list-tables`", "List the tables in a database"],
-                        [
-                            "`/describe-table`",
-                            "Show a table's columns, types and keys",
-                        ],
-                        ["`/get-schema`", "The complete schema of a database"],
-                        ["`/execute-query`", "Run a SQL query"],
-                        [
-                            "`/get-rows`",
-                            "Get rows from a table with filters and sorting",
-                        ],
-                        [
-                            "`/count-rows`",
-                            "Count rows, with an optional filter",
-                        ],
-                        [
-                            "`/search-value`",
-                            "Search for a text value across a table's columns",
-                        ],
-                        ["`/insert-row`", "Insert a row (asks first)"],
-                        [
-                            "`/update-rows`",
-                            "Update rows matching a filter (asks first)",
-                        ],
-                        [
-                            "`/delete-rows`",
-                            "Delete rows matching a filter (asks first)",
-                        ],
-                        ["`/history`", "View and re-run query history"],
-                    ],
-                },
-                { t: "h3", text: "QuickDB tools in Copilot agent mode" },
-                {
-                    t: "p",
-                    text: "QuickDB also registers 32 tools with VS Code, so Copilot's agent mode (and any chat that can use tools) can call them directly. You can also point a chat at one with `#`, for example `#quickdb-schema` or `#quickdb-query`. They cover connections and schema (`list_connections`, `list_databases`, `list_tables`, `describe_table`, `get_schema`, `get_foreign_keys`, `find_in_database`, `database_objects`, `get_object_definition`), reading data (`execute_query`, `get_rows`, `count_rows`, `search_value`, `sample_rows`, `distinct_values`, `table_stats`, `explain_query`), writing (`execute_write`, `insert_row`, `update_rows`, `delete_rows`, always confirmed), insights (`database_health`, `index_analysis`, `data_profile`, `server_status`, `list_users`, `health_check`), and visuals (`visualize_query`, `visualize_data`, `chart_types`, `chart_gallery`, `design_erd`). Each name starts with `quickdb_`.",
-                },
-                { t: "h2", text: "AI Advisor" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open it",
-                            body: "Run **QuickDB: AI Advisor (Index & Performance)**, or click **AI Advisor (Index/Perf)** in the Tools view.",
-                        },
-                        {
-                            title: "Pick the connection and table",
-                            body: "Optionally paste a **Workload query**, a slow or representative query that uses the table; leave it empty to use your recent history for that table.",
-                        },
-                        {
-                            title: "Click Analyze",
-                            body: "You get **Recommendations** in plain words and **Recommended statements** (such as `CREATE INDEX`). **Copy** them, or **Open in Console** to review and run them.",
-                        },
-                    ],
-                },
-                { t: "h2", text: "AI Data Quality" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open it",
-                            body: "Run **QuickDB: AI Data Quality**, or click it in the Tools view. Pick the connection and table, then **Analyze**.",
-                        },
-                        {
-                            title: "QuickDB profiles the table first",
-                            body: "It measures each column (NULLs, distinct values, ranges), the same numbers as [Data Profile](/quickdb/tools/health), and sends that column summary (which includes each column's minimum and maximum) to the model, not the rows themselves.",
-                        },
-                        {
-                            title: "Read the findings",
-                            body: "**Findings** lists the problems the model spotted (missing values, suspicious ranges, likely duplicates…). **Diagnostic queries** let you check each one against the data; **Open in Console** runs them, nothing runs on its own.",
-                        },
-                    ],
-                },
-            ],
-        },
-        {
             slug: "mcp/setup",
-            title: "Connect AI agents (MCP)",
+            title: "Setup MCP for AI Clients",
             lead: "Let Cursor, Claude, Windsurf and seven more AI clients query your databases through QuickDB's MCP server, with writes held for your approval.",
             blocks: [
                 {
@@ -284,7 +144,7 @@ export const AI_MCP: DocSection = {
         },
         {
             slug: "mcp/tools",
-            title: "MCP tools and the CLI server",
+            title: "MCP Tools",
             lead: "Browse the 67 tools QuickDB gives AI agents, and run the MCP server from a terminal without an editor.",
             blocks: [
                 { t: "h2", text: "The MCP Tools panel" },

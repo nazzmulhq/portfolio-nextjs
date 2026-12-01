@@ -148,7 +148,7 @@ export const VISUALIZE: DocSection = {
         },
         {
             slug: "visualize/dashboards",
-            title: "Dashboards",
+            title: "Dashboard",
             lead: "Put charts, tables and KPI cards on one board. Each widget runs its own query, and the board can refresh itself.",
             blocks: [
                 {
@@ -220,58 +220,6 @@ export const VISUALIZE: DocSection = {
                     text: "**← All** returns to the list of dashboards, each with its widget count. **Open** reopens one exactly as you saved it; **Delete** removes it after a confirmation.",
                 },
                 { t: "shot", id: "dash-00-list" },
-            ],
-        },
-        {
-            slug: "visualize/pivot-aggregate",
-            title: "Pivot and aggregate",
-            lead: "Group and summarise a table without writing SQL, or cross-tab it into a pivot grid.",
-            blocks: [
-                { t: "h2", text: "Aggregation Builder" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open it",
-                            body: "Click **Aggregation Builder** in the Tools view, or run **QuickDB: Aggregation Builder**.",
-                        },
-                        {
-                            title: "Pick the connection and table",
-                            body: "The panel lists **Group by**, **Aggregates** (COUNT by default), **Where (filters)**, **Having (on aggregates)**, **Order by** and **Limit**.",
-                        },
-                        {
-                            title: "Add what you need",
-                            body: "Click **+ Add** in each section, for example group by `status` and add `SUM(total)`.",
-                        },
-                        {
-                            title: "Run",
-                            body: "The SQL is shown as you build it. **Run** executes it; **Copy SQL** and **Open in Console** take it further.",
-                            shot: "tools-aggregation",
-                        },
-                    ],
-                },
-                {
-                    t: "note",
-                    text: "On engines without SQL aggregates (MongoDB, Redis, Kafka, vector stores…) the builder analyses up to 20,000 rows read the engine's own way, and says so when a result came from a sample.",
-                },
-                { t: "h2", text: "Pivot Table" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open it",
-                            body: "Click **Pivot Table** in the Tools view, or run **QuickDB: Pivot Table**.",
-                        },
-                        {
-                            title: "Pick the connection and table, then Load",
-                            body: "QuickDB loads the rows (5,000 by default; change the limit beside **Load**).",
-                        },
-                        {
-                            title: "Choose the rows, columns and aggregate",
-                            body: "For example rows = `country`, columns = `status`, aggregate = **Count**. The grid cross-tabs the data: one row per country, one column per status.",
-                        },
-                    ],
-                },
             ],
         },
     ],

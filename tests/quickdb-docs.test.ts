@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import {
     ALL_PAGES,
     SECTIONS,
-    SOURCE_SECTIONS,
+    SOURCE_PAGES,
 } from "../src/components/quickdb-docs/nav";
 import { config } from "../src/proxy";
 
@@ -84,7 +84,7 @@ describe("QuickDB user guide routes", () => {
 
     it("the sidebar lists every page exactly once", () => {
         const listed = SECTIONS.flatMap(sec => sec.pages.map(p => p.slug));
-        const all = SOURCE_SECTIONS.flatMap(sec => sec.pages.map(p => p.slug));
+        const all = SOURCE_PAGES.map(p => p.slug);
         assert.equal(
             new Set(listed).size,
             listed.length,

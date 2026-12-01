@@ -194,7 +194,7 @@ export const CONNECTIONS: DocSection = {
                         ],
                         [
                             "**Export Database** / **Import Database**",
-                            "Opens [Import and export](/quickdb/data/import-export).",
+                            "Opens [Import and export](/quickdb/data/import).",
                         ],
                         [
                             "**Empty Database**",
@@ -249,7 +249,7 @@ export const CONNECTIONS: DocSection = {
                     items: [
                         "**View Data**: open the table in the grid.",
                         "**Edit Table**: open the [table designer](/quickdb/schema/designer).",
-                        "**Import Data** / **Export Data (CSV/JSON)**: [move data in or out](/quickdb/data/import-export).",
+                        "**Import Data** / **Export Data (CSV/JSON)**: [move data in or out](/quickdb/data/import).",
                         "**Refresh Columns**: reload this table's columns.",
                         "**Empty (Truncate) Table** and **Delete Table**: destructive, so they ask first.",
                         "**Move table to database…** on multi-database servers.",

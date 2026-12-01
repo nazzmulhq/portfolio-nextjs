@@ -46,22 +46,23 @@ const SECTION_BLURB: Record<string, string> = {
     "Get started":
         "Install QuickDB, connect your first database and run a query.",
     Connections:
-        "Every engine's fields, SSL and SSH tunnels, and the schema explorer.",
-    Tables: "Browse and edit rows, follow foreign keys, and create or change tables.",
-    "Dashboard & charts":
-        "Live dashboards, charts from any query and a 252-style gallery.",
-    Query: "The SQL console, the visual builder, ER diagrams, pivots, history and snippets.",
+        "Create and manage connections, browse the schema, and view, edit and design tables.",
+    Dashboard:
+        "Boards of live charts, tables and KPI cards, each with its own query.",
+    Query: "SQL Console, Query Builder, ERD Diagram, Aggregation Builder, Pivot Table and SQL Snippets.",
     "Import / Export & Backup":
-        "Import and export in many formats, back up, restore and transfer data.",
-    "Compare & Move Data":
-        "Diff two tables or two schemas, and generate realistic test data.",
+        "Import Database, Export Database, Backup Database, Restore Database and Transfer Data.",
+    "Compare & Move Data": "Data Compare, Schema Compare and Seed Data.",
     "Insights & Health":
-        "Table sizes, column profiles, indexes, query plans, server load and scheduled jobs.",
-    "Design & Generate":
-        "Typed code, schema docs and migrations from your database.",
-    Security: "Database users, roles, grants and row-level security.",
-    AI: "Set up a provider, then let AI write SQL, chat about data and review tables.",
-    MCP: "QuickDB's MCP tools, and connecting AI agents such as Claude or Cursor.",
+        "Database Health, Data Profile, Index Analysis, Query Profiler and Server Monitor.",
+    "Design & Generate": "Code Generator, Schema Docs and Migration Generator.",
+    Security: "Users & Privileges: roles, grants and row-level security.",
+    AI: "AI Settings, AI SQL Assistant, AI Chat, AI Advisor, AI Data Quality and ML Playground.",
+    MCP: "MCP Tools, and Setup MCP for AI Clients such as Claude or Cursor.",
+    "Query History": "Every query you ran, with its connection and time.",
+    "Saved Queries": "Queries you keep under a name, and the query library.",
+    Charts: "Charts from any query result, and the 252-style chart gallery.",
+    "More features": "Autocomplete and linting, and scheduled SQL jobs.",
     Reference: "Databases, commands, shortcuts, settings and troubleshooting.",
 };
 

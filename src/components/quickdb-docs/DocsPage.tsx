@@ -74,6 +74,17 @@ export default function DocsPage({ children, toc = [], prev, next }: Props) {
                         </a>{" "}
                         · Built by <Link href="/">Nazmul Haque</Link>
                     </span>
+                    <span>
+                        Sidebar icons:{" "}
+                        <a
+                            href="https://github.com/microsoft/vscode-codicons"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            Codicons
+                        </a>{" "}
+                        by Microsoft, CC BY 4.0.
+                    </span>
                 </footer>
             </main>
 

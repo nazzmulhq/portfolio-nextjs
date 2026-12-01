@@ -4,13 +4,37 @@ import type { ReactNode } from "react";
 import ThemeToggle from "@src/components/ThemeToggle";
 import { LINKS } from "./product";
 import DocsSearch from "./DocsSearch";
-import DocsSidebar, { type NavSection } from "./DocsSidebar";
-import { DOCS_BASE, SEARCH_INDEX, SECTIONS, docHref } from "./nav";
+import DocsSidebar, { type SidePage, type SideSection } from "./DocsSidebar";
+import {
+    DOCS_BASE,
+    NAV,
+    type NavLeaf,
+    SEARCH_INDEX,
+    docHref,
+    findPage,
+    isGroup,
+} from "./nav";
 
-/** Titles and slugs only: the sidebar is a client component. */
-const NAV: NavSection[] = SECTIONS.map(s => ({
+const sidePage = (l: NavLeaf): SidePage => ({
+    slug: l.slug,
+    title: findPage(l.slug)?.title ?? l.slug,
+    ...(l.icon ? { icon: l.icon } : {}),
+    ...(l.color ? { color: l.color } : {}),
+});
+
+/** Titles, slugs and icons only: the sidebar is a client component. */
+const SIDEBAR: SideSection[] = NAV.map(s => ({
     title: s.title,
-    pages: s.pages.map(p => ({ slug: p.slug, title: p.title })),
+    items: s.items.map(i =>
+        isGroup(i)
+            ? {
+                  title: i.title,
+                  icon: i.icon,
+                  color: i.color,
+                  pages: i.items.map(sidePage),
+              }
+            : sidePage(i),
+    ),
 }));
 
 /**
@@ -57,7 +81,7 @@ export default function DocsShell({ children }: { children: ReactNode }) {
             </header>
 
             <div className="qd-layout">
-                <DocsSidebar base={DOCS_BASE} sections={NAV} />
+                <DocsSidebar base={DOCS_BASE} sections={SIDEBAR} />
                 {children}
             </div>
         </div>

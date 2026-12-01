@@ -5,7 +5,7 @@ export const SCHEMA: DocSection = {
     pages: [
         {
             slug: "schema/erd",
-            title: "ER diagram",
+            title: "ERD Diagram",
             lead: "See every table, column, key and relationship of a database as a diagram, laid out for you.",
             blocks: [
                 { t: "h2", text: "Open the diagram" },
@@ -152,7 +152,7 @@ export const SCHEMA: DocSection = {
         },
         {
             slug: "schema/compare",
-            title: "Compare schemas",
+            title: "Schema Compare",
             lead: "Diff two databases (or two tables), see exactly what differs, and generate the SQL that makes one match the other.",
             blocks: [
                 { t: "h2", text: "Run a comparison" },
@@ -161,11 +161,12 @@ export const SCHEMA: DocSection = {
                     items: [
                         {
                             title: "Open Schema Compare",
-                            body: "Run **QuickDB: Compare Schema**, or click **Schema Compare** in the Tools view. Choose **Whole database** or **Table vs table** (the tables may have different names) at the top right.",
+                            body: "Click **Compare & Move Data → Schema Compare** in the Tools view, or run **QuickDB: Compare Schema**. Choose **Whole database** or **Table vs table** {{1}} (the tables may have different names) at the top right.",
                         },
                         {
                             title: "Pick the source and target",
-                            body: "Any two connections and databases (or schemas), on the same server or different ones. The ⇄ button swaps them. Click **Compare databases**.",
+                            body: "Each card has a **Connection**, **Database** and **Schema** picker (plus a **Table** in Table vs table mode): **Source** {{2}} on the left, **Target** {{3}} on the right. Any two connections and databases work, on the same server or different ones; the ⇄ button swaps them. Click **Compare databases** {{4}}. Here the PostgreSQL `shop` database is compared with `shop_staging`, where three tables differ.",
+                            shot: "t-schemacompare",
                         },
                         {
                             title: "Read the verdict",
@@ -199,68 +200,6 @@ export const SCHEMA: DocSection = {
                 {
                     t: "note",
                     text: "PostgreSQL, MySQL / MariaDB, SQL Server and SQLite are read in a few catalog queries per side (1,500 tables in well under a second); other engines table by table, with progress and **Cancel**. Schemaless engines get native create / drop / add-field operations, and anything without an equivalent is listed as skipped.",
-                },
-            ],
-        },
-        {
-            slug: "schema/generate",
-            title: "Generate code, docs and migrations",
-            lead: "Turn your schema into typed models for 15 languages and ORMs, a browsable data dictionary, or a migration for your migration tool.",
-            blocks: [
-                { t: "h2", text: "Code Generator" },
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open it",
-                            body: "Run **QuickDB: Generate Code from Schema…**, or click **Code Generator** in the Tools view.",
-                        },
-                        {
-                            title: "Pick the tables",
-                            body: "Tick tables and views on the left, or **All tables**.",
-                        },
-                        {
-                            title: "Pick the target and options",
-                            body: "Targets: **TypeScript** types, **Zod**, **Prisma**, **Drizzle**, **TypeORM**, **Pydantic**, **SQLAlchemy 2.0**, **Django**, **Go** structs, **Rust** structs, **Java JPA**, **C# EF Core**, **GraphQL** SDL, **JSON Schema** and **SQL DDL**. Options include naming (native or column names), singular class names, relations, comments, and how NULLs, dates, 64-bit integers and decimals are typed.",
-                            shot: "gen-code",
-                        },
-                        {
-                            title: "Use the code",
-                            body: "**Copy** it, **Open in editor**, or **Save…** to one file or one file per entity in a folder.",
-                        },
-                    ],
-                },
-                {
-                    t: "p",
-                    text: "Types are read exactly per engine (MySQL `tinyint(1)` → boolean, unsigned ranges, `DECIMAL(p,s)`, PostgreSQL enums and domains, ClickHouse `Nullable` / `LowCardinality`…), with identity and generated columns, defaults, arrays, composite keys and relations from foreign keys. Insert types leave generated columns out and make defaulted columns optional.",
-                },
-                { t: "h2", text: "Schema Docs" },
-                {
-                    t: "shot",
-                    id: "gen-docs",
-                    caption:
-                        "The data dictionary's overview: counts of tables, views, columns, foreign keys and indexes, then every table with its size and links.",
-                },
-                {
-                    t: "list",
-                    items: [
-                        "Run **QuickDB: Generate Schema Docs…** (or **Schema Docs** in the Tools view).",
-                        "Browse the overview, then each table: columns with PK / FK / UQ / index badges, foreign keys and the tables that reference it (click to follow), constraints, indexes, triggers, view definitions and the table's DDL.",
-                        "Row counts come from the catalog; tick **Exact row counts** for `COUNT(*)`.",
-                        "Export as **Markdown** (with a Mermaid ER diagram), a self-contained **HTML** page with search, or **JSON**. **✨ Describe tables with AI** writes a description for each table.",
-                    ],
-                },
-                { t: "h2", text: "Migration Generator" },
-                { t: "shot", id: "gen-migration" },
-                {
-                    t: "list",
-                    items: [
-                        "Run **QuickDB: Generate Migration…** (or **Migration Generator** in the Tools view).",
-                        "QuickDB writes a migration that recreates the schema on an empty database, plus its down script: extensions, enum and domain types, sequences, tables, routines, views in dependency order, indexes, foreign keys last (so cycles work), triggers and comments.",
-                        "Pick the objects to include: filter by kind (**Extensions**, **Types**, **Sequences**, **Tables**, **Views**, **Routines**) and tick individual objects. A table brings the types, sequences and functions it needs, and the generator warns when a foreign key's table is left out.",
-                        "Choose the **Migration format**: plain up / down SQL, **Flyway**, **Liquibase** (a changeset per object, with rollbacks), **golang-migrate**, **goose**, **dbmate**, **Prisma Migrate**, **Drizzle Kit**, **Knex**, **TypeORM** or **Alembic**. Set the **Migration name** and the version / timestamp used in the file names.",
-                        "**Copy**, **Open in editor**, or **Save** the files (an up and a down file for most formats). **Read again** reloads the schema after changes.",
-                    ],
                 },
             ],
         },
