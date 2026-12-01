@@ -19,8 +19,11 @@ const ALLOWED_USER_SORT_COLUMNS: Record<string, string> = {
 };
 
 export function resolveSafeUserSortClause(sortKey: string | null | undefined): string {
-    if (!sortKey) return ALLOWED_USER_SORT_COLUMNS.created_at;
-    return ALLOWED_USER_SORT_COLUMNS[sortKey] || ALLOWED_USER_SORT_COLUMNS.created_at;
+    // Own keys only: `?sort=constructor` must not resolve to Object.prototype members.
+    if (!sortKey || !Object.hasOwn(ALLOWED_USER_SORT_COLUMNS, sortKey)) {
+        return ALLOWED_USER_SORT_COLUMNS.created_at;
+    }
+    return ALLOWED_USER_SORT_COLUMNS[sortKey];
 }
 
 function monthlyCents(priceCents: number, interval: string): number {

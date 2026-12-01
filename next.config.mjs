@@ -1,18 +1,26 @@
+import {
+    SITE_HEADERS_SOURCE,
+    SITE_SECURITY_HEADERS,
+} from "./security-headers.mjs";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     basePath: process.env.NEXT_PUBLIC_BASE_PATH || "",
     images: {
         unoptimized: true,
     },
+    // Don't advertise the framework (X-Powered-By: Next.js).
+    poweredByHeader: false,
 
     reactStrictMode: true,
     reactCompiler: true,
-    experimental: {
-        serverActions: {
-            bodySizeLimit: "10mb",
-        },
-    },
     serverExternalPackages: ["pdfkit", "mysql2", "nodemailer"],
+    async headers() {
+        // The QuickDB portal and API get theirs from src/proxy.ts.
+        return [
+            { source: SITE_HEADERS_SOURCE, headers: SITE_SECURITY_HEADERS },
+        ];
+    },
     async redirects() {
         return [
             {

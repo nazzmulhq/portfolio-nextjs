@@ -96,8 +96,10 @@ export function proxy(req: NextRequest) {
 // per-request CSP nonce would block its prerendered inline scripts, so the
 // matcher requires a path after /quickdb/ and skips the guide's sections (each
 // name exactly: "data" but not "database"). Keep the list in step with the
-// sections in src/components/quickdb-docs/nav.ts; tests/quickdb-docs.test.ts
-// checks it. Next needs the matcher as literal strings.
+// sections in src/components/quickdb-docs/nav.ts and with GUIDE_AREAS in
+// security-headers.mjs (which covers the paths skipped here);
+// tests/quickdb-docs.test.ts and tests/security-headers.test.ts check it. Next
+// needs the matcher as literal strings.
 export const config = {
     matcher: [
         "/quickdb/((?!(?:get-started|connections|query|data|visualize|schema|tools|ai|mcp|reference)(?:/|$)).+)",

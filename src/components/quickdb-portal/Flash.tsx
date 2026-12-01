@@ -76,7 +76,8 @@ const OK_MESSAGES: Record<string, string> = {
 };
 
 function resolve(code: string, dict: Record<string, string>): string {
-    if (dict[code]) return dict[code];
+    // Own keys only: `?error=constructor` must not pick up Object.prototype members.
+    if (Object.hasOwn(dict, code)) return dict[code];
     // Longer free-text messages (validation errors) arrive already human-readable.
     return code.includes(" ") ? code : humanize(code);
 }
