@@ -269,10 +269,6 @@ export const CONNECTIONS: DocSection = {
                     t: "tip",
                     text: "**Speed Search**: with the Connections view focused, press [[Ctrl/Cmd+F]] and type to filter the whole tree across every connection. [[Esc]] clears it.",
                 },
-                {
-                    t: "p",
-                    text: "Looking for views, procedures and triggers? Use [Database objects](/quickdb/schema/objects).",
-                },
             ],
         },
     ],

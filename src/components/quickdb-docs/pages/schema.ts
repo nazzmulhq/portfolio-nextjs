@@ -264,35 +264,5 @@ export const SCHEMA: DocSection = {
                 },
             ],
         },
-        {
-            slug: "schema/objects",
-            title: "Browse database objects",
-            lead: "See a database's views, stored procedures, functions and triggers, and read the source of each one.",
-            blocks: [
-                {
-                    t: "steps",
-                    items: [
-                        {
-                            title: "Open Database Objects",
-                            body: "Run **QuickDB: Browse Database Objects** from the Command Palette. Pick the connection (and database or schema) and click **Load**.",
-                        },
-                        {
-                            title: "Pick an object",
-                            body: "Objects are grouped into **Views**, **Procedures**, **Functions** and **Triggers**, with a count for each group. Click one to read its definition on the right.",
-                            shot: "objects-01",
-                        },
-                        {
-                            title: "Work with the definition",
-                            body: "**Open in Console** puts the definition in a [Query Console](/quickdb/query/console), ready to change and re-create. Triggers show the full `CREATE TRIGGER` statement.",
-                            shot: "objects-02-trigger",
-                        },
-                    ],
-                },
-                {
-                    t: "note",
-                    text: "Which kinds exist depends on the engine: SQLite has views and triggers but no procedures or functions; PostgreSQL, MySQL, SQL Server and Oracle have all four. AI agents can read the same information with the `quickdb_database_objects` and `quickdb_get_object_definition` tools.",
-                },
-            ],
-        },
     ],
 };

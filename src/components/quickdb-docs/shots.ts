@@ -399,18 +399,6 @@ export const SHOTS = {
         marks: [],
     },
     "ml-playground": { w: 1600, h: 1000, alt: "ML Playground", marks: [] },
-    "objects-01": {
-        w: 1600,
-        h: 1000,
-        alt: "Database Objects: views, procedures, functions and triggers, with the selected object's definition",
-        marks: [],
-    },
-    "objects-02-trigger": {
-        w: 1600,
-        h: 1000,
-        alt: "A trigger and its source",
-        marks: [],
-    },
     "sample-01": {
         w: 1600,
         h: 1400,

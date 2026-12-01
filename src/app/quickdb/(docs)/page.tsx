@@ -51,7 +51,7 @@ const SECTION_BLURB: Record<string, string> = {
     Data: "Browse and edit tables, follow foreign keys, import, export, back up and compare.",
     Visualize:
         "Charts from any query, a 252-style gallery, dashboards and pivots.",
-    Schema: "ER diagrams, the table designer, object browser, schema compare and code generators.",
+    Schema: "ER diagrams, the table designer, schema compare and code generators.",
     Tools: "Health, data profiles, indexes, query plans, scheduled jobs, users and machine learning.",
     "AI & MCP":
         "AI assistants on your schema, and AI agents connected through MCP.",
