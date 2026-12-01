@@ -10,8 +10,8 @@ import { TOOLS } from "./pages/tools";
 import { VISUALIZE } from "./pages/visualize";
 import type { DocPage, DocSection } from "./types";
 
-/** Sidebar order = reading order (drives Previous / Next too). */
-export const SECTIONS: DocSection[] = [
+/** Every page, as the content files group them (by URL area). */
+export const SOURCE_SECTIONS: DocSection[] = [
     GET_STARTED,
     CONNECTIONS,
     QUERY,
@@ -20,6 +20,69 @@ export const SECTIONS: DocSection[] = [
     SCHEMA,
     TOOLS,
     AI_MCP,
+    REFERENCE,
+];
+
+const BY_SLUG = new Map(
+    SOURCE_SECTIONS.flatMap(s => s.pages).map(p => [p.slug, p]),
+);
+
+function group(title: string, slugs: string[]): DocSection {
+    return {
+        title,
+        pages: slugs.map(slug => {
+            const page = BY_SLUG.get(slug);
+            if (!page) throw new Error(`Unknown guide page: ${slug}`);
+            return page;
+        }),
+    };
+}
+
+/**
+ * Sidebar order = reading order (drives Previous / Next too). After the
+ * getting-started and connection pages, the groups and their order follow
+ * QuickDB's Tools view: Dashboard, Query, Import / Export & Backup, Compare &
+ * Move Data, Insights & Health, Design & Generate, Security, AI, MCP. URLs
+ * keep their own areas (query/, data/, schema/…), so regrouping never moves
+ * a page. tests/quickdb-docs.test.ts checks every page appears exactly once.
+ */
+export const SECTIONS: DocSection[] = [
+    GET_STARTED,
+    CONNECTIONS,
+    group("Tables", [
+        "data/table-viewer",
+        "data/edit",
+        "data/relationships",
+        "schema/designer",
+    ]),
+    group("Dashboard & charts", [
+        "visualize/dashboards",
+        "visualize/charts",
+        "visualize/gallery",
+    ]),
+    group("Query", [
+        "query/console",
+        "query/autocomplete",
+        "query/builder",
+        "schema/erd",
+        "visualize/pivot-aggregate",
+        "query/history",
+    ]),
+    group("Import / Export & Backup", ["data/import-export", "data/backup"]),
+    group("Compare & Move Data", [
+        "data/compare",
+        "schema/compare",
+        "data/seed",
+    ]),
+    group("Insights & Health", [
+        "tools/health",
+        "tools/performance",
+        "tools/jobs",
+    ]),
+    group("Design & Generate", ["schema/generate"]),
+    group("Security", ["tools/users"]),
+    group("AI", ["ai/settings", "ai/assistants", "tools/ml"]),
+    group("MCP", ["mcp/tools", "mcp/setup"]),
     REFERENCE,
 ];
 

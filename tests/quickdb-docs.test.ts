@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { ALL_PAGES } from "../src/components/quickdb-docs/nav";
+import {
+    ALL_PAGES,
+    SECTIONS,
+    SOURCE_SECTIONS,
+} from "../src/components/quickdb-docs/nav";
 import { config } from "../src/proxy";
 
 // The user guide shares /quickdb with the portal. The guide is prerendered, so
@@ -75,6 +79,29 @@ describe("QuickDB user guide routes", () => {
             // Only whole section names are skipped.
             assert.ok(re.test(`${prefix}/database`));
             assert.ok(re.test(`${prefix}/docs`));
+        }
+    });
+
+    it("the sidebar lists every page exactly once", () => {
+        const listed = SECTIONS.flatMap(sec => sec.pages.map(p => p.slug));
+        const all = SOURCE_SECTIONS.flatMap(sec => sec.pages.map(p => p.slug));
+        assert.equal(
+            new Set(listed).size,
+            listed.length,
+            "a page is listed twice",
+        );
+        assert.deepEqual([...listed].sort(), [...all].sort());
+        assert.ok(SECTIONS.every(sec => sec.pages.length > 0));
+    });
+
+    it("every sidebar group has a description on the guide home", () => {
+        const home = fs.readFileSync(
+            path.join(APP_QUICKDB, "(docs)/page.tsx"),
+            "utf8",
+        );
+        for (const { title } of SECTIONS) {
+            const key = /^[A-Za-z]+$/.test(title) ? `${title}:` : `"${title}":`;
+            assert.ok(home.includes(key), `no SECTION_BLURB for "${title}"`);
         }
     });
 });

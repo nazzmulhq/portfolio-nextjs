@@ -47,14 +47,21 @@ const SECTION_BLURB: Record<string, string> = {
         "Install QuickDB, connect your first database and run a query.",
     Connections:
         "Every engine's fields, SSL and SSH tunnels, and the schema explorer.",
-    Query: "The SQL console, autocomplete and linting, the visual builder and history.",
-    Data: "Browse and edit tables, follow foreign keys, import, export, back up and compare.",
-    Visualize:
-        "Charts from any query, a 252-style gallery, dashboards and pivots.",
-    Schema: "ER diagrams, the table designer, schema compare and code generators.",
-    Tools: "Health, data profiles, indexes, query plans, scheduled jobs, users and machine learning.",
-    "AI & MCP":
-        "AI assistants on your schema, and AI agents connected through MCP.",
+    Tables: "Browse and edit rows, follow foreign keys, and create or change tables.",
+    "Dashboard & charts":
+        "Live dashboards, charts from any query and a 252-style gallery.",
+    Query: "The SQL console, the visual builder, ER diagrams, pivots, history and snippets.",
+    "Import / Export & Backup":
+        "Import and export in many formats, back up, restore and transfer data.",
+    "Compare & Move Data":
+        "Diff two tables or two schemas, and generate realistic test data.",
+    "Insights & Health":
+        "Table sizes, column profiles, indexes, query plans, server load and scheduled jobs.",
+    "Design & Generate":
+        "Typed code, schema docs and migrations from your database.",
+    Security: "Database users, roles, grants and row-level security.",
+    AI: "Set up a provider, then let AI write SQL, chat about data and review tables.",
+    MCP: "QuickDB's MCP tools, and connecting AI agents such as Claude or Cursor.",
     Reference: "Databases, commands, shortcuts, settings and troubleshooting.",
 };
 
