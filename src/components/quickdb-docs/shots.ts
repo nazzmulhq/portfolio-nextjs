@@ -8,13 +8,135 @@
 import type { Shot } from "./types";
 
 export const SHOTS = {
-    "ai-chat": { w: 1600, h: 1000, alt: "AI Chat", marks: [] },
-    "ai-settings": {
-        w: 1600,
-        h: 1000,
-        alt: "AI Settings: choose a provider and model, then send a test message",
+    "ai-01-editor": {
+        w: 1472,
+        h: 1090,
+        alt: "AI Settings, Editor model tab: the editor QuickDB runs in, its models, and what to use when it has none",
+        marks: [
+            {
+                n: 1,
+                x: 9.99,
+                y: 20.73,
+                label: "Provider: Editor model, Cloud or Local",
+            },
+            {
+                n: 2,
+                x: 11.75,
+                y: 44.8,
+                label: "The editor and whether it lends models",
+            },
+            {
+                n: 3,
+                x: 11.75,
+                y: 53.27,
+                label: "Its models, or why there are none",
+            },
+            {
+                n: 4,
+                x: 11.75,
+                y: 65.9,
+                label: "Fallback when the editor has no model",
+            },
+            { n: 5, x: 19.66, y: 76.63, label: "Refresh models" },
+            { n: 6, x: 94.17, y: 3.85, label: "Save" },
+        ],
+    },
+    "ai-02-fallback": {
+        w: 1472,
+        h: 840,
+        alt: "Fallback choices when the editor lends no model",
         marks: [],
     },
+    "ai-04-vendors": {
+        w: 1472,
+        h: 860,
+        alt: "The cloud providers QuickDB can call",
+        marks: [],
+    },
+    "ai-05-cloud": {
+        w: 1472,
+        h: 1400,
+        alt: "Cloud tab: provider, its API key (saved), the model with suggestions, and an optional base URL",
+        marks: [
+            { n: 1, x: 11.75, y: 35.1, label: "Cloud provider" },
+            {
+                n: 2,
+                x: 12.84,
+                y: 43.14,
+                label: "API key: save, replace or remove",
+            },
+            { n: 3, x: 51.41, y: 50.76, label: "Where to get a key" },
+            { n: 4, x: 11.75, y: 47.31, label: "Providers with a saved key" },
+            { n: 5, x: 12.84, y: 58.38, label: "Model (blank = the default)" },
+            { n: 6, x: 11.96, y: 61.43, label: "Suggested models" },
+        ],
+    },
+    "ai-06-cloud-openai": {
+        w: 1472,
+        h: 1400,
+        alt: "Cloud tab with OpenAI: Load models, and a base URL for any OpenAI-compatible endpoint",
+        marks: [
+            { n: 1, x: 78.54, y: 58.38, label: "Load models (needs the key)" },
+            { n: 2, x: 12.84, y: 66.38, label: "Custom API base URL" },
+        ],
+    },
+    "ai-07-ollama": {
+        w: 1472,
+        h: 1680,
+        alt: "Local tab with Ollama: server URL and status, the model, and pulling a model",
+        marks: [
+            { n: 1, x: 12, y: 27.6, label: "Which local server" },
+            { n: 2, x: 11.75, y: 49.05, label: "Server URL and Check" },
+            { n: 3, x: 16.28, y: 52.2, label: "Reachable or not" },
+            {
+                n: 4,
+                x: 12.84,
+                y: 66.19,
+                label: "Model (blank = first installed)",
+            },
+            { n: 5, x: 14.06, y: 73.93, label: "Pull a model" },
+        ],
+    },
+    "ai-08-test": {
+        w: 1472,
+        h: 1234,
+        alt: "Send test message, the Generation settings and Check all providers",
+        marks: [
+            { n: 1, x: 19.24, y: 4.59, label: "Send test message" },
+            { n: 2, x: 9.99, y: 13.18, label: "The answer, or what is wrong" },
+            { n: 3, x: 11.75, y: 29.71, label: "Temperature" },
+            { n: 4, x: 50.2, y: 29.71, label: "Max tokens" },
+            { n: 5, x: 11.75, y: 49.43, label: "Request timeout" },
+            { n: 6, x: 17.94, y: 69.15, label: "Check all providers" },
+        ],
+    },
+    "ai-09-lmstudio": {
+        w: 1472,
+        h: 1520,
+        alt: "Local tab with LM Studio: URL with a start hint, the model, and an optional key",
+        marks: [
+            { n: 1, x: 48.57, y: 32.59, label: "OpenAI-compatible servers" },
+            {
+                n: 2,
+                x: 11.75,
+                y: 54.21,
+                label: "URL, and how to start the server",
+            },
+            { n: 3, x: 12.84, y: 76.09, label: "Model (blank = first listed)" },
+            { n: 4, x: 12.84, y: 83.46, label: "Optional API key" },
+        ],
+    },
+    "ai-10-reset": {
+        w: 1120,
+        h: 520,
+        alt: "Unsaved changes, Discard, and Reset with the option to remove saved keys",
+        marks: [
+            { n: 1, x: 50.61, y: 6.15, label: "Unsaved changes" },
+            { n: 2, x: 68.11, y: 6.15, label: "Discard" },
+            { n: 3, x: 51.96, y: 48.46, label: "Also remove saved keys" },
+        ],
+    },
+    "ai-chat": { w: 1600, h: 1000, alt: "AI Chat", marks: [] },
     "ai-sql": { w: 1600, h: 1000, alt: "AI SQL Assistant", marks: [] },
     "builder-01-from": {
         w: 1600,
