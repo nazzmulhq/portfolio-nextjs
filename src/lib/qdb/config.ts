@@ -51,12 +51,17 @@ export interface QdbConfig {
     termsVersion: string;
 }
 
-const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+const ED25519_PKCS8_PREFIX = Buffer.from(
+    "302e020100300506032b657004220420",
+    "hex",
+);
 
 function deriveDeterministicDevEd25519Pem(label: string): string {
     const seed = crypto
         .createHash("sha256")
-        .update(`${process.env.QUICKDB_DATABASE_URL || "local"}:${label}:qdb-dev-only`)
+        .update(
+            `${process.env.QUICKDB_DATABASE_URL || "local"}:${label}:qdb-dev-only`,
+        )
         .digest();
     const pkcs8 = Buffer.concat([ED25519_PKCS8_PREFIX, seed]);
     const keyObj = crypto.createPrivateKey({
@@ -70,17 +75,33 @@ function deriveDeterministicDevEd25519Pem(label: string): string {
 function deriveDevAesKey(label: string): Buffer {
     return crypto
         .createHash("sha256")
-        .update(`${process.env.QUICKDB_DATABASE_URL || "local"}:${label}:aes-dev-only`)
+        .update(
+            `${process.env.QUICKDB_DATABASE_URL || "local"}:${label}:aes-dev-only`,
+        )
         .digest();
 }
 
 function normalizePem(raw: string | undefined): string {
     if (!raw) return "";
-    return raw.trim().replace(/\\n/g, "\n");
+    let value = raw.trim();
+    // `qdb:generate-keys` prints the keys in quotes for a .env file; hosting panels'
+    // environment-variable forms keep quotes that are pasted with the value.
+    if (
+        value.length >= 2 &&
+        (value[0] === '"' || value[0] === "'") &&
+        value.endsWith(value[0])
+    ) {
+        value = value.slice(1, -1);
+    }
+    return value.replace(/\\n/g, "\n");
 }
 
 function parseAppEnv(): AppEnv {
-    const raw = (process.env.QUICKDB_APP_ENV || process.env.NODE_ENV || "development")
+    const raw = (
+        process.env.QUICKDB_APP_ENV ||
+        process.env.NODE_ENV ||
+        "development"
+    )
         .trim()
         .toLowerCase();
     if (raw === "production") return "production";
@@ -112,6 +133,22 @@ function parseFieldKey(raw: string | undefined, isProd: boolean): Buffer {
 
 let cachedConfig: QdbConfig | null = null;
 
+/**
+ * Null when the QuickDB backend's configuration is usable, otherwise what is
+ * wrong with it. The portfolio and the user guide don't need the backend, so
+ * startup and the proxy use this to switch only QuickDB off (its pages and APIs
+ * answer 503) instead of failing the whole site. QuickDB never falls back to
+ * development keys in production: it stays off until the settings are fixed.
+ */
+export function qdbConfigProblem(): string | null {
+    try {
+        getQdbConfig();
+        return null;
+    } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+    }
+}
+
 export function getQdbConfig(forceReload = false): QdbConfig {
     if (cachedConfig && !forceReload) {
         return cachedConfig;
@@ -138,15 +175,23 @@ export function getQdbConfig(forceReload = false): QdbConfig {
 
     const authPemEnv = normalizePem(process.env.QUICKDB_AUTH_SIGNING_KEY);
     const leasePemEnv = normalizePem(process.env.QUICKDB_LEASE_SIGNING_KEY);
-    const authKeyId = (process.env.QUICKDB_AUTH_SIGNING_KEY_ID || "auth-dev").trim();
-    const leaseKeyId = (process.env.QUICKDB_LEASE_SIGNING_KEY_ID || "lease-dev").trim();
+    const authKeyId = (
+        process.env.QUICKDB_AUTH_SIGNING_KEY_ID || "auth-dev"
+    ).trim();
+    const leaseKeyId = (
+        process.env.QUICKDB_LEASE_SIGNING_KEY_ID || "lease-dev"
+    ).trim();
 
     if (isProd) {
         const problems: string[] = [];
         if (!authPemEnv || !leasePemEnv) {
-            problems.push("QUICKDB_AUTH_SIGNING_KEY and QUICKDB_LEASE_SIGNING_KEY are required");
+            problems.push(
+                "QUICKDB_AUTH_SIGNING_KEY and QUICKDB_LEASE_SIGNING_KEY are required",
+            );
         } else if (authPemEnv === leasePemEnv) {
-            problems.push("QUICKDB_AUTH_SIGNING_KEY and QUICKDB_LEASE_SIGNING_KEY must differ");
+            problems.push(
+                "QUICKDB_AUTH_SIGNING_KEY and QUICKDB_LEASE_SIGNING_KEY must differ",
+            );
         }
         if (authKeyId === leaseKeyId) {
             problems.push("Auth and lease key IDs must differ");
@@ -161,13 +206,20 @@ export function getQdbConfig(forceReload = false): QdbConfig {
             problems.push("QUICKDB_DATABASE_URL is required in production");
         }
         if (problems.length > 0) {
-            throw new Error(`Unsafe production configuration: ${problems.join("; ")}`);
+            throw new Error(
+                `Unsafe production configuration: ${problems.join("; ")}`,
+            );
         }
     }
 
-    const authSigningKeyPem = authPemEnv || deriveDeterministicDevEd25519Pem("auth-signing");
-    const leaseSigningKeyPem = leasePemEnv || deriveDeterministicDevEd25519Pem("lease-signing");
-    const fieldEncryptionKey = parseFieldKey(process.env.QUICKDB_FIELD_ENCRYPTION_KEY, isProd);
+    const authSigningKeyPem =
+        authPemEnv || deriveDeterministicDevEd25519Pem("auth-signing");
+    const leaseSigningKeyPem =
+        leasePemEnv || deriveDeterministicDevEd25519Pem("lease-signing");
+    const fieldEncryptionKey = parseFieldKey(
+        process.env.QUICKDB_FIELD_ENCRYPTION_KEY,
+        isProd,
+    );
     const cookieSigningSecret = crypto
         .createHash("sha256")
         .update(authSigningKeyPem)
@@ -183,7 +235,9 @@ export function getQdbConfig(forceReload = false): QdbConfig {
             : "console";
 
     const allowDevAuth =
-        !isProd && (process.env.QUICKDB_ALLOW_DEV_AUTH || "true").trim().toLowerCase() !== "false";
+        !isProd &&
+        (process.env.QUICKDB_ALLOW_DEV_AUTH || "true").trim().toLowerCase() !==
+            "false";
 
     cachedConfig = {
         appEnv,
@@ -191,38 +245,66 @@ export function getQdbConfig(forceReload = false): QdbConfig {
         siteUrl,
         allowedHosts,
         databaseUrl: (process.env.QUICKDB_DATABASE_URL || "").trim(),
-        dbPoolSize: Math.max(1, Math.min(50, Number(process.env.QUICKDB_DB_POOL_SIZE || 5))),
-        autoMigrate: (process.env.QUICKDB_AUTO_MIGRATE || "true").trim().toLowerCase() !== "false",
-        redisUrl: (process.env.QUICKDB_REDIS_URL || process.env.REDIS_URL || "").trim(),
+        dbPoolSize: Math.max(
+            1,
+            Math.min(50, Number(process.env.QUICKDB_DB_POOL_SIZE || 5)),
+        ),
+        autoMigrate:
+            (process.env.QUICKDB_AUTO_MIGRATE || "true")
+                .trim()
+                .toLowerCase() !== "false",
+        redisUrl: (
+            process.env.QUICKDB_REDIS_URL ||
+            process.env.REDIS_URL ||
+            ""
+        ).trim(),
         authSigningKeyPem,
         authSigningKeyId: authKeyId,
         leaseSigningKeyPem,
         leaseSigningKeyId: leaseKeyId,
-        leaseNextPublicKeyPem: normalizePem(process.env.QUICKDB_LEASE_NEXT_PUBLIC_KEY),
+        leaseNextPublicKeyPem: normalizePem(
+            process.env.QUICKDB_LEASE_NEXT_PUBLIC_KEY,
+        ),
         leaseNextKeyId: (process.env.QUICKDB_LEASE_NEXT_KEY_ID || "").trim(),
         fieldEncryptionKey,
         cookieSigningSecret,
         githubClientId: (process.env.QUICKDB_GITHUB_CLIENT_ID || "").trim(),
-        githubClientSecret: (process.env.QUICKDB_GITHUB_CLIENT_SECRET || "").trim(),
+        githubClientSecret: (
+            process.env.QUICKDB_GITHUB_CLIENT_SECRET || ""
+        ).trim(),
         googleClientId: (process.env.QUICKDB_GOOGLE_CLIENT_ID || "").trim(),
-        googleClientSecret: (process.env.QUICKDB_GOOGLE_CLIENT_SECRET || "").trim(),
+        googleClientSecret: (
+            process.env.QUICKDB_GOOGLE_CLIENT_SECRET || ""
+        ).trim(),
         allowDevAuth,
         emailProvider,
-        emailFrom: (process.env.QUICKDB_EMAIL_FROM || "QuickDB <no-reply@quickdb.local>").trim(),
+        emailFrom: (
+            process.env.QUICKDB_EMAIL_FROM || "QuickDB <no-reply@quickdb.local>"
+        ).trim(),
         smtpHost: (process.env.QUICKDB_SMTP_HOST || "").trim(),
         smtpPort: Number(process.env.QUICKDB_SMTP_PORT || 587),
         smtpUser: (process.env.QUICKDB_SMTP_USER || "").trim(),
         smtpPassword: (process.env.QUICKDB_SMTP_PASSWORD || "").trim(),
         resendApiKey: (process.env.QUICKDB_RESEND_API_KEY || "").trim(),
         stripeSecretKey: (process.env.QUICKDB_STRIPE_SECRET_KEY || "").trim(),
-        stripeWebhookSecret: (process.env.QUICKDB_STRIPE_WEBHOOK_SECRET || "").trim(),
+        stripeWebhookSecret: (
+            process.env.QUICKDB_STRIPE_WEBHOOK_SECRET || ""
+        ).trim(),
         stripePricePro: (process.env.QUICKDB_STRIPE_PRICE_PRO || "").trim(),
-        stripePriceEnterprise: (process.env.QUICKDB_STRIPE_PRICE_ENTERPRISE || "").trim(),
+        stripePriceEnterprise: (
+            process.env.QUICKDB_STRIPE_PRICE_ENTERPRISE || ""
+        ).trim(),
         trialDays: Number(process.env.QUICKDB_TRIAL_DAYS || 90),
-        minClientVersion: (process.env.QUICKDB_MIN_CLIENT_VERSION || "1.2.26").trim(),
+        minClientVersion: (
+            process.env.QUICKDB_MIN_CLIENT_VERSION || "1.2.26"
+        ).trim(),
         requireAdminMfa:
-            (process.env.QUICKDB_REQUIRE_ADMIN_MFA || "false").trim().toLowerCase() === "true",
-        extensionId: (process.env.QUICKDB_EXTENSION_ID || "quickdb.quickdb").trim(),
+            (process.env.QUICKDB_REQUIRE_ADMIN_MFA || "false")
+                .trim()
+                .toLowerCase() === "true",
+        extensionId: (
+            process.env.QUICKDB_EXTENSION_ID || "quickdb.quickdb"
+        ).trim(),
         launchTokenTtlSeconds: 30,
         extAuthTxTtlSeconds: 1800,
         magicLinkTtlSeconds: 900,
