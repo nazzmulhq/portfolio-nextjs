@@ -78,6 +78,11 @@ export const GET_STARTED: DocSection = {
             lead: "Create a connection in four clicks: pick the engine, fill in what it asks for, test it, and save it.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tour-connect",
+                    caption: "Adding a PostgreSQL connection, start to finish.",
+                },
+                {
                     t: "p",
                     text: "This walkthrough connects to a SQLite file, because it needs nothing but a path. The same form handles all 85 engines; it changes its fields to match the engine you pick (host and port for servers, an account for Snowflake, a file for SQLite and DuckDB). See [Create a connection](/quickdb/connections/create) for the server engines.",
                 },
@@ -149,6 +154,12 @@ export const GET_STARTED: DocSection = {
             title: "Run your first query",
             lead: "Open a Query Console on a connection, write SQL with autocomplete, and run it with Ctrl/Cmd+Enter.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tour-query",
+                    caption:
+                        "Typing a query with autocomplete, then running it.",
+                },
                 { t: "h2", text: "Steps" },
                 {
                     t: "steps",

@@ -146,6 +146,12 @@ export const VISUALIZE: DocSection = {
             lead: "Every chart style that ships with a picture in QuickDB, grouped by family. Find one you like, then pick it by name in the Visualization panel or a dashboard widget.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tool-gallery",
+                    caption:
+                        "Searching the gallery, applying a stacked area chart and colouring it by status.",
+                },
+                {
                     t: "p",
                     text: "These thumbnails come from QuickDB's own gallery. In the Visualization panel, type a style's name in **Chart type** or open **Browse visual gallery →** to apply it to your data. Charts in the **Relations & graphs** group (trees, mind maps, flow and network graphs) expect source and target fields rather than X and Y.",
                 },

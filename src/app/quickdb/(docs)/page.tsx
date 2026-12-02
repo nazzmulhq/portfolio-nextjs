@@ -81,6 +81,10 @@ function summary(lead: string): string {
 
 const tour = TOUR.filter(t => t.clip in CLIPS);
 
+/** Pages that open with a clip of the tool at work. */
+const hasClip = (p: { blocks: { t: string }[] }) =>
+    p.blocks.some(b => b.t === "clip");
+
 const SITE = "https://nazzmulhaque.vercel.app";
 
 // /quickdb is QuickDB's home on the site, so it also describes the app itself.
@@ -171,7 +175,10 @@ export default function QuickDbDocsHome() {
             </h2>
             <p className="qd-p">
                 Every tool and feature, grouped the way QuickDB&apos;s own
-                sidebar groups them, with a page each in this guide.
+                sidebar groups them, with a page each in this guide. Pages with
+                a play mark
+                <span className="qd-has-clip" aria-hidden="true" /> open with a
+                short clip of the tool at work.
             </p>
             <div className="qd-overview">
                 {SECTIONS.map(s => {
@@ -214,7 +221,21 @@ export default function QuickDbDocsHome() {
                                                         aria-hidden="true"
                                                     />
                                                 )}
-                                                <strong>{p.title}</strong>
+                                                <strong>
+                                                    {p.title}
+                                                    {hasClip(p) && (
+                                                        <>
+                                                            <span
+                                                                className="qd-has-clip"
+                                                                aria-hidden="true"
+                                                            />
+                                                            <span className="sr-only">
+                                                                {" "}
+                                                                (with a clip)
+                                                            </span>
+                                                        </>
+                                                    )}
+                                                </strong>
                                                 <span>{summary(p.lead)}</span>
                                             </Link>
                                         </li>

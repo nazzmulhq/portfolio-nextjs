@@ -26,8 +26,10 @@ export interface Shot {
 export interface Clip {
     w: number;
     h: number;
-    /** Length in seconds. */
+    /** Length in seconds, the held last frame included. */
     seconds: number;
+    /** Has an 800 px "-sm" copy (the docs home's tour cards use it). */
+    sm?: boolean;
     alt: string;
 }
 

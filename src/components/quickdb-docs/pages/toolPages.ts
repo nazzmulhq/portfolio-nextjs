@@ -18,6 +18,12 @@ export const TOOL_PAGES: DocPage[] = [
         lead: "Group and summarise a table without writing SQL: pick what to group by and what to count or add up, and QuickDB writes and runs the query.",
         blocks: [
             {
+                t: "clip",
+                id: "tool-aggregation",
+                caption:
+                    "Grouping orders by status and running the aggregation.",
+            },
+            {
                 t: "p",
                 text: "Open it from the Tools view (**Query → Aggregation Builder**) or run **QuickDB: Aggregation Builder**.",
             },
@@ -65,6 +71,12 @@ export const TOOL_PAGES: DocPage[] = [
         lead: "Cross-tab a table into a grid: one row per value of one column, one column per value of another, and a count, sum or average in each cell.",
         blocks: [
             {
+                t: "clip",
+                id: "tool-pivot",
+                caption:
+                    "Orders pivoted by status, with the sum of their totals.",
+            },
+            {
                 t: "p",
                 text: "Open it from the Tools view (**Query → Pivot Table**) or run **QuickDB: Pivot Table**.",
             },
@@ -103,6 +115,12 @@ export const TOOL_PAGES: DocPage[] = [
         title: "SQL Snippets",
         lead: "A library of reusable SQL with names, descriptions and tags, available in every console.",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-snippets",
+                caption:
+                    "Filtering the snippet library, then starting a snippet of your own.",
+            },
             {
                 t: "p",
                 text: "Snippets are reusable SQL with a name, description and tags. QuickDB starts you off with worked examples: newest rows, counts per group, duplicate finder, joins, monthly totals, NULL audits, running totals and a safe preview-before-DELETE.",
@@ -148,6 +166,12 @@ export const TOOL_PAGES: DocPage[] = [
         title: "Import Database",
         lead: "Load a file into a database: SQL scripts and dumps, SQLite files, CSV, JSON and Excel, with a preview and column mapping.",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-import",
+                caption:
+                    "Choosing what to import: this database's backups, or every database's.",
+            },
             {
                 t: "p",
                 text: "Import, Export, Backup, Restore and Transfer are one panel with five tabs. Open the Import tab from the Tools view (**Import / Export & Backup → Import Database**), with **QuickDB: Import Database**, or from a connection's right-click menu.",
@@ -195,6 +219,11 @@ export const TOOL_PAGES: DocPage[] = [
         lead: "Save tables, or a query's result, as SQL, JSON, CSV, Excel, JSON Lines, HTML, XML or Markdown.",
         blocks: [
             {
+                t: "clip",
+                id: "tool-export",
+                caption: "Exporting every table as CSV files.",
+            },
+            {
                 t: "p",
                 text: "Open it from the Tools view (**Import / Export & Backup → Export Database**), with **QuickDB: Export Database**, or from a connection's right-click menu.",
             },
@@ -239,6 +268,12 @@ export const TOOL_PAGES: DocPage[] = [
         title: "Backup Database",
         lead: "Take a timestamped backup of a database, compressed, with old backups cleaned up for you.",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-backup",
+                caption:
+                    "Backing up a whole database to a compressed SQL script.",
+            },
             {
                 t: "p",
                 text: "Open it from the Tools view (**Import / Export & Backup → Backup Database**) or run **QuickDB: Backup Database**.",
@@ -288,6 +323,12 @@ export const TOOL_PAGES: DocPage[] = [
         lead: "Load a backup or a dump into a database, all-or-nothing where the engine allows it.",
         blocks: [
             {
+                t: "clip",
+                id: "tool-restore",
+                caption:
+                    "Picking a backup to restore and the options for tables that already exist.",
+            },
+            {
                 t: "p",
                 text: "Open it from the Tools view (**Import / Export & Backup → Restore Database**) or run **QuickDB: Restore Database from Backup**.",
             },
@@ -320,6 +361,12 @@ export const TOOL_PAGES: DocPage[] = [
         title: "Transfer Data",
         lead: "Copy tables to another database, on the same engine or a different one (MySQL ↔ PostgreSQL ↔ SQLite…).",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-transfer",
+                caption:
+                    "Picking the target connection and the tables to copy.",
+            },
             {
                 t: "p",
                 text: "Open it from the Tools view (**Import / Export & Backup → Transfer Data**) or run **QuickDB: Transfer Data to Another Database**.",
@@ -365,6 +412,12 @@ export const TOOL_PAGES: DocPage[] = [
         lead: "See which tables are biggest: every table's row count and size, and the database totals.",
         blocks: [
             {
+                t: "clip",
+                id: "tool-health",
+                caption:
+                    "Loading every table's row count and size, with the database totals.",
+            },
+            {
                 t: "p",
                 text: "Open it from the Tools view (**Insights & Health → Database Health**) or run **QuickDB: Database Health**.",
             },
@@ -401,6 +454,12 @@ export const TOOL_PAGES: DocPage[] = [
         title: "Data Profile",
         lead: "See what is inside every column of a table: how complete it is, how many distinct values it has, and its minimum and maximum.",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-profile",
+                caption:
+                    "Profiling a table: completeness, nulls, distinct values and range per column.",
+            },
             {
                 t: "p",
                 text: "Open it from the Tools view (**Insights & Health → Data Profile**) or run **QuickDB: Profile Table Data**.",
@@ -442,6 +501,12 @@ export const TOOL_PAGES: DocPage[] = [
         lead: "Find indexes that cost you writes and disk space without helping reads: duplicates, and indexes made redundant by a wider one.",
         blocks: [
             {
+                t: "clip",
+                id: "tool-indexes",
+                caption:
+                    "Loading the index analysis, then only the indexes with issues.",
+            },
+            {
                 t: "p",
                 text: "Open it from the Tools view (**Insights & Health → Index Analysis**) or run **QuickDB: Index Analysis**.",
             },
@@ -478,6 +543,11 @@ export const TOOL_PAGES: DocPage[] = [
         title: "Query Profiler",
         lead: "See how the database runs a query: the execution plan as a tree, with estimated and actual rows and the time each step takes.",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-profiler",
+                caption: "Explain Analyze on a join query.",
+            },
             {
                 t: "p",
                 text: "Open it from the Tools view (**Insights & Health → Query Profiler**), run **QuickDB: Query Profiler**, or click the profile icon in a [SQL Console](/quickdb/query/console) to profile the query you are writing.",
@@ -518,6 +588,12 @@ export const TOOL_PAGES: DocPage[] = [
         title: "Server Monitor",
         lead: "Watch what the server is doing right now: connections, uptime, active queries, and every running session, with a Kill button.",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-monitor",
+                caption:
+                    "Running queries, refreshed by hand and then every 3 seconds.",
+            },
             {
                 t: "p",
                 text: "Open it from the Tools view (**Insights & Health → Server Monitor**) or run **QuickDB: Server Monitor**.",
@@ -564,6 +640,11 @@ export const TOOL_PAGES: DocPage[] = [
         lead: "Turn tables into typed code: TypeScript, Zod, Prisma, Drizzle, TypeORM, Pydantic, SQLAlchemy, Django, Go, Rust, Java, C#, GraphQL, JSON Schema or SQL DDL.",
         blocks: [
             {
+                t: "clip",
+                id: "tool-codegen",
+                caption: "Choosing tables and generating a Prisma schema.",
+            },
+            {
                 t: "p",
                 text: "Open it from the Tools view (**Design & Generate → Code Generator**) or run **QuickDB: Generate Code from Schema…**.",
             },
@@ -608,6 +689,11 @@ export const TOOL_PAGES: DocPage[] = [
         lead: "A browsable data dictionary of a schema: every table, column, key, index and relationship, exportable as Markdown, HTML or JSON.",
         blocks: [
             {
+                t: "clip",
+                id: "tool-schemadocs",
+                caption: "Generating schema docs and opening a table's page.",
+            },
+            {
                 t: "p",
                 text: "Open it from the Tools view (**Design & Generate → Schema Docs**) or run **QuickDB: Generate Schema Docs…**.",
             },
@@ -640,6 +726,12 @@ export const TOOL_PAGES: DocPage[] = [
         title: "Migration Generator",
         lead: "Write a migration that recreates a schema from the database's own DDL, with its down script, in the format of your migration tool.",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-migration",
+                caption:
+                    "Reading the schema, then a migration in Prisma Migrate format.",
+            },
             {
                 t: "p",
                 text: "Open it from the Tools view (**Design & Generate → Migration Generator**) or run **QuickDB: Generate Migration…**.",
@@ -679,6 +771,11 @@ export const TOOL_PAGES: DocPage[] = [
         title: "Users & Privileges",
         lead: "List database users and roles with their grants and row-level security policies; create, drop, grant and revoke, always seeing the SQL first.",
         blocks: [
+            {
+                t: "clip",
+                id: "tool-users",
+                caption: "A role's grants, then the Row Security (RLS) tab.",
+            },
             {
                 t: "p",
                 text: "Open it from the Tools view (**Security → Users & Privileges**) or run **QuickDB: Users & Privileges**.",
