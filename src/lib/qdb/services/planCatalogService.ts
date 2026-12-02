@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { FEATURE_DESCRIPTIONS } from "../catalog";
 import { randomUuid } from "../crypto";
+import { VERSION_RE } from "../featureGates";
 import { adminRepository, entitlementRepository } from "../repositories";
+import type { PlanFeatureInput } from "../repositories/adminRepository";
 import { SAFE_TEXT_RE } from "../sanitize";
 import { invalidateEntitlementCache, invalidatePlanCatalogCache } from "./entitlementService";
 import { editablePolicy, getPlatformPolicy, savePlatformPolicy } from "./platformPolicyService";
-import { toBool, type PlanWithFeatures } from "./types";
+import { toBool, toIso, type PlanWithFeatures } from "./types";
 import { recordAuditLog } from "./userService";
 
 export const PLAN_FEATURE_KEYS = Object.keys(FEATURE_DESCRIPTIONS);
@@ -48,6 +50,9 @@ export async function listPlansForAdmin(): Promise<AdminPlanRow[]> {
                 featureKey: f.feature_key,
                 enabled: toBool(f.is_enabled),
                 limitValue: f.limit_value === null ? null : Number(f.limit_value),
+                availableFrom: toIso(f.available_from),
+                availableUntil: toIso(f.available_until),
+                minVersion: f.min_extension_version || null,
             })),
         activeSubscribers: countMap.get(r.id) ?? 0,
         isDefault: r.code === policy.defaultPlanCode,
@@ -110,10 +115,40 @@ export type PlanFormResult =
     | {
           ok: true;
           value: z.infer<typeof planFormSchema> & {
-              features: { featureKey: string; enabled: boolean; limitValue: number | null }[];
+              features: PlanFeatureInput[];
           };
       }
     | { ok: false; message: string };
+
+/** The datetime-local inputs send "YYYY-MM-DDTHH:mm" in UTC; blank means no gate. */
+function parseGateDate(raw: string): Date | null | "invalid" {
+    const v = raw.trim();
+    if (!v) return null;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return "invalid";
+    const d = new Date(`${v}:00.000Z`);
+    return Number.isNaN(d.getTime()) ? "invalid" : d;
+}
+
+function parseGateFields(
+    key: string,
+    form: Record<string, string>,
+):
+    | { ok: true; value: Pick<PlanFeatureInput, "availableFrom" | "availableUntil" | "minVersion"> }
+    | { ok: false; message: string } {
+    const from = parseGateDate(form[`feature_${key}_from`] ?? "");
+    const until = parseGateDate(form[`feature_${key}_until`] ?? "");
+    if (from === "invalid" || until === "invalid") {
+        return { ok: false, message: `${key}: use a valid start and end date.` };
+    }
+    if (from && until && until.getTime() <= from.getTime()) {
+        return { ok: false, message: `${key}: the end date must be after the start date.` };
+    }
+    const minVersion = (form[`feature_${key}_minver`] ?? "").trim();
+    if (minVersion && !VERSION_RE.test(minVersion)) {
+        return { ok: false, message: `${key}: minimum version looks like 1.4.0.` };
+    }
+    return { ok: true, value: { availableFrom: from, availableUntil: until, minVersion: minVersion || null } };
+}
 
 export function parsePlanForm(form: Record<string, string>): PlanFormResult {
     const parsed = planFormSchema.safeParse({
@@ -135,16 +170,19 @@ export function parsePlanForm(form: Record<string, string>): PlanFormResult {
     }
 
     const limitSchema = optionalInt(0, 10_000_000);
-    const features: { featureKey: string; enabled: boolean; limitValue: number | null }[] = [];
+    const features: PlanFeatureInput[] = [];
     for (const key of PLAN_FEATURE_KEYS) {
         const limit = limitSchema.safeParse(form[`feature_${key}_limit`] ?? "");
         if (!limit.success) {
             return { ok: false, message: `${key}: ${limit.error.issues[0]?.message}` };
         }
+        const gate = parseGateFields(key, form);
+        if (!gate.ok) return gate;
         features.push({
             featureKey: key,
             enabled: form[`feature_${key}_enabled`] === "on",
             limitValue: limit.data,
+            ...gate.value,
         });
     }
     return { ok: true, value: { ...parsed.data, features } };

@@ -7,6 +7,14 @@ import { CsrfInput, Field, Panel, Switch } from "./ui";
 /**
  * Create/edit form for a plan. Field names match planCatalogService.parsePlanForm.
  */
+function gateSummary(f?: { availableFrom: string | null; availableUntil: string | null; minVersion: string | null }) {
+    const parts: string[] = [];
+    if (f?.availableFrom) parts.push(`from ${f.availableFrom.slice(0, 10)}`);
+    if (f?.availableUntil) parts.push(`until ${f.availableUntil.slice(0, 10)}`);
+    if (f?.minVersion) parts.push(`v${f.minVersion}+`);
+    return parts.join(" · ");
+}
+
 export default function PlanForm({
     action,
     csrfToken,
@@ -178,7 +186,7 @@ export default function PlanForm({
 
             <Panel
                 title="Features"
-                description="Turn features on for this plan and set a daily request limit where it applies. Saving updates every current subscriber."
+                description="Tick the features this plan includes and set a daily limit where it applies. Under Availability, a feature can open or close on a date, or need a minimum extension version. Saving updates every current subscriber."
                 footer={
                     <>
                         <span className="qdb-hint">
@@ -190,6 +198,7 @@ export default function PlanForm({
             >
                 {Object.entries(FEATURE_DESCRIPTIONS).map(([key, description]) => {
                     const current = featureMap.get(key);
+                    const gated = Boolean(current?.availableFrom || current?.availableUntil || current?.minVersion);
                     return (
                         <div key={key} className="qdb-feature-row">
                             <label className="qdb-check">
@@ -214,6 +223,46 @@ export default function PlanForm({
                                     className="qdb-input"
                                 />
                             </Field>
+                            <details className="qdb-gate" open={gated}>
+                                <summary>
+                                    <span>Availability</span>
+                                    <span className="qdb-hint">
+                                        {gated ? gateSummary(current) : "Always on while the plan includes it"}
+                                    </span>
+                                </summary>
+                                <div className="qdb-gate-fields">
+                                    <Field label="Available from (UTC)" htmlFor={`feature_${key}_from`} hint="Blank = already on.">
+                                        <input
+                                            id={`feature_${key}_from`}
+                                            name={`feature_${key}_from`}
+                                            type="datetime-local"
+                                            defaultValue={current?.availableFrom?.slice(0, 16) ?? ""}
+                                            className="qdb-input"
+                                        />
+                                    </Field>
+                                    <Field label="Available until (UTC)" htmlFor={`feature_${key}_until`} hint="Blank = never ends.">
+                                        <input
+                                            id={`feature_${key}_until`}
+                                            name={`feature_${key}_until`}
+                                            type="datetime-local"
+                                            defaultValue={current?.availableUntil?.slice(0, 16) ?? ""}
+                                            className="qdb-input"
+                                        />
+                                    </Field>
+                                    <Field label="Minimum extension version" htmlFor={`feature_${key}_minver`} hint="Like 1.4.0. Blank = any version.">
+                                        <input
+                                            id={`feature_${key}_minver`}
+                                            name={`feature_${key}_minver`}
+                                            type="text"
+                                            inputMode="decimal"
+                                            maxLength={17}
+                                            placeholder="Any version"
+                                            defaultValue={current?.minVersion ?? ""}
+                                            className="qdb-input"
+                                        />
+                                    </Field>
+                                </div>
+                            </details>
                         </div>
                     );
                 })}

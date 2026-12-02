@@ -1,3 +1,4 @@
+import { evaluateGate, hasGate, type FeatureGate } from "../featureGates";
 import { atomicCheckAndIncrementQuota, kvDel, kvGet, kvSetEx } from "../redis";
 import { entitlementRepository } from "../repositories";
 import type { PlanRow } from "../repositories/entitlementRepository";
@@ -59,6 +60,9 @@ async function loadActivePlanCatalog(): Promise<PlanWithFeatures[]> {
                 featureKey: f.feature_key,
                 enabled: toBool(f.is_enabled),
                 limitValue: f.limit_value === null ? null : Number(f.limit_value),
+                availableFrom: toIso(f.available_from),
+                availableUntil: toIso(f.available_until),
+                minVersion: f.min_extension_version || null,
             })),
     }));
     globalForPlans.__qdbPlanCache = { value, expiresAt: Date.now() + PLAN_CACHE_TTL_MS };
@@ -157,7 +161,60 @@ export async function isTrialEligible(userId: string): Promise<boolean> {
     return !plan.isPaid || plan.status === "none";
 }
 
+/**
+ * What this member can use right now. `clientVersion` is the extension's version
+ * for extension API calls (null = it did not say); leave it undefined for the
+ * member portal, which shows the plan and ignores version gates.
+ */
 export async function getEffectiveEntitlements(
+    userId: string,
+    deviceId?: string,
+    clientVersion?: string | null,
+): Promise<EffectiveEntitlements> {
+    const base = await computeEntitlements(userId, deviceId);
+    return applyFeatureGates(base, clientVersion);
+}
+
+/**
+ * Plan features can open and close on dates and need a minimum extension
+ * version. Evaluated on every read (never cached) so a window opens and closes
+ * on time. Per-user admin overrides are exempt.
+ */
+async function applyFeatureGates(
+    base: EffectiveEntitlements,
+    clientVersion: string | null | undefined,
+): Promise<EffectiveEntitlements> {
+    const plan = await findActivePlan(base.subscription.plan);
+    if (!plan) return base;
+    const gates = new Map<string, FeatureGate>();
+    for (const f of plan.features) {
+        const gate = { availableFrom: f.availableFrom, availableUntil: f.availableUntil, minVersion: f.minVersion };
+        if (hasGate(gate)) gates.set(f.featureKey, gate);
+    }
+    if (gates.size === 0) return base;
+
+    const now = new Date();
+    const features: EffectiveEntitlements["features"] = {};
+    for (const [key, feat] of Object.entries(base.features)) {
+        const gate = gates.get(key);
+        if (!gate || feat.source === "admin_override") {
+            features[key] = feat;
+            continue;
+        }
+        const reason = evaluateGate(gate, now, clientVersion);
+        features[key] = {
+            ...feat,
+            enabled: feat.enabled && reason === null,
+            ...(reason ? { gated: reason } : {}),
+            available_from: gate.availableFrom,
+            available_until: gate.availableUntil,
+            min_version: gate.minVersion,
+        };
+    }
+    return { ...base, features };
+}
+
+async function computeEntitlements(
     userId: string,
     deviceId?: string,
 ): Promise<EffectiveEntitlements> {
@@ -263,8 +320,9 @@ export async function requireFeatureAndConsumeQuota(
     userId: string,
     featureKey: string,
     tokensUsed = 0,
+    clientVersion?: string | null,
 ): Promise<FeatureCheckOutcome> {
-    const entitlements = await getEffectiveEntitlements(userId);
+    const entitlements = await getEffectiveEntitlements(userId, undefined, clientVersion);
     const subStatus = entitlements.subscription.status;
 
     if (subStatus !== "active" && subStatus !== "trialing") {
@@ -277,6 +335,19 @@ export async function requireFeatureAndConsumeQuota(
     }
 
     const feat = entitlements.features[featureKey];
+    if (feat?.gated) {
+        const why = {
+            not_started: "is not available yet",
+            ended: "is no longer available",
+            version: `needs QuickDB ${feat.min_version ?? "a newer version"} or later`,
+        }[feat.gated];
+        return {
+            ok: false,
+            status: 403,
+            code: "FEATURE_NOT_AVAILABLE",
+            message: `Feature "${featureKey}" ${why}.`,
+        };
+    }
     if (!feat || !feat.enabled) {
         return {
             ok: false,

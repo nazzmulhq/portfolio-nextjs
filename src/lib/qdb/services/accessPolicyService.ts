@@ -76,11 +76,11 @@ export async function issueClientLease(input: {
     | { ok: false; status: 403; code: string; message: string }
 > {
     const cfg = getQdbConfig();
-    let entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId);
+    let entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId, input.clientVersion ?? null);
     const initialStatus = entitlements.subscription.status;
     if (initialStatus !== "active" && initialStatus !== "trialing") {
         if (await ensureFallbackPlan(input.ctx.user.id)) {
-            entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId);
+            entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId, input.clientVersion ?? null);
         }
     }
 

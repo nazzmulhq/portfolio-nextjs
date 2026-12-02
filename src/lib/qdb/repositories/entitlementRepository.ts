@@ -42,8 +42,11 @@ export const entitlementRepository = {
             feature_key: string;
             is_enabled: number | boolean;
             limit_value: number | null;
+            available_from: Date | string | null;
+            available_until: Date | string | null;
+            min_extension_version: string | null;
         }>(
-            `SELECT plan_id, feature_key, is_enabled, limit_value
+            `SELECT plan_id, feature_key, is_enabled, limit_value, available_from, available_until, min_extension_version
              FROM plan_features WHERE plan_id IN (${placeholders})
              ORDER BY feature_key ASC`,
             planIds,

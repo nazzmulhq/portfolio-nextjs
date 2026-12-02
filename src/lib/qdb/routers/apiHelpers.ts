@@ -48,3 +48,13 @@ export async function withPublicApi(
         return apiError(500, "INTERNAL_ERROR", "An internal server error occurred.");
     }
 }
+
+/**
+ * The extension's version for feature gating: `x-quickdb-client-version` header
+ * or `client_version` query. null when it did not say, which cannot satisfy a
+ * feature's minimum version.
+ */
+export function extensionClientVersion(req: NextRequest): string | null {
+    const v = (req.headers.get("x-quickdb-client-version") || req.nextUrl.searchParams.get("client_version") || "").trim();
+    return v && v.length <= 64 ? v : null;
+}
