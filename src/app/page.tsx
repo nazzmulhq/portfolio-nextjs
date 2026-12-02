@@ -1,5 +1,3 @@
-import type { Metadata } from "next";
-import Link from "next/link";
 import Education from "@src/components/home/Education";
 import Experience from "@src/components/home/Experience";
 import Home from "@src/components/home/Home";
@@ -9,13 +7,15 @@ import RoutePrerender from "@src/components/home/RoutePrerender";
 import Skills from "@src/components/home/Skills";
 import Works from "@src/components/home/Works";
 import ThemeToggle from "@src/components/ThemeToggle";
+import type { Metadata } from "next";
+import Link from "next/link";
 
 export const metadata: Metadata = {
     title: {
         absolute: "Nazmul Haque | Full-Stack Engineer (Python & TypeScript)",
     },
     description:
-        "Portfolio of Nazmul Haque, a full-stack engineer building Python back ends (FastAPI, Django) and TypeScript apps (Next.js, NestJS) — Senior Software Specialist at SSL Wireless.",
+        "Portfolio of Nazmul Haque, a full-stack engineer building Python backends (FastAPI, Django) and TypeScript apps (Next.js, NestJS) — Senior Software Specialist at SSL Wireless.",
     alternates: {
         canonical: "/",
     },
@@ -40,7 +40,7 @@ export default function Page() {
             name: "SSL Wireless Ltd.",
         },
         description:
-            "Full-stack engineer building Python back ends (FastAPI, Django) and TypeScript apps (Next.js, NestJS).",
+            "Full-stack engineer building Python backends (FastAPI, Django) and TypeScript apps (Next.js, NestJS).",
         gender: "Male",
         knowsLanguage: ["English", "Bengali"],
         nationality: {

@@ -4,6 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { NextRequest } from "next/server";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Flash } from "../src/components/quickdb-portal/Flash";
 import { getQdbConfig } from "../src/lib/qdb/config";
 import {
     computeTotpCode,
@@ -171,6 +174,17 @@ describe("Security & Defense-in-Depth Controls", () => {
 
         assert.equal(resolveSafeUserSortClause("email; DROP TABLE users"), "u.created_at DESC");
         assert.equal(resolveSafeUserSortClause("email"), "u.email ASC");
+        // Prototype keys are not allowlisted columns.
+        for (const key of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+            assert.equal(resolveSafeUserSortClause(key), "u.created_at DESC");
+        }
+
+        // ?error= / ?ok= codes are looked up the same way: a prototype key must
+        // render as text, not hand React a function.
+        for (const code of ["constructor", "__proto__", "toString"]) {
+            const html = renderToStaticMarkup(createElement(Flash, { error: code, ok: code }));
+            assert.ok(html.includes("qdb-alert-error") && html.includes("qdb-alert-ok"));
+        }
     });
 
     it("verifies Stripe webhook HMAC signatures with timestamp tolerance", () => {

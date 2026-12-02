@@ -6,11 +6,44 @@ import fs from "fs";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
-    try {
-        const { searchParams } = new URL(request.url);
-        const theme = searchParams.get("theme") === "dark" ? "dark" : "light";
+type Theme = "light" | "dark";
 
+// The CV is built from static data, so each theme is rendered once per server
+// instance and reused. Rendering costs ~100 ms of CPU and ~2 MB of output, which
+// an anonymous caller could otherwise make the server redo on every request.
+const rendered = new Map<Theme, Promise<Buffer>>();
+
+function cvPdf(theme: Theme): Promise<Buffer> {
+    let pdf = rendered.get(theme);
+    if (!pdf) {
+        pdf = renderCv(theme);
+        rendered.set(theme, pdf);
+        // Never keep a failed render.
+        pdf.catch(() => rendered.delete(theme));
+    }
+    return pdf;
+}
+
+export async function GET(request: NextRequest) {
+    const theme: Theme = request.nextUrl.searchParams.get("theme") === "dark" ? "dark" : "light";
+    try {
+        const pdf = await cvPdf(theme);
+        return new NextResponse(new Uint8Array(pdf), {
+            headers: {
+                "Content-Type": "application/pdf",
+                "Content-Disposition": `attachment; filename="Nazmul_Haque_CV_${theme}.pdf"`,
+                // Let the CDN answer repeat downloads.
+                "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+            },
+        });
+    } catch (err) {
+        console.error("PDF generation error:", err);
+        // Details stay in the server log; the client gets no message or stack trace.
+        return NextResponse.json({ error: "Could not generate the CV." }, { status: 500 });
+    }
+}
+
+async function renderCv(theme: Theme): Promise<Buffer> {
     const isLight = theme === "light";
 
     const colors = isLight
@@ -122,7 +155,7 @@ export async function GET(request: NextRequest) {
     sy += 14;
 
     // Badge
-    const badgeText = "4+ Years Professional Exp.";
+    const badgeText = "5+ Years Professional Exp.";
     doc.font("Helvetica-Bold").fontSize(7);
     const badgeW = doc.widthOfString(badgeText) + 12;
     const badgeX = (sidebarWidth - badgeW) / 2;
@@ -383,16 +416,5 @@ export async function GET(request: NextRequest) {
     });
 
     doc.end();
-    const pdfBuffer = await pdfBufferPromise;
-
-        return new NextResponse(new Uint8Array(pdfBuffer), {
-            headers: {
-                "Content-Type": "application/pdf",
-                "Content-Disposition": `attachment; filename=Nazmul_Haque_CV_${theme}.pdf`,
-            },
-        });
-    } catch (err: any) {
-        console.error("PDF generation error:", err);
-        return NextResponse.json({ error: err?.message || String(err), stack: err?.stack }, { status: 500 });
-    }
+    return pdfBufferPromise;
 }

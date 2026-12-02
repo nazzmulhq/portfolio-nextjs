@@ -3,9 +3,9 @@ const info = {
         name: "Nazmul Haque",
         title: "Senior Software Specialist",
         email: "nazmul2018s@gmail.com",
-        phone: "+8809696917752",
+        phone: "+8801893585697",
         whatsapp: "+8801917003822",
-        experience: "4+ years",
+        experience: "5+ years",
         image: "/images/person.png",
         mysite: "https://nazzmulhaque.vercel.app",
         linkedin: "https://www.linkedin.com/in/nazzmulhq/",
@@ -31,33 +31,68 @@ const info = {
     // ── Home page only (the CV reads `skills`, `experience`, `education`, `works`) ──
     hero: {
         role: "Full-stack engineer working in Python and TypeScript.",
-        intro: "I build FastAPI and Django back ends, NestJS microservices, and the Next.js apps that sit on top of them — from enterprise ERP modules to multi-tenant SaaS.",
+        intro: "I build FastAPI, Django, NestJS, Microservices, and the Next.js apps that sit on top of them — from enterprise ERP modules to multi-tenant SaaS.",
         position: "Senior Software Specialist at SSL Wireless, Dhaka",
-        // `count` animates up from zero; `suffix` is appended after it.
-        facts: [
-            { count: 4, suffix: "+ yrs", label: "shipping production software" },
-            { count: 5, suffix: " roles", label: "across four companies" },
-            { count: 36, suffix: "+", label: "payment gateways integrated" },
-            { count: 4, suffix: "", label: "open-source dev tools published" },
-        ],
     },
     // Featured on the home page: the Python packages I reach for, and what for.
     pythonStack: [
-        { name: "FastAPI", note: "Async REST APIs with typed request and response models" },
-        { name: "Django", note: "Django REST Framework for ERP and admin-heavy domains" },
-        { name: "Pydantic", note: "Validation and settings at every service boundary" },
-        { name: "SQLAlchemy", note: "ORM and query layer over PostgreSQL and MySQL" },
-        { name: "Celery", note: "Background jobs and scheduled tasks backed by Redis" },
-        { name: "pytest", note: "Unit and API tests that run in CI on every push" },
+        {
+            name: "FastAPI",
+            note: "Async REST APIs with typed request and response models",
+        },
+        {
+            name: "Django",
+            note: "Django REST Framework for ERP and admin-heavy domains",
+        },
+        {
+            name: "Pydantic",
+            note: "Validation and settings at every service boundary",
+        },
+        {
+            name: "SQLAlchemy",
+            note: "ORM and query layer over PostgreSQL and MySQL",
+        },
+        {
+            name: "Celery",
+            note: "Background jobs and scheduled tasks backed by Redis",
+        },
+        {
+            name: "pytest",
+            note: "Unit and API tests that run in CI on every push",
+        },
     ],
     // Grouped view for the home page — the category is information, where a
     // flat list of pills is just decoration.
     skillGroups: [
-        { label: "Frontend", items: ["React.js", "Next.js", "Redux Toolkit", "TailwindCSS", "Ant Design"] },
-        { label: "Node.js back end", items: ["Nest.js", "Node.js", "REST APIs", "Microservices"] },
+        {
+            label: "Frontend",
+            items: [
+                "React.js",
+                "Next.js",
+                "Redux Toolkit",
+                "TailwindCSS",
+                "Ant Design",
+            ],
+        },
+        {
+            label: "Node.js back end",
+            items: ["Nest.js", "Node.js", "REST APIs", "Microservices"],
+        },
         { label: "Data", items: ["PostgreSQL", "MySQL", "MongoDB", "Redis"] },
-        { label: "DevOps", items: ["Docker", "Kubernetes", "GitHub Actions", "CI/CD", "Linux"] },
-        { label: "Languages", items: ["Python", "TypeScript", "JavaScript", "SQL", "Go (beginner)"] },
+        {
+            label: "DevOps",
+            items: ["Docker", "Kubernetes", "GitHub Actions", "CI/CD", "Linux"],
+        },
+        {
+            label: "Languages",
+            items: [
+                "Python",
+                "TypeScript",
+                "JavaScript",
+                "SQL",
+                "Go (beginner)",
+            ],
+        },
     ],
     experience: [
         {
@@ -65,39 +100,17 @@ const info = {
             title: "Senior Software Specialist",
             address: "Borak Zahir Tower, Kawran Bazar, Dhaka 1205",
             company: "SSL Wireless Ltd.",
-            date: "Jan 2026 - Present",
+            date: "Oct 2023 - Present",
             description: [
                 "Architected Zcommerz multi-tenant E-Commerce SaaS with customizable storefronts, catalog builder, and 36+ payment gateway integrations.",
-                "Engineered Enterprise ERP Production Planning & Manufacturing modules for tracking line operations, machine runtimes, and daily output.",
-                "Developed Enterprise ERP Inventory module for central warehouse tracking, stock allocations, lot tracing, and automated stock audits.",
-            ],
-            problemSolved: "Architected Zcommerz multi-tenant store builder and scalable Enterprise ERP architecture across production planning & inventory with Next.js 16, NestJS, Docker, and Kubernetes.",
-            technologies: [
-                "Next.js 16",
-                "NestJS",
-                "TypeScript",
-                "Ant Design",
-                "TailwindCSS",
-                "Docker",
-                "Kubernetes",
-                "GitHub Actions",
-                "Redux Toolkit",
-            ],
-        },
-        {
-            icon: "https://img.icons8.com/ios/50/000000/react-native.png",
-            title: "Software Specialist",
-            address: "Borak Zahir Tower, Kawran Bazar, Dhaka 1205",
-            company: "SSL Wireless Ltd.",
-            date: "Oct 2023 - Dec 2025",
-            description: [
-                "Developed Enterprise ERP Production Planning modules for batch execution and factory floor stage tracking.",
-                "Built Enterprise ERP Inventory module for raw material tracking, batch movements, and stock reconciliation.",
+                "Engineered Enterprise ERP Production Planning & Manufacturing modules for batch execution, factory floor stage tracking, machine runtimes, and daily output.",
+                "Built Enterprise ERP Inventory module for central warehouse & raw material tracking, batch movements, stock allocations, lot tracing, and automated stock reconciliation & audits.",
                 "Engineered SSL Wireless LMS platform with course builder, student enrollment, quizzes, and certificates.",
             ],
-            problemSolved: "Architected modular Enterprise ERP and high-scale LMS platforms with Next.js 14, NestJS, Redux Toolkit, TailwindCSS, Ant Design, and automated CI/CD pipelines.",
+            problemSolved:
+                "Architected Zcommerz multi-tenant store builder, modular Enterprise ERP across production planning & inventory, and high-scale LMS platforms with Next.js (14/16), NestJS, Redux Toolkit, TailwindCSS, Ant Design, Docker, Kubernetes, and automated CI/CD pipelines.",
             technologies: [
-                "Next.js 14",
+                "Next.js 16",
                 "NestJS",
                 "TypeScript",
                 "Ant Design",
@@ -119,7 +132,8 @@ const info = {
                 "Engineered Banking ERP Procurement & Inventory modules for requisitions, multi-tier approvals, warehouse dispatches, and asset tagging.",
                 "Built Banking ERP Transportation module for fleet logistics, vehicle requisitions, driver scheduling, and fuel tracking.",
             ],
-            problemSolved: "Architected high-throughput e-Tender & Banking ERP microservices with NestJS, Knex ORM, Redis & PostgreSQL, eliminating database deadlocks during concurrent bidding and transaction workflows.",
+            problemSolved:
+                "Architected high-throughput e-Tender & Banking ERP microservices with NestJS, Knex ORM, Redis & PostgreSQL, eliminating database deadlocks during concurrent bidding and transaction workflows.",
             technologies: [
                 "Next.js",
                 "NestJS",
@@ -144,7 +158,8 @@ const info = {
                 "Delivered Agri-Tech farming platform with crop sowing calendars, weather forecasts, and pest diagnosis.",
                 "Engineered crop harvesting advisory and scheduling modules to optimize harvest timing and crop yields.",
             ],
-            problemSolved: "Delivered AI cattle muzzle biometric verification and full-cycle agri-tech advisory platform for farmers using Python (FastAPI/Django) backend, React admin portal, and mobile APIs.",
+            problemSolved:
+                "Delivered AI cattle muzzle biometric verification and full-cycle agri-tech advisory platform for farmers using Python (FastAPI/Django) backend, React admin portal, and mobile APIs.",
             technologies: [
                 "Python",
                 "FastAPI",
@@ -169,7 +184,8 @@ const info = {
                 "Implemented Material Requirements Planning (MRP) and multi-level BOM for manufacturing production orders.",
                 "Automated purchase requisition and purchase order (PO) workflows for manufacturing operations.",
             ],
-            problemSolved: "Automated Enterprise ERP raw material tracking, multi-level BOM calculations, and purchase order workflows using Django REST framework and PostgreSQL.",
+            problemSolved:
+                "Automated Enterprise ERP raw material tracking, multi-level BOM calculations, and purchase order workflows using Django REST framework and PostgreSQL.",
             technologies: [
                 "Python",
                 "Django",
@@ -226,7 +242,13 @@ const info = {
         {
             imageOrVideo: "/images/zcommerz.jpg",
             title: "Built Zcommerz (E-commerce SaaS)",
-            technologies: ["Next.js", "Nest.js", "TypeScript", "TailwindCSS", "PostgreSQL"],
+            technologies: [
+                "Next.js",
+                "Nest.js",
+                "TypeScript",
+                "TailwindCSS",
+                "PostgreSQL",
+            ],
             description: [
                 "Multi-tenant e-commerce builder platform empowering merchants to customize stores, manage products, and launch in minutes.",
                 "Engineered a 4-step merchant onboarding flow, custom theme system, SSLCOMMERZ payments (36+ channels), and automated courier delivery.",
@@ -243,7 +265,13 @@ const info = {
         {
             imageOrVideo: "/images/quick-cicd.png",
             title: "CLI Tool — Quick Dockerize (quick-cicd)",
-            technologies: ["Node.js", "TypeScript", "Docker", "GitHub Actions", "Shell"],
+            technologies: [
+                "Node.js",
+                "TypeScript",
+                "Docker",
+                "GitHub Actions",
+                "Shell",
+            ],
             description: [
                 "Automated CLI tool to containerize projects (Docker) and scaffold production CI/CD workflows for React, Next.js, NestJS, and Laravel.",
                 "Generates optimized Dockerfiles, docker-compose, and multi-stage deployment pipelines in seconds via npx quick-cicd.",

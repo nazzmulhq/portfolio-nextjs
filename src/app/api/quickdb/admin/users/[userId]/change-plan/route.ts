@@ -25,7 +25,7 @@ export async function POST(
         async ({ session, form, ipAddress }) => {
             const planCode = planCodeSchema.safeParse(form.plan_code ?? "");
             const duration = form.duration ?? "never";
-            if (!planCode.success || !(duration in DURATIONS)) {
+            if (!planCode.success || !Object.hasOwn(DURATIONS, duration)) {
                 return redirect303(`${base}?error=invalid_plan`);
             }
             try {

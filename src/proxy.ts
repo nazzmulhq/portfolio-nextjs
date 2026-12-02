@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { getQdbConfig } from "./lib/qdb/config";
+import { getQdbConfig, qdbConfigProblem } from "./lib/qdb/config";
 import {
     extractVerifiedCsrfCookie,
     generateCsrfToken,
@@ -11,9 +11,50 @@ import {
 
 const THEME_INIT_HASH = "'sha256-0qa/ZWWD++pHle48Ca/8csL5NYiP4ZNwQpTvEOBGL2Q='";
 
+const GUIDE_URL = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/quickdb`;
+
+/**
+ * QuickDB's production settings are missing or unsafe (the server log says
+ * which): every QuickDB page and API answers 503 rather than running on
+ * development keys. Visitors are pointed at the user guide, which still works.
+ */
+function backendUnavailable(pathname: string): NextResponse {
+    const headers: Record<string, string> = {
+        "Cache-Control": "no-store",
+        "Retry-After": "300",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+    };
+    if (pathname.startsWith("/api/quickdb")) {
+        return NextResponse.json(
+            {
+                error: {
+                    code: "SERVICE_UNAVAILABLE",
+                    message: "QuickDB accounts are not available right now.",
+                },
+            },
+            { status: 503, headers },
+        );
+    }
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>QuickDB accounts are unavailable</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f14;color:#e6edf3;font:16px/1.6 system-ui,sans-serif}main{max-width:32rem;padding:2rem}h1{font-size:1.4rem;margin:0 0 .5rem}a{color:#34d399}</style></head><body><main><h1>QuickDB accounts are not available right now</h1><p>Please try again later. The <a href="${GUIDE_URL}">QuickDB user guide</a> is still available.</p></main></body></html>`;
+    return new NextResponse(html, {
+        status: 503,
+        headers: {
+            ...headers,
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy":
+                "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        },
+    });
+}
+
 export function proxy(req: NextRequest) {
-    const cfg = getQdbConfig();
     const { pathname } = req.nextUrl;
+    if (qdbConfigProblem()) {
+        return backendUnavailable(pathname);
+    }
+    const cfg = getQdbConfig();
 
     // Host Header Injection guard in production
     const reqHost = (req.headers.get("host") || "").toLowerCase();
@@ -60,7 +101,10 @@ export function proxy(req: NextRequest) {
     response.headers.set("X-Content-Type-Options", "nosniff");
     response.headers.set("X-Frame-Options", "DENY");
     response.headers.set("Referrer-Policy", "no-referrer");
-    response.headers.set("Permissions-Policy", "geolocation=(), camera=(), microphone=(self)");
+    response.headers.set(
+        "Permissions-Policy",
+        "geolocation=(), camera=(), microphone=(self)",
+    );
     response.headers.set(
         "Cache-Control",
         "no-store, no-cache, must-revalidate, private",
@@ -91,8 +135,19 @@ export function proxy(req: NextRequest) {
     return response;
 }
 
-// `:path+` (not `*`) leaves the bare /quickdb product doc out: it is a static,
-// indexable page, and a per-request CSP nonce would block its prerendered scripts.
+// The QuickDB user guide is static and indexable: /quickdb itself plus one URL
+// space per guide section (/quickdb/get-started/…, /quickdb/query/…). A
+// per-request CSP nonce would block its prerendered inline scripts, so the
+// matcher requires a path after /quickdb/ and skips the guide's sections (each
+// name exactly: "data" but not "database"). Keep the list in step with the
+// sections in src/components/quickdb-docs/nav.ts and with GUIDE_AREAS in
+// security-headers.mjs (which covers the paths skipped here);
+// tests/quickdb-docs.test.ts and tests/security-headers.test.ts check it. Next
+// needs the matcher as literal strings.
 export const config = {
-    matcher: ["/quickdb/:path+", "/api/quickdb/:path*", "/p/quickdb/:path+"],
+    matcher: [
+        "/quickdb/((?!(?:get-started|connections|query|data|visualize|schema|tools|ai|mcp|reference)(?:/|$)).+)",
+        "/api/quickdb/:path*",
+        "/p/quickdb/((?!(?:get-started|connections|query|data|visualize|schema|tools|ai|mcp|reference)(?:/|$)).+)",
+    ],
 };
