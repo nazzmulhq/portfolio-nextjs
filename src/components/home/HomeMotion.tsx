@@ -14,9 +14,8 @@ gsap.registerPlugin(useGSAP, ScrollTrigger);
  *   [data-hero-line]    name lines, slid up out of a .line-mask
  *   [data-hero]         hero copy, staggered in after the name
  *   [data-hero-window]  the code editor, last into the hero
- *   [data-count]        integers that count up from zero
  *   [data-heading]      section headings (label / title / lede)
- *   [data-reveal]       blocks revealed once as they scroll into view
+ *   [data-reveal]       blocks revealed each time they scroll into view
  *   [data-pkg]          rows of the Python package list, "installed" in turn
  *   [data-timeline]     experience rail, filled by scroll position
  *
@@ -48,70 +47,103 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
             });
 
             mm.add("(prefers-reduced-motion: no-preference)", () => {
-                /* ── HERO: one orchestrated entrance ── */
+                /* Helper: play on enter/re-enter, reset only once completely off-screen. */
+                const replayOnScroll = (
+                    trigger: Element,
+                    tl: gsap.core.Timeline,
+                    playStart = "top 86%",
+                    playEnd = "bottom 14%",
+                ) => {
+                    let canReplay = true;
+                    const play = () => {
+                        if (!canReplay) return;
+                        canReplay = false;
+                        tl.restart();
+                    };
+                    const reset = () => {
+                        canReplay = true;
+                        tl.pause(0);
+                    };
+                    ScrollTrigger.create({
+                        trigger,
+                        start: playStart,
+                        end: playEnd,
+                        onEnter: play,
+                        onEnterBack: play,
+                    });
+                    ScrollTrigger.create({
+                        trigger,
+                        start: "top bottom",
+                        end: "bottom top",
+                        onLeave: reset,
+                        onLeaveBack: reset,
+                    });
+                };
+
+                /* ── HERO: replays when scrolled back to the top ── */
                 const lines = q("[data-hero-line]");
                 const copy = q("[data-hero]");
                 const editor = q("[data-hero-window]");
-
-                gsap.set(lines, { yPercent: 115, autoAlpha: 1 });
+                const heroSection = scope.querySelector("#home");
 
                 const intro = gsap.timeline({ defaults: { ease: "expo.out" } });
                 intro
-                    .to(
+                    .fromTo(
                         lines,
-                        { yPercent: 0, duration: 1.1, stagger: 0.09 },
+                        { yPercent: 115, autoAlpha: 1 },
+                        { yPercent: 0, duration: 1.05, stagger: 0.09 },
                         0.1,
                     )
                     .fromTo(
                         copy,
-                        { y: 22, autoAlpha: 0 },
+                        { y: 20, autoAlpha: 0 },
                         {
                             y: 0,
                             autoAlpha: 1,
-                            duration: 0.9,
-                            stagger: 0.07,
+                            duration: 0.85,
+                            stagger: 0.06,
                             ease: "power3.out",
                         },
-                        0.35,
+                        0.28,
                     )
                     .fromTo(
                         editor,
                         {
-                            y: 36,
-                            scale: 0.97,
+                            y: 16,
                             autoAlpha: 0,
-                            transformOrigin: "50% 100%",
                         },
-                        { y: 0, scale: 1, autoAlpha: 1, duration: 1.2 },
-                        0.5,
+                        { y: 0, autoAlpha: 1, duration: 0.7 },
+                        0.22,
                     );
 
-                q("[data-count]").forEach((el, i) => {
-                    const target = Number(el.dataset.count) || 0;
-                    const counter = { n: 0 };
-                    intro.to(
-                        counter,
-                        {
-                            n: target,
-                            duration: 1.6,
-                            ease: "power2.out",
-                            onUpdate: () => {
-                                el.textContent = String(Math.round(counter.n));
-                            },
+                if (heroSection) {
+                    let heroLeft = false;
+                    ScrollTrigger.create({
+                        trigger: heroSection,
+                        start: "top bottom",
+                        end: "bottom 18%",
+                        onEnterBack: () => {
+                            if (!heroLeft) return;
+                            heroLeft = false;
+                            intro.restart();
                         },
-                        0.8 + i * 0.08,
-                    );
-                });
+                    });
+                    ScrollTrigger.create({
+                        trigger: heroSection,
+                        start: "top bottom",
+                        end: "bottom top",
+                        onLeave: () => {
+                            heroLeft = true;
+                            intro.pause(0);
+                        },
+                    });
+                }
 
                 /* ── SECTION HEADINGS ── */
                 q("[data-heading]").forEach(header => {
                     const tl = gsap.timeline({
+                        paused: true,
                         defaults: { ease: "power3.out" },
-                        scrollTrigger: {
-                            trigger: header,
-                            start: "top 85%",
-                            once: true,
-                        },
                     });
                     const label = header.querySelector("[data-heading-label]");
                     const title = header.querySelector("[data-heading-title]");
@@ -137,37 +169,55 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                             { autoAlpha: 1, y: 0, duration: 0.7 },
                             0.2,
                         );
+                    replayOnScroll(header, tl, "top 88%", "bottom 12%");
                 });
 
-                /* ── BLOCK REVEALS (batched so neighbours stagger together) ── */
+                /* ── BLOCK REVEALS (replay on scroll down and back up) ── */
                 const reveals = q("[data-reveal]");
-                gsap.set(reveals, { autoAlpha: 0, y: 32 });
+                gsap.set(reveals, { autoAlpha: 0, y: 28 });
                 ScrollTrigger.batch(reveals, {
-                    start: "top 90%",
-                    once: true,
+                    start: "top 92%",
+                    end: "bottom 4%",
                     onEnter: batch =>
                         gsap.to(batch, {
                             autoAlpha: 1,
                             y: 0,
-                            duration: 0.8,
-                            stagger: 0.09,
+                            duration: 0.75,
+                            stagger: 0.08,
                             ease: "power3.out",
+                            overwrite: true,
+                        }),
+                    onEnterBack: batch =>
+                        gsap.to(batch, {
+                            autoAlpha: 1,
+                            y: 0,
+                            duration: 0.75,
+                            stagger: 0.08,
+                            ease: "power3.out",
+                            overwrite: true,
+                        }),
+                    onLeave: batch =>
+                        gsap.set(batch, {
+                            autoAlpha: 0,
+                            y: -24,
+                            overwrite: true,
+                        }),
+                    onLeaveBack: batch =>
+                        gsap.set(batch, {
+                            autoAlpha: 0,
+                            y: 28,
                             overwrite: true,
                         }),
                 });
 
-                /* ── PYTHON PACKAGES: installed one by one ── */
+                /* ── PYTHON PACKAGES: installed one by one on every visit ── */
                 const pkgCard = scope.querySelector(".skill-card--python");
                 if (pkgCard) {
                     const rows = q("[data-pkg]", pkgCard);
                     const checks = q("[data-pkg-check]", pkgCard);
                     const cmd = pkgCard.querySelector("[data-pkg-cmd]");
                     const tl = gsap.timeline({
-                        scrollTrigger: {
-                            trigger: pkgCard,
-                            start: "top 75%",
-                            once: true,
-                        },
+                        paused: true,
                         defaults: { ease: "power2.out" },
                     });
                     if (cmd)
@@ -176,16 +226,16 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                             { clipPath: "inset(0 100% 0 0)" },
                             {
                                 clipPath: "inset(0 0% 0 0)",
-                                duration: 0.7,
+                                duration: 0.65,
                                 ease: "steps(32)",
                             },
-                            0.2,
+                            0.15,
                         );
                     tl.fromTo(
                         rows,
                         { autoAlpha: 0, x: -14 },
-                        { autoAlpha: 1, x: 0, duration: 0.45, stagger: 0.12 },
-                        0.6,
+                        { autoAlpha: 1, x: 0, duration: 0.45, stagger: 0.1 },
+                        0.45,
                     );
                     tl.fromTo(
                         checks,
@@ -194,11 +244,12 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                             scale: 1,
                             autoAlpha: 1,
                             duration: 0.35,
-                            stagger: 0.12,
+                            stagger: 0.1,
                             ease: "back.out(2.5)",
                         },
-                        0.85,
+                        0.7,
                     );
+                    replayOnScroll(pkgCard, tl, "top 85%", "bottom 15%");
                 }
 
                 /* ── EXPERIENCE RAIL: progress follows the reader ── */
