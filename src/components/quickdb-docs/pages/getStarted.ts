@@ -206,6 +206,12 @@ export const GET_STARTED: DocSection = {
             lead: "The QuickDB sidebar has four views: Connections, Tools, Query History and Saved Queries. Everything else opens as an editor tab.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tool-interface",
+                    caption:
+                        "The QuickDB sidebar's four views, then every QuickDB command in the Command Palette.",
+                },
+                {
                     t: "shot",
                     id: "connect-04-created",
                     caption:

@@ -92,6 +92,12 @@ export const CLIPS = {
         seconds: 5.8,
         alt: "Loading the index analysis, then showing only the indexes with issues",
     },
+    "tool-interface": {
+        w: 1280,
+        h: 800,
+        seconds: 11.3,
+        alt: "Opening the QuickDB sidebar from the Activity Bar: Connections, a Tools group, Query History and Saved Queries, then QuickDB's commands in the Command Palette",
+    },
     "tool-manage": {
         w: 1280,
         h: 800,
