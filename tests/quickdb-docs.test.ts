@@ -4,6 +4,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import {
     ALL_PAGES,
+    GROUP_ICON,
+    PAGE_ICON,
     SECTIONS,
     SOURCE_PAGES,
 } from "../src/components/quickdb-docs/nav";
@@ -97,6 +99,24 @@ describe("QuickDB user guide routes", () => {
         assert.ok(SECTIONS.every(sec => sec.pages.length > 0));
     });
 
+    it("every sidebar icon is in the Codicons sprite", () => {
+        const sprite = fs.readFileSync(
+            path.join(__dirname, "../public/images/quickdb-docs/codicons.svg"),
+            "utf8",
+        );
+        const ids = new Set(
+            [...sprite.matchAll(/<symbol id="([^"]+)"/g)].map(m => m[1]),
+        );
+        const icons = [...PAGE_ICON.values(), ...GROUP_ICON.values()].map(
+            i => i.icon,
+        );
+        assert.deepEqual(
+            [...new Set(icons.filter(i => !ids.has(i)))],
+            [],
+            "missing from codicons.svg",
+        );
+    });
+
     it("every sidebar group has a description on the guide home", () => {
         const home = fs.readFileSync(
             path.join(APP_QUICKDB, "(docs)/page.tsx"),
@@ -128,13 +148,19 @@ describe("QuickDB user guide routes", () => {
         }
         for (const t of TOUR)
             if (!clips.has(t.clip)) missing.push(`tour: clip ${t.clip}`);
-        // Every clip has its still (reduced motion) and its small copy (cards).
+        // Every tour card's clip has a small copy, for the cards' narrow column.
+        for (const t of TOUR) {
+            const c = (CLIPS as Record<string, { sm?: boolean }>)[t.clip];
+            if (c && !c.sm) missing.push(`tour: no small copy of ${t.clip}`);
+        }
+        // Every clip has its still (reduced motion), and its small copy if it says so.
         const dir = path.join(__dirname, "../public/images/quickdb-docs/clips");
         for (const id of clips) {
+            const sm = (CLIPS as Record<string, { sm?: boolean }>)[id].sm;
             for (const f of [
                 `${id}.webp`,
                 `${id}-still.webp`,
-                `${id}-sm.webp`,
+                ...(sm ? [`${id}-sm.webp`] : []),
             ]) {
                 if (!fs.existsSync(path.join(dir, f)))
                     missing.push(`file ${f}`);

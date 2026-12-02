@@ -40,7 +40,7 @@ const Experience: FC = () => {
                 title="Experience"
             />
 
-            <div className="timeline mt-12 sm:mt-16" data-timeline>
+            <div className="timeline mt-8 sm:mt-10" data-timeline>
                 <span aria-hidden className="timeline-rail">
                     <span className="timeline-fill" data-timeline-fill />
                 </span>
