@@ -218,6 +218,23 @@ export const SECTIONS: DocSection[] = NAV.flatMap(sec => {
     );
 });
 
+/** Each page's Codicon (and colour), and each Tools-view group's, from NAV. */
+export const PAGE_ICON = new Map<string, { icon: string; color?: string }>();
+export const GROUP_ICON = new Map<string, { icon: string; color: string }>();
+for (const sec of NAV) {
+    for (const item of sec.items) {
+        if (isGroup(item)) {
+            GROUP_ICON.set(item.title, { icon: item.icon, color: item.color });
+            for (const l of item.items) {
+                if (l.icon)
+                    PAGE_ICON.set(l.slug, { icon: l.icon, color: l.color });
+            }
+        } else if (item.icon) {
+            PAGE_ICON.set(item.slug, { icon: item.icon, color: item.color });
+        }
+    }
+}
+
 export const DOCS_BASE = "/quickdb";
 /** The QuickDB build these pages and screenshots describe. */
 export const DOCS_VERSION = "1.2.27";

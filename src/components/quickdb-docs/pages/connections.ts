@@ -9,6 +9,11 @@ export const CONNECTIONS: DocSection = {
             lead: "One form for 85 engines: pick the engine and QuickDB shows exactly the fields that engine needs.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tour-connect",
+                    caption: "Adding a PostgreSQL connection, start to finish.",
+                },
+                {
                     t: "shot",
                     id: "connect-02-form",
                     caption:

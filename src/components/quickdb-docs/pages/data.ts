@@ -8,6 +8,12 @@ export const DATA: DocSection = {
             title: "Browse a table",
             lead: "Click a table to open it in a fast, paged grid. Filter it with a WHERE-style expression, sort it, and switch between grid, transpose, text and tree views.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tour-browse",
+                    caption:
+                        "Opening a table from the sidebar and filtering it.",
+                },
                 { t: "h2", text: "Open a table" },
                 {
                     t: "p",
@@ -251,6 +257,12 @@ export const DATA: DocSection = {
             title: "Data Compare",
             lead: "Diff two tables row by row, by key columns: see what was added, removed and changed, cell by cell.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tour-compare",
+                    caption:
+                        "Comparing a table in two databases and listing what differs.",
+                },
                 {
                     t: "p",
                     text: "The tables can be on the same connection or on different ones, for example production against staging. Here the `categories` table of the shop database is compared with its staging copy.",

@@ -9,6 +9,12 @@ export const TOOLS: DocSection = {
             lead: "Run SQL on a schedule (a nightly summary, a cleanup, a health check) and keep a history of every run with the rows it returned. Everything runs and is stored on your computer, while VS Code is open.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tour-jobs",
+                    caption:
+                        "Running a job, its history and kept rows, then Monitoring History.",
+                },
+                {
                     t: "steps",
                     items: [
                         {

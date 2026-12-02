@@ -7,6 +7,9 @@ import {
     SECTIONS,
     SOURCE_PAGES,
 } from "../src/components/quickdb-docs/nav";
+import { CLIPS } from "../src/components/quickdb-docs/clips";
+import { SHOTS } from "../src/components/quickdb-docs/shots";
+import { TOUR } from "../src/components/quickdb-docs/tour";
 import { config } from "../src/proxy";
 
 // The user guide shares /quickdb with the portal. The guide is prerendered, so
@@ -103,5 +106,40 @@ describe("QuickDB user guide routes", () => {
             const key = /^[A-Za-z]+$/.test(title) ? `${title}:` : `"${title}":`;
             assert.ok(home.includes(key), `no SECTION_BLURB for "${title}"`);
         }
+    });
+
+    it("every screenshot and clip a page names exists", () => {
+        const shots = new Set(Object.keys(SHOTS));
+        const clips = new Set(Object.keys(CLIPS));
+        const missing: string[] = [];
+        for (const p of ALL_PAGES) {
+            for (const b of p.blocks) {
+                if (b.t === "shot" && !shots.has(b.id))
+                    missing.push(`${p.slug}: shot ${b.id}`);
+                if (b.t === "clip" && !clips.has(b.id))
+                    missing.push(`${p.slug}: clip ${b.id}`);
+                if (b.t === "steps") {
+                    for (const st of b.items) {
+                        if (st.shot && !shots.has(st.shot))
+                            missing.push(`${p.slug}: shot ${st.shot}`);
+                    }
+                }
+            }
+        }
+        for (const t of TOUR)
+            if (!clips.has(t.clip)) missing.push(`tour: clip ${t.clip}`);
+        // Every clip has its still (reduced motion) and its small copy (cards).
+        const dir = path.join(__dirname, "../public/images/quickdb-docs/clips");
+        for (const id of clips) {
+            for (const f of [
+                `${id}.webp`,
+                `${id}-still.webp`,
+                `${id}-sm.webp`,
+            ]) {
+                if (!fs.existsSync(path.join(dir, f)))
+                    missing.push(`file ${f}`);
+            }
+        }
+        assert.deepEqual(missing, []);
     });
 });

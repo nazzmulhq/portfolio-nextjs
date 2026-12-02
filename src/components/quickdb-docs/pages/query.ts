@@ -8,6 +8,12 @@ export const QUERY: DocSection = {
             title: "SQL Console",
             lead: "An SQL editor with tabs, autocomplete and linting, and a fast results grid underneath. One console per connection.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tour-query",
+                    caption:
+                        "Typing a query with autocomplete, then running it.",
+                },
                 { t: "shot", id: "console-03-results" },
                 { t: "h2", text: "Open a console" },
                 {
@@ -252,6 +258,12 @@ export const QUERY: DocSection = {
             lead: "Build SELECT queries without writing SQL: put tables on a canvas, link them, tick columns, and run.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tour-builder",
+                    caption:
+                        "Two tables joined on their foreign key, a few columns, the result and its SQL.",
+                },
+                {
                     t: "p",
                     text: "Every table and column name is checked against the live schema, and the SQL is written for the connection's dialect (quoting, and `LIMIT` / `OFFSET … FETCH` paging on SQL Server, Oracle and Db2).",
                 },
@@ -274,8 +286,8 @@ export const QUERY: DocSection = {
                             shot: "builder-02-add-table",
                         },
                         {
-                            title: "Link the join columns",
-                            body: "Hover a column and click its link button {{1}}, then click the matching column on the other card {{2}}. A line labelled with the join type connects the two cards; the join can be **INNER**, **LEFT**, **RIGHT**, **FULL** or **CROSS**.",
+                            title: "Check or link the join columns",
+                            body: "When a foreign key links the new table to one already on the canvas (`orders.customer_id` → `customers.id`), QuickDB joins them on it for you. Otherwise, or to join on other columns, hover a column and click its link button {{1}}, then click the matching column on the other card {{2}}. A line labelled with the join type connects the two cards; the join can be **INNER**, **LEFT**, **RIGHT**, **FULL** or **CROSS**.",
                             shot: "builder-03-connect",
                         },
                         {

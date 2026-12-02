@@ -8,6 +8,12 @@ export const VISUALIZE: DocSection = {
             title: "Create a chart",
             lead: "Turn any query result into a chart: QuickDB picks sensible fields, you choose from 255 chart styles, and export it as PNG, SVG or HTML.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tour-chart",
+                    caption:
+                        "From a result to a chart: title, colours and the value field.",
+                },
                 { t: "h2", text: "From a query to a chart" },
                 {
                     t: "p",
@@ -151,6 +157,12 @@ export const VISUALIZE: DocSection = {
             title: "Dashboard",
             lead: "Put charts, tables and KPI cards on one board. Each widget runs its own query, and the board can refresh itself.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tour-dashboard",
+                    caption:
+                        "Opening a dashboard: every card runs its own query.",
+                },
                 {
                     t: "shot",
                     id: "dash-01-board",

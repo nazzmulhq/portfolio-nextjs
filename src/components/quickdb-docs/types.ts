@@ -22,6 +22,15 @@ export interface Shot {
     marks: Mark[];
 }
 
+/** A screen recording of QuickDB, shown as an animated WebP (clips.ts). */
+export interface Clip {
+    w: number;
+    h: number;
+    /** Length in seconds. */
+    seconds: number;
+    alt: string;
+}
+
 export interface Step {
     title: string;
     body?: string;
@@ -37,6 +46,7 @@ export type Block =
     | { t: "h3"; text: string; id?: string }
     | { t: "steps"; items: Step[] }
     | { t: "shot"; id: string; caption?: string }
+    | { t: "clip"; id: string; caption?: string }
     | { t: "list"; items: string[] }
     | { t: "note" | "tip" | "warn"; text: string }
     | { t: "table"; head: string[]; rows: string[][] }

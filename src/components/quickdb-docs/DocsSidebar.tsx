@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import Icon from "./Codicon";
 
 /* Titles and slugs only (the sidebar is a client component); built from
    nav.ts's NAV by DocsShell. */
@@ -24,21 +25,6 @@ export interface SideSection {
 }
 
 const isGroup = (i: SidePage | SideGroup): i is SideGroup => "pages" in i;
-
-const SPRITE = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/images/quickdb-docs/codicons.svg`;
-
-/** A Codicon from the guide's sprite (the icons QuickDB's Tools view uses). */
-function Icon({ name, color }: { name: string; color?: string }) {
-    return (
-        <svg
-            className={`qd-ico${color ? ` qd-c-${color}` : ""}`}
-            aria-hidden="true"
-            focusable="false"
-        >
-            <use href={`${SPRITE}#${name}`} />
-        </svg>
-    );
-}
 
 function PageLink({
     base,

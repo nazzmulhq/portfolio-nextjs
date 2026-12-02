@@ -6,26 +6,43 @@ export const GET_STARTED: DocSection = {
         {
             slug: "get-started/install",
             title: "Install QuickDB",
-            lead: "Add the QuickDB extension to VS Code (or any editor that uses Open VSX) and open it from the Activity Bar.",
+            lead: "Find QuickDB in VS Code's Extensions view, click Install, and open it from the Activity Bar. It takes about a minute.",
             blocks: [
-                { t: "h2", text: "Install from the Marketplace" },
+                {
+                    t: "clip",
+                    id: "install",
+                    caption:
+                        "The whole install, recorded in VS Code: search for QuickDB, Install, trust the publisher, then open QuickDB.",
+                },
+                { t: "h2", text: "Install from the Extensions view" },
                 {
                     t: "steps",
                     items: [
                         {
-                            title: "Open the Extensions view",
-                            body: "Press [[Ctrl/Cmd+Shift+X]], or click the Extensions icon in the Activity Bar on the left.",
+                            title: "Open the Extensions view and search for quickdb",
+                            body: "Click the Extensions icon in the Activity Bar {{1}} (or press [[Ctrl/Cmd+Shift+X]]) and type `quickdb` in the search box {{2}}. QuickDB is the first result {{3}}: the green brain, published by **Nazmul Haque**. Click its **Install** button {{4}}, or click the result to read about it first.",
+                            shot: "install-01-search",
                         },
                         {
-                            title: "Search for QuickDB and click Install",
-                            body: "The publisher is **QuickDB**. You can also install it straight from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=QuickDB.quickdb).",
+                            title: "Or open its page and install from there",
+                            body: "Clicking the result opens QuickDB's page in the editor, with its name {{1}}, publisher {{2}}, downloads and rating, and an **Install** button {{3}}. The **Details** tab shows what QuickDB does; the extension's identifier is `quickdb.quickdb`.",
+                            shot: "install-02-details",
+                        },
+                        {
+                            title: "Trust the publisher",
+                            body: "The first time you install an extension from a publisher, VS Code asks whether you trust them. Click **Trust Publisher & Install** {{1}}. QuickDB downloads (about 77 MB, database drivers included) and installs. No restart is needed.",
+                            shot: "install-03-trust",
                         },
                         {
                             title: "Open QuickDB",
-                            body: "A new **QuickDB** icon (a brain) appears in the Activity Bar {{1}}. Click it to open the QuickDB sidebar. The first time, it shows an empty Connections view with an **Add Connection** button {{3}}.",
-                            shot: "connect-01-empty-sidebar",
+                            body: "A QuickDB icon (a brain) appears in the Activity Bar {{1}}. Click it to open the QuickDB sidebar. On a first run, **Connections** {{2}} is empty and offers **Add Connection** {{3}} and **Create Sample DB**, a demo database to try everything on. Next: [Connect to your first database](/quickdb/get-started/connect).",
+                            shot: "install-04-done",
                         },
                     ],
+                },
+                {
+                    t: "tip",
+                    text: "Other ways to install: the [VS Code Marketplace page](https://marketplace.visualstudio.com/items?itemName=QuickDB.quickdb) has an **Install** button that opens VS Code, and from a terminal `code --install-extension quickdb.quickdb` does the same.",
                 },
                 {
                     t: "h2",

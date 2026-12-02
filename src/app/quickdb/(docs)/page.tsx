@@ -1,14 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import Figure from "@src/components/quickdb-docs/Figure";
+import Clip from "@src/components/quickdb-docs/Clip";
+import { CLIPS } from "@src/components/quickdb-docs/clips";
+import Codicon from "@src/components/quickdb-docs/Codicon";
 import DocsPage from "@src/components/quickdb-docs/DocsPage";
+import { plain } from "@src/components/quickdb-docs/Inline";
 import {
     ALL_PAGES,
     DOCS_BASE,
+    GROUP_ICON,
+    PAGE_ICON,
     SECTIONS,
     docHref,
 } from "@src/components/quickdb-docs/nav";
 import { LINKS } from "@src/components/quickdb-docs/product";
+import { TOUR } from "@src/components/quickdb-docs/tour";
 
 export const dynamic = "force-static";
 
@@ -66,6 +72,15 @@ const SECTION_BLURB: Record<string, string> = {
     Reference: "Databases, commands, shortcuts, settings and troubleshooting.",
 };
 
+/** A page's lead, down to its first sentence, for the overview lists. */
+function summary(lead: string): string {
+    const text = plain(lead);
+    const first = /^.*?[.!?](?=\s|$)/.exec(text);
+    return first ? first[0] : text;
+}
+
+const tour = TOUR.filter(t => t.clip in CLIPS);
+
 const SITE = "https://nazzmulhaque.vercel.app";
 
 // /quickdb is QuickDB's home on the site, so it also describes the app itself.
@@ -107,9 +122,9 @@ export default function QuickDbDocsHome() {
                 next.
             </p>
 
-            <Figure
-                id="viz-05-line"
-                caption="From a query to a chart in three clicks: see [Create a chart](/quickdb/visualize/charts)."
+            <Clip
+                id="tour-chart"
+                caption="From a query's result to a chart: a title, bars coloured by status, then revenue as the value. See [Create a chart](/quickdb/visualize/charts). Every clip in this guide is a real recording of QuickDB in VS Code."
                 priority
             />
 
@@ -128,36 +143,88 @@ export default function QuickDbDocsHome() {
                 ))}
             </ol>
 
-            <h2 className="qd-h2" id="explore">
-                Explore the docs
+            <h2 className="qd-h2" id="tour">
+                See it in action
             </h2>
-            <ul className="qd-cards">
-                {SECTIONS.map(s => (
-                    <li key={s.title}>
-                        <div className="qd-card qd-card-section">
-                            <Link
-                                href={docHref(s.pages[0].slug)}
-                                className="qd-card-title"
-                            >
-                                <strong>{s.title}</strong>
-                                <span className="qd-count">
-                                    {s.pages.length}
-                                </span>
-                            </Link>
-                            <span>{SECTION_BLURB[s.title]}</span>
-                            <ul className="qd-card-links">
-                                {s.pages.map(p => (
-                                    <li key={p.slug}>
-                                        <Link href={docHref(p.slug)}>
-                                            {p.title}
-                                        </Link>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
+            <p className="qd-p">
+                The headline features, each in a few seconds of real use. Click
+                one for its step-by-step page.
+            </p>
+            <ul className="qd-tour">
+                {tour.map(t => (
+                    <li key={t.clip}>
+                        <Link href={docHref(t.slug)} className="qd-tour-card">
+                            <Clip
+                                id={t.clip}
+                                bare
+                                sizes="(max-width: 700px) 100vw, 26rem"
+                            />
+                            <strong>{t.title}</strong>
+                            <span>{t.text}</span>
+                        </Link>
                     </li>
                 ))}
             </ul>
+
+            <h2 className="qd-h2" id="overview">
+                Everything QuickDB can do
+            </h2>
+            <p className="qd-p">
+                Every tool and feature, grouped the way QuickDB&apos;s own
+                sidebar groups them, with a page each in this guide.
+            </p>
+            <div className="qd-overview">
+                {SECTIONS.map(s => {
+                    const groupIcon =
+                        GROUP_ICON.get(s.title) ??
+                        (s.pages.length === 1
+                            ? PAGE_ICON.get(s.pages[0].slug)
+                            : undefined);
+                    return (
+                        <section key={s.title} className="qd-overview-group">
+                            <h3 className="qd-overview-title">
+                                {groupIcon && (
+                                    <Codicon
+                                        name={groupIcon.icon}
+                                        color={groupIcon.color}
+                                    />
+                                )}
+                                <span>{s.title}</span>
+                                <span className="qd-count">
+                                    {s.pages.length}
+                                </span>
+                            </h3>
+                            <p className="qd-overview-blurb">
+                                {SECTION_BLURB[s.title]}
+                            </p>
+                            <ul className="qd-overview-list">
+                                {s.pages.map(p => {
+                                    const icon = PAGE_ICON.get(p.slug);
+                                    return (
+                                        <li key={p.slug}>
+                                            <Link href={docHref(p.slug)}>
+                                                {icon ? (
+                                                    <Codicon
+                                                        name={icon.icon}
+                                                        color={icon.color}
+                                                    />
+                                                ) : (
+                                                    <span
+                                                        className="qd-ico"
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                                <strong>{p.title}</strong>
+                                                <span>{summary(p.lead)}</span>
+                                            </Link>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </section>
+                    );
+                })}
+            </div>
         </DocsPage>
     );
 }

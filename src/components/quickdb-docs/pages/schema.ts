@@ -8,6 +8,12 @@ export const SCHEMA: DocSection = {
             title: "ERD Diagram",
             lead: "See every table, column, key and relationship of a database as a diagram, laid out for you.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tour-erd",
+                    caption:
+                        "Opening the diagram, fitting it, moving a table and laying it out again.",
+                },
                 { t: "h2", text: "Open the diagram" },
                 {
                     t: "steps",

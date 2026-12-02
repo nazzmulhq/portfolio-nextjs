@@ -490,6 +490,45 @@ export const SHOTS = {
         alt: "Seed Data: realistic sample rows, generated per column",
         marks: [],
     },
+    "install-01-search": {
+        w: 1440,
+        h: 840,
+        alt: 'The Extensions view with "quickdb" typed in the search box and QuickDB as the first result',
+        marks: [
+            { n: 1, x: 3.61, y: 55.48, label: "Extensions" },
+            { n: 2, x: 8.47, y: 20.24, label: "Search: quickdb" },
+            { n: 3, x: 7.92, y: 34.52, label: "QuickDB by QuickDB" },
+            { n: 4, x: 43.17, y: 39.23, label: "Install" },
+        ],
+    },
+    "install-02-details": {
+        w: 1600,
+        h: 1000,
+        alt: "The QuickDB page in VS Code: name, publisher, rating, Install button and the description",
+        marks: [
+            { n: 1, x: 38.89, y: 11.44, label: "QuickDB" },
+            { n: 2, x: 38.89, y: 14.89, label: "Publisher" },
+            { n: 3, x: 40.23, y: 21.8, label: "Install" },
+        ],
+    },
+    "install-03-trust": {
+        w: 1600,
+        h: 920,
+        alt: "VS Code asks whether to trust the publisher before installing",
+        marks: [
+            { n: 1, x: 67.57, y: 79.26, label: "Trust Publisher & Install" },
+        ],
+    },
+    "install-04-done": {
+        w: 1600,
+        h: 1000,
+        alt: "QuickDB installed: its icon in the Activity Bar opens the QuickDB sidebar, ready for a first connection",
+        marks: [
+            { n: 1, x: 1.81, y: 30.78, label: "QuickDB in the Activity Bar" },
+            { n: 2, x: 3.96, y: 9.11, label: "Connections" },
+            { n: 3, x: 7.4, y: 53.43, label: "Add Connection" },
+        ],
+    },
     "io-backup": {
         w: 1600,
         h: 1000,

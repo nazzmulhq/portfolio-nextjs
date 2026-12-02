@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import Clip from "./Clip";
 import { DB_CATEGORIES } from "./product";
 import Figure from "./Figure";
 import { GALLERY } from "./gallery";
@@ -79,10 +80,13 @@ function Databases() {
     );
 }
 
-/** Renders a page's content blocks. The first screenshot loads eagerly (LCP). */
+/** Renders a page's content blocks. The first picture or clip loads eagerly (LCP). */
 export default function Blocks({ blocks }: { blocks: Block[] }) {
     const firstShotBlock = blocks.findIndex(
-        b => b.t === "shot" || (b.t === "steps" && b.items.some(s => s.shot)),
+        b =>
+            b.t === "shot" ||
+            b.t === "clip" ||
+            (b.t === "steps" && b.items.some(s => s.shot)),
     );
     return (
         <>
@@ -166,6 +170,15 @@ export default function Blocks({ blocks }: { blocks: Block[] }) {
                     case "shot":
                         return (
                             <Figure
+                                key={key}
+                                id={b.id}
+                                caption={b.caption}
+                                priority={isFirst}
+                            />
+                        );
+                    case "clip":
+                        return (
+                            <Clip
                                 key={key}
                                 id={b.id}
                                 caption={b.caption}
