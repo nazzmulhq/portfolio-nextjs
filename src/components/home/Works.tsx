@@ -107,10 +107,10 @@ const Works: FC = () => {
                                 <div className="space-y-2">
                                     {(featured
                                         ? work.description
-                                        : work.description.slice(0, 2)
+                                        : work.description.slice(0, 1)
                                     ).map(line => (
                                         <p
-                                            className="text-sm leading-relaxed text-muted"
+                                            className={`text-sm leading-relaxed text-muted ${featured ? "" : "project-desc"}`}
                                             key={line}
                                         >
                                             {line}
