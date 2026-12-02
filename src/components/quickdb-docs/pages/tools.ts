@@ -210,6 +210,12 @@ export const TOOLS: DocSection = {
             lead: "Keep a record of a server's load over time. QuickDB samples the connections you watch, charts the history, and warns you when a threshold is crossed.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tool-monitoring",
+                    caption:
+                        "Capturing samples, then the last hour and the last 7 days.",
+                },
+                {
                     t: "p",
                     text: "[Server Monitor](/quickdb/tools/monitor) shows a server right now; **Monitoring History** keeps a record. Open it from **Insights & Health → Monitoring History** in the Tools view, or run **QuickDB: Monitoring History**. It is the second tab of the [Scheduled Jobs](/quickdb/tools/jobs) panel.",
                 },
@@ -274,6 +280,12 @@ export const TOOLS: DocSection = {
             title: "ML Playground",
             lead: "Train machine-learning models on a table with no Python, compare them, explore them in 3D, and export the winner as SQL.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-ml",
+                    caption:
+                        "AutoML training on a table, then the leaderboard of models.",
+                },
                 { t: "shot", id: "ml-playground" },
                 {
                     t: "steps",

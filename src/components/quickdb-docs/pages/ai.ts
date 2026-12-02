@@ -9,6 +9,12 @@ export const AI_MCP: DocSection = {
             lead: "Choose which model powers QuickDB's AI features: your editor's own model, a cloud provider with your API key, or a model server on your computer. Then test it and tune how it answers.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tool-aisettings",
+                    caption:
+                        "The Cloud (API key) and Local tabs, with LM Studio chosen.",
+                },
+                {
                     t: "p",
                     text: "Open it from the **Tools** view (**AI → AI Settings (Provider / Key)**) or run **QuickDB: AI Settings (Provider / Key)**. Every AI tool uses what you choose here: [AI SQL Assistant](/quickdb/ai/sql), [AI Chat](/quickdb/ai/chat), [AI Advisor](/quickdb/ai/advisor), [AI Data Quality](/quickdb/ai/quality) and the AI table descriptions in [Schema Docs](/quickdb/schema/docs).",
                 },
@@ -410,6 +416,12 @@ export const AI_MCP: DocSection = {
             lead: "Let Cursor, Claude, Windsurf and seven more AI clients query your databases through QuickDB's MCP server, with writes held for your approval.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tool-mcpsetup",
+                    caption:
+                        "Read access and per-database access for a detected client.",
+                },
+                {
                     t: "p",
                     text: "QuickDB includes an MCP (Model Context Protocol) server with 67 tools. The setup panel writes the right config into each AI client for you.",
                 },
@@ -484,6 +496,12 @@ export const AI_MCP: DocSection = {
             title: "MCP Tools",
             lead: "Browse the 67 tools QuickDB gives AI agents, and run the MCP server from a terminal without an editor.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-mcptools",
+                    caption:
+                        "Browsing the MCP tools by group, then searching them.",
+                },
                 { t: "h2", text: "The MCP Tools panel" },
                 {
                     t: "p",

@@ -103,6 +103,12 @@ export const CONNECTIONS: DocSection = {
             title: "SSL and SSH tunnels",
             lead: "Encrypt the connection with SSL/TLS, or reach a private database through an SSH bastion host.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-sslssh",
+                    caption:
+                        "Turning on SSL/TLS and an SSH bastion host for a new connection.",
+                },
                 { t: "h2", text: "Use SSL/TLS" },
                 {
                     t: "p",
@@ -155,6 +161,12 @@ export const CONNECTIONS: DocSection = {
             title: "Edit, color and remove connections",
             lead: "Change a connection's settings, refresh its schema, or remove it, from the connection's hover actions or its right-click menu.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-manage",
+                    caption:
+                        "Opening a saved connection's settings from its row in the sidebar.",
+                },
                 {
                     t: "shot",
                     id: "explorer-03-connection-menu",
@@ -226,6 +238,12 @@ export const CONNECTIONS: DocSection = {
             title: "Browse with the schema explorer",
             lead: "Expand a connection to see its databases, tables, views and columns, with row counts and quick actions on every row.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-explorer",
+                    caption:
+                        "Expanding a connection to its schema, finding a table by name and opening it.",
+                },
                 { t: "h2", text: "Expand a connection" },
                 {
                     t: "steps",

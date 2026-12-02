@@ -182,6 +182,12 @@ export const QUERY: DocSection = {
             title: "Autocomplete and linting",
             lead: "The editor knows your schema: it suggests tables and columns, writes JOIN conditions, and flags mistakes before you run them.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tour-query",
+                    caption:
+                        "Suggestions for keywords, tables and columns as you type.",
+                },
                 { t: "h2", text: "Autocomplete" },
                 {
                     t: "shot",
@@ -325,6 +331,12 @@ export const QUERY: DocSection = {
             lead: "Find any query you ran before, with its connection and time, and run it again.",
             blocks: [
                 {
+                    t: "clip",
+                    id: "tool-history",
+                    caption:
+                        "An entry's details on hover, then opening it in the Query Console.",
+                },
+                {
                     t: "p",
                     text: "Every query you run is recorded with its connection and time (unless you turn off `quickdb.saveHistory`). Open it in two places:",
                 },
@@ -347,6 +359,12 @@ export const QUERY: DocSection = {
             title: "Saved Queries",
             lead: "Keep the queries you reuse under a name, and reopen them from the sidebar, a console or the query library.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-saved",
+                    caption:
+                        "Opening a saved query: pick a connection and it opens in the console.",
+                },
                 {
                     t: "steps",
                     items: [

@@ -84,6 +84,12 @@ export const SCHEMA: DocSection = {
             title: "Create and edit tables",
             lead: "A table designer that knows each database's types and limits, shows exactly what will run, and only changes what you changed.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-designer",
+                    caption:
+                        "Adding a column to a table, then its Indexes and Foreign Keys tabs.",
+                },
                 { t: "h2", text: "Open the designer" },
                 {
                     t: "list",
@@ -161,6 +167,12 @@ export const SCHEMA: DocSection = {
             title: "Schema Compare",
             lead: "Diff two databases (or two tables), see exactly what differs, and generate the SQL that makes one match the other.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-schemacompare",
+                    caption:
+                        "Comparing two databases' schemas and opening a table that differs.",
+                },
                 { t: "h2", text: "Run a comparison" },
                 {
                     t: "steps",

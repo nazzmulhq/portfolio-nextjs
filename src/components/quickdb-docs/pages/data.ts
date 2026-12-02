@@ -139,6 +139,12 @@ export const DATA: DocSection = {
             title: "Edit data",
             lead: "Change cells, add and delete rows right in the grid. Nothing is written until you Save, and you can see the exact SQL first.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-edit",
+                    caption:
+                        "Changing a cell in place, then saving the change.",
+                },
                 { t: "h2", text: "Change a cell" },
                 {
                     t: "steps",
@@ -225,6 +231,12 @@ export const DATA: DocSection = {
             title: "Follow foreign keys",
             lead: "Jump from a foreign-key value to the row it points at, or list every row that points at the current one.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-relationships",
+                    caption:
+                        "From an order to its customer, then back to every order of that customer.",
+                },
                 { t: "h2", text: "Open the referenced row" },
                 {
                     t: "steps",
@@ -302,6 +314,12 @@ export const DATA: DocSection = {
             title: "Seed Data",
             lead: "Fill a table with realistic sample rows: names, emails, cities and dates that fit each column.",
             blocks: [
+                {
+                    t: "clip",
+                    id: "tool-seed",
+                    caption:
+                        "Sample rows for the customers table, as INSERT statements.",
+                },
                 {
                     t: "steps",
                     items: [
