@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
-import { formatMoney, formatNumber, formatStorage } from "@src/components/quickdb-portal/format";
+import { formatMoney, formatNumber } from "@src/components/quickdb-portal/format";
 import { Badge, CsrfInput, EmptyRow, PageHeader, Panel } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
 import { listPlansForAdmin } from "@src/lib/qdb/services/planCatalogService";
@@ -35,9 +35,7 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
                         ? "Free"
                         : `${formatMoney(p.priceCents, p.currency)} / ${p.billingInterval === "year" ? "yr" : "mo"}`}
                 </td>
-                <td className="qdb-cell-sub">
-                    {p.deviceLimit} {p.deviceLimit === 1 ? "device" : "devices"}, {formatStorage(p.storageLimitMb)}
-                </td>
+                <td className="qdb-cell-sub">{p.deviceLimit} {p.deviceLimit === 1 ? "device" : "devices"}</td>
                 <td>
                     <div className="qdb-btn-row">
                         {p.isDefault && <Badge tone="green">Default</Badge>}
@@ -86,7 +84,7 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
             <tr>
                 <th>Plan</th>
                 <th>Price</th>
-                <th>Limits</th>
+                <th>Devices</th>
                 <th>Flags</th>
                 <th className="qdb-num">Subscribers</th>
                 <th />
@@ -98,6 +96,7 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
         <>
             <PageHeader
                 title="Plans"
+                eyebrow="Admin console"
                 description={
                     <>
                         Pricing, limits and features for every plan. Members currently see plans as:{" "}

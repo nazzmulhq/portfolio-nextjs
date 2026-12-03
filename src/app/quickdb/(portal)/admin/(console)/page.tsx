@@ -98,6 +98,7 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/qu
         <>
             <PageHeader
                 title="Overview"
+                eyebrow="Admin console"
                 description="Members, revenue and security across the whole QuickDB workspace."
                 actions={
                     (can("admin.subscriptions.manage") || can("admin.settings.manage")) && (
@@ -142,38 +143,48 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/qu
                 </section>
             )}
 
-            <Readout label="Key numbers">
-                <ReadoutCell
-                    label="Members"
-                    value={formatNumber(stats.totalUsers)}
-                    note={`${formatNumber(stats.newUsers7d)} joined this week`}
-                />
-                <ReadoutCell
-                    label="Active plans"
-                    value={formatNumber(stats.activeSubscriptions)}
-                    note={`${formatNumber(stats.planMix.reduce((s, p) => s + p.trialing, 0))} on trial`}
-                />
-                <ReadoutCell
-                    label="Monthly recurring"
-                    value={formatMoney(stats.mrrCents, stats.planMix[0]?.currency || "usd")}
-                    note="Estimated from paid plans"
-                />
-                <ReadoutCell label="Active devices" value={formatNumber(stats.activeDevices)} />
-                <ReadoutCell
-                    label="Sign-ins, 24 h"
-                    value={formatNumber(stats.loginsOk24h)}
-                    note={stats.loginsFailed24h > 0 ? `${formatNumber(stats.loginsFailed24h)} failed` : "No failures"}
-                />
-                <ReadoutCell
-                    label="Security events, 7 d"
-                    value={formatNumber(stats.securityEvents7d)}
-                    note={
-                        <Link href="/quickdb/admin/security-events" className="qdb-link">
-                            Review events
-                        </Link>
-                    }
-                />
-            </Readout>
+            <section className="qdb-admin-section" aria-labelledby="qdb-admin-signals-title">
+                <div className="qdb-admin-section-head">
+                    <h2 className="qdb-h2" id="qdb-admin-signals-title">
+                        Workspace signals
+                    </h2>
+                    <p className="qdb-lede">A quick read on members, subscriptions, sign-ins and security.</p>
+                </div>
+                <Readout label="Key numbers">
+                    <ReadoutCell
+                        label="Members"
+                        value={formatNumber(stats.totalUsers)}
+                        note={`${formatNumber(stats.newUsers7d)} joined this week`}
+                    />
+                    <ReadoutCell
+                        label="Active subscriptions"
+                        value={formatNumber(stats.activeSubscriptions)}
+                        note={`${formatNumber(stats.planMix.reduce((s, p) => s + p.trialing, 0))} on trial`}
+                    />
+                    <ReadoutCell
+                        label="Monthly recurring"
+                        value={formatMoney(stats.mrrCents, stats.planMix[0]?.currency || "usd")}
+                        note="Estimated from paid plans"
+                    />
+                    <ReadoutCell label="Active devices" value={formatNumber(stats.activeDevices)} />
+                    <ReadoutCell
+                        label="Sign-ins, 24 h"
+                        value={formatNumber(stats.loginsOk24h)}
+                        note={stats.loginsFailed24h > 0 ? `${formatNumber(stats.loginsFailed24h)} failed` : "No failures"}
+                    />
+                    {can("admin.security.read") && (
+                        <ReadoutCell
+                            label="Security events, 7 d"
+                            value={formatNumber(stats.securityEvents7d)}
+                            note={
+                                <Link href="/quickdb/admin/security-events" className="qdb-link">
+                                    Review events
+                                </Link>
+                            }
+                        />
+                    )}
+                </Readout>
+            </section>
 
             <div className="qdb-cols">
                 <Panel
@@ -247,64 +258,66 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/qu
                 </Panel>
             </div>
 
-            <div className="qdb-cols">
-                <Panel
-                    title="Latest admin activity"
-                    flush
-                    actions={
-                        <Link href="/quickdb/admin/audit-logs" className="qdb-btn qdb-btn-ghost qdb-btn-sm">
-                            Full audit log
-                        </Link>
-                    }
-                >
-                    <div className="qdb-table-wrap">
-                        <table className="qdb-table">
-                            <tbody>
-                                {stats.recentAudits.map(a => (
-                                    <tr key={a.id}>
-                                        <td>
-                                            <div className="qdb-cell-main qdb-data">{a.action}</div>
-                                            <div className="qdb-cell-sub">{a.resource_type}</div>
-                                        </td>
-                                        <td className="qdb-num qdb-muted">{formatRelative(a.created_at)}</td>
-                                    </tr>
-                                ))}
-                                {stats.recentAudits.length === 0 && <EmptyRow colSpan={2} title="No activity yet" />}
-                            </tbody>
-                        </table>
-                    </div>
-                </Panel>
+            {can("admin.security.read") && (
+                <div className="qdb-cols">
+                    <Panel
+                        title="Latest admin activity"
+                        flush
+                        actions={
+                            <Link href="/quickdb/admin/audit-logs" className="qdb-btn qdb-btn-ghost qdb-btn-sm">
+                                Full audit log
+                            </Link>
+                        }
+                    >
+                        <div className="qdb-table-wrap">
+                            <table className="qdb-table">
+                                <tbody>
+                                    {stats.recentAudits.map(a => (
+                                        <tr key={a.id}>
+                                            <td>
+                                                <div className="qdb-cell-main qdb-data">{a.action}</div>
+                                                <div className="qdb-cell-sub">{a.resource_type}</div>
+                                            </td>
+                                            <td className="qdb-num qdb-muted">{formatRelative(a.created_at)}</td>
+                                        </tr>
+                                    ))}
+                                    {stats.recentAudits.length === 0 && <EmptyRow colSpan={2} title="No activity yet" />}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Panel>
 
-                <Panel
-                    title="Latest security events"
-                    flush
-                    actions={
-                        <Link href="/quickdb/admin/security-events" className="qdb-btn qdb-btn-ghost qdb-btn-sm">
-                            All events
-                        </Link>
-                    }
-                >
-                    <div className="qdb-table-wrap">
-                        <table className="qdb-table">
-                            <tbody>
-                                {stats.recentEvents.map(ev => (
-                                    <tr key={ev.id}>
-                                        <td>
-                                            <div className="qdb-cell-main qdb-data">{ev.event_type}</div>
-                                            <div className="qdb-cell-sub qdb-data">{ev.request_path || ev.ip_address || "—"}</div>
-                                        </td>
-                                        <td>
-                                            <StatusBadge status={ev.severity} />
-                                        </td>
-                                        <td className="qdb-num qdb-muted">{formatRelative(ev.created_at)}</td>
-                                    </tr>
-                                ))}
-                                {stats.recentEvents.length === 0 && <EmptyRow colSpan={3} title="Nothing suspicious recorded" />}
-                            </tbody>
-                        </table>
-                    </div>
-                </Panel>
-            </div>
+                    <Panel
+                        title="Latest security events"
+                        flush
+                        actions={
+                            <Link href="/quickdb/admin/security-events" className="qdb-btn qdb-btn-ghost qdb-btn-sm">
+                                All events
+                            </Link>
+                        }
+                    >
+                        <div className="qdb-table-wrap">
+                            <table className="qdb-table">
+                                <tbody>
+                                    {stats.recentEvents.map(ev => (
+                                        <tr key={ev.id}>
+                                            <td>
+                                                <div className="qdb-cell-main qdb-data">{ev.event_type}</div>
+                                                <div className="qdb-cell-sub qdb-data">{ev.request_path || ev.ip_address || "—"}</div>
+                                            </td>
+                                            <td>
+                                                <StatusBadge status={ev.severity} />
+                                            </td>
+                                            <td className="qdb-num qdb-muted">{formatRelative(ev.created_at)}</td>
+                                        </tr>
+                                    ))}
+                                    {stats.recentEvents.length === 0 && <EmptyRow colSpan={3} title="Nothing suspicious recorded" />}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Panel>
+                </div>
+            )}
         </>
     );
 }

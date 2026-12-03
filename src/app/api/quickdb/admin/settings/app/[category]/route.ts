@@ -15,7 +15,6 @@ const ALLOWED_CATEGORIES = new Set<AppPreferenceCategory>([
     "general",
     "appearance",
     "notifications",
-    "voice",
     "personalization",
     "pets",
     "keyboard",
@@ -69,14 +68,6 @@ export async function POST(
                     in_app_alerts: bool(form.in_app_alerts),
                     product_announcements: bool(form.product_announcements),
                     webhook_alerts: bool(form.webhook_alerts),
-                };
-            } else if (cat === "voice") {
-                payload = {
-                    enabled: bool(form.enabled),
-                    voice_model: str(form.voice_model, "alloy-studio", 40),
-                    input_language: str(form.input_language, "en-US", 24),
-                    output_language: str(form.output_language, "en-US", 24),
-                    speech_speed: Math.max(0.5, Math.min(2.0, Number(form.speech_speed || 1.0))),
                 };
             } else if (cat === "personalization") {
                 const sanitized = sanitizeAiPrompt("ok", form.custom_instructions || "");

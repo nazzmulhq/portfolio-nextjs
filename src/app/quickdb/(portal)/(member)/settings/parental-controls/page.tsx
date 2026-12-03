@@ -44,7 +44,7 @@ export default async function SettingsParentalControlsPage({
                                 id="restricted_features"
                                 name="restricted_features"
                                 defaultValue={policy.restrictedFeatures.join(", ")}
-                                placeholder="ai_generation, voice_assistant"
+                                placeholder="ai_generation"
                                 className="qdb-input qdb-data"
                             />
                         </Field>

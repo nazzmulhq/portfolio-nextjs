@@ -3,6 +3,7 @@ import CopyButton from "@src/components/quickdb-portal/client/CopyButton";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
 import { formatDate } from "@src/components/quickdb-portal/format";
+import ProfileAvatar from "@src/components/quickdb-portal/ProfileAvatar";
 import { CsrfInput, Field, PageHeader, Panel } from "@src/components/quickdb-portal/ui";
 import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 
@@ -35,6 +36,13 @@ export default async function SettingsAccountPage({ searchParams }: PageProps<"/
                         }
                     >
                         <div className="qdb-form">
+                            <div className="qdb-profile-photo">
+                                <ProfileAvatar name={user.name || user.email} avatarUrl={user.avatarUrl} size="large" />
+                                <div>
+                                    <strong>{user.name || "Your profile"}</strong>
+                                    <span className="qdb-hint">Synced from your Google or GitHub sign-in.</span>
+                                </div>
+                            </div>
                             <Field label="Email" htmlFor="email_ro">
                                 <input id="email_ro" type="email" disabled value={user.email} className="qdb-input" />
                             </Field>

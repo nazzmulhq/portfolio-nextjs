@@ -7,14 +7,16 @@ export function PageHeader({
     description,
     actions,
     crumbs,
+    eyebrow,
 }: {
     title: string;
     description?: ReactNode;
     actions?: ReactNode;
     crumbs?: { href: string; label: string }[];
+    eyebrow?: string;
 }) {
     return (
-        <header className="qdb-page-head">
+        <header className={`qdb-page-head${eyebrow ? " qdb-page-head-admin" : ""}`}>
             <div>
                 {crumbs && crumbs.length > 0 && (
                     <nav className="qdb-crumbs" aria-label="Breadcrumb">
@@ -25,6 +27,7 @@ export function PageHeader({
                         ))}
                     </nav>
                 )}
+                {eyebrow && <span className="qdb-page-eyebrow">{eyebrow}</span>}
                 <h1 className="qdb-h1">{title}</h1>
                 {description && <p className="qdb-lede">{description}</p>}
             </div>

@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
-import { formatDate, formatNumber, formatStorage } from "@src/components/quickdb-portal/format";
+import { formatDate, formatNumber } from "@src/components/quickdb-portal/format";
+import { Icon } from "@src/components/quickdb-portal/icons";
 import { featureLabel } from "@src/components/quickdb-portal/PlanCard";
-import { Badge, PageHeader, Panel, Readout, ReadoutCell, StatusBadge } from "@src/components/quickdb-portal/ui";
+import ProfileAvatar from "@src/components/quickdb-portal/ProfileAvatar";
+import { Badge, EmptyRow, PageHeader, Panel, Readout, ReadoutCell, StatusBadge } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import { getEffectiveEntitlements } from "@src/lib/qdb/services/entitlementService";
 import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyService";
@@ -17,10 +19,13 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
     const [session, policy] = await Promise.all([requireOnboardedPortalSession(), getPortalPolicy()]);
     const entitlements = await getEffectiveEntitlements(session.user.id);
     const plansVisible = plansVisibleToMembers(policy);
-    const { subscription, device, storage, features } = entitlements;
+    const { subscription, device, features } = entitlements;
     const ai = features.ai_generation;
     const firstName = (session.user.name || "").split(" ")[0];
-    const featureRows = Object.entries(features).sort(([a], [b]) => a.localeCompare(b));
+    const featureRows = Object.entries(features)
+        .filter(([key]) => key !== "voice_assistant")
+        .sort(([a], [b]) => a.localeCompare(b));
+    const hasConnectedDevice = device.active_devices_count > 0;
 
     return (
         <>
@@ -28,11 +33,19 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
                 title={firstName ? `Hi ${firstName}` : "Overview"}
                 description="Your plan, devices and today's usage across the QuickDB extension and web portal."
                 actions={
-                    plansVisible && (
-                        <Link href="/quickdb/settings/billing" className="qdb-btn qdb-btn-secondary">
-                            {subscription.isPaid ? "Manage plan" : "See plans"}
+                    <>
+                        <Link
+                            href={hasConnectedDevice ? "/quickdb/settings/security" : "/quickdb/get-started/install"}
+                            className={`qdb-btn ${hasConnectedDevice ? "qdb-btn-secondary" : "qdb-btn-primary"}`}
+                        >
+                            {hasConnectedDevice ? "Manage devices" : "Connect VS Code"}
                         </Link>
-                    )
+                        {plansVisible && (
+                            <Link href="/quickdb/settings/billing" className="qdb-btn qdb-btn-secondary">
+                                {subscription.isPaid ? "Manage plan" : "See plans"}
+                            </Link>
+                        )}
+                    </>
                 }
             />
             <Flash
@@ -69,18 +82,12 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
                     }
                     note={ai && !ai.enabled ? "Not included" : undefined}
                 />
-                <ReadoutCell
-                    label="Cloud storage"
-                    value={formatStorage(Math.round(storage.used_mb))}
-                    unit={`of ${formatStorage(storage.limit_mb)}`}
-                    meter={{ value: storage.used_mb, max: storage.limit_mb }}
-                />
             </Readout>
 
             <div className="qdb-cols-side">
                 <Panel
-                    title="Your features"
-                    description="Checked by the server on every request, so these match what the extension can do."
+                    title="Workspace features"
+                    description="What your current access includes and how much of each daily allowance you have used."
                     flush
                 >
                     <div className="qdb-table-wrap">
@@ -89,7 +96,7 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
                                 <tr>
                                     <th>Feature</th>
                                     <th>Status</th>
-                                    <th className="qdb-num">Used today</th>
+                                    <th className="qdb-num">Daily usage</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -115,18 +122,49 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
                                         </td>
                                     </tr>
                                 ))}
+                                {featureRows.length === 0 && (
+                                    <EmptyRow colSpan={3} title="No feature information available">
+                                        Refresh this page or contact your workspace administrator.
+                                    </EmptyRow>
+                                )}
                             </tbody>
                         </table>
                     </div>
                 </Panel>
 
                 <div className="qdb-stack">
-                    <Panel title="Connect VS Code">
-                        <ol className="qdb-ol">
-                            <li>Install the QuickDB extension from the VS Code marketplace.</li>
-                            <li>Run “QuickDB: Sign in” from the command palette.</li>
-                            <li>Confirm in the browser tab that opens. You&apos;re signed in on both.</li>
-                        </ol>
+                    <Panel
+                        title={hasConnectedDevice ? "Your devices" : "Connect VS Code"}
+                        description={
+                            hasConnectedDevice
+                                ? `${device.active_devices_count} active ${device.active_devices_count === 1 ? "device" : "devices"} linked to your account.`
+                                : "Use your QuickDB account in the VS Code extension."
+                        }
+                        actions={
+                            <Link
+                                href={hasConnectedDevice ? "/quickdb/settings/security" : "/quickdb/get-started/install"}
+                                className="qdb-btn qdb-btn-ghost qdb-btn-sm"
+                            >
+                                {hasConnectedDevice ? "Manage" : "Installation guide"}
+                            </Link>
+                        }
+                    >
+                        {hasConnectedDevice ? (
+                            <div className="qdb-dashboard-connected">
+                                <span className="qdb-dashboard-connected-icon">
+                                    <Icon name="check" />
+                                </span>
+                                <p>
+                                    Manage your device links and sign-in security from your account settings.
+                                </p>
+                            </div>
+                        ) : (
+                            <ol className="qdb-ol">
+                                <li>Install QuickDB from the VS Code marketplace.</li>
+                                <li>Run “QuickDB: Sign in” from the command palette.</li>
+                                <li>Confirm in the browser tab to finish connecting.</li>
+                            </ol>
+                        )}
                     </Panel>
                     <Panel
                         title="Profile"
@@ -136,15 +174,32 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
                             </Link>
                         }
                     >
+                        <div className="qdb-profile-photo qdb-profile-photo-compact">
+                            <ProfileAvatar
+                                name={session.user.name || session.user.email}
+                                avatarUrl={session.user.avatarUrl}
+                            />
+                            <strong>{session.user.name || session.user.email}</strong>
+                        </div>
                         <dl className="qdb-spec">
+                            <dt>Email</dt>
+                            <dd>{session.user.email}</dd>
                             <dt>Name</dt>
                             <dd>{session.user.name || "—"}</dd>
-                            <dt>Role</dt>
+                            <dt>Job title</dt>
                             <dd>{session.user.designation || "—"}</dd>
+                            <dt>Organization</dt>
+                            <dd>{session.user.onboardingMeta.organization || "—"}</dd>
                             <dt>Member since</dt>
                             <dd>{formatDate(session.user.createdAt)}</dd>
                             <dt>Two-factor</dt>
-                            <dd>{session.user.mfaEnabled ? "On" : "Off"}</dd>
+                            <dd>
+                                <Link href="/quickdb/settings/security" className="qdb-dashboard-security-link">
+                                    <Badge tone={session.user.mfaEnabled ? "green" : "amber"}>
+                                        {session.user.mfaEnabled ? "On" : "Off"}
+                                    </Badge>
+                                </Link>
+                            </dd>
                         </dl>
                     </Panel>
                 </div>

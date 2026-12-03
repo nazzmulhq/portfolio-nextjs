@@ -97,6 +97,13 @@ export const userRepository = {
         );
     },
 
+    async updateAvatarUrl(userId: string, avatarUrl: string, tx: QueryExecutor): Promise<void> {
+        await tx.executeSql(
+            `UPDATE users SET avatar_url = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,
+            [avatarUrl, userId],
+        );
+    },
+
     async setActiveState(userId: string, isActive: boolean, tx?: QueryExecutor): Promise<void> {
         await runner(tx).exec(
             `UPDATE users SET is_active = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,

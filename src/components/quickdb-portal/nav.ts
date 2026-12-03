@@ -41,7 +41,6 @@ export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
                 { href: "/quickdb/settings/app/appearance", label: "Appearance", icon: "sliders" },
                 { href: "/quickdb/settings/app/notifications", label: "Notifications", icon: "mail" },
                 { href: "/quickdb/settings/app/personalization", label: "AI personalization", icon: "sliders" },
-                { href: "/quickdb/settings/app/voice", label: "Voice", icon: "sliders" },
                 { href: "/quickdb/settings/app/keyboard", label: "Keyboard", icon: "sliders" },
                 { href: "/quickdb/settings/app/pets", label: "Companion", icon: "sliders" },
             ],
@@ -49,7 +48,6 @@ export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
         {
             title: "Data & privacy",
             items: [
-                { href: "/quickdb/settings/data/storage", label: "Storage", icon: "database" },
                 { href: "/quickdb/settings/data/archived-chats", label: "Archived chats", icon: "archive" },
                 { href: "/quickdb/settings/data/controls", label: "Privacy & export", icon: "shield" },
             ],
