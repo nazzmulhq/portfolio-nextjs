@@ -1,0 +1,264 @@
+<!-- {"title": "dict আর frozendict: Python-এর হৃদয়", "description": "dict গভীরে: compact dict-এর দুই অ্যারের গঠন আর কেন ক্রম বজায় থাকে, key খোঁজার ধাপ, বানানোর সব উপায়, প্রতিটা মেথড (get, setdefault, pop, popitem, update, |, fromkeys), view object আর তাদের set অপারেশন, লুপে বদলানোর এরর, __missing__, defaultdict, Counter, 3.15-এর frozendict আর MappingProxyType।", "group": "Built-in টাইপ: গভীরে", "order": 38, "eyebrow": "টাইপ · ৯"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/library/stdtypes.html#mapping-types-dict-frozendict" target="_blank" rel="noopener noreferrer">Mapping types: dict, frozendict</a>, <a href="https://docs.python.org/3.15/library/stdtypes.html#dictionary-view-objects" target="_blank" rel="noopener noreferrer">Dictionary view objects</a>, Design FAQ-এর "How are dictionaries implemented in CPython?" আর time complexity পাতা। frozendict 3.15-এ নতুন (PEP 814)।</p>
+</div>
+
+<h2 id="everywhere">১. dict সর্বত্র</h2>
+<p>dict শুধু একটা ডেটা স্ট্রাকচার নয়; Python নিজেই এর উপর দাঁড়িয়ে। মডিউলের global নামগুলো একটা dict (<code>globals()</code>), প্রতিটা object-এর attribute সাধারণত একটা dict (<code>obj.__dict__</code>), ক্লাসের মেথডগুলো একটা dict-এ, keyword আর্গুমেন্ট (<code>**kwargs</code>) একটা dict। তাই CPython-এর ডেভেলপাররা dict-কে যতটা সম্ভব দ্রুত করার পেছনে বছরের পর বছর খেটেছেন।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class User:
+...     def __init__(self):
+...         self.name = "রহিম"
+...         self.age = 30
+&gt;&gt;&gt; User().__dict__
+{'name': 'রহিম', 'age': 30}
+&gt;&gt;&gt; type(globals()).__name__
+'dict'</code></pre></div>
+
+<h2 id="internals">২. ভেতরের গঠন: compact dict</h2>
+<p>CPython 3.6 থেকে dict দুটো অ্যারে দিয়ে তৈরি:</p>
+<ul>
+<li><strong>entries</strong>: ঢোকানোর ক্রমে পরপর <code>(hash, key, value)</code>। ঘন, ফাঁকা নেই।</li>
+<li><strong>indices</strong>: hash table (set-এর মতো), যার প্রতিটা ঘরে শুধু একটা ছোট সংখ্যা: entries অ্যারের কোন ঘরে আসল জিনিস। টেবিল ছোট হলে প্রতি ঘর মাত্র ১ বাইট।</li>
+</ul>
+<div class="highlight"><pre><code class="language-text">d = {"name": "রহিম", "age": 30, "city": "ঢাকা"}
+
+indices (hash % 8 দিয়ে ঘর)       entries (ঢোকানোর ক্রমে)
+┌───┬───┬───┬───┬───┬───┬───┬───┐   0: (hash("name"), "name", "রহিম")
+│ - │ 1 │ - │ - │ 0 │ - │ 2 │ - │   1: (hash("age"),  "age",  30)
+└───┴───┴───┴───┴───┴───┴───┴───┘   2: (hash("city"), "city", "ঢাকা")
+  (ঘরগুলো উদাহরণ মাত্র; আসল অবস্থান hash-এর উপর নির্ভর করে)</code></pre></div>
+<p>এই নকশার তিনটা ফল:</p>
+<ol>
+<li><strong>ক্রম বজায় থাকে</strong>: লুপ চলে entries অ্যারে ধরে, তাই ঢোকানোর ক্রমে। 3.7 থেকে এটা ভাষার গ্যারান্টি, শুধু CPython-এর আচরণ নয়।</li>
+<li><strong>মেমোরি কম</strong>: বড় তিন-ঘরের entry শুধু আসল উপাদানের জন্য; ফাঁকা জায়গা থাকে শুধু ছোট indices অ্যারেতে।</li>
+<li><strong>লুপ দ্রুত</strong>: ঘন অ্যারে পার হওয়া, ফাঁকা ঘর টপকাতে হয় না।</li>
+</ol>
+<p><code>d[key]</code> খোঁজা set-এর মতোই: <code>hash(key)</code> → indices-এর ঘর → সেখানকার সংখ্যা দিয়ে entry → আগে <code>is</code>, তারপর hash সমান কিনা, তারপর <code>==</code>; না মিললে পরের ঘর। গড়ে O(1)। (key কেন hashable হতে হয়, তা <a href="/blog/python/types/set#hashable">set পোস্টে</a> দেখেছি।)</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; sys.getsizeof({}), sys.getsizeof({"a": 1}), sys.getsizeof(dict.fromkeys(range(5))), sys.getsizeof(dict.fromkeys(range(6)))
+(64, 184, 224, 352)</code></pre></div>
+<p>৫ থেকে ৬টা key হতেই মাপ লাফ দিল: টেবিল ২/৩ ভরে গেলে CPython বড় টেবিল বানিয়ে সব নতুন করে বসায় (list-এর over-allocation-এর মতো, তাই গড়ে O(1))।</p>
+
+<h2 id="create">৩. dict বানানোর সব উপায়</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; {"a": 1, "b": 2}                                  # লিটারাল
+{'a': 1, 'b': 2}
+&gt;&gt;&gt; dict(a=1, b=2)                                    # keyword (key বৈধ নাম হলে)
+{'a': 1, 'b': 2}
+&gt;&gt;&gt; dict([("x", 1), ("y", 2)]), dict(zip("ab", [1, 2]))   # জোড়ার iterable থেকে
+({'x': 1, 'y': 2}, {'a': 1, 'b': 2})
+&gt;&gt;&gt; dict({"y": 2}, z=3)                               # mapping + keyword
+{'y': 2, 'z': 3}
+&gt;&gt;&gt; dict.fromkeys("ab", 0)                            # একই মানে অনেক key
+{'a': 0, 'b': 0}
+&gt;&gt;&gt; {n: n * n for n in range(4)}                      # comprehension
+{0: 0, 1: 1, 2: 4, 3: 9}
+&gt;&gt;&gt; base = {"a": 1, "b": 2}
+&gt;&gt;&gt; {**base, "b": 9, "c": 3}                          # unpacking দিয়ে মেশানো: পরেরটা জেতে
+{'a': 1, 'b': 9, 'c': 3}
+&gt;&gt;&gt; base | {"b": 9}, {"b": 9} | base                  # 3.9+: | দিয়ে মেশানো
+({'a': 1, 'b': 9}, {'b': 2, 'a': 1})</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title"><code>dict.fromkeys</code> আর mutable মান</p>
+<p><code>dict.fromkeys(keys, [])</code> প্রতিটা key-কে <em>একই</em> list দেয়, ঠিক <code>[[]] * 3</code>-এর মতো ফাঁদ। প্রতিটার আলাদা list চাইলে <code>{k: [] for k in keys}</code> বা <code>defaultdict(list)</code>।</p>
+</div>
+
+<h3 id="equal-keys">৩.১ সমান key, একটা ঘর</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; {1: "a", True: "b", 1.0: "c"}        # key থাকে প্রথমটা, মান থাকে শেষটা
+{1: 'c'}
+&gt;&gt;&gt; {"a": 1} == {"a": 1.0}, {"a": 1, "b": 2} == {"b": 2, "a": 1}   # তুলনায় ক্রম গোনা হয় না
+(True, True)</code></pre></div>
+
+<h2 id="access">৪. পড়া: <code>[]</code>, <code>get</code>, <code>in</code></h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; stock = {"আম": 10, "লিচু": 0}
+&gt;&gt;&gt; stock["আম"], "লিচু" in stock, "কাঁঠাল" in stock    # in শুধু key দেখে
+(10, True, False)
+&gt;&gt;&gt; stock["কাঁঠাল"]
+Traceback (most recent call last):
+  ...
+KeyError: 'কাঁঠাল'
+&gt;&gt;&gt; stock.get("কাঁঠাল"), stock.get("কাঁঠাল", 0)        # না থাকলে None / ডিফল্ট
+(None, 0)
+&gt;&gt;&gt; 10 in stock.values()                               # মান খুঁজতে values(), কিন্তু O(n)
+True</code></pre></div>
+<p>কোনটা কখন: key না থাকাটা যদি বাগ হয়, তাহলে <code>d[key]</code> (এরর নিজেই জানিয়ে দেবে); না থাকাটা স্বাভাবিক হলে <code>d.get(key, ডিফল্ট)</code>। "দেখো, তারপর নাও" (<code>if k in d: x = d[k]</code>) দুবার খোঁজে; <code>get</code> একবার।</p>
+
+<h2 id="methods">৫. লেখা আর মোছা: প্রতিটা মেথড</h2>
+<table>
+<thead><tr><th>মেথড</th><th>কাজ</th><th>ফেরত</th></tr></thead>
+<tbody>
+<tr><td><code>d[k] = v</code></td><td>বসানো/বদলানো (key থাকলে জায়গা একই থাকে)</td><td></td></tr>
+<tr><td><code>del d[k]</code></td><td>মোছা; না থাকলে <code>KeyError</code></td><td></td></tr>
+<tr><td><code>get(k, default=None)</code></td><td>নিরাপদে পড়া</td><td>মান</td></tr>
+<tr><td><code>setdefault(k, default=None)</code></td><td>না থাকলে বসাও; যেটা আছে সেটা ফেরত</td><td>মান</td></tr>
+<tr><td><code>pop(k[, default])</code></td><td>সরিয়ে মান ফেরত; না থাকলে default বা <code>KeyError</code></td><td>মান</td></tr>
+<tr><td><code>popitem()</code></td><td>সবশেষে ঢোকানো জোড়া সরাও (LIFO)</td><td><code>(k, v)</code></td></tr>
+<tr><td><code>update(other, **kw)</code> / <code>|=</code></td><td>অন্য mapping বা জোড়া থেকে বসানো</td><td><code>None</code></td></tr>
+<tr><td><code>clear()</code></td><td>সব মোছা</td><td><code>None</code></td></tr>
+<tr><td><code>copy()</code></td><td>shallow কপি</td><td>নতুন dict</td></tr>
+<tr><td><code>keys()</code>, <code>values()</code>, <code>items()</code></td><td>view object (নিচে)</td><td>view</td></tr>
+<tr><td><code>dict.fromkeys(it, v)</code></td><td>classmethod: key-গুলো থেকে নতুন dict</td><td>নতুন dict</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; d = {"a": 1}
+&gt;&gt;&gt; d.setdefault("tags", []).append("new")       # "না থাকলে খালি list, তারপর যোগ" এক লাইনে
+&gt;&gt;&gt; d.setdefault("a", 999)                        # আছে, তাই বদলায় না
+1
+&gt;&gt;&gt; d
+{'a': 1, 'tags': ['new']}
+&gt;&gt;&gt; d.pop("tags"), d.pop("zz", None)
+(['new'], None)
+&gt;&gt;&gt; d.update(b=2, c=3); d.update([("d", 4)])
+&gt;&gt;&gt; d.popitem(), d
+(('d', 4), {'a': 1, 'b': 2, 'c': 3})
+&gt;&gt;&gt; d |= {"a": 100}
+&gt;&gt;&gt; d
+{'a': 100, 'b': 2, 'c': 3}</code></pre></div>
+
+<h2 id="views">৬. view object: keys, values, items</h2>
+<p><code>d.keys()</code> কোনো কপি নয়, একটা "জানালা": dict বদলালে view-ও সাথে সাথে বদল দেখায়। কপি করতে মেমোরি লাগে না, আর <code>len</code>, <code>in</code>, লুপ, <code>reversed</code> সব চলে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; d = {"a": 1, "b": 2, "c": 3}
+&gt;&gt;&gt; keys = d.keys()
+&gt;&gt;&gt; d["z"] = 26
+&gt;&gt;&gt; keys, len(keys)                               # নতুন key দেখা যাচ্ছে
+(dict_keys(['a', 'b', 'c', 'z']), 4)
+&gt;&gt;&gt; list(reversed(d)), list(d.values()), list(d.items())[:2]
+(['z', 'c', 'b', 'a'], [1, 2, 3, 26], [('a', 1), ('b', 2)])
+&gt;&gt;&gt; keys.mapping                                  # 3.10+: মূল dict-এর read-only জানালা
+mappingproxy({'a': 1, 'b': 2, 'c': 3, 'z': 26})</code></pre></div>
+<h3 id="set-like">৬.১ keys আর items set-এর মতো</h3>
+<p>key অনন্য আর hashable, তাই <code>keys()</code> view-এ set অপারেশন চলে (আর অন্য পাশে যেকোনো iterable দেওয়া যায়)। <code>items()</code>-এও চলে, যদি মানগুলো hashable হয়। <code>values()</code>-এ নয় (মান বারবার থাকতে পারে)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; old = {"a": 1, "b": 2, "c": 3}
+&gt;&gt;&gt; new = {"b": 2, "c": 30, "d": 4}
+&gt;&gt;&gt; sorted(new.keys() - old.keys()), sorted(old.keys() - new.keys())   # যোগ হলো, বাদ গেল
+(['d'], ['a'])
+&gt;&gt;&gt; sorted(new.items() - old.items())             # নতুন বা বদলানো জোড়া
+[('c', 30), ('d', 4)]
+&gt;&gt;&gt; old.keys() &amp; ["a", "x"]                       # অন্য পাশে list চলে
+{'a'}</code></pre></div>
+
+<h2 id="iteration">৭. লুপ চালানো আর লুপের মধ্যে বদলানো</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; prices = {"আম": 120, "কলা": 40}
+&gt;&gt;&gt; for name in prices:                           # ডিফল্টে key
+...     print(name, end=" ")
+আম কলা
+&gt;&gt;&gt; for name, price in prices.items():            # key আর মান একসাথে: সবচেয়ে প্রচলিত
+...     print(f"{name}: {price}")
+আম: 120
+কলা: 40
+&gt;&gt;&gt; for name in prices:
+...     prices[name + "!"] = 0
+Traceback (most recent call last):
+  ...
+RuntimeError: dictionary changed size during iteration</code></pre></div>
+<p>লুপের মধ্যে key যোগ বা মোছা নিষেধ (মান বদলানো চলে)। সমাধান: আগে কপি নিয়ে লুপ (<code>for k in list(d):</code>), অথবা নতুন dict বানানো (<code>{k: v for k, v in d.items() if v}</code>)।</p>
+
+<h2 id="missing">৮. না-থাকা key সামলানোর চার উপায়</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; text = "the cat and the hat"
+&gt;&gt;&gt; counts = {}                                   # ১. get দিয়ে
+&gt;&gt;&gt; for w in text.split():
+...     counts[w] = counts.get(w, 0) + 1
+&gt;&gt;&gt; counts
+{'the': 2, 'cat': 1, 'and': 1, 'hat': 1}
+&gt;&gt;&gt; from collections import defaultdict           # ২. defaultdict: না থাকলে factory() ডাকে
+&gt;&gt;&gt; by_len = defaultdict(list)
+&gt;&gt;&gt; for w in text.split():
+...     by_len[len(w)].append(w)
+&gt;&gt;&gt; dict(by_len)
+{3: ['the', 'cat', 'and', 'the', 'hat']}
+&gt;&gt;&gt; from collections import Counter               # ৩. গোনার জন্য বিশেষ dict
+&gt;&gt;&gt; Counter(text.split()).most_common(1), Counter("mississippi").most_common(2)
+([('the', 2)], [('i', 4), ('s', 4)])
+&gt;&gt;&gt; class Upper(dict):                            # ৪. নিজের subclass-এ __missing__
+...     def __missing__(self, key):
+...         return key.upper()
+&gt;&gt;&gt; Upper(a="x")["a"], Upper()["abc"]
+('x', 'ABC')</code></pre></div>
+<p><code>__missing__</code>-ই defaultdict-এর রহস্য: <code>d[key]</code> key না পেলে <code>KeyError</code> তোলার আগে <code>__missing__</code> আছে কিনা দেখে। (শুধু <code>d[key]</code>-এ কাজ করে; <code>get</code>-এ নয়।)</p>
+
+<h2 id="frozendict">৯. 3.15-এ নতুন: <code>frozendict</code></h2>
+<p>set-এর যেমন frozenset, dict-এর তেমন এখন <code>frozendict</code> (PEP 814), built-in, import লাগে না। তৈরির পর বদলানো যায় না; key আর মান সব hashable হলে frozendict নিজেও hashable।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; cfg = frozendict(host="localhost", port=8080)
+&gt;&gt;&gt; cfg["port"], len(cfg), "host" in cfg, cfg.get("debug", False)
+(8080, 2, True, False)
+&gt;&gt;&gt; cfg["port"] = 9000
+Traceback (most recent call last):
+  ...
+TypeError: 'frozendict' object does not support item assignment
+&gt;&gt;&gt; cfg2 = cfg | {"debug": True}                  # |= বা | সবসময় নতুন object
+&gt;&gt;&gt; cfg2, cfg
+(frozendict({'host': 'localhost', 'port': 8080, 'debug': True}), frozendict({'host': 'localhost', 'port': 8080}))
+&gt;&gt;&gt; cache = {cfg: "connection-1"}                  # dict key হিসেবে
+&gt;&gt;&gt; cache[frozendict(port=8080, host="localhost")]  # তুলনা ও hash-এ ক্রম গোনা হয় না
+'connection-1'
+&gt;&gt;&gt; cfg == {"host": "localhost", "port": 8080}, isinstance(cfg, dict)
+(True, False)
+&gt;&gt;&gt; hash(frozendict(a=[1]))
+Traceback (most recent call last):
+  ...
+TypeError: unhashable type: 'list'</code></pre></div>
+<ul>
+<li>frozendict <strong>dict-এর subclass নয়</strong> (সরাসরি <code>object</code> থেকে), তাই <code>isinstance(x, dict)</code> পরীক্ষা করা কোড এটাকে dict ভাববে না। দুটোকেই নিতে চাইলে <code>collections.abc.Mapping</code> দিয়ে পরীক্ষা করুন।</li>
+<li>কোথায় কাজের: ফাংশনের ডিফল্ট আর্গুমেন্ট (mutable ডিফল্টের ফাঁদ ছাড়া), <code>functools.cache</code>-এর আর্গুমেন্ট, মডিউল-স্তরের কনফিগ যা কেউ ভুল করে বদলাতে না পারে, thread-এর মধ্যে নিরাপদে ভাগাভাগি।</li>
+</ul>
+<h3 id="mappingproxy">৯.১ আর <code>MappingProxyType</code>?</h3>
+<p>পুরোনো উপায় <code>types.MappingProxyType(d)</code> একটা read-only <em>জানালা</em> দেয়: জানালা দিয়ে বদলানো যায় না, কিন্তু মূল <code>d</code> বদলালে জানালাতেও দেখা যায়, আর এটা hashable নয়। frozendict নিজেই অপরিবর্তনীয় ডেটা।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from types import MappingProxyType
+&gt;&gt;&gt; inner = {"a": 1}
+&gt;&gt;&gt; proxy = MappingProxyType(inner)
+&gt;&gt;&gt; inner["b"] = 2
+&gt;&gt;&gt; proxy
+mappingproxy({'a': 1, 'b': 2})</code></pre></div>
+
+<h2 id="complexity">১০. খরচ এক নজরে</h2>
+<table>
+<thead><tr><th>কাজ</th><th>গড় খরচ</th></tr></thead>
+<tbody>
+<tr><td><code>k in d</code>, <code>d[k]</code>, <code>d.get(k)</code>, <code>d[k] = v</code>, <code>del d[k]</code>, <code>pop</code></td><td>O(1)</td></tr>
+<tr><td><code>len(d)</code></td><td>O(1)</td></tr>
+<tr><td><code>copy()</code>, লুপ</td><td>O(n)</td></tr>
+<tr><td><code>update(t)</code>, <code>d |= t</code></td><td>O(len t)</td></tr>
+<tr><td><code>v in d.values()</code></td><td>O(n) (মান দিয়ে কোনো সূচি নেই)</td></tr>
+</tbody>
+</table>
+<p>"গড়ে" কারণ সব key-এর hash একই হলে (খারাপ <code>__hash__</code> বা ইচ্ছাকৃত আক্রমণ) প্রতিটা কাজ O(n) হয়ে যায়। str-এর hash randomization ঠিক এই আক্রমণ ঠেকায়।</p>
+
+<h2 id="many-ways">১১. একই কাজ, অনেক উপায়</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th></tr></thead>
+<tbody>
+<tr><td>দুই dict মেশানো</td><td><code>d1.copy(); .update(d2)</code>, <code>{**d1, **d2}</code>, <code>d1 | d2</code> (সবচেয়ে পরিষ্কার)</td></tr>
+<tr><td>key-মান উল্টানো</td><td>লুপ, <code>{v: k for k, v in d.items()}</code></td></tr>
+<tr><td>মান দিয়ে সাজানো</td><td><code>sorted(d.items(), key=lambda kv: kv[1])</code>, <code>sorted(d, key=d.get)</code></td></tr>
+<tr><td>সর্বোচ্চ মানের key</td><td>লুপ, <code>max(d, key=d.get)</code></td></tr>
+<tr><td>শর্তে ছাঁকা</td><td>লুপ + নতুন dict, <code>{k: v for k, v in d.items() if v &gt; 0}</code></td></tr>
+<tr><td>গোনা</td><td><code>get(k, 0) + 1</code>, <code>defaultdict(int)</code>, <code>Counter</code></td></tr>
+<tr><td>দলে ভাগ</td><td><code>setdefault(k, []).append</code>, <code>defaultdict(list)</code>, <code>itertools.groupby</code> (সাজানো ডেটায়)</td></tr>
+<tr><td>নেস্টেড মান নিরাপদে</td><td><code>d.get("a", {}).get("b")</code>, try/except KeyError</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; scores = {"রহিম": 85, "করিম": 92, "সীমা": 78}
+&gt;&gt;&gt; max(scores, key=scores.get), sorted(scores, key=scores.get, reverse=True)
+('করিম', ['করিম', 'রহিম', 'সীমা'])
+&gt;&gt;&gt; {name: s for name, s in scores.items() if s &gt;= 80}
+{'রহিম': 85, 'করিম': 92}
+&gt;&gt;&gt; {v: k for k, v in {"a": 1, "b": 2}.items()}
+{1: 'a', 2: 'b'}
+&gt;&gt;&gt; dict(sorted(scores.items()))                  # key অনুযায়ী সাজানো নতুন dict
+{'করিম': 92, 'রহিম': 85, 'সীমা': 78}
+&gt;&gt;&gt; user = {"profile": {"city": "ঢাকা"}}
+&gt;&gt;&gt; user.get("profile", {}).get("city"), user.get("settings", {}).get("theme")
+('ঢাকা', None)</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>dict ঢোকানোর ক্রম রাখে (3.7+ গ্যারান্টি); তুলনায় ক্রম গোনা হয় না।</li>
+<li>key hashable হতে হবে; 1, 1.0, True একই key।</li>
+<li>না-থাকা key: <code>get</code>, <code>setdefault</code>, <code>defaultdict</code>, <code>Counter</code>, <code>__missing__</code>।</li>
+<li>keys()/items() জীবন্ত view, আর set-এর মতো অপারেশন জানে।</li>
+<li>লুপের মধ্যে key যোগ/মোছা নয়।</li>
+<li>অপরিবর্তনীয় আর hashable mapping লাগলে 3.15-এর <code>frozendict</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/iterators-generators">iterator আর generator</a>।</p>
