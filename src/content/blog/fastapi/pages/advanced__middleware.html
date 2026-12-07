@@ -1,0 +1,121 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>যেকোনো ASGI মিডলওয়্যার কীভাবে যোগ করবেন।</li>
+<li>FastAPI-এর তৈরি তিনটি কাজের মিডলওয়্যার: HTTPS-এ রিডাইরেক্ট, বৈধ হোস্ট যাচাই, আর GZip সংকোচন।</li>
+</ul>
+</div>
+<p>মূল টিউটোরিয়ালে পড়েছেন কীভাবে আপনার অ্যাপ্লিকেশনে <a href="/blog/fastapi/tutorial/middleware">কাস্টম মিডলওয়্যার</a> যোগ করতে হয়।</p>
+<p>তারপর এটাও পড়েছেন কীভাবে <a href="/blog/fastapi/tutorial/cors"><code>CORSMiddleware</code> দিয়ে CORS</a> সামলাতে হয়।</p>
+<p>এই অংশে আমরা দেখব কীভাবে অন্য মিডলওয়্যার ব্যবহার করতে হয়।</p>
+<h2 id="adding-asgi-middlewares">ASGI মিডলওয়্যার যোগ করা</h2>
+<p>যেহেতু <strong>FastAPI</strong> তৈরি Starlette-এর ওপর আর <abbr title="Asynchronous Server Gateway Interface">ASGI</abbr> স্পেসিফিকেশন ইমপ্লিমেন্ট করে, তাই আপনি যেকোনো ASGI মিডলওয়্যার ব্যবহার করতে পারেন।</p>
+<p>কাজ করার জন্য একটি মিডলওয়্যারকে FastAPI বা Starlette-এর জন্য বানানো হতে হবে না, যতক্ষণ এটি ASGI স্পেসিফিকেশন মেনে চলে।</p>
+<p>সাধারণভাবে, ASGI মিডলওয়্যার হলো এমন ক্লাস, যা প্রথম আর্গুমেন্ট হিসেবে একটি ASGI অ্যাপ পাওয়ার আশা করে।</p>
+<p>তাই থার্ড-পার্টি ASGI মিডলওয়্যারের ডকুমেন্টেশনে সম্ভবত আপনাকে এরকম কিছু করতে বলবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">unicorn</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnicornMiddleware</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">SomeASGIApp</span><span class="p">()</span>
+<span class="n">new_app</span> <span class="o">=</span> <span class="n">UnicornMiddleware</span><span class="p">(</span><span class="n">app</span><span class="p">,</span> <span class="n">some_config</span><span class="o">=</span><span class="s2">"rainbow"</span><span class="p">)</span>
+</code></pre></div>
+<p>কিন্তু FastAPI (আসলে Starlette) এটি করার একটি সহজ উপায় দেয়, যা নিশ্চিত করে যে অভ্যন্তরীণ মিডলওয়্যারগুলো সার্ভারের এরর সামলায় আর কাস্টম এক্সেপশন হ্যান্ডলারগুলো ঠিকভাবে কাজ করে।</p>
+<p>এর জন্য <code>app.add_middleware()</code> ব্যবহার করুন (CORS-এর উদাহরণের মতো)।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">unicorn</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnicornMiddleware</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">UnicornMiddleware</span><span class="p">,</span> <span class="n">some_config</span><span class="o">=</span><span class="s2">"rainbow"</span><span class="p">)</span>
+</code></pre></div>
+<p><code>app.add_middleware()</code> প্রথম আর্গুমেন্ট হিসেবে একটি মিডলওয়্যার ক্লাস নেয়, আর মিডলওয়্যারে পাঠানোর জন্য যেকোনো বাড়তি আর্গুমেন্ট নেয়।</p>
+<h2 id="integrated-middlewares">একীভূত মিডলওয়্যার</h2>
+<p><strong>FastAPI</strong>-তে প্রচলিত ব্যবহারের জন্য বেশ কয়েকটি মিডলওয়্যার আছে, এরপর দেখব কীভাবে সেগুলো ব্যবহার করতে হয়।</p>
+<div class="admonition note">
+<p class="admonition-title">কারিগরি বিবরণ</p>
+<p>পরের উদাহরণগুলোর জন্য <code>from starlette.middleware.something import SomethingMiddleware</code>-ও ব্যবহার করতে পারতেন।</p>
+<p><strong>FastAPI</strong> ডেভেলপার হিসেবে আপনার সুবিধার জন্যই <code>fastapi.middleware</code>-এ বেশ কয়েকটি মিডলওয়্যার দেয়। কিন্তু উপলব্ধ বেশিরভাগ মিডলওয়্যার সরাসরি Starlette থেকে আসে।</p>
+</div>
+<h2 id="httpsredirectmiddleware"><code>HTTPSRedirectMiddleware</code></h2>
+<p>নিশ্চিত করে যে সব আসা রিকোয়েস্ট অবশ্যই <code>https</code> বা <code>wss</code> (নিরাপদ WebSocket) হবে।</p>
+<p><code>http</code> বা <code>ws</code>-এ আসা যেকোনো রিকোয়েস্ট এর বদলে নিরাপদ স্কিমে রিডাইরেক্ট করা হবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.httpsredirect</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPSRedirectMiddleware</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">HTTPSRedirectMiddleware</span><span class="p">)</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello World"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h2 id="trustedhostmiddleware"><code>TrustedHostMiddleware</code></h2>
+<p>HTTP Host Header আক্রমণ থেকে রক্ষা পেতে নিশ্চিত করে যে সব আসা রিকোয়েস্টে সঠিকভাবে সেট করা <code>Host</code> হেডার আছে। (অর্থাৎ শুধু আপনার নির্ধারিত ডোমেইন নামেই আসা রিকোয়েস্ট গ্রহণ করা হবে।)</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.trustedhost</span><span class="w"> </span><span class="kn">import</span> <span class="n">TrustedHostMiddleware</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span>
+</span><span class="hll">    <span class="n">TrustedHostMiddleware</span><span class="p">,</span> <span class="n">allowed_hosts</span><span class="o">=</span><span class="p">[</span><span class="s2">"example.com"</span><span class="p">,</span> <span class="s2">"*.example.com"</span><span class="p">]</span>
+</span><span class="hll"><span class="p">)</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello World"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>এই আর্গুমেন্টগুলো সাপোর্টেড:</p>
+<ul>
+<li><code>allowed_hosts</code> - হোস্টনেম হিসেবে অনুমোদিত হওয়া উচিত এমন ডোমেইন নামের একটি তালিকা। সাবডোমেইন মেলাতে <code>*.example.com</code>-এর মতো ওয়াইল্ডকার্ড ডোমেইন সাপোর্টেড। যেকোনো হোস্টনেম অনুমোদন করতে হয় <code>allowed_hosts=["*"]</code> ব্যবহার করুন, নয়তো মিডলওয়্যারটি বাদ দিন।</li>
+<li><code>www_redirect</code> - True সেট করা থাকলে অনুমোদিত হোস্টগুলোর www ছাড়া সংস্করণে আসা রিকোয়েস্টগুলো তাদের www সংস্করণে রিডাইরেক্ট হবে। ডিফল্ট <code>True</code>।</li>
+</ul>
+<p>একটি আসা রিকোয়েস্ট সঠিকভাবে যাচাই না হলে একটি <code>400</code> রেসপন্স পাঠানো হবে।</p>
+<h2 id="gzipmiddleware"><code>GZipMiddleware</code></h2>
+<p>যেকোনো রিকোয়েস্টের <code>Accept-Encoding</code> হেডারে <code>"gzip"</code> থাকলে সেটির জন্য GZip রেসপন্স সামলায়।</p>
+<p>GZip হলো ডেটা সংকুচিত (compress) করার একটি পদ্ধতি, যেমন ফাইল zip করা। বড় JSON রেসপন্স সংকুচিত করে পাঠালে নেটওয়ার্কে কম ডেটা যায়, তাই দ্রুত পৌঁছায়। ব্রাউজার নিজেই আবার খুলে নেয়।</p>
+<p>মিডলওয়্যারটি স্ট্যান্ডার্ড আর স্ট্রিমিং দুই ধরনের রেসপন্সই সামলাবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.gzip</span><span class="w"> </span><span class="kn">import</span> <span class="n">GZipMiddleware</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">GZipMiddleware</span><span class="p">,</span> <span class="n">minimum_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">compresslevel</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="k">return</span> <span class="s2">"somebigcontent"</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>এই আর্গুমেন্টগুলো সাপোর্টেড:</p>
+<ul>
+<li><code>minimum_size</code> - বাইটে এই সর্বনিম্ন আকারের চেয়ে ছোট রেসপন্স GZip করবে না। ডিফল্ট <code>500</code>। (খুব ছোট ডেটা সংকোচন করে লাভ নেই।)</li>
+<li><code>compresslevel</code> - GZip সংকোচনের সময় ব্যবহার হয়। এটি ১ থেকে ৯ পর্যন্ত একটি পূর্ণসংখ্যা। ডিফল্ট <code>9</code>। কম মানে দ্রুত সংকোচন কিন্তু বড় ফাইল, আর বেশি মানে ধীর সংকোচন কিন্তু ছোট ফাইল।</li>
+</ul>
+<h2 id="other-middlewares">অন্যান্য মিডলওয়্যার</h2>
+<p>আরও অনেক ASGI মিডলওয়্যার আছে।</p>
+<p>যেমন:</p>
+<ul>
+<li><a href="https://github.com/Kludex/uvicorn/blob/main/uvicorn/middleware/proxy_headers.py" rel="noopener noreferrer" target="_blank">Uvicorn-এর <code>ProxyHeadersMiddleware</code></a></li>
+<li><a href="https://github.com/florimondmanca/msgpack-asgi" rel="noopener noreferrer" target="_blank">MessagePack</a></li>
+</ul>
+<p>অন্যান্য উপলব্ধ মিডলওয়্যার দেখতে <a href="https://starlette.dev/middleware/" rel="noopener noreferrer" target="_blank">Starlette-এর মিডলওয়্যার ডকুমেন্টেশন</a> আর <a href="https://github.com/florimondmanca/awesome-asgi" rel="noopener noreferrer" target="_blank">ASGI Awesome List</a> দেখুন।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>যেকোনো ASGI মিডলওয়্যার: <code>app.add_middleware(MiddlewareClass, অপশন=...)</code>।</li>
+<li>সব রিকোয়েস্ট HTTPS-এ পাঠাতে <code>HTTPSRedirectMiddleware</code>।</li>
+<li>শুধু নিজের ডোমেইনে আসা রিকোয়েস্ট নিতে <code>TrustedHostMiddleware(allowed_hosts=[...])</code>।</li>
+<li>বড় রেসপন্স সংকুচিত করতে <code>GZipMiddleware(minimum_size=1000)</code>।</li>
+</ul>
+</div>

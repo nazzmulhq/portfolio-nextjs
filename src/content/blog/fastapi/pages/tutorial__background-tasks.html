@@ -1,0 +1,200 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>রেসপন্স পাঠিয়ে দেওয়ার <em>পরে</em> পেছনে কোনো কাজ চালানো (যেমন ইমেইল পাঠানো)।</li>
+<li><code>BackgroundTasks</code> আর <code>.add_task()</code> এর ব্যবহার।</li>
+<li>ডিপেন্ডেন্সি থেকেও ব্যাকগ্রাউন্ড টাস্ক যোগ করা।</li>
+<li>কখন এর বদলে Celery-এর মতো বড় টুল লাগে।</li>
+</ul>
+</div>
+<p>রেসপন্স ফেরত দেওয়ার <em>পরে</em> চালানোর জন্য ব্যাকগ্রাউন্ড টাস্ক সংজ্ঞায়িত করতে পারেন।</p>
+<p>এটি এমন কাজের জন্য কাজে লাগে, যা একটি রিকোয়েস্টের পরে ঘটতে হবে, কিন্তু রেসপন্স পাওয়ার আগে ক্লায়েন্টকে আসলে ওই কাজ শেষ হওয়া পর্যন্ত অপেক্ষা করার দরকার নেই।</p>
+<p>এর মধ্যে আছে, যেমন:</p>
+<ul>
+<li>কোনো কাজ করার পরে পাঠানো ইমেইল নোটিফিকেশন:<ul>
+<li>যেহেতু একটি ইমেইল সার্ভারে যুক্ত হয়ে ইমেইল পাঠানো সাধারণত "ধীর" (কয়েক সেকেন্ড), তাই আপনি সাথে সাথে রেসপন্স ফেরত দিয়ে ব্যাকগ্রাউন্ডে ইমেইল নোটিফিকেশন পাঠাতে পারেন।</li>
+</ul>
+</li>
+<li>ডেটা প্রসেস করা:<ul>
+<li>যেমন, ধরা যাক আপনি একটি ফাইল পেলেন যা একটি ধীর প্রক্রিয়ার মধ্য দিয়ে যেতে হবে। আপনি "Accepted" (HTTP 202, মানে "গ্রহণ করা হয়েছে") রেসপন্স ফেরত দিয়ে ব্যাকগ্রাউন্ডে ফাইলটি প্রসেস করতে পারেন।</li>
+</ul>
+</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>অনলাইনে অর্ডার দেওয়ার পরে সাথে সাথে স্ক্রিনে দেখায় "অর্ডার সফল হয়েছে"। আপনাকে ইমেইলে রসিদ আসা পর্যন্ত স্ক্রিনের সামনে বসে থাকতে হয় না। রসিদের ইমেইলটি পেছনে (ব্যাকগ্রাউন্ডে) পাঠানো হয়।</p>
+</div>
+<h2 id="using-backgroundtasks"><code>BackgroundTasks</code> ব্যবহার</h2>
+<p>প্রথমে <code>BackgroundTasks</code> ইমপোর্ট করুন আর আপনার <em>পাথ অপারেশন ফাংশনে</em> <code>BackgroundTasks</code> টাইপ ঘোষণাসহ একটি প্যারামিটার সংজ্ঞায়িত করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">FastAPI</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">write_notification</span><span class="p">(</span><span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">""</span><span class="p">):</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"log.txt"</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">email_file</span><span class="p">:</span>
+        <span class="n">content</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"notification for </span><span class="si">{</span><span class="n">email</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span>
+        <span class="n">email_file</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">content</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/send-notification/</span><span class="si">{email}</span><span class="s2">"</span><span class="p">)</span>
+<span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">send_notification</span><span class="p">(</span><span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">background_tasks</span><span class="p">:</span> <span class="n">BackgroundTasks</span><span class="p">):</span>
+</span>    <span class="n">background_tasks</span><span class="o">.</span><span class="n">add_task</span><span class="p">(</span><span class="n">write_notification</span><span class="p">,</span> <span class="n">email</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">"some notification"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Notification sent in the background"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p><strong>FastAPI</strong> আপনার জন্য <code>BackgroundTasks</code> টাইপের অবজেক্টটি তৈরি করে ওই প্যারামিটার হিসেবে দেবে।</p>
+<h2 id="create-a-task-function">একটি টাস্ক ফাংশন তৈরি করুন</h2>
+<p>ব্যাকগ্রাউন্ড টাস্ক হিসেবে চালানোর জন্য একটি ফাংশন তৈরি করুন।</p>
+<p>এটি শুধু একটি সাধারণ ফাংশন, যা প্যারামিটার নিতে পারে।</p>
+<p>এটি একটি <code>async def</code> বা সাধারণ <code>def</code> ফাংশন হতে পারে, <strong>FastAPI</strong> জানবে কীভাবে এটি সঠিকভাবে সামলাতে হয়।</p>
+<p>এই ক্ষেত্রে টাস্ক ফাংশনটি একটি ফাইলে লিখবে (ইমেইল পাঠানোর অভিনয় হিসেবে)।</p>
+<p>আর যেহেতু লেখার কাজটি <code>async</code> আর <code>await</code> ব্যবহার করে না, তাই আমরা ফাংশনটি সাধারণ <code>def</code> দিয়ে সংজ্ঞায়িত করি:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="k">def</span><span class="w"> </span><span class="nf">write_notification</span><span class="p">(</span><span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">""</span><span class="p">):</span>
+</span><span class="hll">    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"log.txt"</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">email_file</span><span class="p">:</span>
+</span><span class="hll">        <span class="n">content</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"notification for </span><span class="si">{</span><span class="n">email</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span>
+</span><span class="hll">        <span class="n">email_file</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">content</span><span class="p">)</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/send-notification/</span><span class="si">{email}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">send_notification</span><span class="p">(</span><span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">background_tasks</span><span class="p">:</span> <span class="n">BackgroundTasks</span><span class="p">):</span>
+    <span class="n">background_tasks</span><span class="o">.</span><span class="n">add_task</span><span class="p">(</span><span class="n">write_notification</span><span class="p">,</span> <span class="n">email</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">"some notification"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Notification sent in the background"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h2 id="add-the-background-task">ব্যাকগ্রাউন্ড টাস্ক যোগ করুন</h2>
+<p>আপনার <em>পাথ অপারেশন ফাংশনের</em> ভেতরে, <code>.add_task()</code> মেথড দিয়ে আপনার টাস্ক ফাংশনটি <em>ব্যাকগ্রাউন্ড টাস্ক</em> অবজেক্টে দিন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">write_notification</span><span class="p">(</span><span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">""</span><span class="p">):</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"log.txt"</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">email_file</span><span class="p">:</span>
+        <span class="n">content</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"notification for </span><span class="si">{</span><span class="n">email</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span>
+        <span class="n">email_file</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">content</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/send-notification/</span><span class="si">{email}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">send_notification</span><span class="p">(</span><span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">background_tasks</span><span class="p">:</span> <span class="n">BackgroundTasks</span><span class="p">):</span>
+<span class="hll">    <span class="n">background_tasks</span><span class="o">.</span><span class="n">add_task</span><span class="p">(</span><span class="n">write_notification</span><span class="p">,</span> <span class="n">email</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">"some notification"</span><span class="p">)</span>
+</span>    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Notification sent in the background"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p><code>.add_task()</code> আর্গুমেন্ট হিসেবে নেয়:</p>
+<ul>
+<li>ব্যাকগ্রাউন্ডে চালানোর জন্য একটি টাস্ক ফাংশন (<code>write_notification</code>)।</li>
+<li>টাস্ক ফাংশনে ক্রমানুসারে পাঠানোর যেকোনো আর্গুমেন্ট (<code>email</code>)।</li>
+<li>টাস্ক ফাংশনে পাঠানোর যেকোনো কিওয়ার্ড আর্গুমেন্ট (<code>message="some notification"</code>)।</li>
+</ul>
+<div class="admonition info">
+<p class="admonition-title">পুরো কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৬-৯: <code>write_notification</code> ফাংশন <code>log.txt</code> ফাইলে একটি বার্তা লেখে (আসল প্রজেক্টে এখানে ইমেইল পাঠানো হতো)।</li>
+<li>লাইন ১৩: <code>background_tasks: BackgroundTasks</code>: FastAPI এই অবজেক্টটি দেয়।</li>
+<li>লাইন ১৪: "রেসপন্স পাঠানোর পরে <code>write_notification(email, message="some notification")</code> চালাও" বলে তালিকায় রাখা হলো। এখনই চলছে না!</li>
+<li>লাইন ১৫: সাথে সাথে রেসপন্স ফেরত যায়। তারপর FastAPI পেছনে টাস্কটি চালায়।</li>
+</ul>
+<p>খেয়াল করুন, <code>add_task</code>-এ ফাংশনের নাম দেওয়া হয়, ডাকা হয় না (<code>write_notification</code>, <code>write_notification()</code> নয়)।</p>
+</div>
+<h2 id="dependency-injection">ডিপেন্ডেন্সি ইনজেকশন</h2>
+<p><code>BackgroundTasks</code> ডিপেন্ডেন্সি ইনজেকশন ব্যবস্থার সাথেও কাজ করে। আপনি একাধিক স্তরে <code>BackgroundTasks</code> টাইপের প্যারামিটার ঘোষণা করতে পারেন: একটি <em>পাথ অপারেশন ফাংশনে</em>, একটি ডিপেন্ডেন্সিতে (dependable), একটি সাব-ডিপেন্ডেন্সিতে ইত্যাদি।</p>
+<p><strong>FastAPI</strong> জানে প্রতিটি ক্ষেত্রে কী করতে হবে আর কীভাবে একই অবজেক্ট পুনরায় ব্যবহার করতে হবে, যাতে সব ব্যাকগ্রাউন্ড টাস্ক একসাথে মিলে যায় আর পরে ব্যাকগ্রাউন্ডে চলে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:1"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">write_log</span><span class="p">(</span><span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"log.txt"</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"a"</span><span class="p">)</span> <span class="k">as</span> <span class="n">log</span><span class="p">:</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+<span class="hll"><span class="k">def</span><span class="w"> </span><span class="nf">get_query</span><span class="p">(</span><span class="n">background_tasks</span><span class="p">:</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+</span>    <span class="k">if</span> <span class="n">q</span><span class="p">:</span>
+<span class="hll">        <span class="n">message</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"found query: </span><span class="si">{</span><span class="n">q</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span>
+</span>        <span class="n">background_tasks</span><span class="o">.</span><span class="n">add_task</span><span class="p">(</span><span class="n">write_log</span><span class="p">,</span> <span class="n">message</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">q</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/send-notification/</span><span class="si">{email}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">send_notification</span><span class="p">(</span>
+<span class="hll">    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">background_tasks</span><span class="p">:</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_query</span><span class="p">)]</span>
+</span><span class="p">):</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"message to </span><span class="si">{</span><span class="n">email</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span>
+<span class="hll">    <span class="n">background_tasks</span><span class="o">.</span><span class="n">add_task</span><span class="p">(</span><span class="n">write_log</span><span class="p">,</span> <span class="n">message</span><span class="p">)</span>
+</span>    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Message sent"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>🤓 অন্যান্য সংস্করণ ও ধরন</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="5:1"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio"/><div class="tabbed-labels"><label for="__tabbed_5_1">Python 3.10+ - Annotated ছাড়া</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সম্ভব হলে <code>Annotated</code> সংস্করণটি ব্যবহার করুন।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">write_log</span><span class="p">(</span><span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"log.txt"</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"a"</span><span class="p">)</span> <span class="k">as</span> <span class="n">log</span><span class="p">:</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_query</span><span class="p">(</span><span class="n">background_tasks</span><span class="p">:</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">q</span><span class="p">:</span>
+        <span class="n">message</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"found query: </span><span class="si">{</span><span class="n">q</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span>
+        <span class="n">background_tasks</span><span class="o">.</span><span class="n">add_task</span><span class="p">(</span><span class="n">write_log</span><span class="p">,</span> <span class="n">message</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">q</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/send-notification/</span><span class="si">{email}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">send_notification</span><span class="p">(</span>
+    <span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">background_tasks</span><span class="p">:</span> <span class="n">BackgroundTasks</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_query</span><span class="p">)</span>
+<span class="p">):</span>
+    <span class="n">message</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"message to </span><span class="si">{</span><span class="n">email</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span>
+    <span class="n">background_tasks</span><span class="o">.</span><span class="n">add_task</span><span class="p">(</span><span class="n">write_log</span><span class="p">,</span> <span class="n">message</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Message sent"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<p>এই উদাহরণে বার্তাগুলো রেসপন্স পাঠানোর <em>পরে</em> <code>log.txt</code> ফাইলে লেখা হবে।</p>
+<p>রিকোয়েস্টে যদি একটি কুয়েরি থাকে, তাহলে সেটি একটি ব্যাকগ্রাউন্ড টাস্কে লগে লেখা হবে।</p>
+<p>তারপর <em>পাথ অপারেশন ফাংশনে</em> তৈরি আরেকটি ব্যাকগ্রাউন্ড টাস্ক <code>email</code> পাথ প্যারামিটার ব্যবহার করে একটি বার্তা লিখবে।</p>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ১৩-১৭: ডিপেন্ডেন্সি <code>get_query</code>-ও <code>BackgroundTasks</code> চায়, আর <code>q</code> থাকলে একটি টাস্ক যোগ করে।</li>
+<li>লাইন ২২-২৫: পাথ অপারেশন নিজেও আরেকটি টাস্ক যোগ করে।</li>
+<li>দুই জায়গায় একই <code>BackgroundTasks</code> অবজেক্ট আসে, তাই রেসপন্সের পরে দুটো টাস্কই একে একে চলে।</li>
+</ul>
+</div>
+<h2 id="technical-details">কারিগরি বিবরণ</h2>
+<p><code>BackgroundTasks</code> ক্লাসটি সরাসরি আসে <a href="https://starlette.dev/background/" rel="noopener noreferrer" target="_blank"><code>starlette.background</code></a> থেকে।</p>
+<p>এটি সরাসরি FastAPI-তে ইমপোর্ট/অন্তর্ভুক্ত করা হয়েছে, যাতে আপনি এটি <code>fastapi</code> থেকে ইমপোর্ট করতে পারেন আর ভুল করে <code>starlette.background</code> থেকে বিকল্প <code>BackgroundTask</code> (শেষে <code>s</code> ছাড়া) ইমপোর্ট না করেন।</p>
+<p>শুধু <code>BackgroundTasks</code> ব্যবহার করে (আর <code>BackgroundTask</code> নয়), এটিকে একটি <em>পাথ অপারেশন ফাংশনের</em> প্যারামিটার হিসেবে ব্যবহার করা যায়, আর বাকিটা <strong>FastAPI</strong> আপনার হয়ে সামলায়, ঠিক <code>Request</code> অবজেক্ট সরাসরি ব্যবহারের মতো।</p>
+<p>FastAPI-তে শুধু <code>BackgroundTask</code>-ও ব্যবহার করা সম্ভব, তবে তখন আপনাকে নিজের কোডে অবজেক্টটি তৈরি করে সেটিসহ একটি Starlette <code>Response</code> ফেরত দিতে হবে।</p>
+<p><a href="https://starlette.dev/background/" rel="noopener noreferrer" target="_blank">Starlette-এর ব্যাকগ্রাউন্ড টাস্কের অফিসিয়াল ডকুমেন্টেশনে</a> আরও বিবরণ দেখতে পারেন।</p>
+<h2 id="caveat">সতর্কতা</h2>
+<p>আপনার যদি ভারী ব্যাকগ্রাউন্ড হিসাব করতে হয়, আর এটি একই প্রসেসে চালানো জরুরি না হয় (যেমন মেমরি, ভেরিয়েবল ইত্যাদি ভাগাভাগি করার দরকার নেই), তাহলে <a href="https://docs.celeryq.dev" rel="noopener noreferrer" target="_blank">Celery</a>-এর মতো অন্য বড় টুল ব্যবহার করে লাভবান হতে পারেন।</p>
+<p>এগুলোতে সাধারণত আরও জটিল কনফিগারেশন লাগে, RabbitMQ বা Redis-এর মতো একটি বার্তা/কাজের সারি (queue) ম্যানেজার লাগে, কিন্তু এগুলো একাধিক প্রসেসে, আর বিশেষ করে একাধিক সার্ভারে ব্যাকগ্রাউন্ড টাস্ক চালাতে দেয়।</p>
+<p>কিন্তু আপনার যদি একই <strong>FastAPI</strong> অ্যাপের ভেরিয়েবল আর অবজেক্ট ব্যবহার করতে হয়, বা ছোট ব্যাকগ্রাউন্ড টাস্ক (যেমন একটি ইমেইল নোটিফিকেশন পাঠানো) করতে হয়, তাহলে সহজেই শুধু <code>BackgroundTasks</code> ব্যবহার করতে পারেন।</p>
+<div class="admonition warning">
+<p class="admonition-title">মনে রাখুন</p>
+<p><code>BackgroundTasks</code> একই সার্ভার প্রসেসে চলে। সার্ভার রিস্টার্ট হলে বা ক্র্যাশ করলে অসম্পূর্ণ টাস্ক হারিয়ে যেতে পারে। টাস্কটি কোনোভাবেই হারানো চলবে না (যেমন পেমেন্ট প্রসেস), এমন হলে Celery-এর মতো সারি-ভিত্তিক টুল ব্যবহার করুন।</p>
+</div>
+<h2 id="recap">সংক্ষেপে</h2>
+<p>ব্যাকগ্রাউন্ড টাস্ক যোগ করতে <em>পাথ অপারেশন ফাংশন</em> আর ডিপেন্ডেন্সির প্যারামিটারে <code>BackgroundTasks</code> ইমপোর্ট করে ব্যবহার করুন।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>প্যারামিটারে <code>background_tasks: BackgroundTasks</code> দিন।</li>
+<li><code>background_tasks.add_task(ফাংশন, আর্গুমেন্ট...)</code> দিয়ে কাজ যোগ করুন, রেসপন্স পাঠানোর পরে চলবে।</li>
+<li>ছোট কাজের জন্য আদর্শ, ভারী বা কোনোভাবেই হারানো চলবে না এমন কাজের জন্য Celery-এর মতো টুল।</li>
+</ul>
+</div>

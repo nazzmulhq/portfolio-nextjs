@@ -1,0 +1,1374 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p><code>from sqlalchemy import ...</code> দিয়ে পাওয়া <strong>সব</strong> এক্সপ্রেশন-বানানোর ফাংশন:</p>
+<ul>
+<li><strong>শর্ত:</strong> <code>and_()</code>, <code>or_()</code>, <code>not_()</code></li>
+<li><strong>মান ও প্যারামিটার:</strong> <code>literal()</code>, <code>literal_column()</code>, <code>column()</code>, <code>bindparam()</code>, <code>outparam()</code>, <code>null()</code>, <code>true()</code>, <code>false()</code>, <code>tuple_()</code></li>
+<li><strong>টাইপ:</strong> <code>cast()</code>, <code>try_cast()</code>, <code>type_coerce()</code></li>
+<li><strong>অন্যান্য এক্সপ্রেশন:</strong> <code>case()</code>, <code>extract()</code>, <code>collate()</code>, <code>label()</code>, <code>between()</code>, <code>distinct()</code>, <code>any_()</code>, <code>all_()</code>, <code>bitwise_not()</code></li>
+<li><strong>ORDER BY:</strong> <code>asc()</code>, <code>desc()</code>, <code>nulls_first()</code>, <code>nulls_last()</code> (আর পুরোনো নাম <code>nullsfirst()</code>, <code>nullslast()</code>)</li>
+<li><strong>সাবকুয়েরি ও FROM:</strong> <code>exists()</code>, <code>table()</code>, <code>alias()</code>, <code>join()</code>, <code>outerjoin()</code>, <code>lateral()</code>, <code>tablesample()</code>, <code>cte()</code></li>
+<li><strong>বিশেষ:</strong> <code>lambda_stmt()</code>, <code>from_dml_column()</code> (২.১), <code>tstring()</code> (২.১), <code>Nullable()</code>, <code>NotNullable()</code></li>
+</ul>
+<p>এগুলো যে অবজেক্ট ফেরত দেয় (<code>ColumnElement</code>, <code>Case</code>, <code>Exists</code> …) তাদের মেথডগুলো আছে <a href="/blog/sqlalchemy/api/elements">SQL এক্সপ্রেশন ক্লাস</a> পেজে। <code>func.count()</code>-এর মতো SQL ফাংশন আছে <a href="/blog/sqlalchemy/api/functions">func পেজে</a>।</p>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<p><code>User</code> (<code>id</code>, <code>name</code>, <code>email</code>, <code>age</code>, <code>joined</code> তারিখ) আর <code>Address</code> (<code>id</code>, <code>city</code>, <code>user_id</code>):</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">id</th>
+<th style="text-align: left;">name</th>
+<th style="text-align: left;">email</th>
+<th style="text-align: left;">age</th>
+<th style="text-align: left;">joined</th>
+<th style="text-align: left;">ঠিকানা</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">১</td>
+<td style="text-align: left;">রহিম</td>
+<td style="text-align: left;"><code>rahim@example.com</code></td>
+<td style="text-align: left;">৩০</td>
+<td style="text-align: left;">২০২৪-০১-১৫</td>
+<td style="text-align: left;">ঢাকা, চট্টগ্রাম</td>
+</tr>
+<tr>
+<td style="text-align: left;">২</td>
+<td style="text-align: left;">করিম</td>
+<td style="text-align: left;"><code>NULL</code></td>
+<td style="text-align: left;">২৫</td>
+<td style="text-align: left;">২০২৩-০৬-০১</td>
+<td style="text-align: left;">–</td>
+</tr>
+<tr>
+<td style="text-align: left;">৩</td>
+<td style="text-align: left;">সুমি</td>
+<td style="text-align: left;"><code>sumi@example.com</code></td>
+<td style="text-align: left;"><code>NULL</code></td>
+<td style="text-align: left;">২০২৫-০৩-১০</td>
+<td style="text-align: left;">ঢাকা</td>
+</tr>
+</tbody>
+</table>
+<p><code>names(শর্ত)</code> শর্তে মেলা নামগুলো দেয় (id ক্রমে); <code>rows(স্টেটমেন্ট)</code> চালিয়ে সব রো দেয়; <code>pg(এক্সপ্রেশন)</code> PostgreSQL-এর আসল SQL দেখায় (মান বসিয়ে)। সব উদাহরণ PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="and-group">শর্ত জোড়া</h2>
+<h2 id="and"><code>and_()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">and_</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">and_</span><span class="p">(</span><span class="o">*</span><span class="n">clauses</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>কয়েকটি শর্তকে <code>AND</code> দিয়ে জোড়ে। <code>where(a, b)</code> লিখলেও ভেতরে <code>and_(a, b)</code> হয়; তবে <code>or_()</code>-এর ভেতরে AND বসাতে, বা শর্তের তালিকা রানটাইমে বানাতে <code>and_(*শর্তগুলো)</code> কাজে লাগে। <code>&amp;</code> অপারেটর একই কাজ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">and_</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;</span> <span class="mi">20</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">is_not</span><span class="p">(</span><span class="kc">None</span><span class="p">))))</span>   <span class="c1"># ['রহিম']</span>
+<span class="n">filters</span> <span class="o">=</span> <span class="p">[</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;=</span> <span class="mi">25</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">!=</span> <span class="s2">"রহিম"</span><span class="p">]</span>                <span class="c1"># রানটাইমে বানানো তালিকা</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">and_</span><span class="p">(</span><span class="o">*</span><span class="n">filters</span><span class="p">)))</span>                                    <span class="c1"># ['করিম']</span>
+</code></pre></div>
+<h3 id="and-params"><code>and_()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>clauses</code></td>
+<td style="text-align: left;">যে শর্তগুলো AND দিয়ে জুড়বে। একটিও না দিলে ২.০ থেকে সতর্কবার্তা দেয়; খালি তালিকা সম্ভব হলে <code>and_(true(), *filters)</code> লিখুন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="or"><code>or_()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">or_</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">or_</span><span class="p">(</span><span class="o">*</span><span class="n">clauses</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>কয়েকটি শর্তকে <code>OR</code> দিয়ে জোড়ে: যেকোনো একটি সত্য হলেই চলবে। <code>|</code> অপারেটর একই কাজ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">or_</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&lt;</span> <span class="mi">26</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">None</span><span class="p">))))</span>   <span class="c1"># ['করিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">or_</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">,</span> <span class="n">and_</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;</span> <span class="mi">20</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&lt;</span> <span class="mi">30</span><span class="p">)))</span>
+<span class="c1"># users.id = :id_1 OR users.age &gt; :age_1 AND users.age &lt; :age_2</span>
+</code></pre></div>
+<h3 id="or-params"><code>or_()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>clauses</code></td>
+<td style="text-align: left;">যে শর্তগুলো OR দিয়ে জুড়বে। খালি তালিকা হতে পারলে <code>or_(false(), *filters)</code> লিখুন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="not"><code>not_()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">not_</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">not_</span><span class="p">(</span><span class="n">clause</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>শর্ত উল্টে দেয় (<code>NOT</code>)। <code>~</code> অপারেটর একই কাজ করে। SQLAlchemy যেখানে পারে সরাসরি উল্টো অপারেটর বসায় (<code>==</code> → <code>!=</code>, <code>IN</code> → <code>NOT IN</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">not_</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">))</span>                          <span class="c1"># users.name != :name_1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">not_</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">in_</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]))))</span>                  <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="not-params"><code>not_()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>clause</code></td>
+<td style="text-align: left;">যে শর্ত উল্টাতে হবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="literal-group">মান ও প্যারামিটার</h2>
+<h2 id="literal"><code>literal()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">literal</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">literal</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">type_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">literal_execute</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি Python মানকে SQL এক্সপ্রেশন বানায় (bound parameter হিসেবে, তাই SQL injection-নিরাপদ)। যেখানে কলামের মতো এক্সপ্রেশন দরকার কিন্তু হাতে শুধু একটি মান, যেমন <code>select(literal(1))</code> বা মানের ওপর মেথড ডাকতে (<code>literal("ক").concat(...)</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">literal</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span> <span class="o">+</span> <span class="mi">3</span><span class="p">)))</span>                 <span class="c1"># 8</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">literal</span><span class="p">(</span><span class="s2">"সক্রিয়"</span><span class="p">)</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="s2">"status"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># [('রহিম', 'সক্রিয়')]</span>
+</code></pre></div>
+<h3 id="literal-params"><code>literal()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>value</code></td>
+<td style="text-align: left;">মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">SQL টাইপ (না দিলে Python মান থেকে অনুমান)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>literal_execute</code></td>
+<td style="text-align: left;"><code>True</code> দিলে মানটি প্যারামিটার না হয়ে চালানোর মুহূর্তে SQL-এ সরাসরি বসে (কিছু ডেটাবেস কিছু জায়গায় প্যারামিটার নেয় না)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="literal-column"><code>literal_column()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">literal_column</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">literal_column</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">type_</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি <strong>কাঁচা SQL লেখাকে</strong> কলামের মতো ব্যবহার করতে দেয়; লেখাটি হুবহু SQL-এ বসে, কোনো quoting বা প্যারামিটার ছাড়া। <strong>ইউজারের ইনপুট কখনো দেবেন না</strong> (SQL injection)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">literal_column</span><span class="p">(</span><span class="s2">"now()"</span><span class="p">)))</span>   <span class="c1"># SELECT now()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">literal_column</span><span class="p">(</span><span class="s2">"2 + 2"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">))))</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="literal-column-params"><code>literal_column()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>text</code></td>
+<td style="text-align: left;">কাঁচা SQL লেখা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">ফলের SQL টাইপ (রেজাল্ট রূপান্তর ও অপারেটরের জন্য)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="column"><code>column()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">column</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">column</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">type_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">is_literal</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি "হালকা" কলাম বানায়, কোনো <code>Table</code> বা মডেল ছাড়াই: শুধু নাম (আর ঐচ্ছিক টাইপ)। <code>table()</code>-এর সাথে বা <code>text()</code> কুয়েরির কলাম বর্ণনায় কাজে লাগে। নাম প্রয়োজনে quote হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span> <span class="o">=</span> <span class="n">table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">,</span> <span class="n">column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">),</span> <span class="n">column</span><span class="p">(</span><span class="s2">"name"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># [('করিম',)]</span>
+</code></pre></div>
+<h3 id="column-params"><code>column()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>text</code></td>
+<td style="text-align: left;">কলামের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">SQL টাইপ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>is_literal</code></td>
+<td style="text-align: left;"><code>True</code> দিলে নামটি quote ছাড়া হুবহু বসে (<code>literal_column()</code>-এর মতো)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bindparam"><code>bindparam()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">bindparam</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">bindparam</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="n">type_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">required</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="n">quote</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">callable_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expanding</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">isoutparam</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">literal_execute</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি <strong>নামযুক্ত প্যারামিটার</strong> (<code>:নাম</code>) বানায়, যার মান পরে <code>execute()</code>-এর সময় দেওয়া হয়। একই স্টেটমেন্ট বারবার ভিন্ন মানে চালাতে, <code>executemany</code>-তে, আর <code>IN</code>-এর তালিকা পরে দিতে (<code>expanding=True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;</span> <span class="n">bindparam</span><span class="p">(</span><span class="s2">"min_age"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">,</span> <span class="p">{</span><span class="s2">"min_age"</span><span class="p">:</span> <span class="mi">26</span><span class="p">})</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">,</span> <span class="p">{</span><span class="s2">"min_age"</span><span class="p">:</span> <span class="mi">20</span><span class="p">})</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম', 'করিম']</span>
+</code></pre></div>
+<h3 id="bindparam-params"><code>bindparam()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">প্যারামিটারের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>value</code></td>
+<td style="text-align: left;">ডিফল্ট মান (execute-এ না দিলে এটি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">SQL টাইপ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>unique</code></td>
+<td style="text-align: left;"><code>True</code> দিলে নামের শেষে সংখ্যা জুড়ে অনন্য করে (একই স্টেটমেন্টে কয়েকবার ব্যবহার হলে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>required</code></td>
+<td style="text-align: left;"><code>True</code> হলে execute-এ মান না দিলে এরর। মান না দিলে ডিফল্টে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>quote</code></td>
+<td style="text-align: left;">নামটি quote হবে কি না (ডায়ালেক্টের জন্য)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>callable_</code></td>
+<td style="text-align: left;">মানের বদলে একটি ফাংশন, যা চালানোর সময় ডেকে মান নেওয়া হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expanding</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>IN</code> তালিকার জন্য: execute-এ একটি তালিকা দিন, SQLAlchemy সেটিকে কয়েকটি প্যারামিটারে ভাঙে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>isoutparam</code></td>
+<td style="text-align: left;">stored procedure-এর OUT প্যারামিটার (<code>outparam()</code> দেখুন)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>literal_execute</code></td>
+<td style="text-align: left;">মানটি প্যারামিটার না হয়ে চালানোর সময় SQL-এ সরাসরি বসবে।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>IN-এর তালিকা পরে দেওয়া (expanding)</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">in_</span><span class="p">(</span><span class="n">bindparam</span><span class="p">(</span><span class="s2">"ids"</span><span class="p">,</span> <span class="n">expanding</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">,</span> <span class="p">{</span><span class="s2">"ids"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">]})</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+</code></pre></div>
+<h2 id="outparam"><code>outparam()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">outparam</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">outparam</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">type_</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>stored procedure / ফাংশনের <strong>OUT প্যারামিটার</strong> বানায় (যেসব ডেটাবেস সমর্থন করে, মূলত Oracle)। চালানোর পর মান পাওয়া যায় <code>result.out_parameters</code> থেকে। PostgreSQL-এ সাধারণত দরকার হয় না (ফাংশন সরাসরি মান ফেরত দেয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">p</span> <span class="o">=</span> <span class="n">outparam</span><span class="p">(</span><span class="s2">"total"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">isoutparam</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">key</span><span class="p">)</span>   <span class="c1"># True total</span>
+</code></pre></div>
+<h3 id="outparam-params"><code>outparam()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">প্যারামিটারের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">SQL টাইপ।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="null"><code>null()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">null</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">null</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>SQL <code>NULL</code> এক্সপ্রেশন। সাধারণত <code>None</code> দিলেই চলে; কিন্তু JSON কলামে <code>None</code> মানে JSON <code>null</code> হতে পারে, তখন SQL NULL বোঝাতে <code>null()</code> লাগে। <code>select()</code> বা <code>case()</code>-এ স্পষ্ট NULL দরকার হলেও।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">null</span><span class="p">()))</span>                                   <span class="c1"># SELECT NULL AS anon_1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="n">null</span><span class="p">())))</span>                    <span class="c1"># ['করিম']</span>
+</code></pre></div>
+<h2 id="true"><code>true()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">true</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">true</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>SQL <code>true</code> (যেসব ডেটাবেসে বুলিয়ান নেই সেখানে <code>1 = 1</code>)। রানটাইমে শর্তের তালিকা খালি হতে পারলে <code>and_(true(), *filters)</code> লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">filters</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">and_</span><span class="p">(</span><span class="n">true</span><span class="p">(),</span> <span class="o">*</span><span class="n">filters</span><span class="p">)))</span>   <span class="c1"># ['রহিম', 'করিম', 'সুমি']</span>
+</code></pre></div>
+<h2 id="false"><code>false()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">false</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">false</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>SQL <code>false</code> (বুলিয়ান না থাকলে <code>0 = 1</code>)। "কিছুই মিলবে না" শর্ত বা <code>or_(false(), *filters)</code>-এর শুরুর মান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">or_</span><span class="p">(</span><span class="n">false</span><span class="p">(),</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># ['করিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">false</span><span class="p">()))</span>                      <span class="c1"># []</span>
+</code></pre></div>
+<h2 id="tuple-"><code>tuple_()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">tuple_</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">tuple_</span><span class="p">(</span><span class="o">*</span><span class="n">clauses</span><span class="p">,</span> <span class="n">types</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>কয়েকটি এক্সপ্রেশনের SQL tuple <code>(a, b)</code>। composite key দিয়ে <code>IN</code> করতে, বা "keyset pagination"-এ কয়েকটি কলাম একসাথে তুলনা করতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">tuple_</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">in_</span><span class="p">([(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"রহিম"</span><span class="p">),</span> <span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s2">"ভুল নাম"</span><span class="p">)])))</span>   <span class="c1"># ['রহিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">tuple_</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span> <span class="o">&gt;</span> <span class="p">(</span><span class="mi">25</span><span class="p">,</span> <span class="mi">2</span><span class="p">)))</span>                              <span class="c1"># ['রহিম']  (keyset: (৩০, ১) &gt; (২৫, ২))</span>
+</code></pre></div>
+<h3 id="tuple--params"><code>tuple_()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>clauses</code></td>
+<td style="text-align: left;">tuple-এর এক্সপ্রেশনগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>types</code></td>
+<td style="text-align: left;">প্রতিটি অবস্থানের SQL টাইপ (তুলনার মানগুলোর জন্য)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="cast-group">টাইপ বদল</h2>
+<h2 id="cast"><code>cast()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">cast</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">cast</span><span class="p">(</span><span class="n">expression</span><span class="p">,</span> <span class="n">type_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>CAST(x AS টাইপ)</code>: ডেটাবেসে মানের টাইপ বদলায়। রেজাল্টও সেই টাইপে রূপান্তর হয়। এক্সপ্রেশনের মেথড হিসেবেও লেখা যায়: <code>User.age.cast(String)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">cast</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="p">,</span> <span class="n">String</span><span class="p">))</span>                                          <span class="c1"># CAST(users.age AS VARCHAR)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">cast</span><span class="p">(</span><span class="s2">"42"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)))</span>                <span class="c1"># 43</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">cast</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">joined</span><span class="p">,</span> <span class="n">String</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>    <span class="c1"># [('2024-01-15',)]</span>
+</code></pre></div>
+<h3 id="cast-params"><code>cast()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expression</code></td>
+<td style="text-align: left;">যে এক্সপ্রেশন বা মানের টাইপ বদলাবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">লক্ষ্য SQL টাইপ।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="try-cast"><code>try_cast()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">try_cast</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">try_cast</span><span class="p">(</span><span class="n">expression</span><span class="p">,</span> <span class="n">type_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>TRY_CAST</code>: <code>CAST</code>-এর মতো, কিন্তু রূপান্তর না হলে এরর না দিয়ে NULL দেয়। বর্তমানে <strong>শুধু SQL Server</strong> ডায়ালেক্টে সমর্থিত; অন্য ডেটাবেসে কম্পাইল এরর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">try_cast</span><span class="p">(</span><span class="n">column</span><span class="p">(</span><span class="s2">"v"</span><span class="p">),</span> <span class="n">Integer</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">mssql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># TRY_CAST (v AS INTEGER)</span>
+</code></pre></div>
+<h3 id="try-cast-params"><code>try_cast()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expression</code></td>
+<td style="text-align: left;">এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">লক্ষ্য টাইপ।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="type-coerce"><code>type_coerce()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">type_coerce</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">type_coerce</span><span class="p">(</span><span class="n">expression</span><span class="p">,</span> <span class="n">type_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>SQL-এ <strong>কোনো CAST না বসিয়ে</strong> শুধু SQLAlchemy-কে বলে "এই এক্সপ্রেশনটিকে এই টাইপ হিসেবে ধরো"। ফলে রেজাল্ট রূপান্তর আর অপারেটর সেই টাইপের নিয়মে হয় (যেমন <code>TypeDecorator</code>-এর <code>process_result_value</code> চলে, বা JSON অপারেটর পাওয়া যায়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Upper</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">String</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_result_value</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="k">if</span> <span class="n">value</span> <span class="k">else</span> <span class="n">value</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">type_coerce</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="p">,</span> <span class="n">Upper</span><span class="p">))</span>                                   <span class="c1"># users.email  (SQL-এ কিছু বসেনি)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">type_coerce</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="p">,</span> <span class="n">Upper</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># RAHIM@EXAMPLE.COM</span>
+</code></pre></div>
+<h3 id="type-coerce-params"><code>type_coerce()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expression</code></td>
+<td style="text-align: left;">এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">যে টাইপ হিসেবে ধরা হবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="case-group">CASE ও অন্যান্য এক্সপ্রেশন</h2>
+<h2 id="case"><code>case()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">case</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="k">case</span><span class="p">(</span><span class="o">*</span><span class="n">whens</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">else_</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>SQL <code>CASE WHEN ... THEN ... ELSE ... END</code>: শর্ত অনুযায়ী ভিন্ন মান। প্রতিটি <code>(শর্ত, মান)</code> tuple একটি <code>WHEN</code>। <code>value=</code> দিলে "simple CASE": একটি কলামের মানের সাথে মিলিয়ে, তখন <code>whens</code> একটি dict হতে পারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">group</span> <span class="o">=</span> <span class="n">case</span><span class="p">((</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&lt;</span> <span class="mi">26</span><span class="p">,</span> <span class="s2">"তরুণ"</span><span class="p">),</span> <span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;=</span> <span class="mi">26</span><span class="p">,</span> <span class="s2">"অভিজ্ঞ"</span><span class="p">),</span> <span class="n">else_</span><span class="o">=</span><span class="s2">"অজানা"</span><span class="p">)</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="s2">"group"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">group</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>
+<span class="c1"># [('রহিম', 'অভিজ্ঞ'), ('করিম', 'তরুণ'), ('সুমি', 'অজানা')]</span>
+</code></pre></div>
+<h3 id="case-params"><code>case()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>whens</code></td>
+<td style="text-align: left;"><code>(শর্ত, মান)</code> tuple-গুলো; <code>value=</code> দিলে <code>{মান: ফল}</code> dict বা <code>(মান, ফল)</code> tuple।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>value</code></td>
+<td style="text-align: left;">simple CASE-এর জন্য যে কলামের সাথে মিলানো হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>else_</code></td>
+<td style="text-align: left;">কোনো WHEN না মিললে যে মান (না দিলে NULL)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>simple CASE: dict দিয়ে</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">label</span> <span class="o">=</span> <span class="n">case</span><span class="p">({</span><span class="mi">1</span><span class="p">:</span> <span class="s2">"এক"</span><span class="p">,</span> <span class="mi">2</span><span class="p">:</span> <span class="s2">"দুই"</span><span class="p">},</span> <span class="n">value</span><span class="o">=</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">else_</span><span class="o">=</span><span class="s2">"অন্য"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">label</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['এক', 'দুই', 'অন্য']</span>
+</code></pre></div>
+<p><strong>CASE দিয়ে কাস্টম ক্রম আর শর্তসাপেক্ষ গণনা</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">case</span><span class="p">((</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"সুমি"</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">else_</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>
+<span class="c1"># ['সুমি', 'রহিম', 'করিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">case</span><span class="p">((</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;=</span> <span class="mi">25</span><span class="p">,</span> <span class="mi">1</span><span class="p">))))))</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h2 id="extract"><code>extract()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">extract</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">extract</span><span class="p">(</span><span class="n">field</span><span class="p">,</span> <span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>তারিখ/সময় থেকে একটি অংশ বের করে: <code>EXTRACT(year FROM joined)</code>। ক্ষেত্রের নাম: <code>"year"</code>, <code>"month"</code>, <code>"day"</code>, <code>"hour"</code>, <code>"minute"</code>, <code>"second"</code>, <code>"dow"</code> (সপ্তাহের দিন), <code>"epoch"</code> ইত্যাদি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">extract</span><span class="p">(</span><span class="s2">"year"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">joined</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">2024</span><span class="p">))</span>           <span class="c1"># ['রহিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">extract</span><span class="p">(</span><span class="s2">"month"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">joined</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># [(Decimal('6'),)]</span>
+</code></pre></div>
+<h3 id="extract-params"><code>extract()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>field</code></td>
+<td style="text-align: left;">যে অংশ চাই (<code>"year"</code>, <code>"month"</code> …)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">তারিখ/সময়ের এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="collate"><code>collate()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">collate</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">collate</span><span class="p">(</span><span class="n">expression</span><span class="p">,</span> <span class="n">collation</span><span class="p">,</span> <span class="n">collation_schema</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>এক্সপ্রেশনে <code>COLLATE</code> বসায়: তুলনা ও সাজানোর নিয়ম (যেমন <code>"C"</code> = বাইট-ক্রম)। মেথড রূপ: <code>User.name.collate("C")</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">collate</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">))</span>   <span class="c1"># users.name COLLATE "C"</span>
+</code></pre></div>
+<h3 id="collate-params"><code>collate()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expression</code></td>
+<td style="text-align: left;">এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>collation</code></td>
+<td style="text-align: left;">collation-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>collation_schema</code></td>
+<td style="text-align: left;">(২.১-এ নতুন) collation যে স্কিমায় আছে, যেমন PostgreSQL-এ <code>pg_catalog</code>।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="label"><code>label()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">label</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">label</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">type_</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>এক্সপ্রেশনকে একটি নাম দেয়: <code>expr AS নাম</code>। মেথড রূপ <code>expr.label("নাম")</code> বেশি প্রচলিত।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">row</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">label</span><span class="p">(</span><span class="s2">"years"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">years</span><span class="p">)</span>   <span class="c1"># 31</span>
+</code></pre></div>
+<h3 id="label-params"><code>label()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">ফলের টাইপ (ঐচ্ছিক)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="between"><code>between()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">between</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">between</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">lower_bound</span><span class="p">,</span> <span class="n">upper_bound</span><span class="p">,</span> <span class="n">symmetric</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>x BETWEEN a AND b</code> (দুই সীমাসহ)। মেথড রূপ: <code>User.age.between(a, b)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">between</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">joined</span><span class="p">,</span> <span class="n">datetime</span><span class="o">.</span><span class="n">date</span><span class="p">(</span><span class="mi">2024</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">datetime</span><span class="o">.</span><span class="n">date</span><span class="p">(</span><span class="mi">2024</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">31</span><span class="p">))))</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="between-params"><code>between()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">যে এক্সপ্রেশন যাচাই হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>lower_bound</code></td>
+<td style="text-align: left;">নিচের সীমা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>upper_bound</code></td>
+<td style="text-align: left;">ওপরের সীমা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>symmetric</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>BETWEEN SYMMETRIC</code> (সীমা উল্টো দিলেও চলে)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="distinct"><code>distinct()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">distinct</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">distinct</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি এক্সপ্রেশনের আগে <code>DISTINCT</code> বসায়, সাধারণত aggregate-এর ভেতরে: <code>func.count(distinct(col))</code>। পুরো SELECT-কে distinct করতে <code>select(...).distinct()</code> লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">distinct</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">)))))</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="distinct-params"><code>distinct()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="any-func"><code>any_()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">any_</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">any_</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>ANY (অ্যারে বা সাবকুয়েরি)</code>: তুলনার ডান দিকে বসে; যেকোনো একটির সাথে মিললেই সত্য। মেথড রূপ <code>col.any_()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">sub</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">)</span><span class="o">.</span><span class="n">scalar_subquery</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">any_</span><span class="p">(</span><span class="n">sub</span><span class="p">)))</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="any-func-params"><code>any_()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">অ্যারে এক্সপ্রেশন বা সাবকুয়েরি।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="all-func"><code>all_()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">all_</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">all_</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>ALL (অ্যারে বা সাবকুয়েরি)</code>: <strong>সব</strong> মানের সাথে তুলনা সত্য হতে হবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">younger</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">is_not</span><span class="p">(</span><span class="kc">None</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_subquery</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;=</span> <span class="n">all_</span><span class="p">(</span><span class="n">younger</span><span class="p">)))</span>   <span class="c1"># ['রহিম']  (সবচেয়ে বেশি বয়স)</span>
+</code></pre></div>
+<h3 id="all-func-params"><code>all_()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">অ্যারে এক্সপ্রেশন বা সাবকুয়েরি।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bitwise-not-func"><code>bitwise_not()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">bitwise_not</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">bitwise_not</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>বিট-ভিত্তিক NOT (<code>~</code>); বুলিয়ান <code>not_()</code>-এর সাথে গুলিয়ে ফেলবেন না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">bitwise_not</span><span class="p">(</span><span class="n">literal</span><span class="p">(</span><span class="mi">5</span><span class="p">)))))</span>   <span class="c1"># -6</span>
+</code></pre></div>
+<h3 id="bitwise-not-func-params"><code>bitwise_not()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">পূর্ণসংখ্যার এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="asc-func-group">ORDER BY সহায়ক</h2>
+<h2 id="asc-func"><code>asc()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">asc</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">asc</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>ORDER BY ... ASC</code> (ছোট থেকে বড়)। মেথড রূপ <code>col.asc()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">asc</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">joined</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['করিম', 'রহিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="asc-func-params"><code>asc()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>column</code></td>
+<td style="text-align: left;">যে এক্সপ্রেশন দিয়ে সাজানো হবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="desc-func"><code>desc()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">desc</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">desc</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>ORDER BY ... DESC</code> (বড় থেকে ছোট)। লেবেলের নাম (স্ট্রিং) দিয়েও দেওয়া যায়: <code>desc("n")</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="s2">"n"</span><span class="p">))</span><span class="o">.</span><span class="n">outerjoin</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">desc</span><span class="p">(</span><span class="s2">"n"</span><span class="p">),</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span>   <span class="c1"># [('রহিম', 2), ('সুমি', 1), ('করিম', 0)]</span>
+</code></pre></div>
+<h3 id="desc-func-params"><code>desc()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>column</code></td>
+<td style="text-align: left;">এক্সপ্রেশন বা লেবেলের নাম।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="nulls-first-func"><code>nulls_first()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">nulls_first</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">nulls_first</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>NULLS FIRST</code>: NULL মান সবার আগে। সাধারণত <code>asc()</code>/<code>desc()</code>-এর ফলের ওপর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">nulls_first</span><span class="p">(</span><span class="n">desc</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="p">))))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['সুমি', 'রহিম', 'করিম']</span>
+</code></pre></div>
+<h3 id="nulls-first-func-params"><code>nulls_first()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>column</code></td>
+<td style="text-align: left;">সাজানোর এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="nulls-last-func"><code>nulls_last()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">nulls_last</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">nulls_last</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>NULLS LAST</code>: NULL মান সবার শেষে। PostgreSQL-এ <code>DESC</code> করলে ডিফল্টে NULL আগে আসে; তখন এটি কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">nulls_last</span><span class="p">(</span><span class="n">desc</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="p">))))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম', 'করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="nulls-last-func-params"><code>nulls_last()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>column</code></td>
+<td style="text-align: left;">সাজানোর এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="nullsfirst-func"><code>nullsfirst()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">nullsfirst</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">nullsfirst</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>nulls_first()</code>-এর পুরোনো নাম (একই ফাংশন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">nullsfirst</span> <span class="ow">is</span> <span class="n">nulls_first</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="nullsfirst-func-params"><code>nullsfirst()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>column</code></td>
+<td style="text-align: left;">সাজানোর এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="nullslast-func"><code>nullslast()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">nullslast</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">nullslast</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>nulls_last()</code>-এর পুরোনো নাম (একই ফাংশন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">nullslast</span> <span class="ow">is</span> <span class="n">nulls_last</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="nullslast-func-params"><code>nullslast()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>column</code></td>
+<td style="text-align: left;">সাজানোর এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="exists-func-group">সাবকুয়েরি ও FROM</h2>
+<h2 id="exists-func"><code>exists()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">exists</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">exists</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>EXISTS (SELECT ...)</code>: সাবকুয়েরি অন্তত একটি রো দিলে সত্য। দুইভাবে লেখা যায়: <code>exists().where(...)</code>, বা একটি <code>select(...)</code> থেকে <code>.exists()</code>। বাইরের কুয়েরির টেবিলের সাথে নিজে থেকেই correlate হয়। ORM-এ রিলেশনশিপ থাকলে <code>User.addresses.any()</code> আরও সহজ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">has_dhaka</span> <span class="o">=</span> <span class="n">exists</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">city</span> <span class="o">==</span> <span class="s2">"ঢাকা"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">has_dhaka</span><span class="p">))</span>                                           <span class="c1"># ['রহিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="o">~</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">()))</span>   <span class="c1"># ['করিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">exists</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;</span> <span class="mi">100</span><span class="p">))))</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h2 id="table"><code>table()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">table</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">table</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">*</span><span class="n">columns</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি "হালকা" টেবিল (<code>TableClause</code>) বানায়, <code>MetaData</code> বা পূর্ণ <code>Table</code> ছাড়াই: শুধু নাম আর <code>column()</code>-গুলো। স্ক্রিপ্ট, মাইগ্রেশনে ডেটা বদলানো (Alembic-এ মডেল ইমপোর্ট না করে), বা দ্রুত কুয়েরির জন্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">addrs</span> <span class="o">=</span> <span class="n">table</span><span class="p">(</span><span class="s2">"addresses"</span><span class="p">,</span> <span class="n">column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">),</span> <span class="n">column</span><span class="p">(</span><span class="s2">"city"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">addrs</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">addrs</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">))</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># চট্টগ্রাম</span>
+</code></pre></div>
+<h3 id="table-params"><code>table()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">টেবিলের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>columns</code></td>
+<td style="text-align: left;"><code>column()</code> অবজেক্টগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>schema="নাম"</code>: টেবিলটি কোন স্কিমায়।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="alias-func"><code>alias()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">alias</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">alias</span><span class="p">(</span><span class="n">selectable</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">flat</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>Core টেবিল বা selectable-এর ছদ্মনাম (<code>AS নাম</code>), একই টেবিল দুবার ব্যবহারের জন্য। মেথড রূপ <code>table.alias("নাম")</code>। ORM মডেলে <code>aliased()</code> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u2</span> <span class="o">=</span> <span class="n">alias</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="p">,</span> <span class="s2">"u2"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">u2</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>   <span class="c1"># SELECT u2.name FROM users AS u2</span>
+</code></pre></div>
+<h3 id="alias-func-params"><code>alias()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>selectable</code></td>
+<td style="text-align: left;">টেবিল বা অন্য FROM।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">ছদ্মনাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>flat</code></td>
+<td style="text-align: left;">join-এর ক্ষেত্রে প্রতিটি টেবিলকে আলাদা alias দেয়।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="core-join"><code>join()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">join</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">join</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">onclause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">isouter</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>দুটি টেবিল/FROM-এর <code>JOIN</code> অবজেক্ট বানায় (<code>select_from()</code>-এ দিতে)। ON শর্ত না দিলে ফরেন কি থেকে বোঝে। ORM মডেলেও কাজ করে, তবে রিলেশনশিপ নাম দিয়ে ON দিতে <a href="/blog/sqlalchemy/api/loading#orm-join"><code>sqlalchemy.orm.join()</code></a> লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">j</span> <span class="o">=</span> <span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">__table__</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">)))</span>   <span class="c1"># [('সুমি', 'ঢাকা')]</span>
+</code></pre></div>
+<h3 id="core-join-params"><code>join()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>left</code></td>
+<td style="text-align: left;">বাম দিক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>right</code></td>
+<td style="text-align: left;">ডান দিক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>onclause</code></td>
+<td style="text-align: left;">ON শর্ত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>isouter</code></td>
+<td style="text-align: left;"><code>True</code> দিলে LEFT OUTER JOIN।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>full</code></td>
+<td style="text-align: left;"><code>True</code> দিলে FULL OUTER JOIN।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="core-outerjoin"><code>outerjoin()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">outerjoin</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">outerjoin</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">onclause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>LEFT OUTER JOIN (<code>join(..., isouter=True)</code>-এর ছোট রূপ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">j</span> <span class="o">=</span> <span class="n">outerjoin</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">__table__</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">None</span><span class="p">))))</span>   <span class="c1"># [('করিম',)]</span>
+</code></pre></div>
+<h3 id="core-outerjoin-params"><code>outerjoin()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>left</code></td>
+<td style="text-align: left;">বাম দিক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>right</code></td>
+<td style="text-align: left;">ডান দিক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>onclause</code></td>
+<td style="text-align: left;">ON শর্ত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>full</code></td>
+<td style="text-align: left;"><code>True</code> দিলে FULL OUTER JOIN।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="lateral-func"><code>lateral()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">lateral</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">lateral</span><span class="p">(</span><span class="n">selectable</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>LATERAL</code> সাবকুয়েরি: FROM-এ থাকা অবস্থায় বাইরের কুয়েরির আগের টেবিলের কলাম ব্যবহার করতে পারে। "প্রতিটি ইউজারের সর্বশেষ N টি ঠিকানা"-র মতো কাজে। বিস্তারিত: <a href="/blog/sqlalchemy/advanced-queries#s29-3">অ্যাডভান্সড কুয়েরি</a>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">latest</span> <span class="o">=</span> <span class="n">lateral</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">desc</span><span class="p">())</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span>
+                 <span class="n">name</span><span class="o">=</span><span class="s2">"latest"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">latest</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">latest</span><span class="p">,</span> <span class="n">true</span><span class="p">())</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>
+<span class="c1"># [('রহিম', 'চট্টগ্রাম'), ('সুমি', 'ঢাকা')]</span>
+</code></pre></div>
+<h3 id="lateral-func-params"><code>lateral()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>selectable</code></td>
+<td style="text-align: left;">সাবকুয়েরি (একটি <code>select()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">নাম।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="tablesample-func"><code>tablesample()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">tablesample</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">tablesample</span><span class="p">(</span><span class="n">selectable</span><span class="p">,</span> <span class="n">sampling</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>TABLESAMPLE</code>: বড় টেবিলের একটি র‍্যান্ডম অংশ থেকে পড়ে (আনুমানিক পরিসংখ্যানের জন্য)। শতাংশ দিন, বা <code>func.bernoulli(10)</code> / <code>func.system(10)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">sample</span> <span class="o">=</span> <span class="n">tablesample</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">bernoulli</span><span class="p">(</span><span class="mi">100</span><span class="p">),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">random</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">sample</span><span class="p">))</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 3  (১০০% নমুনা)</span>
+</code></pre></div>
+<h3 id="tablesample-func-params"><code>tablesample()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>selectable</code></td>
+<td style="text-align: left;">টেবিল।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>sampling</code></td>
+<td style="text-align: left;">নমুনার শতাংশ বা নমুনা-পদ্ধতির ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">alias-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>seed</code></td>
+<td style="text-align: left;"><code>REPEATABLE (seed)</code>: একই seed-এ একই নমুনা।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="cte-func"><code>cte()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">cte</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">cte</span><span class="p">(</span><span class="n">selectable</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">recursive</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>WITH নাম AS (...)</code> CTE বানায়; <code>select(...).cte()</code>-এর ফাংশন রূপ। CTE-র সব মেথড আছে <a href="/blog/sqlalchemy/api/select#cte">Select API পেজের CTE অংশে</a>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">adults</span> <span class="o">=</span> <span class="n">cte</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;=</span> <span class="mi">25</span><span class="p">),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"adults"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">adults</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">adults</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম', 'করিম']</span>
+</code></pre></div>
+<h3 id="cte-func-params"><code>cte()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>selectable</code></td>
+<td style="text-align: left;"><code>select()</code> বা DML স্টেটমেন্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">CTE-র নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>recursive</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>WITH RECURSIVE</code>।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="lambda-stmt-group">বিশেষ ফাংশন</h2>
+<h2 id="lambda-stmt"><code>lambda_stmt()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">lambda_stmt</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">lambda_stmt</span><span class="p">(</span><span class="n">lmb</span><span class="p">,</span> <span class="n">enable_tracking</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">track_closure_variables</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">track_on</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">global_track_bound_values</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">track_bound_values</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">lambda_cache</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি স্টেটমেন্টকে lambda-র ভেতরে বানায়, যাতে SQLAlchemy Python কোডের অবস্থান দেখে কম্পাইল করা SQL ক্যাশ করতে পারে; খুব ঘনঘন চলা কুয়েরিতে স্টেটমেন্ট বানানোর খরচ কমে। lambda-র বাইরের ভেরিয়েবল (যেমন <code>uid</code>) নিজে থেকেই bound parameter হয়। <code>+=</code> দিয়ে আরও অংশ যোগ করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_name</span><span class="p">(</span><span class="n">uid</span><span class="p">):</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">lambda_stmt</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+    <span class="n">stmt</span> <span class="o">+=</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="n">s</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">uid</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">get_name</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">get_name</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>   <span class="c1"># রহিম সুমি</span>
+</code></pre></div>
+<h3 id="lambda-stmt-params"><code>lambda_stmt()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>lmb</code></td>
+<td style="text-align: left;">স্টেটমেন্ট ফেরত দেওয়া lambda।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>enable_tracking</code></td>
+<td style="text-align: left;"><code>False</code> দিলে বাইরের ভেরিয়েবল ট্র্যাক হয় না; lambda প্রতিবার নতুন করে চলে (ক্যাশ নেই)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>track_closure_variables</code></td>
+<td style="text-align: left;">বাইরের ভেরিয়েবলগুলো ক্যাশ-key-তে ধরা হবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>track_on</code></td>
+<td style="text-align: left;">ক্যাশ-key-তে বাড়তি কোন অবজেক্টগুলো ধরা হবে (tuple)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>global_track_bound_values</code></td>
+<td style="text-align: left;">সব lambda-অংশে bound value ট্র্যাকিং চালু/বন্ধ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>track_bound_values</code></td>
+<td style="text-align: left;">এই lambda-তে Python মানগুলো bound parameter হিসেবে ধরা হবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>lambda_cache</code></td>
+<td style="text-align: left;">নিজের ক্যাশ dict (ডিফল্টে গ্লোবাল ক্যাশ)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="from-dml-column"><code>from_dml_column()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_dml_column</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">from_dml_column</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>(২.১-এ নতুন) INSERT/UPDATE-এ অন্য একটি কলামে যে মান বা এক্সপ্রেশন বসানো হচ্ছে, সেটিকেই আরেকটি কলামের মানে আবার ব্যবহার করতে দেয়। মূলত hybrid property-র bulk update আর event hook-এর জন্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">__table__</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">update</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">age</span><span class="o">=</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">age</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">" ("</span><span class="p">,</span> <span class="n">from_dml_column</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">age</span><span class="p">),</span> <span class="s2">")"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># করিম (26)</span>
+</code></pre></div>
+<h3 id="from-dml-column-params"><code>from_dml_column()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>column</code></td>
+<td style="text-align: left;">যে কলামের নতুন মান/এক্সপ্রেশন পুনরায় ব্যবহার হবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="tstring"><code>tstring()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">tstring</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">tstring</span><span class="p">(</span><span class="n">template</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>(২.১-এ নতুন, <strong>Python 3.14+</strong> লাগবে) Python-এর নতুন template string (<code>t"..."</code>) থেকে SQL বানায়। <code>{}</code>-এর ভেতরের সাধারণ মান নিরাপদ bound parameter হয়, আর SQLAlchemy অবজেক্ট (কলাম, টেবিল, এক্সপ্রেশন) সঠিক SQL হিসেবে বসে। <code>text()</code>-এর আধুনিক, injection-নিরাপদ বিকল্প।</p>
+<div class="highlight"><pre><span></span><code><span class="n">min_age</span> <span class="o">=</span> <span class="mi">25</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">tstring</span><span class="p">(</span><span class="sa">t</span><span class="s2">"SELECT </span><span class="si">{</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> FROM </span><span class="si">{</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="si">}</span><span class="s2"> WHERE </span><span class="si">{</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="si">}</span><span class="s2"> &gt; </span><span class="si">{</span><span class="n">min_age</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="c1"># SELECT users.name FROM users WHERE users.age &gt; :param_1</span>
+</code></pre></div>
+<p>(এই উদাহরণটি এই পেজের অন্য উদাহরণের মতো চালিয়ে দেখা হয়নি, কারণ যাচাইয়ের পরিবেশে Python 3.13; t-string সিনট্যাক্স শুধু 3.14-এ আছে।)</p>
+<h3 id="tstring-params"><code>tstring()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>template</code></td>
+<td style="text-align: left;">একটি <code>t"..."</code> template অবজেক্ট।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="nullable-func"><code>Nullable()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Nullable</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">Nullable</span><span class="p">(</span><span class="n">val</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>(২.০.২০-এ নতুন) শুধু <strong>টাইপ চেকারের</strong> জন্য: রানটাইমে কিছুই করে না, ইনপুট হুবহু ফেরত দেয়। outer join-এর ফলে যে কলাম/মডেল <code>None</code> হতে পারে, তা mypy/pyright-কে জানাতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">Nullable</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">))</span><span class="o">.</span><span class="n">outerjoin</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span>   <span class="c1"># [('রহিম', 'ঢাকা'), ('রহিম', 'চট্টগ্রাম'), ('করিম', None), ('সুমি', 'ঢাকা')]</span>
+</code></pre></div>
+<h3 id="nullable-func-params"><code>Nullable()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>val</code></td>
+<td style="text-align: left;">কলাম বা মডেল।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="notnullable-func"><code>NotNullable()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">NotNullable</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">NotNullable</span><span class="p">(</span><span class="n">val</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>(২.০.২০-এ নতুন) <code>Nullable()</code>-এর উল্টো, শুধু টাইপ চেকারের জন্য: <code>WHERE col IS NOT NULL</code> দেওয়ার পর কলামটি আর <code>None</code> হবে না, তা জানাতে। রানটাইমে কিছু করে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">NotNullable</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">is_not</span><span class="p">(</span><span class="kc">None</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['rahim@example.com', 'sumi@example.com']</span>
+</code></pre></div>
+<h3 id="notnullable-func-params"><code>NotNullable()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>val</code></td>
+<td style="text-align: left;">কলাম বা মডেল।</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>শর্তের তালিকা রানটাইমে: <code>and_(true(), *filters)</code> / <code>or_(false(), *filters)</code>।</li>
+<li>মান নিরাপদে: <code>literal()</code> / <code>bindparam()</code>; কাঁচা SQL (<code>literal_column()</code>, <code>text()</code>)-এ কখনো ইউজার ইনপুট নয়।</li>
+<li><code>cast()</code> SQL-এ CAST বসায়; <code>type_coerce()</code> শুধু Python দিকের টাইপ বদলায়।</li>
+<li>শর্তসাপেক্ষ মান: <code>case((শর্ত, মান), ..., else_=...)</code>।</li>
+<li>অস্তিত্ব যাচাই: <code>exists().where(...)</code> বা ORM-এ <code>rel.any()</code> / <code>rel.has()</code>।</li>
+<li>NULL-এর অবস্থান: <code>nulls_first()</code> / <code>nulls_last()</code>।</li>
+</ul>
+</div>

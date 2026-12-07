@@ -1,0 +1,181 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><code>TypeAdapter</code> কী, আর <code>BaseModel</code> ছাড়া যেকোনো টাইপ (যেমন <code>list[Item]</code>, <code>TypedDict</code>, <code>int</code>) কীভাবে যাচাই করবেন।</li>
+<li>এর প্রধান মেথড: যাচাই, dump আর JSON Schema।</li>
+<li>কেন <code>dump_json</code> <code>bytes</code> ফেরত দেয়।</li>
+<li>পারফরম্যান্সের জন্য একবার বানিয়ে বারবার ব্যবহার, আর পরে schema তৈরি (<code>defer_build</code>, <code>rebuild()</code>)।</li>
+</ul>
+</div>
+<p>এমন টাইপ থাকতে পারে যা <code>BaseModel</code> নয়, কিন্তু সেগুলোর বিপরীতে আপনি ডেটা যাচাই করতে চান।
+অথবা একটি <code>list[SomeModel]</code> যাচাই করতে চান, বা সেটিকে JSON-এ dump করতে চান।</p>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>pydantic.type_adapter.TypeAdapter</code></a><br/></p>
+</details>
+<p>এমন ক্ষেত্রের জন্য Pydantic দেয় <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a>,
+যা দিয়ে কোনো <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel"><code>BaseModel</code></a> তৈরি না করেই টাইপ যাচাই, সিরিয়ালাইজেশন আর JSON schema তৈরি করা যায়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>TypeAdapter</code> হলো বিদ্যুতের অ্যাডাপ্টার (প্লাগ কনভার্টার)। আপনার যন্ত্রটি (টাইপ) সরাসরি Pydantic-এর সকেটে ঢোকে না, কারণ এটি <code>BaseModel</code> নয়। অ্যাডাপ্টার লাগিয়ে দিলে একই বিদ্যুৎ (যাচাই, dump, schema) পাওয়া যায়, যন্ত্র না বদলেই।</p>
+</div>
+<p>যেসব টাইপে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel"><code>BaseModel</code></a>-এর instance মেথডগুলো নেই (যেমন dataclass, সাধারণ টাইপ, আরও অনেক),
+তাদের জন্য একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a> instance সেই সুবিধাগুলোর কিছু দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypedDict</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">user_list_adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="n">User</span><span class="p">])</span>
+<span class="n">user_list</span> <span class="o">=</span> <span class="n">user_list_adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([{</span><span class="s1">'name'</span><span class="p">:</span> <span class="s1">'Fred'</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="s1">'3'</span><span class="p">}])</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">user_list</span><span class="p">))</span>
+<span class="c1">#&gt; [{'name': 'Fred', 'id': 3}]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">user_list_adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span>
+        <span class="p">[{</span><span class="s1">'name'</span><span class="p">:</span> <span class="s1">'Fred'</span><span class="p">,</span> <span class="s1">'id'</span><span class="p">:</span> <span class="s1">'wrong'</span><span class="p">,</span> <span class="s1">'other'</span><span class="p">:</span> <span class="s1">'no'</span><span class="p">}]</span>
+    <span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for list[User]</span>
+<span class="sd">    0.id</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='wrong', input_type=str]</span>
+<span class="sd">    """</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">user_list_adapter</span><span class="o">.</span><span class="n">dump_json</span><span class="p">(</span><span class="n">user_list</span><span class="p">)))</span>
+<span class="c1">#&gt; b'[{"name":"Fred","id":3}]'</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th><code>TypeAdapter</code> মেথড</th>
+<th><code>BaseModel</code>-এ যার সমান</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>validate_python(obj)</code></td>
+<td><code>Model.model_validate(obj)</code></td>
+<td>Python অবজেক্ট যাচাই</td>
+</tr>
+<tr>
+<td><code>validate_json(data)</code></td>
+<td><code>Model.model_validate_json(data)</code></td>
+<td>JSON স্ট্রিং/bytes সরাসরি যাচাই</td>
+</tr>
+<tr>
+<td><code>validate_strings(obj)</code></td>
+<td><code>Model.model_validate_strings(obj)</code></td>
+<td>সব মান স্ট্রিং হিসেবে এলে যাচাই</td>
+</tr>
+<tr>
+<td><code>dump_python(obj)</code></td>
+<td><code>m.model_dump()</code></td>
+<td>সাধারণ Python রূপে আনা</td>
+</tr>
+<tr>
+<td><code>dump_json(obj)</code></td>
+<td><code>m.model_dump_json()</code></td>
+<td>JSON-এ রূপান্তর (<code>bytes</code> ফেরত দেয়)</td>
+</tr>
+<tr>
+<td><code>json_schema()</code></td>
+<td><code>Model.model_json_schema()</code></td>
+<td>JSON Schema তৈরি</td>
+</tr>
+<tr>
+<td><code>rebuild()</code></td>
+<td><code>Model.model_rebuild()</code></td>
+<td>schema আবার তৈরি</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition info">
+<p class="admonition-title"><code>dump_json</code> ফেরত দেয় <code>bytes</code></p>
+<p><code>TypeAdapter</code>-এর <code>dump_json</code> মেথড একটি <code>bytes</code> অবজেক্ট ফেরত দেয়, অথচ <code>BaseModel</code>-এর সমতুল্য মেথড <code>model_dump_json</code> ফেরত দেয় <code>str</code>।
+এই অমিলের কারণ হলো V1-এ মডেল dump করলে str টাইপ ফেরত আসত, তাই পুরনো কোডের সাথে মিল রাখতে V2-তেও এই আচরণ রাখা হয়েছে।
+<code>BaseModel</code>-এর ক্ষেত্রে <code>bytes</code>-কে <code>str</code>-এ রূপান্তর করা হয়, কিন্তু প্রায়ই শেষ পর্যন্ত <code>bytes</code>-ই দরকার হয়।
+তাই V2-এর নতুন <code>TypeAdapter</code> ক্লাসে ফেরত টাইপ সরাসরি <code>bytes</code>, যা দরকারে সহজেই <code>str</code>-এ রূপান্তর করা যায় (<code>.decode()</code>)।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">মনে রাখুন</p>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/root_model#pydantic.root_model.RootModel"><code>RootModel</code></a>-এর সাথে ব্যবহারের ক্ষেত্রে কিছুটা মিল থাকলেও,
+<code>BaseModel</code> ইত্যাদির ফিল্ড নির্ধারণে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a>-কে
+টাইপ annotation হিসেবে ব্যবহার করা উচিত নয়।</p>
+</div>
+<h2 id="parsing-data-into-a-specified-type">নির্দিষ্ট টাইপে ডেটা পার্স করা</h2>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a> দিয়ে আরও তাৎক্ষণিকভাবে (ad-hoc) পার্সিংয়ের নিয়ম প্রয়োগ করে Pydantic মডেল
+পূরণ করা যায়। এটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_validate"><code>BaseModel.model_validate</code></a>-এর মতোই আচরণ করে,
+কিন্তু Pydantic-সমর্থিত যেকোনো টাইপের সাথে কাজ করে।</p>
+<p>এটি বিশেষভাবে কাজে লাগে যখন ফলাফল এমন একটি টাইপে পার্স করতে চান যা সরাসরি
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel"><code>BaseModel</code></a>-এর subclass নয়। যেমন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="c1"># `item_data` could come from an API call, eg., via something like:</span>
+<span class="c1"># item_data = requests.get('https://my-api.com/items').json()</span>
+<span class="n">item_data</span> <span class="o">=</span> <span class="p">[{</span><span class="s1">'id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'name'</span><span class="p">:</span> <span class="s1">'My Item'</span><span class="p">}]</span>
+<span class="n">items</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="n">Item</span><span class="p">])</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">item_data</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">items</span><span class="p">)</span>
+<span class="c1">#&gt; [Item(id=1, name='My Item')]</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>API থেকে আসা ডেটা একটি তালিকা, প্রতিটি উপাদান একটি <code>Item</code>। <code>list[Item]</code> নিজে কোনো মডেল নয়, তাই <code>TypeAdapter(list[Item])</code> দিয়ে পুরো তালিকা একবারে যাচাই করা হলো, আর প্রতিটি ডিকশনারি <code>Item</code> অবজেক্ট হয়ে গেল।</p>
+</div>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel"><code>BaseModel</code></a>-এর ফিল্ড হিসেবে Pydantic যে টাইপগুলো সামলাতে পারে, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a>
+তার যেকোনোটিতে ডেটা পার্স করতে পারে।</p>
+<p>এভাবে পার্স করা ডেটা প্রায়ই এমন উৎস থেকে আসে যা আপনার নিয়ন্ত্রণে নেই, যেমন ওপরের উদাহরণের API কল,
+তাই কোড চালু হওয়ার অনেক পরেও যাচাই ব্যর্থ হতে পারে। <code>TypeAdapter</code> মডেলের মতোই গোছানো এরর তোলে,
+তাই প্রোডাকশনে যাচাই ব্যর্থতা রেকর্ড করে এমন টুল, যেমন
+<a href="/blog/pydantic/integrations/logfire">Logfire</a>, এগুলোও ধরে রাখে।</p>
+<div class="admonition info">
+<p class="admonition-title">পারফরম্যান্স নিয়ে ভাবনা</p>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a>-এর instance তৈরির সময়, দেওয়া টাইপটি বিশ্লেষণ করে pydantic-core
+schema-তে রূপান্তর করতে হয়। এতে উল্লেখযোগ্য খরচ আছে, তাই একটি টাইপের জন্য <code>TypeAdapter</code>
+একবারই তৈরি করে লুপ বা পারফরম্যান্স-গুরুত্বপূর্ণ কোডে বারবার ব্যবহার করার পরামর্শ দেওয়া হয়।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="n">IntList</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span>  <span class="c1"># মডিউলের শুরুতে একবার</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">handle</span><span class="p">(</span><span class="n">rows</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">:</span>
+        <span class="n">IntList</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>  <span class="c1"># ✅ লুপে শুধু ব্যবহার</span>
+        <span class="c1"># TypeAdapter(list[int]).validate_python(row)  ❌ প্রতিবার নতুন বানানো ধীর</span>
+</code></pre></div>
+<h2 id="rebuilding-a-typeadapters-schema">একটি <code>TypeAdapter</code>-এর schema আবার তৈরি</h2>
+<div class="admonition info">
+<p class="admonition-title">v2.10-এ যোগ হয়েছে</p>
+</div>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a> পরে schema তৈরি (deferred) আর হাতে rebuild সমর্থন করে। এটি কাজে লাগে:</p>
+<ul>
+<li>forward reference থাকা টাইপের ক্ষেত্রে</li>
+<li>যে টাইপের core schema তৈরি ব্যয়বহুল</li>
+</ul>
+<p>একটি টাইপ দিয়ে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a> তৈরি করলে, Pydantic টাইপটি বিশ্লেষণ করে এর জন্য একটি core schema বানায়।
+এই core schema-তে সেই টাইপের ডেটা যাচাই আর সিরিয়ালাইজ করার দরকারি তথ্য থাকে।
+core schema নিয়ে আরও জানতে দেখুন <a href="/blog/pydantic/internals/architecture">architecture ডকুমেন্টেশন</a>।</p>
+<p><code>TypeAdapter</code> তৈরির সময় <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict.defer_build"><code>defer_build</code></a> <code>True</code> করলে,
+Pydantic core schema তৈরি পিছিয়ে দেবে প্রথমবার দরকার হওয়া পর্যন্ত (যাচাই বা সিরিয়ালাইজেশনের জন্য)।</p>
+<p>হাতে core schema তৈরি শুরু করতে, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a> instance-এর
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter.rebuild"><code>rebuild</code></a> মেথড ডাকতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="s1">'MyInt'</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">ConfigDict</span><span class="p">(</span><span class="n">defer_build</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="c1"># some time later, the forward reference is defined</span>
+<span class="n">MyInt</span> <span class="o">=</span> <span class="nb">int</span>
+<span class="n">ta</span><span class="o">.</span><span class="n">rebuild</span><span class="p">()</span>
+<span class="k">assert</span> <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>'MyInt'</code> নামটি adapter তৈরির সময় ছিল না, তাই <code>defer_build=True</code> দিয়ে schema বানানো পিছিয়ে রাখা হলো। পরে <code>MyInt = int</code> সংজ্ঞায়িত হলে <code>ta.rebuild()</code> নামটি খুঁজে schema তৈরি করল।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>BaseModel</code> নয় এমন যেকোনো টাইপের জন্য: <code>TypeAdapter(টাইপ)</code>।</li>
+<li><code>validate_python()</code>, <code>validate_json()</code>, <code>dump_python()</code>, <code>dump_json()</code> (→ <code>bytes</code>), <code>json_schema()</code>।</li>
+<li>একবার বানিয়ে বারবার ব্যবহার করুন; মডেলের ফিল্ডের টাইপ হিসেবে <code>TypeAdapter</code> লিখবেন না।</li>
+<li>forward reference থাকলে <code>defer_build=True</code> আর পরে <code>rebuild()</code>।</li>
+</ul>
+</div>

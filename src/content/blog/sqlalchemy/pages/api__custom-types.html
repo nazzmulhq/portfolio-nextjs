@@ -1,0 +1,421 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><code>TypeDecorator</code>: বিদ্যমান টাইপের ওপর নিজের রূপান্তর-নিয়ম (এনক্রিপ্ট করা স্ট্রিং, টাকার অঙ্ক পয়সায়, timezone-aware সময়, কমা-বিভক্ত তালিকা …); <strong>সব</strong> সদস্য।</li>
+<li><code>UserDefinedType</code>: সম্পূর্ণ নতুন ডেটাবেস টাইপ (যেমন PostGIS <code>GEOMETRY</code>), আর <code>ExternalType</code>।</li>
+<li><code>TypeEngine.Comparator</code>: টাইপে নিজের অপারেটর যোগ করা।</li>
+<li><code>Variant</code> (পুরোনো); এর বদলে <code>with_variant()</code>।</li>
+</ul>
+</div>
+<p>কখন কোনটা: ডেটাবেসে আগে থেকে থাকা টাইপেই মান রাখবেন, শুধু Python দিকে রূপান্তর চাই → <strong><code>TypeDecorator</code></strong> (৯৫% ক্ষেত্রে এটাই)। ডেটাবেসের এমন টাইপ যা SQLAlchemy চেনে না → <strong><code>UserDefinedType</code></strong>। টাইপের কলামে নতুন অপারেটর (<code>col.distance_to(...)</code>) → <strong><code>Comparator</code></strong>। সব built-in টাইপ আর <code>TypeEngine</code>-এর মেথডগুলো আছে <a href="/blog/sqlalchemy/api/types">কলাম টাইপ পেজে</a>।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<p><code>rt(টাইপ, মান)</code> একটি অস্থায়ী টেবিলে মানটি লিখে আবার পড়ে ফেরত দেয় (round-trip); <code>raw(টাইপ, মান)</code> দেখায় ডেটাবেসে আসলে কী জমা হয়েছে। PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="typedecorator"><code>TypeDecorator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeDecorator</span>
+</code></pre></div>
+<p>একটি বিদ্যমান টাইপকে (<code>impl</code>) মুড়িয়ে নিজের রূপান্তর যোগ করার ক্লাস। ন্যূনতম তিনটি জিনিস লাগে: <code>impl</code> (ডেটাবেসে আসল টাইপ), <code>cache_ok = True</code> (ক্যাশে নিরাপদ), আর <code>process_bind_param()</code> (Python → ডেটাবেস) ও/বা <code>process_result_value()</code> (ডেটাবেস → Python)। মডেলে সাধারণ টাইপের মতোই ব্যবহার: <code>mapped_column(Cents)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="c1"># উপরের সেটআপের Cents: ১২.৫০ টাকা → ডেটাবেসে 1250</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">raw</span><span class="p">(</span><span class="n">Cents</span><span class="p">,</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"12.50"</span><span class="p">)),</span> <span class="n">rt</span><span class="p">(</span><span class="n">Cents</span><span class="p">,</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"12.50"</span><span class="p">)))</span>   <span class="c1"># 1250 12.5</span>
+</code></pre></div>
+<p><strong>আরেকটি প্রচলিত উদাহরণ: সবসময় UTC-তে timezone-aware সময়</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">UTCDateTime</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_bind_param</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">value</span><span class="o">.</span><span class="n">tzinfo</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"naive datetime দেওয়া যাবে না"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">value</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_result_value</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span><span class="o">.</span><span class="n">astimezone</span><span class="p">(</span><span class="n">datetime</span><span class="o">.</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span> <span class="k">if</span> <span class="n">value</span> <span class="k">else</span> <span class="n">value</span>
+<span class="n">v</span> <span class="o">=</span> <span class="n">rt</span><span class="p">(</span><span class="n">UTCDateTime</span><span class="p">,</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2024</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">18</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">datetime</span><span class="o">.</span><span class="n">timezone</span><span class="p">(</span><span class="n">datetime</span><span class="o">.</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">6</span><span class="p">))))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>   <span class="c1"># 2024-01-01 12:00:00+00:00</span>
+</code></pre></div>
+<h3 id="typedecorator-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-TDComparatorContainer"><code>TDComparatorContainer</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের সহায়ক ক্লাস: <code>impl</code>-এর comparator থেকে on-the-fly comparator ক্লাস বানিয়ে ক্যাশ রাখে (pickle-যোগ্যতা বজায় রেখে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-bind-expression"><code>bind_expression()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(override করার জন্য) INSERT/WHERE-এ প্যারামিটারকে একটি <strong>SQL ফাংশনে</strong> মোড়াতে চাইলে: যেমন ডেটাবেসেই এনক্রিপ্ট <code>pgp_sym_encrypt(:param, key)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-cache-ok"><code>cache_ok</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><strong>অবশ্যই <code>True</code> দিন</strong> যদি টাইপের অবস্থা (কনস্ট্রাক্টরের আর্গুমেন্ট) hashable হয়; তাহলে এই টাইপের স্টেটমেন্ট ক্যাশ হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-coerce-compared-value"><code>coerce_compared_value()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>col == মান</code> লিখলে ডান দিকের Python মানটি কোন টাইপে ধরা হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-coerce-to-is-types"><code>coerce_to_is_types</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যেসব Python মানের সাথে <code>==</code> তুলনায় SQL-এ <code>=</code>-এর বদলে <code>IS</code> বসবে (ডিফল্ট <code>(type(None),)</code>, মানে <code>col == None</code> → <code>IS NULL</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-column-expression"><code>column_expression()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(override করার জন্য) SELECT-এ কলামটিকে একটি SQL ফাংশনে মুড়িয়ে পড়ে, যেমন <code>pgp_sym_decrypt(col, key)</code> বা <code>ST_AsText(geom)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-comparator-factory"><code>comparator_factory</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">এই টাইপের কলামের অপারেটরগুলো যে <code>Comparator</code> ক্লাস থেকে আসে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-impl"><code>impl</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">(ক্লাস অ্যাট্রিবিউট) মোড়ানো আসল টাইপ: ক্লাস (<code>Integer</code>) বা অবজেক্ট (<code>String(50)</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-impl-instance"><code>impl_instance</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>impl</code>-এর একটি অবজেক্ট (ক্লাস দেওয়া থাকলেও)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-load-dialect-impl"><code>load_dialect_impl()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(override করার জন্য) ডেটাবেস-ভেদে ভিন্ন আসল টাইপ বেছে নিতে: যেমন PostgreSQL-এ native <code>UUID</code>, অন্য জায়গায় <code>CHAR(32)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-process-bind-param"><code>process_bind_param()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(override করার জন্য) Python মান → ডেটাবেসে পাঠানোর মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-process-literal-param"><code>process_literal_param()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(override করার জন্য) মান যখন প্যারামিটার না হয়ে SQL-এ সরাসরি বসে (<code>literal_binds</code>, কিছু DDL ডিফল্ট), তখনকার রূপান্তর।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-process-result-value"><code>process_result_value()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(override করার জন্য) ডেটাবেস থেকে আসা মান → Python মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typedecorator-type-engine"><code>type_engine()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি ডায়ালেক্টের জন্য আসলে যে টাইপ অবজেক্ট ব্যবহার হবে (<code>load_dialect_impl()</code>-এর ফল)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>TypeDecorator</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+</details>
+<h3 id="typedecorator-TDComparatorContainer"><code>TypeDecorator.TDComparatorContainer</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের সহায়ক ক্লাস: <code>impl</code>-এর comparator থেকে on-the-fly comparator ক্লাস বানিয়ে ক্যাশ রাখে (pickle-যোগ্যতা বজায় রেখে)।</p>
+<h3 id="typedecorator-bind-expression"><code>TypeDecorator.bind_expression()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TypeDecorator</span><span class="o">.</span><span class="n">bind_expression</span><span class="p">(</span><span class="n">bindparam</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(override করার জন্য) INSERT/WHERE-এ প্যারামিটারকে একটি <strong>SQL ফাংশনে</strong> মোড়াতে চাইলে: যেমন ডেটাবেসেই এনক্রিপ্ট <code>pgp_sym_encrypt(:param, key)</code>। Python-এ রূপান্তর হলে <code>process_bind_param()</code> যথেষ্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">LowerStr</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">String</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">bind_expression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">bindvalue</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">func</span><span class="o">.</span><span class="n">lower</span><span class="p">(</span><span class="n">bindvalue</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">LowerStr</span><span class="p">,</span> <span class="s2">"HeLLo"</span><span class="p">))</span>   <span class="c1"># hello  (ডেটাবেসের lower() চালিয়ে জমা হয়েছে)</span>
+</code></pre></div>
+<h3 id="typedecorator-cache-ok"><code>TypeDecorator.cache_ok</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><strong>অবশ্যই <code>True</code> দিন</strong> যদি টাইপের অবস্থা (কনস্ট্রাক্টরের আর্গুমেন্ট) hashable হয়; তাহলে এই টাইপের স্টেটমেন্ট ক্যাশ হয়। না দিলে (<code>None</code>) SQLAlchemy সতর্কবার্তা দেয় আর ক্যাশিং বন্ধ রাখে (ধীর)। অবস্থা mutable (যেমন dict) হলে <code>False</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Cents</span><span class="o">.</span><span class="n">cache_ok</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="typedecorator-coerce-compared-value"><code>TypeDecorator.coerce_compared_value()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TypeDecorator</span><span class="o">.</span><span class="n">coerce_compared_value</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>col == মান</code> লিখলে ডান দিকের Python মানটি কোন টাইপে ধরা হবে। TypeDecorator-এ ডিফল্টে নিজের টাইপ (তাই তুলনার মানও <code>process_bind_param</code> দিয়ে যায়)। <code>col + 5</code>-এর মতো ক্ষেত্রে ভিন্ন টাইপ চাইলে override করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">expr</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"price"</span><span class="p">,</span> <span class="n">Cents</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"10.00"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">expr</span><span class="o">.</span><span class="n">right</span><span class="o">.</span><span class="n">type</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># Cents  (তাই 10.00 → 1000 হিসেবে তুলনা হবে)</span>
+</code></pre></div>
+<h3 id="typedecorator-coerce-to-is-types"><code>TypeDecorator.coerce_to_is_types</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যেসব Python মানের সাথে <code>==</code> তুলনায় SQL-এ <code>=</code>-এর বদলে <code>IS</code> বসবে (ডিফল্ট <code>(type(None),)</code>, মানে <code>col == None</code> → <code>IS NULL</code>)। <code>None</code>-কেও <code>process_bind_param</code>-এ পাঠাতে চাইলে খালি tuple দিন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Cents</span><span class="o">.</span><span class="n">coerce_to_is_types</span><span class="p">)</span>   <span class="c1"># (&lt;class 'NoneType'&gt;,)</span>
+</code></pre></div>
+<h3 id="typedecorator-column-expression"><code>TypeDecorator.column_expression()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TypeDecorator</span><span class="o">.</span><span class="n">column_expression</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(override করার জন্য) SELECT-এ কলামটিকে একটি SQL ফাংশনে মুড়িয়ে পড়ে, যেমন <code>pgp_sym_decrypt(col, key)</code> বা <code>ST_AsText(geom)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">UpperRead</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">String</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">column_expression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">col</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">func</span><span class="o">.</span><span class="n">upper</span><span class="p">(</span><span class="n">col</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">UpperRead</span><span class="p">,</span> <span class="s2">"dhaka"</span><span class="p">))</span>   <span class="c1"># DHAKA  (জমা আছে ছোট হাতে, পড়ার সময় upper())</span>
+</code></pre></div>
+<h3 id="typedecorator-comparator-factory"><code>TypeDecorator.comparator_factory</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>এই টাইপের কলামের অপারেটরগুলো যে <code>Comparator</code> ক্লাস থেকে আসে। TypeDecorator-এ ডিফল্টে <code>impl</code>-এর comparator (তাই <code>String</code>-ভিত্তিক টাইপে <code>like()</code> ইত্যাদি চলে)। নিজের অপারেটর যোগ করতে override করুন (নিচে <code>TypeEngine.Comparator</code> দেখুন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Cents</span><span class="p">)</span><span class="o">.</span><span class="n">comparator</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># Comparator</span>
+</code></pre></div>
+<h3 id="typedecorator-impl"><code>TypeDecorator.impl</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>(ক্লাস অ্যাট্রিবিউট) মোড়ানো আসল টাইপ: ক্লাস (<code>Integer</code>) বা অবজেক্ট (<code>String(50)</code>)। TypeDecorator-এর কনস্ট্রাক্টরের আর্গুমেন্ট এই <code>impl</code>-এর কনস্ট্রাক্টরে যায়: <code>MyType(50)</code> → <code>String(50)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Email</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">String</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Email</span><span class="p">(</span><span class="mi">120</span><span class="p">)</span><span class="o">.</span><span class="n">impl</span><span class="p">)</span>   <span class="c1"># VARCHAR(120)</span>
+</code></pre></div>
+<h3 id="typedecorator-impl-instance"><code>TypeDecorator.impl_instance</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>impl</code>-এর একটি অবজেক্ট (ক্লাস দেওয়া থাকলেও)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">Cents</span><span class="p">()</span><span class="o">.</span><span class="n">impl_instance</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># Integer</span>
+</code></pre></div>
+<h3 id="typedecorator-load-dialect-impl"><code>TypeDecorator.load_dialect_impl()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TypeDecorator</span><span class="o">.</span><span class="n">load_dialect_impl</span><span class="p">(</span><span class="n">dialect</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(override করার জন্য) ডেটাবেস-ভেদে ভিন্ন আসল টাইপ বেছে নিতে: যেমন PostgreSQL-এ native <code>UUID</code>, অন্য জায়গায় <code>CHAR(32)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">GUID</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">String</span><span class="p">(</span><span class="mi">36</span><span class="p">)</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">load_dialect_impl</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">dialect</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"postgresql"</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">dialect</span><span class="o">.</span><span class="n">type_descriptor</span><span class="p">(</span><span class="n">postgresql</span><span class="o">.</span><span class="n">UUID</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">dialect</span><span class="o">.</span><span class="n">type_descriptor</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">36</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">GUID</span><span class="p">()</span><span class="o">.</span><span class="n">load_dialect_impl</span><span class="p">(</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
+      <span class="nb">type</span><span class="p">(</span><span class="n">GUID</span><span class="p">()</span><span class="o">.</span><span class="n">load_dialect_impl</span><span class="p">(</span><span class="n">sqlite</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># PGUuid String  (PostgreSQL ডায়ালেক্টের UUID রূপ)</span>
+</code></pre></div>
+<h3 id="typedecorator-process-bind-param"><code>TypeDecorator.process_bind_param()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TypeDecorator</span><span class="o">.</span><span class="n">process_bind_param</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(override করার জন্য) Python মান → ডেটাবেসে পাঠানোর মান। INSERT, UPDATE আর WHERE-এর তুলনা, সব জায়গায় চলে। <code>None</code> আসতে পারে, সেটা সামলান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">CSVList</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">Text</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_bind_param</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_result_value</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">value</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">raw</span><span class="p">(</span><span class="n">CSVList</span><span class="p">,</span> <span class="p">[</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">]),</span> <span class="n">rt</span><span class="p">(</span><span class="n">CSVList</span><span class="p">,</span> <span class="p">[</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">]))</span>   <span class="c1"># a,b ['a', 'b']</span>
+</code></pre></div>
+<h3 id="typedecorator-process-literal-param"><code>TypeDecorator.process_literal_param()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TypeDecorator</span><span class="o">.</span><span class="n">process_literal_param</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(override করার জন্য) মান যখন প্যারামিটার না হয়ে SQL-এ সরাসরি বসে (<code>literal_binds</code>, কিছু DDL ডিফল্ট), তখনকার রূপান্তর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Cents2</span><span class="p">(</span><span class="n">Cents</span><span class="p">):</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_literal_param</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">Decimal</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">*</span> <span class="mi">100</span><span class="p">))</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">literal</span><span class="p">(</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"3.50"</span><span class="p">),</span> <span class="n">Cents2</span><span class="p">()))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">compile_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"literal_binds"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}))</span>   <span class="c1"># SELECT 350 AS anon_1</span>
+</code></pre></div>
+<h3 id="typedecorator-process-result-value"><code>TypeDecorator.process_result_value()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TypeDecorator</span><span class="o">.</span><span class="n">process_result_value</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(override করার জন্য) ডেটাবেস থেকে আসা মান → Python মান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">Cents</span><span class="p">,</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"1.99"</span><span class="p">)))</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># Decimal</span>
+</code></pre></div>
+<h3 id="typedecorator-type-engine"><code>TypeDecorator.type_engine()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TypeDecorator</span><span class="o">.</span><span class="n">type_engine</span><span class="p">(</span><span class="n">dialect</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি ডায়ালেক্টের জন্য আসলে যে টাইপ অবজেক্ট ব্যবহার হবে (<code>load_dialect_impl()</code>-এর ফল)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Cents</span><span class="p">()</span><span class="o">.</span><span class="n">type_engine</span><span class="p">(</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># INTEGER</span>
+</code></pre></div>
+<h2 id="userdefinedtype"><code>UserDefinedType</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">UserDefinedType</span>
+</code></pre></div>
+<p>SQLAlchemy যে টাইপ চেনে না এমন ডেটাবেস টাইপ বানাতে (যেমন PostGIS <code>GEOMETRY</code>, PostgreSQL <code>CITEXT</code>, <code>LTREE</code>)। ন্যূনতম <code>get_col_spec()</code> (DDL-এ টাইপের নাম) আর <code>cache_ok = True</code>; দরকারে <code>bind_processor()</code> / <code>result_processor()</code> / <code>bind_expression()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">CIText</span><span class="p">(</span><span class="n">UserDefinedType</span><span class="p">):</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_col_spec</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s2">"CITEXT"</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE EXTENSION IF NOT EXISTS citext"</span><span class="p">)</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"tags"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">CIText</span><span class="p">()))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Python"</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"PYTHON"</span><span class="p">))</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 1  (case-insensitive মিল)</span>
+</code></pre></div>
+<h3 id="userdefinedtype-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#userdefinedtype-cache-ok"><code>cache_ok</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>TypeDecorator.cache_ok</code>-এর মতো: অবস্থা hashable হলে <code>True</code> দিন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#userdefinedtype-ensure-kwarg"><code>ensure_kwarg</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">কোন মেথডগুলো (<code>get_col_spec</code>) <code>**kw</code> নিতে বাধ্য, তার regex-নাম; পুরোনো সিগনেচারের মেথড থাকলে SQLAlchemy নিজে মোড়ায়।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>UserDefinedType</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+</details>
+<h3 id="userdefinedtype-cache-ok"><code>UserDefinedType.cache_ok</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>TypeDecorator.cache_ok</code>-এর মতো: অবস্থা hashable হলে <code>True</code> দিন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">UserDefinedType</span><span class="o">.</span><span class="n">cache_ok</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="userdefinedtype-ensure-kwarg"><code>UserDefinedType.ensure_kwarg</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>কোন মেথডগুলো (<code>get_col_spec</code>) <code>**kw</code> নিতে বাধ্য, তার regex-নাম; পুরোনো সিগনেচারের মেথড থাকলে SQLAlchemy নিজে মোড়ায়।</p>
+<h2 id="externaltype"><code>ExternalType</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExternalType</span>
+</code></pre></div>
+<p>থার্ড-পার্টি/নিজের টাইপের (<code>TypeDecorator</code>, <code>UserDefinedType</code>) মিক্সিন, যার কাজ <code>cache_ok</code> ফ্ল্যাগ যোগ করা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">,</span> <span class="n">ExternalType</span><span class="p">),</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">UserDefinedType</span><span class="p">,</span> <span class="n">ExternalType</span><span class="p">))</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="externaltype-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#externaltype-cache-ok"><code>cache_ok</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এই টাইপ ক্যাশে নিরাপদ কি না (<code>True</code>/<code>False</code>/<code>None</code>); বিস্তারিত <code>TypeDecorator.cache_ok</code>-এ।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="externaltype-cache-ok"><code>ExternalType.cache_ok</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এই টাইপ ক্যাশে নিরাপদ কি না (<code>True</code>/<code>False</code>/<code>None</code>); বিস্তারিত <code>TypeDecorator.cache_ok</code>-এ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">ExternalType</span><span class="o">.</span><span class="n">cache_ok</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h2 id="typeengine-comparator"><code>TypeEngine.Comparator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeEngine</span>
+</code></pre></div>
+<p>একটি টাইপের কলামে কোন অপারেটর কীভাবে কাজ করবে তার ক্লাস। সাবক্লাস করে <strong>নতুন মেথড-অপারেটর</strong> যোগ করা যায়, তারপর টাইপের <code>comparator_factory</code>-তে বসান। কলামের সব সাধারণ অপারেটর (<code>==</code>, <code>like()</code> …) এখানে আছে, তাই সেগুলো ভাঁজ করা বক্সে <a href="/blog/sqlalchemy/api/operators">কলাম অপারেটর পেজের</a> লিংকসহ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Dist</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">Integer</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">comparator_factory</span><span class="p">(</span><span class="n">Integer</span><span class="o">.</span><span class="n">Comparator</span><span class="p">):</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">near</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">,</span> <span class="n">within</span><span class="o">=</span><span class="mi">5</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">func</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">expr</span> <span class="o">-</span> <span class="n">other</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">within</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"km"</span><span class="p">,</span> <span class="n">Dist</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">near</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>   <span class="c1"># abs(km - :km_1) &lt;= :abs_1</span>
+</code></pre></div>
+<h3 id="typeengine-comparator-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#typeengine-comparator-expr"><code>expr</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে কলাম/এক্সপ্রেশনের ওপর অপারেটর ডাকা হয়েছে (নিজের মেথডে বাম দিক হিসেবে ব্যবহার করুন)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#typeengine-comparator-type"><code>type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">সেই এক্সপ্রেশনের টাইপ।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪৭টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>TypeEngine.Comparator</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-contains"><code>contains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+</details>
+<h3 id="typeengine-comparator-expr"><code>TypeEngine.Comparator.expr</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে কলাম/এক্সপ্রেশনের ওপর অপারেটর ডাকা হয়েছে (নিজের মেথডে বাম দিক হিসেবে ব্যবহার করুন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"km"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">)</span><span class="o">.</span><span class="n">comparator</span><span class="o">.</span><span class="n">expr</span><span class="p">)</span>   <span class="c1"># km</span>
+</code></pre></div>
+<h3 id="typeengine-comparator-type"><code>TypeEngine.Comparator.type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>সেই এক্সপ্রেশনের টাইপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"km"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">)</span><span class="o">.</span><span class="n">comparator</span><span class="o">.</span><span class="n">type</span><span class="p">)</span>   <span class="c1"># INTEGER</span>
+</code></pre></div>
+<h2 id="variant"><code>Variant</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Variant</span>
+</code></pre></div>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>পুরোনো (১.৪) API; এখন শুধু পুরোনো কোড চালু রাখতে আছে। ডেটাবেস-ভেদে ভিন্ন টাইপ চাইলে <code>String().with_variant(postgresql.CITEXT(), "postgresql")</code> লিখুন (ব্যাখ্যা <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>TypeEngine.with_variant()</code></a>-এ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">)</span><span class="o">.</span><span class="n">with_variant</span><span class="p">(</span><span class="n">Text</span><span class="p">(),</span> <span class="s2">"postgresql"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()),</span> <span class="n">t</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">sqlite</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># TEXT VARCHAR(50)</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#typedecorator-summary"><code>TypeDecorator</code></a>-এর মতো।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>নিজের রূপান্তর: <code>TypeDecorator</code> + <code>impl</code> + <code>cache_ok = True</code> + <code>process_bind_param</code> / <code>process_result_value</code>।</li>
+<li>ডেটাবেসের ভেতরেই রূপান্তর (SQL ফাংশন): <code>bind_expression</code> / <code>column_expression</code>।</li>
+<li>ডেটাবেস-ভেদে আসল টাইপ: <code>load_dialect_impl()</code> বা <code>with_variant()</code>।</li>
+<li>অচেনা ডেটাবেস টাইপ: <code>UserDefinedType</code> + <code>get_col_spec()</code>।</li>
+<li>নতুন অপারেটর: <code>comparator_factory</code> = নিজের <code>Comparator</code> সাবক্লাস।</li>
+</ul>
+</div>

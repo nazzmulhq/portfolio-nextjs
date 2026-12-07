@@ -1,0 +1,249 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>Pydantic কীভাবে চলার সময় (runtime) annotation-এর লেখা (যেমন <code>'MyType'</code>) আসল টাইপে রূপান্তর করে।</li>
+<li>ক্লাস সংজ্ঞায়িত হওয়ার সময় কোন কোন namespace (নামের তালিকা) কোন ক্রমে খোঁজা হয়।</li>
+<li>সীমাবদ্ধতা, পুরনো আচরণের সাথে সামঞ্জস্যের নিয়ম, আর <code>model_rebuild()</code> কীভাবে কাজ করে।</li>
+</ul>
+</div>
+<div class="admonition note">
+<p class="admonition-title">মনে রাখুন</p>
+<p>এই অংশটি <em>ভেতরের কাঠামো</em> (internals) ডকুমেন্টেশনের অংশ, আর আংশিকভাবে অবদানকারীদের জন্য লেখা।</p>
+</div>
+<p>validation, serialization ইত্যাদির schema তৈরি করতে Pydantic চলার সময় [type hint][]-এর ওপর ব্যাপকভাবে নির্ভর করে।</p>
+<p>type hint মূলত static type checker-এর (যেমন <a href="https://www.mypy-lang.org/" rel="noopener noreferrer" target="_blank">Mypy</a> বা <a href="https://github.com/microsoft/pyright/" rel="noopener noreferrer" target="_blank">Pyright</a>) জন্য চালু হলেও, এগুলো
+চলার সময়েও পাওয়া যায় (আর কখনো কখনো মূল্যায়নও হয়)। অর্থাৎ নিচের কোডটি চলার সময় ব্যর্থ হবে,
+কারণ বর্তমান মডিউলে <code>Node</code> এখনো সংজ্ঞায়িত হয়নি:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Node</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Binary tree node."""</span>
+    <span class="c1"># NameError: name 'Node' is not defined:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">l</span><span class="p">:</span> <span class="n">Node</span><span class="p">,</span> <span class="n">r</span><span class="p">:</span> <span class="n">Node</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">left</span> <span class="o">=</span> <span class="n">l</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">right</span> <span class="o">=</span> <span class="n">r</span>
+</code></pre></div>
+<p>এই সমস্যা এড়াতে forward reference ব্যবহার করা যায় (annotation উদ্ধৃতিচিহ্নে মুড়ে দিয়ে)।</p>
+<p>Python 3.7-এ <a href="https://peps.python.org/pep-0563/" rel="noopener noreferrer" target="_blank">PEP 563</a> <em>annotation-এর মূল্যায়ন পিছিয়ে দেওয়া</em> (postponed evaluation) ধারণা চালু করে, অর্থাৎ
+<code>from __future__ import annotations</code> <a href="https://docs.python.org/3/reference/simple_stmts.html#future" rel="noopener noreferrer" target="_blank">future statement</a> দিলে type hint ডিফল্টভাবে স্ট্রিং হয়ে যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">f</span><span class="p">:</span> <span class="n">MyType</span>
+    <span class="c1"># Given the future import above, this is equivalent to:</span>
+    <span class="c1"># f: 'MyType'</span>
+<span class="nb">type</span> <span class="n">MyType</span> <span class="o">=</span> <span class="nb">int</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Foo</span><span class="o">.</span><span class="vm">__annotations__</span><span class="p">)</span>
+<span class="c1">#&gt; {'f': 'MyType'}</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>স্ট্রিং annotation হলো ঠিকানা লেখা একটি চিরকুট: "<code>MyType</code>-এর কাছে যাও"। Pydantic-কে চিরকুট পড়ে আসল বাড়িটি (টাইপ) খুঁজে বের করতে হয়। কোন কোন পাড়ায় (namespace) খুঁজবে আর কোন ক্রমে, এই পেজ সেই নিয়মই বলে।</p>
+</div>
+<h2 id="the-challenges-of-runtime-evaluation">চলার সময় মূল্যায়নের চ্যালেঞ্জ</h2>
+<p>static type checker সংজ্ঞায়িত annotation বিশ্লেষণ করতে <abbr title="Abstract Syntax Tree">AST</abbr> ব্যবহার করে।
+আগের উদাহরণের ক্ষেত্রে, এর সুবিধা হলো <code>Foo</code>-এর ক্লাস সংজ্ঞা বিশ্লেষণের সময় <code>MyType</code> কী বোঝায় তা বোঝা যায়,
+চলার সময় <code>MyType</code> সংজ্ঞায়িত না হলেও।</p>
+<p>তবে Pydantic-এর মতো চলার সময়ের টুলের জন্য এই forward annotation সঠিকভাবে resolve করা বেশি কঠিন।
+Python standard library এর জন্য কিছু টুল দেয় (<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.get_type_hints" rel="noopener noreferrer" target="_blank"><code>typing.get_type_hints()</code></a>,
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/inspect.html#inspect.get_annotations" rel="noopener noreferrer" target="_blank"><code>inspect.get_annotations()</code></a>), কিন্তু সেগুলোর কিছু সীমাবদ্ধতা আছে। তাই
+বিশেষ ক্ষেত্রগুলো (edge case) আরও ভালোভাবে সামলাতে Pydantic-এ এগুলো নতুন করে লেখা হচ্ছে।</p>
+<p>Pydantic যত বড় হয়েছে, annotation মূল্যায়নে অনিয়মিত পদ্ধতি দরকার এমন অনেক বিশেষ ক্ষেত্র সমর্থন করতে এটি নিজেকে মানিয়ে নিয়েছে।
+এর কিছু ব্যবহার static type checking-এর দৃষ্টিতে সবসময় সঠিক নয়। v2.10-এ ভেতরের
+যুক্তি নতুন করে সাজানো হয়েছে (refactor), annotation মূল্যায়ন সহজ আর মানসম্মত করার চেষ্টায়। স্বীকার করতেই হয়, পুরনো কোডের সাথে সামঞ্জস্য
+কিছু চ্যালেঞ্জ তৈরি করেছে, আর এর কারণে কোডে এখনো কিছু চোখে পড়ার মতো দাগ রয়ে গেছে। আশা করা হচ্ছে
+<a href="https://peps.python.org/pep-0649/" rel="noopener noreferrer" target="_blank">PEP 649</a> (Python 3.14-এ চালু) প্রক্রিয়াটি অনেক সহজ করবে, বিশেষ করে একটি ফাংশনের locals সামলানোর ক্ষেত্রে।</p>
+<p>forward reference মূল্যায়ন করতে, Pydantic মোটামুটি
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.get_type_hints" rel="noopener noreferrer" target="_blank"><code>typing.get_type_hints()</code></a> ফাংশনের ডকুমেন্টেশনে বর্ণিত একই যুক্তি মেনে চলে। অর্থাৎ, built-in <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#eval" rel="noopener noreferrer" target="_blank"><code>eval()</code></a> ফাংশন ব্যবহার হয়,
+এতে forward reference, একটি global আর একটি local namespace দিয়ে। namespace আনার যুক্তি নিচের
+অংশগুলোতে সংজ্ঞায়িত।</p>
+<h2 id="resolving-annotations-at-class-definition">ক্লাস সংজ্ঞার সময় annotation resolve করা</h2>
+<p>এই অংশ জুড়ে নিচের উদাহরণটি তথ্যসূত্র হিসেবে ব্যবহার হবে:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># module1.py:</span>
+<span class="nb">type</span> <span class="n">MyType</span> <span class="o">=</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">:</span>
+    <span class="n">f1</span><span class="p">:</span> <span class="s1">'MyType'</span>
+<span class="c1"># module2.py:</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">module1</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+<span class="nb">type</span> <span class="n">MyType</span> <span class="o">=</span> <span class="nb">str</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">inner</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="nb">type</span> <span class="n">InnerType</span> <span class="o">=</span> <span class="nb">bool</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">,</span> <span class="n">Base</span><span class="p">):</span>
+        <span class="nb">type</span> <span class="n">LocalType</span> <span class="o">=</span> <span class="nb">bytes</span>
+        <span class="n">f2</span><span class="p">:</span> <span class="s1">'MyType'</span>
+        <span class="n">f3</span><span class="p">:</span> <span class="s1">'InnerType'</span>
+        <span class="n">f4</span><span class="p">:</span> <span class="s1">'LocalType'</span>
+        <span class="n">f5</span><span class="p">:</span> <span class="s1">'UnknownType'</span>
+    <span class="nb">type</span> <span class="n">InnerType2</span> <span class="o">=</span> <span class="nb">complex</span>
+</code></pre></div>
+<p><code>Model</code> ক্লাস তৈরির সময়, বিভিন্ন [namespace][] কাজ করে। <code>Model</code>-এর [MRO][method resolution order]-এর প্রতিটি base class-এর
+জন্য (উল্টো ক্রমে, অর্থাৎ <code>Base</code> থেকে শুরু করে),
+নিচের যুক্তি প্রয়োগ হয়:</p>
+<ol>
+<li>বর্তমান base class-এর <code>__dict__</code> থেকে <code>__annotations__</code> key আনা হয়, যদি থাকে। <code>Base</code>-এর জন্য এটি হবে
+   <code>{'f1': 'MyType'}</code>।</li>
+<li><code>__annotations__</code>-এর আইটেমগুলোর ওপর একে একে গিয়ে প্রতিটি annotation মূল্যায়নের চেষ্টা করা হয় <sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup>, built-in
+   <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#eval" rel="noopener noreferrer" target="_blank"><code>eval()</code></a> ফাংশনের ওপর একটি নিজস্ব মোড়ক দিয়ে। এই ফাংশন দুটি আর্গুমেন্ট নেয়, <code>globals</code> আর <code>locals</code>:<ul>
+<li>বর্তমান মডিউলের <code>__dict__</code> স্বাভাবিকভাবেই <code>globals</code> হিসেবে ব্যবহার হয়। <code>Base</code>-এর জন্য এটি হবে
+   <code>sys.modules['module1'].__dict__</code>।</li>
+<li><code>locals</code> আর্গুমেন্টের জন্য, Pydantic নিচের namespace-গুলোতে নাম খোঁজার চেষ্টা করবে, সবচেয়ে বেশি অগ্রাধিকার আগে:<ul>
+<li>তাৎক্ষণিকভাবে তৈরি একটি namespace, যাতে বর্তমান ক্লাসের নাম থাকে (<code>{cls.__name__: cls}</code>)। এটি করা হয়
+   recursive reference (নিজেকে উল্লেখ) সমর্থনের জন্য।</li>
+<li>বর্তমান ক্লাসের locals (অর্থাৎ <code>cls.__dict__</code>)। <code>Model</code>-এর জন্য এতে <code>LocalType</code> থাকবে।</li>
+<li>ক্লাসের অভিভাবক namespace, যদি ওপরে বর্ণিত globals থেকে আলাদা হয়। এটি হলো সেই frame-এর
+   <a class="autorefs autorefs-external" href="https://docs.python.org/3/reference/datamodel.html#frame.f_locals" rel="noopener noreferrer" target="_blank">locals</a> যেখানে ক্লাসটি সংজ্ঞায়িত হচ্ছে। <code>Base</code>-এর ক্ষেত্রে, ক্লাসটি সরাসরি মডিউলে
+   সংজ্ঞায়িত হচ্ছে বলে এই namespace ব্যবহার হবে না, কারণ তাতে আবার globals-ই ব্যবহার হতো।
+   <code>Model</code>-এর ক্ষেত্রে, অভিভাবক namespace হলো <code>inner()</code>-এর frame-এর locals।</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>annotation মূল্যায়ন ব্যর্থ হলে, এটি যেমন আছে তেমন রাখা হয়, যাতে পরে মডেলটি আবার তৈরি (rebuild) করা যায়। এটি
+   হবে <code>f5</code>-এর ক্ষেত্রে।</li>
+</ol>
+<p><code>Model</code> ক্লাস তৈরি হয়ে গেলে, প্রতিটি ফিল্ডের resolve হওয়া টাইপ annotation নিচের সারণিতে দেওয়া হলো:</p>
+<table>
+<thead>
+<tr>
+<th>ফিল্ডের নাম</th>
+<th>resolve হওয়া annotation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>f1</code></td>
+<td><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#integers"><code>int</code></a></td>
+</tr>
+<tr>
+<td><code>f2</code></td>
+<td><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank"><code>str</code></a></td>
+</tr>
+<tr>
+<td><code>f3</code></td>
+<td><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank"><code>bool</code></a></td>
+</tr>
+<tr>
+<td><code>f4</code></td>
+<td><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#bytes"><code>bytes</code></a></td>
+</tr>
+<tr>
+<td><code>f5</code></td>
+<td><code>'UnknownType'</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition info">
+<p class="admonition-title">সারণিটি সহজ ভাষায়</p>
+<ul>
+<li><code>f1</code>: <code>Base</code> আছে <code>module1</code>-এ, সেখানে <code>MyType = int</code>, তাই <code>int</code> (যদিও <code>module2</code>-এ <code>MyType = str</code>)।</li>
+<li><code>f2</code>: <code>Model</code> আছে <code>module2</code>-এ, সেখানে <code>MyType = str</code>।</li>
+<li><code>f3</code>: <code>InnerType</code> পাওয়া গেল <code>inner()</code> ফাংশনের locals-এ।</li>
+<li><code>f4</code>: <code>LocalType</code> পাওয়া গেল ক্লাসের নিজের ভেতরে।</li>
+<li><code>f5</code>: কোথাও নেই, তাই স্ট্রিং হিসেবেই থেকে গেল; মডেলটি অসম্পূর্ণ, পরে <code>model_rebuild()</code> লাগবে।</li>
+</ul>
+</div>
+<h3 id="limitations-and-backwards-compatibility-concerns">সীমাবদ্ধতা আর পুরনো আচরণের সাথে সামঞ্জস্যের চিন্তা</h3>
+<p>namespace আনার যুক্তি যতটা সম্ভব নির্ভুল হওয়ার চেষ্টা করলেও, আমরা এখনো কিছু সীমাবদ্ধতার মুখোমুখি:</p>
+<ul>
+<li>বর্তমান ক্লাসের locals-এ (<code>cls.__dict__</code>) অপ্রাসঙ্গিক এন্ট্রি থাকতে পারে, যার বেশিরভাগই dunder (<code>__x__</code>) অ্যাট্রিবিউট।
+  অর্থাৎ এই annotation: <code>f: '__doc__'</code> সফলভাবে (আর অপ্রত্যাশিতভাবে) resolve হয়ে যাবে।</li>
+<li><code>Model</code> ক্লাস একটি ফাংশনের ভেতরে তৈরি হলে, আমরা সেই frame-এর <a class="autorefs autorefs-external" href="https://docs.python.org/3/reference/datamodel.html#frame.f_locals" rel="noopener noreferrer" target="_blank">locals</a>-এর একটি কপি রাখি।
+  এই কপিতে শুধু <code>Model</code> সংজ্ঞায়িত হওয়ার মুহূর্তে locals-এ থাকা নামগুলো থাকে, অর্থাৎ <code>InnerType2</code> এতে থাকবে না
+  (আর পরে মডেল rebuild করলেও <strong>থাকবে না</strong>!)।<ul>
+<li>memory leak এড়াতে, আমরা ফাংশনের locals-এর <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/weakref.html#module-weakref" rel="noopener noreferrer" target="_blank">weak reference</a> ব্যবহার করি, অর্থাৎ কিছু forward reference
+ফাংশনের বাইরে resolve না-ও হতে পারে<sup id="fnref:2"><a class="footnote-ref" href="#fn:2">2</a></sup>।</li>
+<li>ফাংশনের locals শুধু Pydantic মডেলের ক্ষেত্রে বিবেচনা করা হয়; dataclass, typed
+dictionary বা named tuple-এ এই পদ্ধতি প্রযোজ্য নয়।</li>
+</ul>
+</li>
+</ul>
+<p id="backwards-compatibility-logic">পুরনো কোডের সাথে সামঞ্জস্যের কারণে, আর মডেল rebuild না করেই বৈধ ব্যবহারগুলো সমর্থনের জন্য,
+core schema তৈরির ক্ষেত্রে ওপরে বর্ণিত namespace যুক্তি একটু আলাদা।
+নিচের উদাহরণটি দেখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">:</span>
+    <span class="n">a</span><span class="p">:</span> <span class="s1">'Bar | None'</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Bar</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">b</span><span class="p">:</span> <span class="n">Foo</span>
+</code></pre></div>
+<p><code>Bar</code>-এর ফিল্ডগুলো সংগ্রহ হয়ে গেলে (অর্থাৎ annotation resolve হয়ে গেলে), <code>GenerateSchema</code> ক্লাস
+প্রতিটি ফিল্ডকে একটি core schema-তে রূপান্তর করে। যখন এটি ক্লাস-সদৃশ অন্য একটি ফিল্ড টাইপ পায় (যেমন একটি dataclass), তখন এটি
+annotation মূল্যায়নের চেষ্টা করে, মোটামুটি <a href="#resolving-annotations-at-class-definition">ওপরে বর্ণিত</a> একই যুক্তি মেনে।
+তবে <code>'Bar | None'</code> annotation মূল্যায়ন করতে globals বা locals-এ <code>Bar</code> থাকা দরকার, যা সাধারণত
+<em>থাকে না</em>: <code>Bar</code> তখন তৈরি হচ্ছে, তাই সেই মুহূর্তে এটি বর্তমান মডিউলের <code>__dict__</code>-এ "বসানো" হয়নি।</p>
+<p class="annotate"><code>Bar</code>-এর ওপর <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_rebuild"><code>model_rebuild()</code></a> ডাকার প্রয়োজন এড়াতে, <code>Foo</code>-এর annotation মূল্যায়নের সময়
+locals-এ অভিভাবক namespace
+(যদি <code>Bar</code> একটি ফাংশনের ভেতরে সংজ্ঞায়িত হতো, আর <a href="#model-rebuild-semantics">মডেল rebuild-এর সময় দেওয়া namespace</a>)
+আর <code>{Bar.__name__: Bar}</code> namespace দুটোই যোগ করা হয়
+(সবচেয়ে কম অগ্রাধিকারে) (1)।</p>
+<ol>
+<li>
+<p>পুরনো আচরণের সাথে সামঞ্জস্যের এই যুক্তি কিছু অসামঞ্জস্য তৈরি করতে পারে, যেমন নিচেরটি:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">:</span>
+    <span class="c1"># `a` and `b` shouldn't resolve:</span>
+    <span class="n">a</span><span class="p">:</span> <span class="s1">'Model'</span>
+    <span class="n">b</span><span class="p">:</span> <span class="s1">'Inner'</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">():</span>
+    <span class="n">Inner</span> <span class="o">=</span> <span class="nb">int</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">foo</span><span class="p">:</span> <span class="n">Foo</span>
+    <span class="n">Model</span><span class="o">.</span><span class="n">__pydantic_complete__</span>
+    <span class="c1">#&gt; True, should be False.</span>
+</code></pre></div>
+</li>
+</ol>
+<h2 id="resolving-annotations-when-rebuilding-a-model">মডেল rebuild করার সময় annotation resolve করা</h2>
+<p>একটি forward reference মূল্যায়নে ব্যর্থ হলে, Pydantic চুপচাপ ব্যর্থ হয়ে core schema
+তৈরির প্রক্রিয়া থামিয়ে দেয়। একটি মডেল ক্লাসের <code>__pydantic_core_schema__</code> পরীক্ষা করলে এটি দেখা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">f</span><span class="p">:</span> <span class="s1">'MyType'</span>
+<span class="n">Foo</span><span class="o">.</span><span class="n">__pydantic_core_schema__</span>
+<span class="c1">#&gt; &lt;pydantic._internal._mock_val_ser.MockCoreSchema object at 0x73cd0d9e6d00&gt;</span>
+</code></pre></div>
+<p>এরপর <code>MyType</code> ঠিকভাবে সংজ্ঞায়িত করলে, মডেলটি rebuild করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">type</span> <span class="n">MyType</span> <span class="o">=</span> <span class="nb">int</span>
+<span class="n">Foo</span><span class="o">.</span><span class="n">model_rebuild</span><span class="p">()</span>
+<span class="n">Foo</span><span class="o">.</span><span class="n">__pydantic_core_schema__</span>
+<span class="c1">#&gt; {'type': 'model', 'schema': {...}, ...}</span>
+</code></pre></div>
+<p id="model-rebuild-semantics"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_rebuild"><code>model_rebuild()</code></a> মেথড একটি <em>rebuild namespace</em> ব্যবহার করে, নিচের নিয়মে:</p>
+<ul>
+<li>স্পষ্টভাবে একটি <code>_types_namespace</code> আর্গুমেন্ট দেওয়া হলে, সেটিই rebuild namespace হিসেবে ব্যবহার হয়।</li>
+<li>কোনো namespace দেওয়া না হলে, যে namespace থেকে মেথডটি ডাকা হয়েছে সেটিই rebuild namespace হিসেবে ব্যবহার হবে।</li>
+</ul>
+<p>এই <em>rebuild namespace</em> মডেলের অভিভাবক namespace-এর (যদি ফাংশনে সংজ্ঞায়িত হয়ে থাকে) সাথে মিশিয়ে যেমন আছে তেমন ব্যবহার হবে
+(দেখুন ওপরে বর্ণিত <a href="#backwards-compatibility-logic">পুরনো আচরণের সাথে সামঞ্জস্যের যুক্তি</a>)।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>স্ট্রিং annotation <code>eval()</code> দিয়ে মূল্যায়ন হয়: globals = ক্লাসের মডিউল; locals = ক্লাসের নাম → ক্লাসের ভেতর → যে ফাংশনে ক্লাসটি লেখা।</li>
+<li>না পাওয়া গেলে annotation স্ট্রিং থেকে যায় আর মডেল অসম্পূর্ণ থাকে (<code>MockCoreSchema</code>)।</li>
+<li>পরে নামটি সংজ্ঞায়িত করে <code>Model.model_rebuild()</code> ডাকুন, দরকারে <code>_types_namespace={...}</code> দিয়ে।</li>
+<li>ফাংশনের ভেতরে ক্লাস বানালে, ক্লাসের পরে সংজ্ঞায়িত নাম পরে আর পাওয়া যায় না।</li>
+</ul>
+</div>
+<div class="footnote">
+<hr/>
+<ol>
+<li id="fn:1">
+<p>এটি শর্তহীনভাবে করা হয়, কারণ <a href="https://typing.readthedocs.io/en/latest/spec/annotations.html#string-annotations" rel="noopener noreferrer" target="_blank">typing specification</a> অনুযায়ী, forward annotation একটি type hint-এর <em>অংশ হিসেবেও</em> থাকতে পারে (যেমন <code>Optional['int']</code>)। <a class="footnote-backref" href="#fnref:1" title="Jump back to footnote 1 in the text">↩</a></p>
+</li>
+<li id="fn:2">
+<p>এখানে একটি উদাহরণ:</p>
+<p></p><div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">():</span>
+    <span class="n">A</span> <span class="o">=</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">f</span><span class="p">:</span> <span class="s1">'A | Forward'</span>
+    <span class="k">return</span> <span class="n">Model</span>
+<span class="n">Model</span> <span class="o">=</span> <span class="n">func</span><span class="p">()</span>
+<span class="n">Model</span><span class="o">.</span><span class="n">model_rebuild</span><span class="p">(</span><span class="n">_types_namespace</span><span class="o">=</span><span class="p">{</span><span class="s1">'Forward'</span><span class="p">:</span> <span class="nb">str</span><span class="p">})</span>
+<span class="c1"># pydantic.errors.PydanticUndefinedAnnotation: name 'A' is not defined</span>
+</code></pre></div> <a class="footnote-backref" href="#fnref:2" title="Jump back to footnote 2 in the text">↩</a>
+</li>
+</ol>
+</div>

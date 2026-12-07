@@ -1,0 +1,360 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>হাজার-লাখ রো লেখার দ্রুততম সঠিক উপায়, আর PostgreSQL <code>COPY</code>।</li>
+<li>বিশাল ফলাফল মেমরিতে না এনে স্ট্রিম করা।</li>
+<li><code>EXPLAIN ANALYZE</code> দিয়ে ধীর কুয়েরির কারণ খোঁজা, আর কোন প্যাটার্নে কোন ইনডেক্স।</li>
+<li>প্রোডাকশনে যাওয়ার আগের পূর্ণ চেকলিস্ট, সাধারণ ভুল ও best practice।</li>
+</ul>
+</div>
+<h2 id="s48">48. Bulk Operation, Streaming ও <code>EXPLAIN ANALYZE</code></h2>
+<h3 id="s48-1">48.1 বাল্ক রাইট চিট শিট</h3>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>১০,০০০ বস্তা চাল গুদামে নিতে হবে। একটি করে বস্তা সাইকেলে নিয়ে গেলে ১০,০০০ বার যাওয়া-আসা (<code>session.add()</code> লুপে)। একটি ট্রাকে সব একবারে নিলে মাত্র কয়েকবার (<code>insert(Model)</code> + dict-এর তালিকা)। ডেটাবেসের ক্ষেত্রেও প্রতিটি যাওয়া-আসায় সময় লাগে, তাই বাল্ক অপারেশন দশ থেকে একশো গুণ দ্রুত।</p>
+</div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কাজ</th>
+<th style="text-align: left;">দ্রুততম সঠিক পদ্ধতি</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">১০ হাজার+ রো ইনসার্ট</td>
+<td style="text-align: left;"><code>await session.execute(insert(Model), list_of_dicts)</code> (<a href="/blog/sqlalchemy/crud#s34-2">§34.2</a>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">ইনসার্ট করে ID ফেরত</td>
+<td style="text-align: left;">dict-এর তালিকাসহ <code>insert(Model).returning(Model.id)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Insert-or-update</td>
+<td style="text-align: left;"><code>pg_insert(Model).on_conflict_do_update(...)</code> (<a href="/blog/sqlalchemy/crud#s34-4">§34.4</a>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">অনেক রো-তে একই পরিবর্তন</td>
+<td style="text-align: left;"><code>update(Model).where(...).values(...)</code> (<a href="/blog/sqlalchemy/crud-update-delete#s36-3">§36.3</a>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">PK ধরে প্রতি রো-তে আলাদা মান</td>
+<td style="text-align: left;"><code>await session.execute(update(Model), [{"id": 1, ...}, ...])</code> (<a href="/blog/sqlalchemy/crud-update-delete#s36-8">§36.8</a>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">অনেক রো মোছা</td>
+<td style="text-align: left;"><code>delete(Model).where(...)</code> (<a href="/blog/sqlalchemy/crud-update-delete#s37-2">§37.2</a>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">ফাইল থেকে লক্ষ লক্ষ রো</td>
+<td style="text-align: left;">raw asyncpg কানেকশন দিয়ে PostgreSQL <code>COPY</code> (<code>copy_records_to_table</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>৫০ হাজার অবজেক্টের জন্য <code>session.add_all()</code> কেন নয়? প্রতিটি অবজেক্ট instrumentation, identity-map হিসাবরক্ষণ ও unit-of-work সর্টিংয়ের মধ্য দিয়ে যায় — বাল্ক স্টেটমেন্টের চেয়ে সহজেই ১০–১০০ গুণ ধীর এবং মেমরিতে অনেক ভারী।</p>
+<p></p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">insert</span><span class="p">,</span> <span class="n">update</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">bulk_insert_order_items</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">raw_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]):</span>
+<span class="w">    </span><span class="sd">"""raw_items = [{"order_id": "O1", "order_item_seq_id": "00001", "product_id": "P1", ...}, ...]"""</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">insert</span><span class="p">(</span><span class="n">OrderItem</span><span class="p">)</span><span class="o">.</span><span class="n">returning</span><span class="p">(</span><span class="n">OrderItem</span><span class="o">.</span><span class="n">order_id</span><span class="p">,</span> <span class="n">OrderItem</span><span class="o">.</span><span class="n">order_item_seq_id</span><span class="p">),</span>
+        <span class="n">raw_items</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">bulk_update_item_statuses</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">new_status</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">update</span><span class="p">(</span><span class="n">OrderItem</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">OrderItem</span><span class="o">.</span><span class="n">order_id</span><span class="o">.</span><span class="n">in_</span><span class="p">(</span><span class="n">order_ids</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">status_id</span><span class="o">=</span><span class="n">new_status</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">synchronize_session</span><span class="o">=</span><span class="s2">"fetch"</span><span class="p">)</span>   <span class="c1"># লোড করা অবজেক্ট সিঙ্কে রাখে</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+খুব বড় ব্যাচ টুকরো করুন (যেমন প্রতি স্টেটমেন্টে ৫,০০০–১০,০০০ রো), যাতে transaction ও মেমরি সীমিত থাকে।
+<h3 id="s48-2">48.2 Raw asyncpg কানেকশন ব্যবহার (<code>COPY</code>-এর জন্য)</h3>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">copy_rows</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">]):</span>
+    <span class="n">conn</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">connection</span><span class="p">()</span>
+    <span class="n">raw</span> <span class="o">=</span> <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">get_raw_connection</span><span class="p">()</span>
+    <span class="k">await</span> <span class="n">raw</span><span class="o">.</span><span class="n">driver_connection</span><span class="o">.</span><span class="n">copy_records_to_table</span><span class="p">(</span>
+        <span class="s2">"audit_log"</span><span class="p">,</span> <span class="n">records</span><span class="o">=</span><span class="n">rows</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"log_id"</span><span class="p">,</span> <span class="s2">"action"</span><span class="p">,</span> <span class="s2">"created_at"</span><span class="p">]</span>
+    <span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>COPY</code> হলো PostgreSQL-এ ডেটা ঢোকানোর সবচেয়ে দ্রুত উপায়, সাধারণ INSERT-এর চেয়েও অনেক দ্রুত। SQLAlchemy এটা সরাসরি দেয় না, তাই আসল <code>asyncpg</code> কানেকশন বের করে তার <code>copy_records_to_table()</code> ডাকা হয়েছে। আমাদের পরীক্ষায় ১০০০টি রো এক ডাকেই ঢুকেছে।</p>
+<p>খেয়াল রাখুন: এটা ORM-এর বাইরে চলে, তাই Python <code>default</code>, event কিছুই চলে না। প্রতিটি কলামের মান নিজেকে দিতে হবে।</p>
+</div>
+<h3 id="s48-3">48.3 বিশাল রেজাল্ট সেট স্ট্রিমিং</h3>
+<p>৫,০০,০০০ রো-তে <code>.all()</code> সবগুলোকে একসাথে মেমরিতে আনে। তার বদলে server-side cursor দিয়ে স্ট্রিম করুন:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncGenerator</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stream_large_order_export</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncGenerator</span><span class="p">[</span><span class="n">OrderHeader</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">select</span><span class="p">(</span><span class="n">OrderHeader</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">OrderHeader</span><span class="o">.</span><span class="n">order_date</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">yield_per</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>      <span class="c1"># প্রতিবার ১,০০০ রো আনা</span>
+    <span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">stream_scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">for</span> <span class="n">order</span> <span class="ow">in</span> <span class="n">result</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">FastAPI-তে CSV স্ট্রিম করা</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">io</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">StreamingResponse</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/orders/export.csv"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">export_orders</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">rows</span><span class="p">():</span>
+        <span class="k">yield</span> <span class="s2">"order_id,order_code,total_amount</span><span class="se">\n</span><span class="s2">"</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">order_code</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">total_amount</span><span class="p">)</span>   <span class="c1"># শুধু কলাম, অবজেক্ট নয়</span>
+            <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">yield_per</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">stream</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+        <span class="k">async</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">result</span><span class="p">:</span>
+            <span class="n">buf</span> <span class="o">=</span> <span class="n">io</span><span class="o">.</span><span class="n">StringIO</span><span class="p">()</span>
+            <span class="n">csv</span><span class="o">.</span><span class="n">writer</span><span class="p">(</span><span class="n">buf</span><span class="p">)</span><span class="o">.</span><span class="n">writerow</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>
+            <span class="k">yield</span> <span class="n">buf</span><span class="o">.</span><span class="n">getvalue</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">StreamingResponse</span><span class="p">(</span><span class="n">rows</span><span class="p">(),</span> <span class="n">media_type</span><span class="o">=</span><span class="s2">"text/csv"</span><span class="p">)</span>
+</code></pre></div>
+<p>লাখ রো হলেও সার্ভারের মেমরিতে একসাথে থাকে মাত্র ১০০০টি, আর ক্লায়েন্ট প্রথম লাইন সাথে সাথে পেতে শুরু করে।</p>
+<p>এটা কাজ করে কারণ FastAPI <strong>0.118.0</strong> থেকে <code>yield</code>-সহ ডিপেন্ডেন্সির শেষের অংশ (সেশন বন্ধ) চলে রেসপন্স পুরো পাঠানোর <strong>পরে</strong>। পুরোনো 0.106–0.117 ভার্সনে সেশন স্ট্রিমিং শুরুর আগেই বন্ধ হয়ে যেত। আমরা ২৫০০ রো দিয়ে চালিয়ে দেখেছি, সব লাইন ঠিকঠাক এসেছে।</p>
+</div>
+<ul>
+<li>পুরো iteration জুড়ে খোলা transaction/কানেকশন লাগে — মাঝপথে commit করবেন না।</li>
+<li>অবজেক্টগুলো তবুও identity map-এ জমে; এক্সপোর্টের জন্য <strong>কলাম</strong> সিলেক্ট করুন (<code>select(OrderHeader.order_id, ...)</code>) অথবা প্রতি চাঙ্কে <code>session.expunge_all()</code> কল করুন (<code>result.partitions()</code> দিয়ে iterate করে)।</li>
+<li>FastAPI-তে <code>StreamingResponse</code>-এর সাথে মিলিয়ে বাফার ছাড়াই CSV/NDJSON পাঠান।</li>
+</ul>
+<h3 id="s48-4">48.4 Python থেকে <code>EXPLAIN (ANALYZE, BUFFERS)</code></h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">text</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">explain_analyze_statement</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">statement</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""যেকোনো SQLAlchemy স্টেটমেন্টে EXPLAIN ANALYZE চালানো (শুধু dev/test)।"""</span>
+    <span class="n">compiled</span> <span class="o">=</span> <span class="n">statement</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
+        <span class="n">dialect</span><span class="o">=</span><span class="n">session</span><span class="o">.</span><span class="n">bind</span><span class="o">.</span><span class="n">dialect</span><span class="p">,</span>
+        <span class="n">compile_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"literal_binds"</span><span class="p">:</span> <span class="kc">True</span><span class="p">},</span>
+    <span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"EXPLAIN (ANALYZE, BUFFERS) </span><span class="si">{</span><span class="n">compiled</span><span class="si">}</span><span class="s2">"</span><span class="p">))</span>
+    <span class="k">return</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title"><code>EXPLAIN</code>-এর ফল পড়া, সহজ ভাষায়</p>
+<p>২৫০০ অর্ডারের টেবিলে <code>select(Order).where(Order.customer_id &gt; 0, Order.order_id &gt; 2490)</code>-এর আসল ফল:</p>
+<div class="highlight"><pre><span></span><code>Index Scan using pk_orders on orders  (cost=0.28..8.48 rows=10 width=49) (actual time=0.006..0.008 rows=10 loops=1)
+  Index Cond: (order_id &gt; 2490)
+  Filter: (customer_id &gt; 0)
+  Buffers: shared hit=3
+Planning Time: 0.241 ms
+Execution Time: 0.025 ms
+</code></pre></div>
+<ul>
+<li><code>Index Scan using pk_orders</code>: primary key-র ইনডেক্স দিয়ে সরাসরি শেষের ১০টি রো-তে চলে গেছে। ভালো খবর।</li>
+<li><code>Index Cond</code> = ইনডেক্স দিয়ে খোঁজা শর্ত; <code>Filter</code> = রো পাওয়ার পর বাকি শর্ত মেলানো।</li>
+<li><code>rows=10</code> (অনুমান) আর <code>actual ... rows=10</code> (আসল) কাছাকাছি, মানে PostgreSQL-এর পরিসংখ্যান ঠিক আছে।</li>
+<li><code>Buffers: shared hit=3</code>: মাত্র ৩টি পাতা পড়েছে, সবগুলো মেমরি থেকে (<code>hit</code>)। <code>read</code> থাকলে ডিস্ক থেকে, যা ধীর।</li>
+</ul>
+<p>বিপদের লক্ষণ: বড় টেবিলে <code>Seq Scan</code> (পুরো টেবিল শুরু থেকে শেষ পর্যন্ত পড়া), আর ফেরত রো-র চেয়ে অনেক বড় <code>Rows Removed by Filter</code>। তখন <code>WHERE</code>-এর কলামে ইনডেক্স দরকার।</p>
+</div>
+<div class="admonition danger">
+<p class="admonition-title">বিপদ</p>
+<p><code>EXPLAIN ANALYZE</code> স্টেটমেন্টটি আসলেই <strong>চালায়</strong> — DML হলে এমন transaction-এ মুড়ুন যা rollback করবেন। <code>literal_binds</code> মানগুলো SQL টেক্সটে বসিয়ে দেয়; টেস্টের বাইরে অবিশ্বস্ত ইনপুটের সাথে কখনো ব্যবহার করবেন না।</p>
+</div>
+<p>যা খুঁজবেন: বড় টেবিলে <code>Seq Scan</code> (ইনডেক্স নেই), ফেরত রো-র চেয়ে অনেক বেশি <code>Rows Removed by Filter</code>, বিশাল outer row count-সহ nested loop, এবং <code>Buffers: shared read</code> (ডিস্ক) বনাম <code>hit</code> (ক্যাশ)।</p>
+<h3 id="s48-5">48.5 এই গাইডের প্যাটার্নগুলোর জন্য জরুরি ইনডেক্সিং নির্দেশিকা</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কুয়েরি প্যাটার্ন</th>
+<th style="text-align: left;">ইনডেক্স</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Join / <code>selectinload</code>-এ ব্যবহৃত FK কলাম</td>
+<td style="text-align: left;">প্রতিটি FK কলামে ইনডেক্স দিন (PostgreSQL নিজে থেকে দেয় না)</td>
+</tr>
+<tr>
+<td style="text-align: left;">Keyset pagination <code>ORDER BY created_at DESC, id DESC</code></td>
+<td style="text-align: left;"><code>Index("ix", Order.created_at.desc(), Order.order_id.desc())</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">Soft delete + ফিল্টার</td>
+<td style="text-align: left;"><code>WHERE NOT is_deleted</code> partial index</td>
+</tr>
+<tr>
+<td style="text-align: left;">JSONB containment</td>
+<td style="text-align: left;">GIN ইনডেক্স</td>
+</tr>
+<tr>
+<td style="text-align: left;">Full-text search</td>
+<td style="text-align: left;">সংরক্ষিত <code>tsvector</code>-এ GIN</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>LATERAL</code> "সর্বশেষ চাইল্ড"</td>
+<td style="text-align: left;">Composite <code>(parent_id, seq DESC)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">কিউ <code>SKIP LOCKED</code></td>
+<td style="text-align: left;"><code>(status, priority DESC, created_at)</code> partial <code>WHERE status = 'QUEUED'</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="s49">49. প্রোডাকশন আর্কিটেকচার চেকলিস্ট</h2>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>এই টেবিলটি প্রিন্ট করে বা বুকমার্ক করে রাখুন। প্রোডাকশনে যাওয়ার আগে প্রতিটি লাইন মিলিয়ে নিন। প্রতিটি লাইনের পেছনে কোনো না কোনো প্রজেক্টের সত্যিকারের দুর্ঘটনা আছে।</p>
+</div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">ক্যাটাগরি</th>
+<th style="text-align: left;">সেটিং / অনুশীলন</th>
+<th style="text-align: left;">কেন</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Async নিরাপত্তা</strong></td>
+<td style="text-align: left;"><code>expire_on_commit=False</code></td>
+<td style="text-align: left;">Commit-এর পর পড়তে গিয়ে <code>MissingGreenlet</code> নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Async নিরাপত্তা</strong></td>
+<td style="text-align: left;">প্রতিটি <code>relationship()</code>-এ <code>lazy="raise"</code></td>
+<td style="text-align: left;">লুকানো N+1 / ইমপ্লিসিট I/O জোরালোভাবে ফেইল করে</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Async নিরাপত্তা</strong></td>
+<td style="text-align: left;"><code>response_model</code> যা সিরিয়ালাইজ করে সব eager-load</td>
+<td style="text-align: left;">সিরিয়ালাইজেশন কখনো I/O চালায় না</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Session</strong></td>
+<td style="text-align: left;"><code>autoflush=False</code>, স্পষ্ট <code>flush()</code></td>
+<td style="text-align: left;">ভ্যালিডেশনের মাঝে অপ্রত্যাশিত INSERT নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Session</strong></td>
+<td style="text-align: left;">প্রতি রিকোয়েস্ট / টাস্কে একটি সেশন; কনকারেন্ট টাস্কে কখনো শেয়ার নয়</td>
+<td style="text-align: left;"><code>AsyncSession</code> কনকারেন্সি-নিরাপদ নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Pool sizing</strong></td>
+<td style="text-align: left;"><code>(pool_size + max_overflow) × প্রসেস</code> &lt; DB <code>max_connections</code></td>
+<td style="text-align: left;">কানেকশন ফুরিয়ে যাওয়া রোধ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Socket স্বাস্থ্য</strong></td>
+<td style="text-align: left;"><code>pool_pre_ping=True</code>, <code>pool_recycle=1800</code></td>
+<td style="text-align: left;">Idle drop-এর পর ভাঙা সকেট এরর নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Timeout</strong></td>
+<td style="text-align: left;"><code>statement_timeout</code>, <code>command_timeout</code>, <code>pool_timeout</code></td>
+<td style="text-align: left;">অনিয়ন্ত্রিত কুয়েরি চিরকাল কানেকশন ধরে রাখতে পারে না</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Migration</strong></td>
+<td style="text-align: left;"><code>MetaData(naming_convention=...)</code> + Alembic; প্রোডাকশনে <code>create_all()</code> নয়</td>
+<td style="text-align: left;">পূর্বানুমেয়, রিভিউযোগ্য মাইগ্রেশন</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>টাকা</strong></td>
+<td style="text-align: left;"><code>Numeric</code> + <code>Decimal</code>, কখনো <code>Float</code> নয়</td>
+<td style="text-align: left;">নির্ভুল হিসাব</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>সময়</strong></td>
+<td style="text-align: left;"><code>DateTime(timezone=True)</code>, UTC-তে সংরক্ষণ</td>
+<td style="text-align: left;">DST / অফসেট বাগ নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Bulk write</strong></td>
+<td style="text-align: left;"><code>session.execute(insert(Model), list_of_dicts)</code></td>
+<td style="text-align: left;">লুপে <code>add()</code>-এর চেয়ে ১০–১০০ গুণ দ্রুত</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>বড় read</strong></td>
+<td style="text-align: left;"><code>yield_per</code> + <code>stream_scalars</code>, অথবা কলাম সিলেক্ট</td>
+<td style="text-align: left;">OOM নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Pagination</strong></td>
+<td style="text-align: left;">বড় টেবিলে keyset + composite index</td>
+<td style="text-align: left;">প্রতি পেজে স্থির খরচ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Concurrency</strong></td>
+<td style="text-align: left;">Atomic SQL / <code>FOR UPDATE</code> / version কলাম / unique constraint (<a href="/blog/sqlalchemy/concurrency#s47">§47</a>)</td>
+<td style="text-align: left;">Lost update বা ডুপ্লিকেট নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Retry</strong></td>
+<td style="text-align: left;">পুরো transaction ঘিরে <code>40001</code> / <code>40P01</code>-এর retry decorator</td>
+<td style="text-align: left;">Serialization failure ও ডেডলক সামলানো</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Worker</strong></td>
+<td style="text-align: left;">স্বল্পমেয়াদি সেশন বা প্রতি ব্যাচে <code>expunge_all()</code></td>
+<td style="text-align: left;">Identity-map মেমরি লিক নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Read scaling</strong></td>
+<td style="text-align: left;">শুধু-পড়ার এন্ডপয়েন্টে replica engine; read-your-writes-এ primary</td>
+<td style="text-align: left;">Primary-র বোঝা কমানো</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Observability</strong></td>
+<td style="text-align: left;">Slow-query event hook, <code>application_name</code>, হট কুয়েরির জন্য CI-তে <code>EXPLAIN</code></td>
+<td style="text-align: left;">রিগ্রেশন আগেভাগে ধরা</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Logging</strong></td>
+<td style="text-align: left;">প্রোডাকশনে <code>echo=False</code></td>
+<td style="text-align: left;">stdout লগিং ধীর এবং ডেটা ফাঁস করে</td>
+</tr>
+</tbody>
+</table>
+<h2 id="s50">50. সাধারণ ভুল ও Best Practice</h2>
+<h3 id="s50-1">50.1 সাধারণ ভুলসমূহ</h3>
+<ol>
+<li><strong><code>ForeignKey</code> ছাড়া <code>relationship()</code></strong> — <code>relationship()</code> শুধু নেভিগেশন কনফিগার করে; ইন্টিগ্রিটি আসে FK থেকে।</li>
+<li><strong>চাইল্ডের FK-তে <code>unique=True</code> ছাড়া 1:1</strong> — ডেটাবেস একাধিক "one-to-one" চাইল্ড ঢুকতে দেয়।</li>
+<li><strong>টাকার হিসাবে <code>Float</code></strong> — <code>Numeric(18, 4)</code> / <code>Decimal</code> ব্যবহার করুন।</li>
+<li><strong>প্রোডাকশনে <code>create_all()</code></strong> — Alembic ব্যবহার করুন।</li>
+<li><strong>FastAPI থেকে লোড না হওয়া রিলেশনশিপ রিটার্ন</strong> — সিরিয়ালাইজেশনে <code>MissingGreenlet</code> বা <code>lazy="raise"</code> এরর।</li>
+<li><strong><code>AsyncSession</code>-এর সাথে <code>expire_on_commit=True</code></strong> — commit-এর পর প্রতিটি অ্যাট্রিবিউট পড়তে গিয়ে I/O করার চেষ্টা।</li>
+<li><strong>Python-এ কাউন্টার read-modify-write</strong> — lost update; <code>update().values(col=col + n)</code> ব্যবহার করুন।</li>
+<li><strong><code>.unique()</code> ছাড়া কালেকশনে <code>joinedload()</code></strong> — প্যারেন্ট ডুপ্লিকেট / 2.0-তে এরর।</li>
+<li><strong>বাল্ক <code>update()</code>/<code>delete()</code> থেকে ORM cascade, event বা <code>version_id_col</code> আশা করা</strong> — এগুলো unit of work এড়িয়ে যায়।</li>
+<li><strong><code>asyncio.gather()</code> টাস্কগুলোর মধ্যে একটি <code>AsyncSession</code> শেয়ার</strong> — সেশন কনকারেন্ট ব্যবহারের জন্য নিরাপদ নয়।</li>
+<li><strong>এক্সেপশনের পর <code>rollback()</code> ভুলে যাওয়া</strong> — সেশন ব্যর্থ অবস্থায় থেকে যায় (<code>PendingRollbackError</code>)।</li>
+<li><strong><code>ON DELETE CASCADE</code> না থাকলেও চাইল্ডের আগে প্যারেন্ট মোছা।</strong></li>
+<li>Many-to-many "unlink"-এ <strong>জাংশন রো-র বদলে এন্টিটি মুছে ফেলা।</strong></li>
+<li><strong><code>version</code> কলামের উপরে <code>__mapper_args__ = {"version_id_col": version}</code> লেখা</strong> — ইমপোর্টের সময় <code>NameError</code>।</li>
+<li><strong>কোটি রো-র টেবিলে <code>OFFSET</code> pagination</strong> — প্রতি পেজে খরচ বাড়তে থাকে।</li>
+</ol>
+<h3 id="s50-2">50.2 Best practice</h3>
+<ul>
+<li>সর্বত্র আধুনিক <code>Mapped[]</code> + <code>mapped_column()</code>; প্রতিটি রিলেশনশিপ টাইপ করুন।</li>
+<li>প্রথম দিনেই <code>MetaData(naming_convention=...)</code> কনফিগার করুন।</li>
+<li>সবসময় স্পষ্ট <code>back_populates</code>।</li>
+<li>কালেকশন → <code>selectinload</code>; স্কেলার → <code>joinedload</code>; বাকি সব <code>lazy="raise"</code>।</li>
+<li>মালিকানাধীন চাইল্ডের জন্য <code>cascade="all, delete-orphan"</code> + <code>passive_deletes=True</code> + <code>ondelete="CASCADE"</code>।</li>
+<li>একাধিক টেবিলে লেখা <code>async with session.begin():</code>-এ মুড়ুন।</li>
+<li>প্রতিটি কনস্ট্রেইন্টের নাম দিন যাতে <code>IntegrityError</code>-কে API এররে ম্যাপ করা যায়।</li>
+<li>ব্যাচ কাজে স্টেটমেন্ট-ভিত্তিক DML; বিজনেস লজিকে ORM অবজেক্ট।</li>
+<li>লোকালি <code>echo=True</code> চালু করে প্রতিটি এন্ডপয়েন্টের কুয়েরি সংখ্যা দেখুন।</li>
+<li>হট এন্ডপয়েন্টের কুয়েরি সংখ্যা assert করে এমন টেস্ট লিখুন।</li>
+</ul>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>অনেক রো লিখতে <code>session.execute(insert(Model), list_of_dicts)</code>; ফাইল থেকে লাখ রো হলে <code>COPY</code>।</li>
+<li>বড় ফলাফল <code>stream()</code> / <code>stream_scalars()</code> + <code>yield_per</code>; এক্সপোর্টে অবজেক্ট নয়, কলাম।</li>
+<li>ধীর কুয়েরিতে আন্দাজ নয়, <code>EXPLAIN (ANALYZE, BUFFERS)</code>।</li>
+<li>প্রতিটি FK কলামে ইনডেক্স; keyset pagination-এ composite ইনডেক্স।</li>
+<li>প্রোডাকশনের আগে §49-এর চেকলিস্ট।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> সব জরুরি সিনট্যাক্স এক পাতায় দেখুন <a href="/blog/sqlalchemy/cheat-sheet">চিট শিট</a>-এ।</p>

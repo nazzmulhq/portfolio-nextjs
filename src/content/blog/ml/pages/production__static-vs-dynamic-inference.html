@@ -1,0 +1,96 @@
+<div class="page-meta"><span>⏱ ১০ মিনিট</span> · <span>মূল পাতা: <a href="https://developers.google.com/machine-learning/crash-course/production-ml-systems/static-vs-dynamic-inference" rel="noopener" target="_blank">Production ML systems: Static versus dynamic inference</a></span></div><h2 id="m7-p3-1">সংক্ষেপে</h2>
+<ul>
+<li><strong>Inference</strong> মানে একটা train করা model দিয়ে unlabeled example-এর উপর prediction করা। এটা static বা dynamic হতে পারে।</li>
+<li><strong>Static inference</strong> prediction আগেভাগে হিসাব করে cache করে রাখে; গতি যেখানে জরুরি সেখানে উপযুক্ত, কিন্তু অস্বাভাবিক বা বিরল input সামলাতে পারে না।</li>
+<li><strong>Dynamic inference</strong> চাহিদা অনুযায়ী তখনই prediction হিসাব করে; বৈচিত্র্যময় input সামলাতে পারে, কিন্তু latency আর computation-এর চাহিদা বাড়াতে পারে।</li>
+<li>কোনটা বাছবেন, তা নির্ভর করে model-এর জটিলতা, কত দ্রুত prediction চাই, আর input data-র প্রকৃতির উপর।</li>
+<li>খরচ আর prediction যাচাইকে অগ্রাধিকার দিলে static inference ভালো; বৈচিত্র্যময়, real-time prediction দরকার হলে dynamic inference।</li>
+</ul>
+<h2 id="m7-p3-2">Inference কী?</h2>
+<p><strong>Inference</strong> হলো একটা train করা model-কে <strong>unlabeled example</strong>-এর উপর প্রয়োগ করে prediction করার প্রক্রিয়া। মোটা দাগে, একটা model দুইভাবে prediction করতে পারে:</p>
+<ul>
+<li><strong>Static inference</strong> (একে <strong>offline inference</strong> বা <strong>batch inference</strong>-ও বলে): model <strong>প্রচলিত (common) unlabeled example-এর একটা গুচ্ছের</strong> উপর আগেই prediction করে, তারপর সেই prediction-গুলো কোথাও <strong>cache</strong> করে রাখে।</li>
+<li><strong>Dynamic inference</strong> (একে <strong>online inference</strong> বা <strong>real-time inference</strong>-ও বলে): model শুধু <strong>চাহিদা অনুযায়ী</strong> prediction করে, যেমন যখন একটা client prediction চায়।</li>
+</ul>
+<p>একটা চরম উদাহরণ ধরুন: একটা খুব জটিল model, যেটার একটা prediction করতে <strong>এক ঘণ্টা</strong> লাগে। এটা সম্ভবত static inference-এর জন্য চমৎকার পরিস্থিতি:</p>
+<figure class="figure"><svg aria-label="Static inference" class="chart" role="img" style="max-width:736px;margin:0 auto" viewbox="0 0 640 200"><defs><marker id="ahb" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="9" refy="5" viewbox="0 0 10 10"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"></path></marker></defs><rect fill="var(--accent-tint)" height="70" rx="8" stroke="var(--accent)" stroke-width="1.5" width="150" x="10" y="40"></rect><text fill="var(--ink)" font-size="14" font-weight="600" text-anchor="middle" x="85.0" y="71.4">Model</text><text fill="var(--muted)" font-size="12.5" text-anchor="middle" x="85.0" y="88.4">আগেভাগে, batch-এ</text><rect fill="var(--surface)" height="90" rx="8" stroke="var(--line)" stroke-width="1.5" width="170" x="250" y="30"></rect><text fill="var(--ink)" font-size="14" font-weight="600" text-anchor="middle" x="335.0" y="71.4">Server (cache)</text><text fill="var(--muted)" font-size="12.5" text-anchor="middle" x="335.0" y="88.4">জমা রাখা prediction</text><rect fill="var(--surface)" height="70" rx="8" stroke="var(--line)" stroke-width="1.5" width="130" x="500" y="40"></rect><text fill="var(--ink)" font-size="14" font-weight="600" text-anchor="middle" x="565.0" y="71.4">ব্যবহারকারী</text><text fill="var(--muted)" font-size="12.5" text-anchor="middle" x="565.0" y="88.4">(client)</text><path d="M160,75 L246,75" fill="none" marker-end="url(#ahb)" stroke="var(--muted)" stroke-width="1.6"></path><text fill="var(--accent-ink)" font-size="12.5" text-anchor="middle" x="203.0" y="67">prediction</text><path d="M500,58 L424,58" fill="none" marker-end="url(#ahb)" stroke="var(--muted)" stroke-width="1.6"></path><text fill="var(--accent-ink)" font-size="12.5" text-anchor="middle" x="462.0" y="50">অনুরোধ</text><path d="M424,95 L496,95" fill="none" marker-end="url(#ahb)" stroke="var(--muted)" stroke-width="1.6"></path><text fill="var(--accent-ink)" font-size="12.5" text-anchor="middle" x="460.0" y="113">cached উত্তর</text><text fill="var(--muted)" font-size="13" text-anchor="middle" x="320" y="160">Model চলে আগেভাগে (যেমন রাতে একবার); অনুরোধ এলে শুধু cache থেকে উত্তর খোঁজা হয়।</text></svg></figure>
+<p class="cap"><b>চিত্র ৪.</b> Static inference-এ একটা model prediction তৈরি করে, তারপর সেগুলো একটা server-এ cache করা হয়।</p>
+<p>ধরুন এই একই জটিল model ভুল করে <strong>dynamic inference</strong> ব্যবহার করছে, static inference-এর বদলে। যদি অনেক client প্রায় একই সময়ে prediction চায়, তাদের বেশিরভাগ ঘণ্টার পর ঘণ্টা, এমনকি দিনের পর দিন সেই prediction পাবে না।</p>
+<p>এবার ধরুন একটা model, যেটা দ্রুত inference করে, হয়তো তুলনামূলক কম computational resource ব্যবহার করে মাত্র <strong>2 millisecond</strong>-এ। এই পরিস্থিতিতে client-রা dynamic inference-এর মাধ্যমে দ্রুত আর দক্ষতার সাথে prediction পেতে পারে, যেমনটা চিত্র ৫ দেখায়।</p>
+<figure class="figure"><svg aria-label="Dynamic inference" class="chart" role="img" style="max-width:736px;margin:0 auto" viewbox="0 0 640 170"><defs><marker id="ahb" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="9" refy="5" viewbox="0 0 10 10"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"></path></marker></defs><rect fill="var(--surface)" height="70" rx="8" stroke="var(--line)" stroke-width="1.5" width="160" x="40" y="40"></rect><text fill="var(--ink)" font-size="14" font-weight="600" text-anchor="middle" x="120.0" y="71.4">ব্যবহারকারী</text><text fill="var(--muted)" font-size="12.5" text-anchor="middle" x="120.0" y="88.4">(client)</text><rect fill="var(--accent-tint)" height="70" rx="8" stroke="var(--accent)" stroke-width="1.5" width="180" x="420" y="40"></rect><text fill="var(--ink)" font-size="14" font-weight="600" text-anchor="middle" x="510.0" y="71.4">Model</text><text fill="var(--muted)" font-size="12.5" text-anchor="middle" x="510.0" y="88.4">চাহিদা অনুযায়ী, তখনই</text><path d="M200,58 L416,58" fill="none" marker-end="url(#ahb)" stroke="var(--muted)" stroke-width="1.6"></path><text fill="var(--accent-ink)" font-size="12.5" text-anchor="middle" x="308.0" y="50">অনুরোধ (নতুন input)</text><path d="M420,95 L204,95" fill="none" marker-end="url(#ahb)" stroke="var(--muted)" stroke-width="1.6"></path><text fill="var(--accent-ink)" font-size="12.5" text-anchor="middle" x="312.0" y="128">সদ্য হিসাব করা prediction</text></svg></figure>
+<p class="cap"><b>চিত্র ৫.</b> Dynamic inference-এ একটা model চাহিদা অনুযায়ী prediction অনুমান (infer) করে।</p>
+<h2 id="m7-p3-3">Static inference</h2>
+<p>Static inference-এর কিছু সুবিধা আর অসুবিধা আছে।</p>
+<p><strong>সুবিধা</strong></p>
+<ul>
+<li>Inference-এর খরচ নিয়ে খুব একটা চিন্তা করতে হয় না।</li>
+<li>Prediction ব্যবহারকারীর কাছে পাঠানোর আগে <strong>post-verification</strong> (পরে যাচাই) করা যায়।</li>
+</ul>
+<p><strong>অসুবিধা</strong></p>
+<ul>
+<li>শুধু cache করা prediction-ই serve করা যায়, তাই system হয়তো <strong>অস্বাভাবিক (uncommon) input example</strong>-এর জন্য prediction serve করতে পারবে না।</li>
+<li><strong>Update latency</strong> (হালনাগাদ হতে সময়) সম্ভবত ঘণ্টা বা দিন হিসেবে মাপা হবে।</li>
+</ul>
+<h2 id="m7-p3-4">Dynamic inference</h2>
+<p>Dynamic inference-এর কিছু সুবিধা আর অসুবিধা আছে।</p>
+<p><strong>সুবিধা</strong></p>
+<ul>
+<li>যেকোনো নতুন item আসামাত্র তার উপর prediction করা যায়, যা <strong>long-tail</strong> (বিরল) prediction-এর জন্য দারুণ।</li>
+</ul>
+<p><strong>অসুবিধা</strong></p>
+<ul>
+<li>Computation-নিবিড় আর <strong>latency-সংবেদনশীল</strong>। এই সমন্বয় model-এর জটিলতা সীমিত করতে পারে; অর্থাৎ, আপনাকে হয়তো এমন একটা সরল model বানাতে হবে, যেটা একটা জটিল model-এর চেয়ে দ্রুত prediction করতে পারে।</li>
+<li>Monitoring-এর চাহিদা বেশি।</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Static inference</th>
+<th>Dynamic inference</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prediction কখন হয়</td>
+<td>আগেভাগে, batch-এ</td>
+<td>অনুরোধ আসার মুহূর্তে</td>
+</tr>
+<tr>
+<td>বিরল/নতুন input</td>
+<td>Prediction না-ও থাকতে পারে</td>
+<td>যেকোনো input-এ prediction</td>
+</tr>
+<tr>
+<td>Serve করার গতি</td>
+<td>খুব দ্রুত (শুধু cache খোঁজা)</td>
+<td>Model-এর গতির উপর নির্ভর</td>
+</tr>
+<tr>
+<td>Serve-এর আগে যাচাই</td>
+<td>করা যায়</td>
+<td>সাধারণত করা যায় না</td>
+</tr>
+<tr>
+<td>Update latency</td>
+<td>ঘণ্টা বা দিন</td>
+<td>প্রায় তাৎক্ষণিক</td>
+</tr>
+<tr>
+<td>উপযুক্ত model</td>
+<td>ধীর, জটিল model চলে</td>
+<td>দ্রুত (প্রায়ই সরল) model লাগে</td>
+</tr>
+</tbody>
+</table></div>
+<p class="cap">Static বনাম dynamic inference (বাড়তি সারসংক্ষেপ)।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> Static inference সম্পর্কে নিচের চারটা বক্তব্যের কোন <strong>তিনটা</strong> সত্য?</div><div class="qz-hint">একাধিক সঠিক উত্তর থাকতে পারে।</div><ol class="qz-opts" type="A"><li class="qz-opt" data-ok="1" tabindex="0"><span aria-hidden="true" class="qz-mark"></span><div class="qz-t">Model-কে সব সম্ভাব্য input-এর জন্য prediction তৈরি করতে হবে।</div><div class="qz-why">হ্যাঁ, model-কে সব সম্ভাব্য input-এর জন্য prediction করে সেগুলো একটা cache বা lookup table-এ রাখতে হবে। যেসব জিনিসের prediction করা হচ্ছে, তাদের সংখ্যা সীমিত হলে static inference একটা ভালো বিকল্প হতে পারে। কিন্তু ব্যবহারকারীর query-র মতো মুক্ত (free-form) input-এর ক্ষেত্রে, যেখানে অস্বাভাবিক বা বিরল item-এর একটা long tail থাকে, static inference পুরো coverage দিতে পারে না।</div></li><li class="qz-opt" data-ok="1" tabindex="0"><span aria-hidden="true" class="qz-mark"></span><div class="qz-t">System serve করার আগে অনুমান করা prediction-গুলো যাচাই করতে পারে।</div><div class="qz-why">হ্যাঁ, এটা static inference-এর একটা কাজের দিক।</div></li><li class="qz-opt" data-ok="1" tabindex="0"><span aria-hidden="true" class="qz-mark"></span><div class="qz-t">একটা নির্দিষ্ট input-এর জন্য, model dynamic inference-এর চেয়ে দ্রুত prediction serve করতে পারে।</div><div class="qz-why">হ্যাঁ, static inference প্রায় সবসময় dynamic inference-এর চেয়ে দ্রুত prediction serve করতে পারে।</div></li><li class="qz-opt" data-ok="0" tabindex="0"><span aria-hidden="true" class="qz-mark"></span><div class="qz-t">পৃথিবীর পরিবর্তনে দ্রুত সাড়া দিতে পারেন।</div><div class="qz-why">না, এটা static inference-এর একটা অসুবিধা।</div></li></ol></div><button class="qz-all" type="button">সব উত্তর দেখান</button></div>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> Dynamic inference সম্পর্কে নিচের কোন <strong>একটা</strong> বক্তব্য সত্য?</div><ol class="qz-opts" type="A"><li class="qz-opt" data-ok="1" tabindex="0"><span aria-hidden="true" class="qz-mark"></span><div class="qz-t">সব সম্ভাব্য item-এর জন্য prediction দিতে পারেন।</div><div class="qz-why">হ্যাঁ, এটা online inference-এর একটা শক্তি। যে অনুরোধই আসুক, তার জন্য একটা score হিসাব করা হবে। Online inference long-tail distribution (অনেক বিরল item-এর distribution) সামলায়, যেমন movie review-তে সম্ভাব্য সব বাক্যের পরিসর।</div></li><li class="qz-opt" data-ok="0" tabindex="0"><span aria-hidden="true" class="qz-mark"></span><div class="qz-t">Prediction ব্যবহারের আগে post-verification করতে পারেন।</div><div class="qz-why">সাধারণভাবে, সব prediction ব্যবহারের আগে তার post-verification করা সম্ভব নয়, কারণ prediction তৈরি হচ্ছে চাহিদা অনুযায়ী। তবে আপনি <strong>সামগ্রিক (aggregate)</strong> prediction-এর মান monitor করে কিছুটা quality check দিতে পারেন, কিন্তু সেটা শুধু তখনই বিপদসংকেত দেবে, যখন আগুন ইতিমধ্যে ছড়িয়ে পড়েছে।</div></li><li class="qz-opt" data-ok="0" tabindex="0"><span aria-hidden="true" class="qz-mark"></span><div class="qz-t">Dynamic inference করার সময় static inference-এর মতো prediction latency নিয়ে অতটা চিন্তা করতে হয় না।</div><div class="qz-why">Dynamic inference-এ prediction latency প্রায়ই একটা বাস্তব উদ্বেগ। দুর্ভাগ্যবশত, শুধু আরও inference server যোগ করলেই সমস্যাটা অগত্যা মিটে যায় না।</div></li></ol></div><button class="qz-all" type="button">সব উত্তর দেখান</button></div>
+<div class="keyterms"><div class="kt-title">মূল শব্দ (Key terms)</div>
+<ul>
+<li>Example</li>
+<li>Inference</li>
+<li>Static inference (offline / batch inference)</li>
+<li>Dynamic inference (online / real-time inference)</li>
+<li>Unlabeled example</li>
+</ul></div>

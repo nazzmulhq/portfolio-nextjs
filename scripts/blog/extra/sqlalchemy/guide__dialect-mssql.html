@@ -1,0 +1,235 @@
+<!-- {"title": "Microsoft SQL Server ডায়ালেক্ট", "description": "SQLAlchemy-র SQL Server ডায়ালেক্ট সহজ বাংলায়: IDENTITY ও Sequence, OUTPUT inserted আর scope_identity, VARCHAR(max), collation, LIMIT/OFFSET, isolation ও SNAPSHOT, temp table ও connection reset, multipart schema, clustered/columnstore index, টাইপ, pyodbc (Azure token, fast_executemany), mssql-python, pymssql আর aioodbc।", "group": "SQLAlchemy 2.1: গাইড ও রেফারেন্স", "order": 31} -->
+<div class="admonition note">
+<p class="admonition-title">এক নজরে</p>
+<p>সমর্থিত: SQL Server <strong>2012+</strong> (পূর্ণ), <strong>2005+</strong> (best effort)। ড্রাইভার: <strong>pyodbc</strong> (ডিফল্ট), <strong>mssql-python</strong> (Microsoft-এর নতুন ড্রাইভার), <strong>pymssql</strong>, আর async-এর জন্য <strong>aioodbc</strong>। অফিসিয়াল পাতা: <a href="https://docs.sqlalchemy.org/en/21/dialects/mssql.html" target="_blank" rel="noopener noreferrer">Microsoft SQL Server — SQLAlchemy 2.1</a>।</p>
+</div>
+
+<h2 id="identity">১. Auto-increment: IDENTITY</h2>
+<h3 id="identity-default">১.১ ডিফল্ট আচরণ</h3>
+<p>টেবিলের <strong>প্রথম integer primary key</strong> কলাম নিজে থেকে <code>IDENTITY(1,1)</code> পায়:</p>
+<div class="highlight"><pre><code>from sqlalchemy import Column, Identity, Integer, MetaData, String, Table
+
+metadata = MetaData()
+invoice = Table(
+    "invoice", metadata,
+    Column("id", Integer, primary_key=True),          # id INTEGER NOT NULL IDENTITY
+    Column("number", String(20)),
+)</code></pre></div>
+<ul>
+<li>না চাইলে: <code>Column("id", Integer, primary_key=True, autoincrement=False)</code>।</li>
+<li>Primary key নয় এমন কলামে IDENTITY চাইলে সেই কলামে <code>Identity()</code> দিন, আর PK-তে <code>autoincrement=False</code> (একটি টেবিলে একটাই IDENTITY কলাম থাকতে পারে)।</li>
+<li>শুরু আর ধাপ: <code>Column("id", Integer, Identity(start=100, increment=10), primary_key=True)</code> → <code>IDENTITY(100,10)</code>। পুরোনো <code>mssql_identity_start</code>/<code>mssql_identity_increment</code> deprecated।</li>
+<li>IDENTITY কলামে আপনি নিজে মান দিলে SQLAlchemy স্বয়ংক্রিয়ভাবে <code>SET IDENTITY_INSERT invoice ON</code> … <code>OFF</code> দিয়ে INSERT মোড়ে।</li>
+</ul>
+<h3 id="identity-numeric">১.২ NUMERIC/DECIMAL IDENTITY</h3>
+<p>SQL Server-এ IDENTITY <code>DECIMAL(n,0)</code> হতে পারে, কিন্তু Python-এ তখন <code>Decimal</code> আসে। মডেলে int রাখতে <code>with_variant()</code> আর একটি ছোট <code>TypeDecorator</code>:</p>
+<div class="highlight"><pre><code>from sqlalchemy import Numeric, TypeDecorator
+
+
+class NumericAsInteger(TypeDecorator):
+    impl = Numeric(10, 0, asdecimal=False)
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        return int(value) if value is not None else None
+
+
+Column("id", Integer().with_variant(NumericAsInteger, "mssql"), primary_key=True)</code></pre></div>
+<h3 id="output-inserted">১.৩ নতুন PK কীভাবে ফেরত আসে</h3>
+<p>সাধারণত INSERT-এ <code>OUTPUT inserted.id</code> ব্যবহার হয় (implicit returning), আর অনেক রো একসাথে ঢোকাতে "insertmanyvalues" ব্যাচও OUTPUT দিয়ে সব PK আনে। implicit returning বন্ধ থাকলে (যেমন ট্রিগারওয়ালা টেবিল) SQLAlchemy <code>SELECT scope_identity()</code> চালায়। <code>create_engine(url, use_scope_identity=False)</code> দিলে <code>@@identity</code>।</p>
+
+<h2 id="sequence">২. Sequence</h2>
+<p>SQL Server 2012+-এ <code>Sequence</code> চলে। ⚠ SQL Server-এ sequence-এর ডিফল্ট শুরু <code>-2**63</code> (সবচেয়ে ছোট BIGINT)! তাই সবসময় <code>start=1</code> দিন:</p>
+<div class="highlight"><pre><code>from sqlalchemy import Sequence
+
+Column("id", Integer, Sequence("invoice_seq", start=1), primary_key=True)</code></pre></div>
+
+<h2 id="varchar-max">৩. VARCHAR(max) আর collation</h2>
+<div class="highlight"><pre><code>from sqlalchemy import String, Unicode, VARCHAR
+
+Column("notes", VARCHAR(None))                     # VARCHAR(max)
+Column("body", Unicode)                            # NVARCHAR(max)
+Column("code", String(20, collation="Latin1_General_CS_AS"))   # COLLATE ...</code></pre></div>
+<p>দৈর্ঘ্য না দিলে <code>max</code>। 2.1-এ collation-এর নামে schema যোগ করা যায় (<code>collation_schema</code>), যা custom collation-এর জন্য দরকার হতে পারে।</p>
+
+<h2 id="limit-offset">৪. LIMIT/OFFSET</h2>
+<ul>
+<li>শুধু LIMIT হলে <code>SELECT TOP n ...</code>।</li>
+<li>OFFSET থাকলে SQL Server 2012+-এ <code>OFFSET n ROWS FETCH NEXT m ROWS ONLY</code>; এর জন্য <strong>ORDER BY বাধ্যতামূলক</strong>।</li>
+<li>পুরোনো সার্ভারে <code>ROW_NUMBER() OVER (ORDER BY ...)</code> দিয়ে মোড়ানো subquery।</li>
+</ul>
+<div class="highlight"><pre><code>stmt = select(invoice).order_by(invoice.c.id).limit(20).offset(40)</code></pre></div>
+
+<h2 id="comments">৫. কমেন্ট</h2>
+<p>Table/Column-এর <code>comment=</code> SQL Server-এ extended property (<code>MS_Description</code>) হিসেবে তৈরি ও reflect হয়। কোনো কারণে বন্ধ রাখতে <code>create_engine(url, supports_comments=False)</code>।</p>
+
+<h2 id="isolation">৬. Transaction isolation level</h2>
+<p>মান: <code>AUTOCOMMIT</code>, <code>READ COMMITTED</code>, <code>READ UNCOMMITTED</code>, <code>REPEATABLE READ</code>, <code>SERIALIZABLE</code>, <code>SNAPSHOT</code>।</p>
+<div class="highlight"><pre><code>engine = create_engine(url, isolation_level="REPEATABLE READ")
+with engine.connect().execution_options(isolation_level="SNAPSHOT") as conn:
+    ...</code></pre></div>
+<p>SNAPSHOT চালাতে আগে ডেটাবেসে চালু করতে হয়: <code>ALTER DATABASE mydb SET ALLOW_SNAPSHOT_ISOLATION ON</code>। আর READ COMMITTED-কে row versioning-এ নিতে: <code>ALTER DATABASE mydb SET READ_COMMITTED_SNAPSHOT ON</code>।</p>
+
+<h2 id="temp-tables">৭. Temp table আর connection reset</h2>
+<p>Pool সংযোগ ফেরত নেওয়ার সময় শুধু ROLLBACK করে, তাই <code>#temp</code> টেবিল বা session সেটিং পরের ব্যবহারকারী পর্যন্ত থেকে যেতে পারে। পুরো reset করতে SQL Server-এর <code>sp_reset_connection</code> চালানো যায়, <code>reset</code> ইভেন্ট দিয়ে:</p>
+<div class="highlight"><pre><code>from sqlalchemy import event
+
+engine = create_engine(url, pool_reset_on_return=None)   # ডিফল্ট rollback বন্ধ
+
+
+@event.listens_for(engine, "reset")
+def _reset_mssql(dbapi_connection, connection_record, reset_state):
+    if not reset_state.terminate_only:
+        dbapi_connection.execute("{call sys.sp_reset_connection}")
+    dbapi_connection.rollback()     # ড্রাইভারের নিজের ট্রানজ্যাকশন অবস্থাও পরিষ্কার</code></pre></div>
+
+<h2 id="nullability">৮. Nullability</h2>
+<p>SQL Server-এ সেটিং অনুযায়ী NULL/NOT NULL ডিফল্ট বদলায়, তাই SQLAlchemy DDL-এ সবসময় স্পষ্ট <code>NULL</code> বা <code>NOT NULL</code> লেখে। <code>nullable=None</code> দিলে কিছুই লেখে না (সার্ভারের ডিফল্ট চলে)।</p>
+
+<h2 id="datetime">৯. তারিখ/সময় রূপান্তর</h2>
+<p>পুরোনো ড্রাইভার DATE/TIME স্ট্রিং হিসেবে দিত। SQLAlchemy দরকার হলে সেগুলো <code>date</code>/<code>time</code>-এ রূপান্তর করে। SQL Server 2008+-এ DATE, TIME, DATETIME2 আলাদা টাইপ। এর আগে শুধু DATETIME ছিল, তখন Date/Time-ও DATETIME হিসেবে তৈরি হয়।</p>
+
+<h2 id="large-types">১০. বড় টাইপ: <code>deprecate_large_types</code></h2>
+<p>SQL Server 2012+-এ <code>NTEXT</code>/<code>TEXT</code>/<code>IMAGE</code> deprecated; বদলে <code>NVARCHAR(max)</code>/<code>VARCHAR(max)</code>/<code>VARBINARY(max)</code>। SQLAlchemy সংযোগে ভার্সন দেখে <code>UnicodeText</code>, <code>Text</code>, <code>LargeBinary</code>-এর জন্য ঠিক টাইপ বেছে নেয়। স্থির করতে: <code>create_engine(url, deprecate_large_types=True)</code>। স্পষ্ট টাইপ (<code>mssql.NTEXT</code>, <code>mssql.IMAGE</code>) দিলে সেটাই হবে।</p>
+
+<h2 id="multipart-schema">১১. Multipart schema নাম</h2>
+<div class="highlight"><pre><code>Table("invoice", metadata, ..., schema="accounting.dbo")            # database.owner
+Table("invoice", metadata, ..., schema="[Accounting Dept].[dbo]")   # স্পেস/ডট থাকলে ব্র্যাকেট</code></pre></div>
+<p>ডট দিয়ে ভাগ করা schema-কে SQLAlchemy "database.owner" হিসেবে বোঝে আর দুটোকে আলাদা quote করে। নামের ভেতরে ডট থাকলে ব্র্যাকেট দিন। <strong>Legacy schema mode</strong> (<code>legacy_schema_aliasing=True</code>): খুব পুরোনো আচরণ, যেখানে schema-যুক্ত টেবিলকে SELECT-এ নিজে alias করা হতো; deprecated।</p>
+
+<h2 id="indexes">১২. Clustered, columnstore আর বিশেষ index</h2>
+<div class="highlight"><pre><code>from sqlalchemy import Index, PrimaryKeyConstraint, UniqueConstraint
+
+Table(
+    "invoice_line", metadata,
+    Column("invoice_id", Integer),
+    Column("line_no", Integer),
+    Column("amount", Numeric(12, 2)),
+    PrimaryKeyConstraint("invoice_id", "line_no", mssql_clustered=False),  # NONCLUSTERED PK
+    UniqueConstraint("invoice_id", "amount", mssql_clustered=True),
+)
+Index("ix_line_amount", invoice_line.c.amount, mssql_clustered=True)
+Index("ix_line_cs", invoice_line.c.amount, mssql_columnstore=True)        # 2.0.18+
+Index("ix_line_inv", invoice_line.c.invoice_id,
+      mssql_include=["amount"],                                         # INCLUDE (...)
+      mssql_where=invoice_line.c.amount &gt; 0)                            # filtered index
+Index("ix_line_desc", invoice_line.c.amount.desc())                     # DESC কলাম</code></pre></div>
+<ul>
+<li><code>mssql_clustered=True/False</code>: Index, PrimaryKeyConstraint, UniqueConstraint-এ CLUSTERED/NONCLUSTERED।</li>
+<li><code>mssql_columnstore=True</code>: COLUMNSTORE index (clustered-এর সাথে মিলিয়ে CLUSTERED COLUMNSTORE)।</li>
+<li><code>mssql_include</code>: covering index-এর INCLUDE কলাম; <code>mssql_where</code>: filtered index।</li>
+</ul>
+
+<h2 id="compat-triggers">১৩. Compatibility level, ট্রিগার আর rowcount</h2>
+<ul>
+<li><strong>Compatibility level</strong>: ডেটাবেস পুরোনো compatibility level-এ থাকলে সার্ভার ভার্সন নতুন হলেও কিছু ফিচার (যেমন OFFSET/FETCH) কাজ নাও করতে পারে। SQLAlchemy ভার্সন দেখে সিদ্ধান্ত নেয়, level দেখে না।</li>
+<li><strong>ট্রিগার</strong>: টেবিলে ট্রিগার থাকলে <code>OUTPUT inserted</code> (INTO ছাড়া) এরর দেয়। সেই টেবিলে <code>Table(..., implicit_returning=False)</code> দিন; তখন <code>scope_identity()</code> চলে।</li>
+<li><strong>Rowcount / versioning</strong>: কিছু ড্রাইভার OUTPUT-যুক্ত স্টেটমেন্টে সঠিক rowcount দেয় না। ORM-এর <code>version_id_col</code> নির্ভুলভাবে চালাতে ওই টেবিলে <code>implicit_returning=False</code> দরকার হতে পারে।</li>
+</ul>
+
+<h2 id="try-cast">১৪. <code>try_cast()</code></h2>
+<div class="highlight"><pre><code>from sqlalchemy import try_cast
+
+stmt = select(try_cast(raw.c.amount_text, Numeric(12, 2)))   # TRY_CAST: ব্যর্থ হলে NULL</code></pre></div>
+<p><code>try_cast</code> এখন সাধারণ <code>sqlalchemy</code> থেকেই import হয় (SQL Server-ই প্রথম, অন্যরাও সমর্থন করে)।</p>
+
+<h2 id="types">১৫. SQL Server-এর ডেটা টাইপ</h2>
+<table>
+<thead><tr><th>টাইপ</th><th>নোট</th></tr></thead>
+<tbody>
+<tr><td><code>BIT</code></td><td>বুলিয়ান (Boolean এটাই ব্যবহার করে)</td></tr>
+<tr><td><code>TINYINT</code></td><td>0–255</td></tr>
+<tr><td><code>MONEY</code>, <code>SMALLMONEY</code></td><td>মুদ্রা</td></tr>
+<tr><td><code>REAL</code>, <code>DOUBLE_PRECISION</code></td><td>float</td></tr>
+<tr><td><code>CHAR</code>, <code>VARCHAR</code>, <code>NCHAR</code>, <code>NVARCHAR</code></td><td>টেক্সট; <code>N*</code> Unicode</td></tr>
+<tr><td><code>TEXT</code>, <code>NTEXT</code>, <code>IMAGE</code></td><td>পুরোনো বড় টাইপ (উপরে দেখুন)</td></tr>
+<tr><td><code>VARBINARY(length, filestream=False)</code></td><td>বাইনারি; <code>filestream=True</code> → FILESTREAM</td></tr>
+<tr><td><code>DATETIME2(precision)</code>, <code>SMALLDATETIME</code>, <code>TIME(precision)</code></td><td>তারিখ/সময়</td></tr>
+<tr><td><code>DATETIMEOFFSET(precision)</code></td><td>টাইমজোনসহ সময়</td></tr>
+<tr><td><code>ROWVERSION</code>, <code>TIMESTAMP</code></td><td>⚠ SQL Server-এর TIMESTAMP সময় নয়, বাইনারি rowversion; <code>convert_int=True</code> দিলে int</td></tr>
+<tr><td><code>UNIQUEIDENTIFIER(as_uuid=True)</code></td><td>UUID; ডিফল্টে Python <code>uuid.UUID</code></td></tr>
+<tr><td><code>SQL_VARIANT</code></td><td>যেকোনো ধরনের মান</td></tr>
+<tr><td><code>XML</code></td><td>XML টেক্সট (স্ট্রিং হিসেবে)</td></tr>
+<tr><td><code>JSON</code></td><td>NVARCHAR(max)-এ JSON; <code>JSON_VALUE</code>/<code>JSON_QUERY</code> দিয়ে index করা যায়</td></tr>
+</tbody>
+</table>
+<p><strong>JSON নোট</strong>: <code>data["key"]</code> ধরনের index কুয়েরিতে টাইপ বলে দিতে হয়, কারণ SQL Server-এ স্কেলার আর অবজেক্ট আলাদা ফাংশনে আসে:</p>
+<div class="highlight"><pre><code>from sqlalchemy import JSON
+
+doc = Table("doc", metadata, Column("id", Integer, primary_key=True), Column("data", JSON))
+select(doc.c.data["customer"]["name"].as_string())    # JSON_VALUE(...)
+select(doc.c.data["items"])                           # JSON_QUERY(...) (অবজেক্ট/অ্যারে)
+select(doc.c.data["total"].as_float(), doc.c.data["paid"].as_boolean())</code></pre></div>
+<p>পাইথনের <code>None</code> ডিফল্টে JSON <code>null</code> হিসেবে যায়; SQL NULL চাইলে <code>JSON(none_as_null=True)</code>, বা মান হিসেবে <code>null()</code>। স্পষ্ট JSON null-এর জন্য <code>JSON.NULL</code>।</p>
+
+<h2 id="pyodbc">১৬. pyodbc</h2>
+<h3 id="pyodbc-dsn">১৬.১ সংযোগের তিন রূপ</h3>
+<div class="highlight"><pre><code># ১. হোস্টনেম দিয়ে (সবচেয়ে প্রচলিত); driver= আবশ্যক
+engine = create_engine(
+    "mssql+pyodbc://shop:secret@sql.example.com:1433/shopdb"
+    "?driver=ODBC+Driver+18+for+SQL+Server&amp;TrustServerCertificate=yes"
+)
+# ২. ODBC DSN দিয়ে
+engine = create_engine("mssql+pyodbc://shop:secret@shop_dsn")
+# ৩. পুরো ODBC connection string
+from sqlalchemy.engine import URL
+conn_str = "DRIVER={ODBC Driver 18 for SQL Server};SERVER=sql.example.com;DATABASE=shopdb;UID=shop;PWD=secret"
+engine = create_engine(URL.create("mssql+pyodbc", query={"odbc_connect": conn_str}))</code></pre></div>
+<p>URL-এর বাকি query key (<code>TrustServerCertificate</code>, <code>Encrypt</code>, <code>authentication</code> …) সরাসরি ODBC connection string-এ যায়।</p>
+<h3 id="azure-token">১৬.২ Azure AD access token দিয়ে সংযোগ</h3>
+<div class="highlight"><pre><code>import struct
+
+from azure.identity import DefaultAzureCredential
+from sqlalchemy import event
+
+SQL_COPT_SS_ACCESS_TOKEN = 1256
+TOKEN_URL = "https://database.windows.net/.default"
+engine = create_engine("mssql+pyodbc://@myserver.database.windows.net/shopdb?driver=ODBC+Driver+18+for+SQL+Server")
+credential = DefaultAzureCredential()
+
+
+@event.listens_for(engine, "do_connect")
+def _provide_token(dialect, conn_rec, cargs, cparams):
+    cargs[0] = cargs[0].replace(";Trusted_Connection=Yes", "")   # উইন্ডোজ লগইন বাদ
+    raw = credential.get_token(TOKEN_URL).token.encode("utf-16-le")
+    token_struct = struct.pack(f"&lt;I{len(raw)}s", len(raw), raw)
+    cparams["attrs_before"] = {SQL_COPT_SS_ACCESS_TOKEN: token_struct}</code></pre></div>
+<p>প্রতিটি নতুন সংযোগে টোকেন নতুন করে নেওয়া হয়, তাই মেয়াদ শেষ হওয়ার সমস্যা হয় না।</p>
+<h3 id="pyodbc-misc">১৬.৩ অন্যান্য pyodbc সেটিং</h3>
+<ul>
+<li><strong><code>ignore_no_transaction_on_rollback=True</code></strong>: Azure Synapse-এ "no corresponding BEGIN TRANSACTION" ধরনের rollback এরর উপেক্ষা।</li>
+<li><strong>Azure SQL Data Warehouse</strong>: ট্রানজ্যাকশন সমর্থন সীমিত, তাই <code>isolation_level="AUTOCOMMIT"</code>।</li>
+<li><strong><code>LongAsMax=Yes</code></strong> (URL query): ODBC Driver 18+-এ লম্বা স্ট্রিং/বাইট <code>(max)</code> হিসেবে পাঠায়, পুরোনো TEXT হিসেবে নয়।</li>
+<li><strong>Pooling</strong>: SQLAlchemy-র নিজের pool আছে, তাই pyodbc-র pool বন্ধ রাখুন: SQLAlchemy import-এর আগে <code>pyodbc.pooling = False</code>।</li>
+<li><strong>Unicode</strong>: Windows-এ Microsoft ODBC ড্রাইভার ব্যবহার করুন। FreeTDS-এ Unicode আর টাইপ রূপান্তরের অনেক সমস্যা, তাই এড়িয়ে চলুন।</li>
+<li><strong><code>fast_executemany=True</code></strong>: Microsoft ড্রাইভারে বড় executemany অনেক দ্রুত (array binding)। তবে ORM/Core-এর insertmanyvalues এমনিতেই দ্রুত, তাই সাধারণ INSERT-এ এটা অপরিহার্য নয়।</li>
+<li><strong><code>use_setinputsizes</code></strong>: SQLAlchemy ড্রাইভারকে bind টাইপ জানাবে কি না; <code>do_setinputsizes</code> ইভেন্ট দিয়ে প্রতিটি টাইপ বদলানো যায়।</li>
+</ul>
+<div class="highlight"><pre><code>engine = create_engine(url, fast_executemany=True)</code></pre></div>
+
+<h2 id="mssqlpython">১৭. mssql-python</h2>
+<p>Microsoft-এর নতুন অফিসিয়াল ড্রাইভার (আলাদা ODBC ইনস্টল লাগে না), SQLAlchemy 2.1-এ যোগ হয়েছে:</p>
+<div class="highlight"><pre><code>engine = create_engine("mssql+mssqlpython://shop:secret@sql.example.com:1433/shopdb?Encrypt=yes")</code></pre></div>
+
+<h2 id="pymssql">১৮. pymssql</h2>
+<p>FreeTDS-ভিত্তিক ড্রাইভার: <code>mssql+pymssql://user:pass@host:port/dbname</code>। হালকা, কিন্তু Unicode/টাইপের কিছু সীমাবদ্ধতা FreeTDS থেকেই আসে।</p>
+
+<h2 id="aioodbc">১৯. aioodbc (asyncio)</h2>
+<div class="highlight"><pre><code>from sqlalchemy.ext.asyncio import create_async_engine
+
+aengine = create_async_engine(
+    "mssql+aioodbc://shop:secret@sql.example.com/shopdb?driver=ODBC+Driver+18+for+SQL+Server"
+)</code></pre></div>
+<p>2.0.23 থেকে। pyodbc-এর উপর async মোড়ক, তাই সংযোগ স্ট্রিং আর সব অপশন pyodbc-এর মতো।</p>
+
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>প্রথম integer PK নিজে IDENTITY; বদলাতে <code>Identity(start, increment)</code>।</li>
+<li>Sequence-এ সবসময় <code>start=1</code>।</li>
+<li>OFFSET মানে ORDER BY বাধ্যতামূলক।</li>
+<li>ট্রিগারওয়ালা টেবিলে <code>implicit_returning=False</code>।</li>
+<li><code>TIMESTAMP</code> এখানে rowversion, সময় নয়।</li>
+<li>pyodbc + Microsoft ODBC Driver 18; <code>pyodbc.pooling = False</code>; বড় লোডে <code>fast_executemany</code>।</li>
+</ul>
+</div>

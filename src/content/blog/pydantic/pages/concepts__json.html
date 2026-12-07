@@ -1,0 +1,201 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>Pydantic-এর নিজস্ব দ্রুত JSON পার্সার, আর JSON থেকে সরাসরি যাচাই করার সুবিধা।</li>
+<li>অসম্পূর্ণ (partial) JSON পার্স করা, যা AI মডেলের stream করা উত্তর পড়তে খুব কাজের।</li>
+<li>স্ট্রিং cache করে গতি বাড়ানো।</li>
+</ul>
+</div>
+<h2 id="json-parsing">JSON পার্স করা</h2>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_validate_json"><code>pydantic.main.BaseModel.model_validate_json</code></a>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter.validate_json"><code>pydantic.type_adapter.TypeAdapter.validate_json</code></a>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.from_json"><code>pydantic_core.from_json</code></a></p>
+</details>
+<p>Pydantic-এ বিল্ট-ইন JSON পার্সিং আছে, যা সাহায্য করে:</p>
+<ul>
+<li>তৃতীয় পক্ষের লাইব্রেরি ব্যবহারের খরচ ছাড়াই উল্লেখযোগ্য পারফরম্যান্স উন্নতিতে</li>
+<li>কাস্টম এররের সমর্থনে</li>
+<li><code>strict</code> স্পেসিফিকেশনের সমর্থনে</li>
+</ul>
+<p>(পার্স করা মানে JSON টেক্সট পড়ে Python ডেটায় রূপান্তর করা, যেমন <code>'{"a": 1}'</code> → <code>{'a': 1}</code>।)</p>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_validate_json"><code>model_validate_json</code></a> মেথডের মাধ্যমে Pydantic-এর বিল্ট-ইন JSON পার্সিংয়ের একটি উদাহরণ, যেখানে মডেলের টাইপ অ্যানোটেশনের সাথে মেলে না এমন JSON ডেটা পার্স করার সময় <code>strict</code> স্পেসিফিকেশনের সমর্থন দেখানো হয়েছে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">date</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Event</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">when</span><span class="p">:</span> <span class="n">date</span>
+    <span class="n">where</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>
+<span class="n">json_data</span> <span class="o">=</span> <span class="s1">'{"when": "1987-01-28", "where": [51, -1]}'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Event</span><span class="o">.</span><span class="n">model_validate_json</span><span class="p">(</span><span class="n">json_data</span><span class="p">))</span>  <span class="c1"># (1)!</span>
+<span class="c1">#&gt; when=datetime.date(1987, 1, 28) where=(51, -1)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Event</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'when'</span><span class="p">:</span> <span class="s1">'1987-01-28'</span><span class="p">,</span> <span class="s1">'where'</span><span class="p">:</span> <span class="p">[</span><span class="mi">51</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]})</span>  <span class="c1"># (2)!</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    2 validation errors for Event</span>
+<span class="sd">    when</span>
+<span class="sd">      Input should be a valid date [type=date_type, input_value='1987-01-28', input_type=str]</span>
+<span class="sd">    where</span>
+<span class="sd">      Input should be a valid tuple [type=tuple_type, input_value=[51, -1], input_type=list]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li>JSON-এ কোনো <code>date</code> বা tuple টাইপ নেই, কিন্তু Pydantic তা জানে, তাই সরাসরি JSON পার্স করার সময় যথাক্রমে স্ট্রিং আর array ইনপুট হিসেবে গ্রহণ করে।</li>
+<li>একই মান যদি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_validate"><code>model_validate</code></a> মেথডে দেন, তাহলে Pydantic একটি যাচাই এরর দেবে, কারণ <code>strict</code> configuration চালু আছে।</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>JSON-এ তারিখ লেখার একমাত্র উপায় স্ট্রিং, আর tuple লেখার উপায় array। তাই strict মোডেও JSON থেকে পড়ার সময় Pydantic এগুলো মেনে নেয়: ভাষার সীমাবদ্ধতা বোঝে। কিন্তু Python থেকে সরাসরি দিলে আপনি তো আসল <code>date</code> বা <code>tuple</code> দিতেই পারতেন, তাই সেখানে strict মোড স্ট্রিং বা list গ্রহণ করে না।</p>
+</div>
+<p>v2.5.0 আর তার পরের সংস্করণে, JSON ডেটা পার্স করতে Pydantic <a href="https://docs.rs/jiter/latest/jiter/" rel="noopener noreferrer" target="_blank"><code>jiter</code></a> ব্যবহার করে, যা একটি দ্রুত আর ধাপে ধাপে পড়তে পারে (iterable) এমন JSON পার্সার।
+<code>serde</code>-এর তুলনায় <code>jiter</code> ব্যবহারে পারফরম্যান্সে পরিমিত উন্নতি হয়, যা ভবিষ্যতে আরও ভালো হবে।</p>
+<p><code>jiter</code> JSON পার্সার <code>serde</code> JSON পার্সারের সাথে প্রায় পুরোপুরি সামঞ্জস্যপূর্ণ,
+একটি লক্ষণীয় উন্নতি হলো <code>jiter</code> <code>inf</code> আর <code>NaN</code> মান deserialize করা সমর্থন করে।
+ভবিষ্যতে, <code>jiter</code>-এর উদ্দেশ্য হলো যাচাইয়ের এররে মূল JSON ইনপুটের সেই অবস্থান
+অন্তর্ভুক্ত করা, যেখানে অবৈধ মানটি ছিল।</p>
+<h3 id="partial-json-parsing">আংশিক (Partial) JSON পার্স করা</h3>
+<div class="admonition info">
+<p class="admonition-title">v2.7-এ যোগ হয়েছে</p>
+</div>
+<p>Pydantic-এর <a href="https://docs.rs/jiter/latest/jiter/" rel="noopener noreferrer" target="_blank">JSON পার্সার</a> আংশিক JSON পার্স করা সমর্থন করে, যা <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.from_json"><code>pydantic_core.from_json()</code></a>-এর মাধ্যমে পাওয়া যায়।
+এই ফিচার কাজ করার একটি উদাহরণ:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_json</span>
+<span class="n">partial_json_data</span> <span class="o">=</span> <span class="s1">'["aa", "bb", "c'</span>  <span class="c1"># (1)!</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">from_json</span><span class="p">(</span><span class="n">partial_json_data</span><span class="p">,</span> <span class="n">allow_partial</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>  <span class="c1"># (2)!</span>
+    <span class="c1">#&gt; EOF while parsing a string at line 1 column 15</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">from_json</span><span class="p">(</span><span class="n">partial_json_data</span><span class="p">,</span> <span class="n">allow_partial</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>  <span class="c1"># (3)!</span>
+<span class="c1">#&gt; ['aa', 'bb']</span>
+</code></pre></div>
+<ol>
+<li>JSON তালিকাটি অসম্পূর্ণ - এর শেষের <code>"]</code> নেই</li>
+<li><code>allow_partial</code> যখন <code>False</code> (ডিফল্ট), তখন একটি পার্সিং এরর হয়।</li>
+<li><code>allow_partial</code> যখন <code>True</code>, তখন ইনপুটের একটি অংশ সফলভাবে deserialize হয় (অসম্পূর্ণ <code>"c</code> বাদ পড়ে)।</li>
+</ol>
+<p>এটি আংশিক ডিকশনারি deserialize করার ক্ষেত্রেও কাজ করে। যেমন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_json</span>
+<span class="n">partial_dog_json</span> <span class="o">=</span> <span class="s1">'{"breed": "lab", "name": "fluffy", "friends": ["buddy", "spot", "rufus"], "age'</span>
+<span class="n">dog_dict</span> <span class="o">=</span> <span class="n">from_json</span><span class="p">(</span><span class="n">partial_dog_json</span><span class="p">,</span> <span class="n">allow_partial</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">dog_dict</span><span class="p">)</span>
+<span class="c1">#&gt; {'breed': 'lab', 'name': 'fluffy', 'friends': ['buddy', 'spot', 'rufus']}</span>
+</code></pre></div>
+<p>(শেষের অসম্পূর্ণ <code>"age</code> key বাদ পড়েছে, বাকি সম্পূর্ণ অংশ পাওয়া গেছে।)</p>
+<div class="admonition tip">
+<p class="admonition-title">LLM-এর আউটপুট যাচাই</p>
+<p>এই ফিচার বিশেষ করে LLM (ChatGPT-এর মতো বড় ভাষা মডেল)-এর আউটপুট যাচাইয়ে উপকারী। AI মডেল উত্তর অক্ষরে অক্ষরে stream করে পাঠায়, তাই মাঝপথে JSON অসম্পূর্ণ থাকে; আংশিক পার্সিং দিয়ে যতটুকু এসেছে ততটুকুই দেখানো যায়। তবে, এমনকি যত্ন করে প্রম্পট দেওয়া
+মডেলও কখনো কখনো যাচাইয়ে ব্যর্থ হওয়া আউটপুট দেয়। যদি প্রোডাকশনে LLM আউটপুট যাচাই করেন,
+<a href="/blog/pydantic/integrations/logfire">Logfire</a> শুধু ব্যর্থতাগুলো রেকর্ড করতে পারে, যাতে দেখতে পান কোন তৈরি হওয়া উত্তর
+আপনার schema-র সাথে মেলেনি, আর কেন।</p>
+</div>
+<p>Pydantic-এর ভবিষ্যৎ সংস্করণে, আমরা এই ফিচারের সমর্থন Pydantic-এর অন্যান্য JSON যাচাইয়ের ফাংশন
+(<a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_validate_json"><code>pydantic.main.BaseModel.model_validate_json</code></a> আর
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter.validate_json"><code>pydantic.type_adapter.TypeAdapter.validate_json</code></a>) বা মডেল configuration-এর মাধ্যমে বাড়ানোর আশা করছি। সাথে থাকুন 🚀!</p>
+<p>আপাতত, একই ফল পেতে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.from_json"><code>pydantic_core.from_json</code></a>-কে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_validate"><code>pydantic.main.BaseModel.model_validate</code></a>-এর সাথে মিলিয়ে ব্যবহার করতে পারেন। একটি উদাহরণ:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">breed</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">friends</span><span class="p">:</span> <span class="nb">list</span>
+<span class="n">partial_dog_json</span> <span class="o">=</span> <span class="s1">'{"breed": "lab", "name": "fluffy", "friends": ["buddy", "spot", "rufus"], "age'</span>
+<span class="n">dog</span> <span class="o">=</span> <span class="n">Dog</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">from_json</span><span class="p">(</span><span class="n">partial_dog_json</span><span class="p">,</span> <span class="n">allow_partial</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">dog</span><span class="p">))</span>
+<span class="c1">#&gt; Dog(breed='lab', name='fluffy', friends=['buddy', 'spot', 'rufus'])</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>আংশিক JSON পার্সিং নির্ভরযোগ্যভাবে কাজ করাতে, মডেলের সব ফিল্ডের ডিফল্ট মান থাকা উচিত।</p>
+</div>
+<p>আংশিক JSON পার্সিংয়ের সাথে ডিফল্ট মান কীভাবে ব্যবহার করবেন তা আরও গভীরভাবে দেখতে নিচের উদাহরণটি দেখুন:</p>
+<div class="admonition tip">
+<p class="admonition-title">আংশিক JSON পার্সিংয়ের সাথে ডিফল্ট মান ব্যবহার</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pydantic_core</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">WrapValidator</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">default_on_error</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">handler</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Raise a PydanticUseDefault exception if the value is missing.</span>
+<span class="sd">    This is useful for avoiding errors from partial</span>
+<span class="sd">    JSON preventing successful validation.</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="c1"># there might be other types of errors resulting from partial JSON parsing</span>
+        <span class="c1"># that you allow here, feel free to customize as needed</span>
+        <span class="k">if</span> <span class="nb">all</span><span class="p">(</span><span class="n">e</span><span class="p">[</span><span class="s1">'type'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'missing'</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">exc</span><span class="o">.</span><span class="n">errors</span><span class="p">()):</span>
+            <span class="k">raise</span> <span class="n">pydantic_core</span><span class="o">.</span><span class="n">PydanticUseDefault</span><span class="p">()</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">raise</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">NestedModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">y</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">bar</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">WrapValidator</span><span class="p">(</span><span class="n">default_on_error</span><span class="p">)]</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="kc">None</span>
+    <span class="p">)</span>
+    <span class="n">nested</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">NestedModel</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">WrapValidator</span><span class="p">(</span><span class="n">default_on_error</span><span class="p">)]</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="kc">None</span>
+    <span class="p">)</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MyModel</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span>
+    <span class="n">pydantic_core</span><span class="o">.</span><span class="n">from_json</span><span class="p">(</span><span class="s1">'{"foo": "x", "bar": ["world",'</span><span class="p">,</span> <span class="n">allow_partial</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">m</span><span class="p">))</span>
+<span class="c1">#&gt; MyModel(foo='x', bar=None, nested=None)</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MyModel</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span>
+    <span class="n">pydantic_core</span><span class="o">.</span><span class="n">from_json</span><span class="p">(</span>
+        <span class="s1">'{"foo": "x", "bar": ["world", 1], "nested": {"x":'</span><span class="p">,</span> <span class="n">allow_partial</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">m</span><span class="p">))</span>
+<span class="c1">#&gt; MyModel(foo='x', bar=('world', 1), nested=None)</span>
+</code></pre></div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>default_on_error</code> একটি wrap validator: আগে স্বাভাবিক যাচাই চেষ্টা করে; যদি সব এরর শুধু "missing" (কিছু অংশ এখনো আসেনি) ধরনের হয়, তাহলে <code>PydanticUseDefault</code> raise করে Pydantic-কে বলে "এই ফিল্ডে ডিফল্ট মান বসাও"। ফলে অসম্পূর্ণ <code>bar</code> বা <code>nested</code> এরর না দিয়ে <code>None</code> হয়ে যায়, আর ডেটা আসতে থাকলে পরের বার পূর্ণ মান পাওয়া যায়।</p>
+</div>
+<h3 id="caching-strings">স্ট্রিং cache করা</h3>
+<p><strong>v2.7.0 থেকে</strong>, Pydantic-এর <a href="https://docs.rs/jiter/latest/jiter/" rel="noopener noreferrer" target="_blank">JSON পার্সার</a> JSON পার্সিং আর যাচাইয়ের সময় Python স্ট্রিং কীভাবে cache (মনে রাখা) হবে তা কনফিগার করার সমর্থন দেয় (যখন Python যাচাইয়ের সময় Rust স্ট্রিং থেকে Python স্ট্রিং তৈরি হয়, যেমন <code>strip_whitespace=True</code>-এর পরে)।
+<code>cache_strings</code> সেটিং <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict">model config</a> আর <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.from_json"><code>pydantic_core.from_json</code></a> দুটোর মাধ্যমেই পাওয়া যায়।</p>
+<p><code>cache_strings</code> সেটিং নিচের যেকোনো মান নিতে পারে:</p>
+<ul>
+<li><code>True</code> বা <code>'all'</code> (ডিফল্ট): সব স্ট্রিং cache করা</li>
+<li><code>'keys'</code>: শুধু ডিকশনারির key cache করা, এটি <strong>শুধু</strong> তখন প্রযোজ্য যখন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.from_json"><code>pydantic_core.from_json</code></a>-এর সাথে ব্যবহার হয় বা <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.Json"><code>Json</code></a> দিয়ে JSON পার্স করা হয়</li>
+<li><code>False</code> বা <code>'none'</code>: কোনো cache নয়</li>
+</ul>
+<p>স্ট্রিং cache করার ফিচার ব্যবহারে পারফরম্যান্স বাড়ে, কিন্তু মেমোরির ব্যবহার সামান্য বাড়ে।</p>
+<p>(JSON ডেটায় একই key, যেমন <code>"name"</code>, হাজারবার আসে। প্রতিবার নতুন স্ট্রিং না বানিয়ে আগেরটি আবার ব্যবহার করলে সময় বাঁচে।)</p>
+<div class="admonition note">
+<p class="admonition-title">স্ট্রিং cache করার বিবরণ</p>
+<ol>
+<li>স্ট্রিংগুলো একটি fully associative cache-এ রাখা হয়, যার আকার
+<a href="https://github.com/pydantic/jiter/blob/5bbdcfd22882b7b286416b22f74abd549c7b2fd7/src/py_string_cache.rs#L113" rel="noopener noreferrer" target="_blank">16,384</a>।</li>
+<li>শুধু <code>len(string) &lt; 64</code> এমন স্ট্রিং cache হয়।</li>
+<li>cache-এ খোঁজার কিছু বাড়তি খরচ আছে, যা স্ট্রিং তৈরি এড়াতে সাধারণত পুষিয়ে যায়।
+তবে যদি জানেন যে আপনার ডেটায় খুব কম পুনরাবৃত্ত স্ট্রিং থাকবে, তাহলে <code>cache_strings=False</code> দিয়ে এই সেটিং বন্ধ করে হয়তো পারফরম্যান্স বাড়াতে পারবেন।</li>
+</ol>
+</div>
+<h2 id="json-serialization">JSON সিরিয়ালাইজেশন</h2>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump_json"><code>pydantic.main.BaseModel.model_dump_json</code></a><br/>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter.dump_json"><code>pydantic.type_adapter.TypeAdapter.dump_json</code></a><br/>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.to_json"><code>pydantic_core.to_json</code></a><br/></p>
+</details>
+<p>JSON সিরিয়ালাইজেশন (মডেল থেকে JSON লেখা) নিয়ে আরও তথ্যের জন্য <a href="/blog/pydantic/concepts/serialization">সিরিয়ালাইজেশনের ধারণা</a> পেজ দেখুন।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>JSON থেকে মডেল বানাতে <code>model_validate_json()</code>; এটি <code>json.loads()</code> + <code>model_validate()</code>-এর চেয়ে দ্রুত আর JSON-এর সীমাবদ্ধতা বোঝে।</li>
+<li>অসম্পূর্ণ JSON পড়তে <code>pydantic_core.from_json(..., allow_partial=True)</code>, আর ফিল্ডে ডিফল্ট মান রাখুন।</li>
+<li><code>cache_strings</code> দিয়ে পুনরাবৃত্ত স্ট্রিংয়ের গতি বাড়ানো যায়।</li>
+</ul>
+</div>

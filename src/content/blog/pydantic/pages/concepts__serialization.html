@@ -1,0 +1,748 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>মডেলকে ডিকশনারি (<code>model_dump()</code>) আর JSON স্ট্রিং (<code>model_dump_json()</code>)-এ রূপান্তর করা।</li>
+<li>Python মোড আর JSON মোডের পার্থক্য।</li>
+<li>field serializer আর model serializer দিয়ে আউটপুট নিজের মতো সাজানো (plain আর wrap)।</li>
+<li>সাব-ক্লাস সিরিয়ালাইজ করার নিয়ম, polymorphic আর "as Any" সিরিয়ালাইজেশন।</li>
+<li><code>exclude</code>, <code>include</code>, <code>exclude_none</code>, <code>exclude_unset</code> ইত্যাদি দিয়ে কোন ফিল্ড বাদ যাবে তা ঠিক করা।</li>
+</ul>
+</div>
+<p>ফিল্ডের নাম দিয়ে সরাসরি মডেলের অ্যাট্রিবিউট ব্যবহার করা (যেমন <code>model.foobar</code>) ছাড়াও, মডেলকে বিভিন্ন উপায়ে রূপান্তর, dump,
+সিরিয়ালাইজ আর এক্সপোর্ট করা যায়। সিরিয়ালাইজেশন পুরো মডেলের জন্য, অথবা প্রতিটি ফিল্ড বা প্রতিটি টাইপ ধরে
+নিজের মতো করা যায়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>যাচাই (validation) হলো বাইরের ডেটা ভেতরে ঢোকানো: JSON বা ডিকশনারি থেকে মডেল। সিরিয়ালাইজেশন হলো তার উল্টো: মডেল থেকে আবার ডিকশনারি বা JSON বানিয়ে বাইরে পাঠানো। অনেকটা পার্সেল খোলা (যাচাই) আর আবার প্যাক করে পাঠানোর (সিরিয়ালাইজেশন) মতো। FastAPI যখন আপনার <code>return</code> করা মডেল JSON রেসপন্স হিসেবে পাঠায়, তখন ভেতরে এই সিরিয়ালাইজেশনই হয়।</p>
+</div>
+<details class="info">
+<summary>Serialize বনাম dump</summary>
+<p>Pydantic "serialize" আর "dump" শব্দ দুটি একে অপরের বদলে ব্যবহার করে। দুটোই বোঝায় একটি মডেলকে
+একটি ডিকশনারি বা JSON-এনকোড করা স্ট্রিংয়ে রূপান্তরের প্রক্রিয়া।</p>
+<p>Pydantic-এর বাইরে, "serialize" শব্দটি সাধারণত মেমোরির ডেটাকে একটি স্ট্রিং বা bytes-এ রূপান্তর বোঝায়।
+তবে Pydantic-এর প্রসঙ্গে, একটি অবজেক্টকে আরও সুগঠিত রূপ — যেমন একটি Pydantic মডেল, একটি dataclass ইত্যাদি — থেকে
+dict-এর মতো Python-এর বিল্ট-ইন দিয়ে তৈরি কম সুগঠিত রূপে রূপান্তরের সাথে এর খুব ঘনিষ্ঠ সম্পর্ক আছে।</p>
+<p>যদিও আমরা মৌলিক টাইপে রূপান্তরের সময় "dump" আর স্ট্রিংয়ে রূপান্তরের সময় "serialize" ব্যবহার করে
+এই পরিস্থিতিগুলোর পার্থক্য করতে পারতাম (আর কখনো কখনো করিও), ব্যবহারিক কারণে আমরা প্রায়ই দুই পরিস্থিতি বোঝাতেই "serialize" শব্দটি
+ব্যবহার করি, যদিও এটি সবসময় স্ট্রিং বা bytes-এ রূপান্তর বোঝায় না।</p>
+</details>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সংশ্লিষ্ট serializer অংশে দ্রুত যেতে চান?</p>
+<div class="grid cards">
+<ul>
+<li>
+<p>Field serializer</p>
+<hr/>
+<ul>
+<li><a href="#field-plain-serializer">field <em>plain</em> serializer</a></li>
+<li><a href="#field-wrap-serializer">field <em>wrap</em> serializer</a></li>
+</ul>
+</li>
+<li>
+<p>Model serializer</p>
+<hr/>
+<ul>
+<li><a href="#model-plain-serializer">model <em>plain</em> serializer</a></li>
+<li><a href="#model-wrap-serializer">model <em>wrap</em> serializer</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</div>
+<h2 id="serializing-data">ডেটা সিরিয়ালাইজ করা</h2>
+<p>Pydantic মডেল (আর <a href="/blog/pydantic/concepts/type_adapter">type adapter</a> ব্যবহারকারী অন্য যেকোনো টাইপ) <em>দুটি</em> মোডে সিরিয়ালাইজ করার সুযোগ দেয়:
+<a href="#python-mode">Python</a> আর <a href="#json-mode">JSON</a>। Python আউটপুটে JSON-এ সিরিয়ালাইজ করা যায় না এমন ডেটা থাকতে পারে (যদিও এটি
+অনুকরণ করা যায়)।</p>
+<p><a href="" id="modelmodel_dump"></a></p>
+<h3 id="python-mode">Python মোড</h3>
+<p class="annotate">Python মোড ব্যবহার করলে, Pydantic মডেল (আর মডেলের মতো টাইপ, যেমন <a class="autorefs autorefs-internal" href="/blog/pydantic/concepts/dataclasses#dataclasses">dataclasses</a>) (1) (পুনরাবৃত্তভাবে) ডিকশনারিতে রূপান্তরিত হয়। এটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump"><code>model_dump()</code></a> মেথড দিয়ে করা যায়:</p>
+<ol>
+<li><a href="/blog/pydantic/concepts/models#rootmodel-and-custom-root-types">root মডেল</a> বাদে, যেখানে root মানটি সরাসরি dump হয়।</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">BarModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">whatever</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">FooBarModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">banana</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mf">1.1</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">serialization_alias</span><span class="o">=</span><span class="s1">'foo_alias'</span><span class="p">)</span>
+    <span class="n">bar</span><span class="p">:</span> <span class="n">BarModel</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">FooBarModel</span><span class="p">(</span><span class="n">banana</span><span class="o">=</span><span class="mf">3.14</span><span class="p">,</span> <span class="n">foo</span><span class="o">=</span><span class="s1">'hello'</span><span class="p">,</span> <span class="n">bar</span><span class="o">=</span><span class="p">{</span><span class="s1">'whatever'</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)})</span>
+<span class="c1"># returns a dictionary:</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'banana': 3.14, 'foo': 'hello', 'bar': {'whatever': (1, 2)}}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">by_alias</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="c1">#&gt; {'banana': 3.14, 'foo_alias': 'hello', 'bar': {'whatever': (1, 2)}}</span>
+</code></pre></div>
+<p>লক্ষ্য করুন, <code>whatever</code>-এর মান tuple হিসেবে dump হয়েছে, যা JSON-এর পরিচিত কোনো টাইপ নয়। JSON-সামঞ্জস্যপূর্ণ টাইপ ব্যবহার নিশ্চিত করতে
+<code>mode</code> আর্গুমেন্ট <code>'json'</code> সেট করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'json'</span><span class="p">))</span>
+<span class="c1">#&gt; {'banana': 3.14, 'foo': 'hello', 'bar': {'whatever': [1, 2]}}</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">আরও দেখুন</p>
+<p>[<code>TypeAdapter.dump_python()</code>][pydantic.TypeAdapter.dump_python] মেথড, যা Pydantic মডেল নিয়ে কাজ <em>না</em> করার সময় কাজের।</p>
+</div>
+<p><a href="" id="modelmodel_dump_json"></a></p>
+<h3 id="json-mode">JSON মোড</h3>
+<p>Pydantic ডেটাকে সরাসরি একটি JSON-এনকোড করা স্ট্রিংয়ে সিরিয়ালাইজ করার সুযোগ দেয়, Python মানগুলোকে বৈধ JSON ডেটায় রূপান্তরের যথাসাধ্য চেষ্টা করে।
+এটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump_json"><code>model_dump_json()</code></a> মেথড দিয়ে করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">BarModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">whatever</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">FooBarModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="n">datetime</span>
+    <span class="n">bar</span><span class="p">:</span> <span class="n">BarModel</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">FooBarModel</span><span class="p">(</span><span class="n">foo</span><span class="o">=</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2032</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">13</span><span class="p">,</span> <span class="mi">14</span><span class="p">),</span> <span class="n">bar</span><span class="o">=</span><span class="p">{</span><span class="s1">'whatever'</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump_json</span><span class="p">(</span><span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">  "foo": "2032-06-01T12:13:14",</span>
+<span class="sd">  "bar": {</span>
+<span class="sd">    "whatever": [</span>
+<span class="sd">      1,</span>
+<span class="sd">      2</span>
+<span class="sd">    ]</span>
+<span class="sd">  }</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<p>(<code>datetime</code> হয়ে গেছে ISO ফরম্যাটের স্ট্রিং, আর tuple হয়ে গেছে JSON array। <code>indent=2</code> দিয়ে সুন্দর করে সাজানো আউটপুট পাওয়া যায়।)</p>
+<p>স্ট্যান্ডার্ড লাইব্রেরির <a class="autorefs autorefs-internal" href="/blog/fastapi/learn/glossary#json"><code>json</code></a> মডিউলের <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/json.html#json.JSONEncoder" rel="noopener noreferrer" target="_blank">সমর্থিত টাইপ</a> ছাড়াও, Pydantic বিভিন্ন ধরনের অনেক টাইপ
+সমর্থন করে (<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/datetime.html#module-datetime" rel="noopener noreferrer" target="_blank">তারিখ আর সময়ের টাইপ</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/uuid.html#uuid.UUID" rel="noopener noreferrer" target="_blank"><code>UUID</code></a> অবজেক্ট, <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#set" rel="noopener noreferrer" target="_blank">set</a> ইত্যাদি)। যদি একটি অসমর্থিত টাইপ
+ব্যবহার হয় আর তা JSON-এ সিরিয়ালাইজ করা না যায়, তাহলে একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.PydanticSerializationError"><code>PydanticSerializationError</code></a> এক্সেপশন
+হয়।</p>
+<p>এমন একটি সিরিয়ালাইজেশন এরর প্রায়ই শুধু তখনই দেখা দেয় যখন একটি নির্দিষ্ট অবজেক্ট সিরিয়ালাইজ হওয়ার পর্যায়ে পৌঁছায়
+(সাধারণত একটি রেসপন্স তৈরির সময়), তাই প্রোডাকশনে না ঘটা পর্যন্ত এটি চোখ এড়িয়ে যেতে পারে। যেকোনো এক্সেপশনের মতো,
+আপনার অ্যাপ্লিকেশন instrument করা থাকলে <a href="/blog/pydantic/integrations/logfire">Logfire</a> এটি ধরে ফেলে, যে রিকোয়েস্ট এটি ঘটিয়েছে তার প্রসঙ্গসহ,
+আর অন্য ঘটনাগুলোর সাথে দলবদ্ধ করে, যাতে বুঝতে পারেন এটি একবারের নাকি বারবার ঘটা সমস্যা।</p>
+<div class="admonition info">
+<p class="admonition-title">আরও দেখুন</p>
+<p>[<code>TypeAdapter.dump_json()</code>][pydantic.TypeAdapter.dump_json] মেথড, যা Pydantic মডেল নিয়ে কাজ <em>না</em> করার সময় কাজের।</p>
+</div>
+<p><a href="" id="dictmodel-and-iteration"></a></p>
+<h2 id="iterating-over-models">মডেলের ওপর iterate করা</h2>
+<p>Pydantic মডেলের ওপর iterate করা (লুপ চালানো) যায়, যা <code>(field_name, field_value)</code> জোড়া দেয়। লক্ষ্য করুন, ফিল্ডের মানগুলো
+যেমন আছে তেমনই থাকে, তাই সাব-মডেলগুলো ডিকশনারিতে রূপান্তরিত <em>হবে না</em>:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">BarModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">whatever</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">FooBarModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">banana</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">bar</span><span class="p">:</span> <span class="n">BarModel</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">FooBarModel</span><span class="p">(</span><span class="n">banana</span><span class="o">=</span><span class="mf">3.14</span><span class="p">,</span> <span class="n">foo</span><span class="o">=</span><span class="s1">'hello'</span><span class="p">,</span> <span class="n">bar</span><span class="o">=</span><span class="p">{</span><span class="s1">'whatever'</span><span class="p">:</span> <span class="mi">123</span><span class="p">})</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">m</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+    <span class="c1">#&gt; banana: 3.14</span>
+    <span class="c1">#&gt; foo: hello</span>
+    <span class="c1">#&gt; bar: whatever=123</span>
+</code></pre></div>
+<p>এর মানে, একটি মডেলের ওপর <a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict"><code>dict()</code></a> কল করে মডেলের একটি ডিকশনারি তৈরি করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">m</span><span class="p">))</span>
+<span class="c1">#&gt; {'banana': 3.14, 'foo': 'hello', 'bar': BarModel(whatever=123)}</span>
+</code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p><a href="/blog/pydantic/concepts/models#rootmodel-and-custom-root-types">root মডেল</a> <code>'root'</code> key-সহ একটি ডিকশনারিতে রূপান্তরিত <em>হয়</em>।</p>
+</div>
+<p><a href="" id="pickledumpsmodel"></a></p>
+<h2 id="pickling-support">Pickle সমর্থন</h2>
+<p>Pydantic মডেল দক্ষভাবে pickle আর unpickle (Python অবজেক্টকে bytes-এ সংরক্ষণ আর আবার ফেরত আনা) সমর্থন করে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pickle</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">FooBarModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">b</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">FooBarModel</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'hello'</span><span class="p">,</span> <span class="n">b</span><span class="o">=</span><span class="mi">123</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; a='hello' b=123</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">pickle</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">data</span><span class="p">[:</span><span class="mi">20</span><span class="p">])</span>
+<span class="c1">#&gt; b'\x80\x04\x95\x95\x00\x00\x00\x00\x00\x00\x00\x8c\x08__main_'</span>
+<span class="n">m2</span> <span class="o">=</span> <span class="n">pickle</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m2</span><span class="p">)</span>
+<span class="c1">#&gt; a='hello' b=123</span>
+</code></pre></div>
+<p><a href="" id="custom-serializers"></a></p>
+<h2 id="serializers">Serializer</h2>
+<p><a href="/blog/pydantic/concepts/validators">কাস্টম validator</a>-এর মতোই, সিরিয়ালাইজেশনের আচরণ আরও নিয়ন্ত্রণ করতে ফিল্ড আর মডেল স্তরে কাস্টম serializer
+কাজে লাগাতে পারেন।</p>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>প্রতিটি ফিল্ড/মডেলে <em>একটিই</em> serializer সংজ্ঞায়িত করা যায়। একাধিক serializer একসাথে মেলানো সম্ভব নয়
+(<em>plain</em> আর <em>wrap</em> serializer-সহ)।</p>
+</div>
+<h3 id="field-serializers">Field serializer</h3>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.PlainSerializer"><code>pydantic.functional_serializers.PlainSerializer</code></a><br/>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.WrapSerializer"><code>pydantic.functional_serializers.WrapSerializer</code></a><br/>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.field_serializer"><code>pydantic.functional_serializers.field_serializer</code></a><br/></p>
+</details>
+<p>সবচেয়ে সহজ রূপে, একটি field serializer হলো একটি callable যা সিরিয়ালাইজ করার মানটি আর্গুমেন্ট হিসেবে নেয় আর
+<strong>সিরিয়ালাইজ করা মান ফেরত দেয়</strong>।</p>
+<p>যদি serializer-এ <code>return_type</code> আর্গুমেন্ট দেওয়া হয় (অথবা serializer ফাংশনে একটি রিটার্ন টাইপ অ্যানোটেশন থাকে),
+তাহলে তা একটি বাড়তি serializer তৈরিতে ব্যবহার হবে, যাতে সিরিয়ালাইজ করা ফিল্ডের মান এই রিটার্ন টাইপের সাথে মেলে।</p>
+<p><strong>দুই</strong> ধরনের serializer ব্যবহার করা যায়। এগুলো সবই
+<a href="/blog/pydantic/concepts/fields#the-annotated-pattern">Annotated প্যাটার্ন</a> দিয়ে, অথবা ইনস্ট্যান্স বা <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#staticmethod" rel="noopener noreferrer" target="_blank">static মেথডে</a> প্রয়োগ করা
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.field_serializer"><code>@field_serializer</code></a> ডেকোরেটর দিয়ে সংজ্ঞায়িত করা যায়।</p>
+<ul>
+<li>
+<p id="field-plain-serializer"><strong><em>Plain</em> serializer</strong>: একটি ফিল্ড সিরিয়ালাইজ করতে শর্তহীনভাবে কল হয়। Pydantic সমর্থিত টাইপের সিরিয়ালাইজেশনের যুক্তি
+  কল হবে <em>না</em>। যেকোনো টাইপের যুক্তি নির্দিষ্ট করতেও এমন serializer কাজের।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><input id="__tabbed_1_2" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Annotated প্যাটার্ন</label><label for="__tabbed_1_2">ডেকোরেটর</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PlainSerializer</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_number</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span> <span class="o">*</span> <span class="mi">2</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">value</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">PlainSerializer</span><span class="p">(</span><span class="n">ser_number</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'number': 8}</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">m</span><span class="o">.</span><span class="n">number</span> <span class="o">=</span> <span class="s1">'invalid'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>  <span class="c1"># (1)!</span>
+<span class="c1">#&gt; {'number': 'invalid'}</span>
+</code></pre></div>
+<ol>
+<li>সিরিয়ালাইজ করা মান <code>int</code> টাইপের সাথে মেলে কিনা Pydantic তা যাচাই <em>করবে না</em>।</li>
+</ol>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_serializer</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'number'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'plain'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">ser_number</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">value</span> <span class="o">*</span> <span class="mi">2</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">value</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'number': 8}</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">m</span><span class="o">.</span><span class="n">number</span> <span class="o">=</span> <span class="s1">'invalid'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>  <span class="c1"># (2)!</span>
+<span class="c1">#&gt; {'number': 'invalid'}</span>
+</code></pre></div>
+<ol>
+<li><code>'plain'</code> হলো ডেকোরেটরের ডিফল্ট মোড, আর এটি বাদ দেওয়া যায়।</li>
+<li>সিরিয়ালাইজ করা মান <code>int</code> টাইপের সাথে মেলে কিনা Pydantic তা যাচাই <em>করবে না</em>।</li>
+</ol>
+</div>
+</div>
+</div>
+</li>
+<li>
+<p id="field-wrap-serializer"><strong><em>Wrap</em> serializer</strong>: সিরিয়ালাইজেশনের আচরণ নিজের মতো করতে আরও নমনীয়তা দেয়। Pydantic-এর সিরিয়ালাইজেশন যুক্তির
+  আগে বা পরে কোড চালাতে পারেন।</p>
+<p>এমন serializer-কে একটি <strong>বাধ্যতামূলক</strong> বাড়তি <em>handler</em> প্যারামিটারসহ সংজ্ঞায়িত করতে হবে: একটি callable, যা সিরিয়ালাইজ করার মানটি
+আর্গুমেন্ট হিসেবে নেয়। ভেতরে, এই handler মানটির সিরিয়ালাইজেশন Pydantic-কে দিয়ে দেবে। চাইলে handler একেবারে
+কল <em>না</em> করতেও পারেন।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><input id="__tabbed_2_2" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Annotated প্যাটার্ন</label><label for="__tabbed_2_2">ডেকোরেটর</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">WrapSerializer</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_number</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">WrapSerializer</span><span class="p">(</span><span class="n">ser_number</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'number': 5}</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">field_serializer</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'number'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">ser_number</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'number': 5}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</li>
+</ul>
+<div class="admonition info">
+<p class="admonition-title">plain আর wrap সহজ ভাষায়</p>
+<ul>
+<li><strong>plain</strong>: Pydantic-এর নিজের কাজ সম্পূর্ণ বাদ দিয়ে আপনার ফাংশনই পুরো সিদ্ধান্ত নেয় (উদাহরণে সংখ্যা দ্বিগুণ করা: <code>4</code> → <code>8</code>)।</li>
+<li><strong>wrap</strong>: আগে <code>handler(value)</code> দিয়ে Pydantic-এর স্বাভাবিক সিরিয়ালাইজেশন করিয়ে নেন, তারপর ফলাফলে নিজের পরিবর্তন যোগ করেন (উদাহরণে <code>+ 1</code>: <code>4</code> → <code>5</code>)।</li>
+</ul>
+</div>
+<h4 id="which-serializer-pattern-to-use">কোন serializer প্যাটার্ন ব্যবহার করবেন</h4>
+<p>দুটি পদ্ধতিতেই একই কাজ করা গেলেও, প্রতিটি প্যাটার্নের আলাদা সুবিধা আছে।</p>
+<h5 id="using-the-annotated-pattern">Annotated প্যাটার্ন ব্যবহার</h5>
+<p><a href="/blog/pydantic/concepts/fields#the-annotated-pattern">Annotated প্যাটার্ন</a> ব্যবহারের একটি মূল সুবিধা হলো
+serializer পুনরায় ব্যবহারযোগ্য করা:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PlainSerializer</span>
+<span class="n">DoubleNumber</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">PlainSerializer</span><span class="p">(</span><span class="k">lambda</span> <span class="n">v</span><span class="p">:</span> <span class="n">v</span> <span class="o">*</span> <span class="mi">2</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model1</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_number</span><span class="p">:</span> <span class="n">DoubleNumber</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model2</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">other_number</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">DoubleNumber</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s1">'My other number'</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model3</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">list_of_even_numbers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">DoubleNumber</span><span class="p">]</span>  <span class="c1"># (1)!</span>
+</code></pre></div>
+<ol>
+<li><a href="/blog/pydantic/concepts/fields#the-annotated-pattern">Annotated প্যাটার্ন</a> ডকুমেন্টেশনে যেমন বলা হয়েছে,
+   অ্যানোটেশনের নির্দিষ্ট অংশের জন্যও serializer ব্যবহার করা যায় (এই ক্ষেত্রে,
+   সিরিয়ালাইজেশন তালিকার আইটেমগুলোতে প্রয়োগ হয়, পুরো তালিকায় নয়)।</li>
+</ol>
+<p>শুধু ফিল্ডের অ্যানোটেশন দেখেই একটি টাইপে কোন serializer প্রয়োগ হয়েছে তা বোঝাও সহজ।</p>
+<h5 id="using-the-decorator-pattern">ডেকোরেটর প্যাটার্ন ব্যবহার</h5>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.field_serializer"><code>@field_serializer</code></a> ডেকোরেটর ব্যবহারের একটি মূল সুবিধা হলো
+একই ফাংশন একাধিক ফিল্ডে প্রয়োগ করা:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_serializer</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">f1</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">f2</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'f1'</span><span class="p">,</span> <span class="s1">'f2'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'plain'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">capitalize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">value</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span>
+</code></pre></div>
+<p>ডেকোরেটর ব্যবহার নিয়ে আরও কয়েকটি নোট:</p>
+<ul>
+<li>যদি serializer সব ফিল্ডে প্রয়োগ করতে চান (সাব-ক্লাসে সংজ্ঞায়িতগুলোসহ), তাহলে ফিল্ডের নামের আর্গুমেন্ট হিসেবে
+  <code>'*'</code> দিতে পারেন।</li>
+<li>ডিফল্টভাবে, ডেকোরেটর নিশ্চিত করবে যে দেওয়া ফিল্ডের নাম(গুলো) মডেলে সংজ্ঞায়িত। যদি ক্লাস তৈরির সময় এই যাচাই
+  বন্ধ করতে চান, তাহলে <code>check_fields</code> আর্গুমেন্টে <code>False</code> দিয়ে তা করতে পারেন।
+  এটি কাজের যখন field serializer একটি বেস ক্লাসে সংজ্ঞায়িত, আর ফিল্ডটি সাব-ক্লাসে থাকবে বলে আশা করা হয়।</li>
+</ul>
+<h3 id="model-serializers">Model serializer</h3>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.model_serializer"><code>pydantic.functional_serializers.model_serializer</code></a><br/></p>
+</details>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.model_serializer"><code>@model_serializer</code></a> ডেকোরেটর ব্যবহার করে পুরো মডেলের সিরিয়ালাইজেশনও নিজের মতো করা যায়।</p>
+<p>যদি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.model_serializer"><code>@model_serializer</code></a> ডেকোরেটরে <code>return_type</code> আর্গুমেন্ট দেওয়া হয়
+(অথবা serializer ফাংশনে একটি রিটার্ন টাইপ অ্যানোটেশন থাকে), তাহলে তা একটি বাড়তি serializer তৈরিতে ব্যবহার হবে,
+যাতে সিরিয়ালাইজ করা মডেলের মান এই রিটার্ন টাইপের সাথে মেলে।</p>
+<p><a href="#field-serializers">field serializer</a>-এর মতোই, <strong>দুই</strong> ধরনের model serializer ব্যবহার করা যায়:</p>
+<ul>
+<li>
+<p id="model-plain-serializer"><strong><em>Plain</em> serializer</strong>: মডেল সিরিয়ালাইজ করতে শর্তহীনভাবে কল হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">model_serializer</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@model_serializer</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'plain'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">serialize_model</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>  <span class="c1"># (2)!</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">username</span><span class="si">}</span><span class="s1"> - </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">password</span><span class="si">}</span><span class="s1">'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">UserModel</span><span class="p">(</span><span class="n">username</span><span class="o">=</span><span class="s1">'foo'</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s1">'bar'</span><span class="p">)</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; foo - bar</span>
+</code></pre></div>
+<ol>
+<li><code>'plain'</code> হলো ডেকোরেটরের ডিফল্ট মোড, আর এটি বাদ দেওয়া যায়।</li>
+<li>এমন মান ফেরত দিতে পারেন যা ডিকশনারি <em>নয়</em>। তবে লক্ষ্য করুন, এতে টাইপ চেকিংয়ের সমস্যা হতে পারে
+     (কারণ <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump"><code>model_dump()</code></a>-এর রিটার্ন টাইপ হলো
+     <code>dict[str, Any]</code>)।</li>
+</ol>
+</li>
+<li>
+<p id="model-wrap-serializer"><strong><em>Wrap</em> serializer</strong>: সিরিয়ালাইজেশনের আচরণ নিজের মতো করতে আরও নমনীয়তা দেয়। Pydantic-এর সিরিয়ালাইজেশন যুক্তির
+  আগে বা পরে কোড চালাতে পারেন।</p>
+<p>এমন serializer-কে একটি <strong>বাধ্যতামূলক</strong> বাড়তি <em>handler</em> প্যারামিটারসহ সংজ্ঞায়িত করতে হবে: একটি callable, যা মডেলের ইনস্ট্যান্স
+আর্গুমেন্ট হিসেবে নেয়। ভেতরে, এই handler মডেলের সিরিয়ালাইজেশন Pydantic-কে দিয়ে দেবে। চাইলে handler একেবারে
+কল <em>না</em> করতেও পারেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">model_serializer</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@model_serializer</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">serialize_model</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+        <span class="n">serialized</span> <span class="o">=</span> <span class="n">handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+        <span class="n">serialized</span><span class="p">[</span><span class="s1">'fields'</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">serialized</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">serialized</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">UserModel</span><span class="p">(</span><span class="n">username</span><span class="o">=</span><span class="s1">'foo'</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s1">'bar'</span><span class="p">)</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'username': 'foo', 'password': 'bar', 'fields': ['username', 'password']}</span>
+</code></pre></div>
+</li>
+</ul>
+<p>(wrap উদাহরণে স্বাভাবিক ডিকশনারি তৈরির পরে একটি বাড়তি <code>fields</code> key যোগ করা হয়েছে, যাতে সব ফিল্ডের নামের তালিকা আছে।)</p>
+<h2 id="serialization-info">সিরিয়ালাইজেশনের তথ্য (info)</h2>
+<p>field আর model দুই serializer callable-ই (সব মোডে) ঐচ্ছিকভাবে একটি বাড়তি <code>info</code> আর্গুমেন্ট নিতে পারে,
+যা কাজের বাড়তি তথ্য দেয়, যেমন:</p>
+<ul>
+<li><a href="#serialization-context">ব্যবহারকারীর দেওয়া প্রসঙ্গ (context)</a></li>
+<li>বর্তমান সিরিয়ালাইজেশন মোড: হয় <code>'python'</code>, নয়তো <code>'json'</code> ([<code>mode</code>][pydantic.SerializationInfo.mode] প্রপার্টি দেখুন)</li>
+<li><a href="#serializing-data">সিরিয়ালাইজেশন মেথড</a> দিয়ে সিরিয়ালাইজেশনের সময় সেট করা বিভিন্ন প্যারামিটার
+  (যেমন [<code>exclude_unset</code>][pydantic.SerializationInfo.exclude_unset], [<code>serialize_as_any</code>][pydantic.SerializationInfo.serialize_as_any])</li>
+<li><a href="#field-serializers">field serializer</a> ব্যবহার করলে বর্তমান ফিল্ডের নাম
+  ([<code>field_name</code>][pydantic.FieldSerializationInfo.field_name] প্রপার্টি দেখুন)।</li>
+</ul>
+<h3 id="serialization-context">সিরিয়ালাইজেশনের প্রসঙ্গ (context)</h3>
+<p><a href="#serializing-data">সিরিয়ালাইজেশন মেথডে</a> একটি context অবজেক্ট দিতে পারেন, যা serializer ফাংশনের ভেতরে
+[<code>context</code>][pydantic.SerializationInfo.context] প্রপার্টি দিয়ে পাওয়া যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">FieldSerializationInfo</span><span class="p">,</span> <span class="n">field_serializer</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'text'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'plain'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">remove_stopwords</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">FieldSerializationInfo</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">info</span><span class="o">.</span><span class="n">context</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="n">stopwords</span> <span class="o">=</span> <span class="n">info</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'stopwords'</span><span class="p">,</span> <span class="nb">set</span><span class="p">())</span>
+            <span class="n">v</span> <span class="o">=</span> <span class="s1">' '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">w</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">v</span><span class="o">.</span><span class="n">split</span><span class="p">()</span> <span class="k">if</span> <span class="n">w</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">stopwords</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s1">'This is an example document'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>  <span class="c1"># no context</span>
+<span class="c1">#&gt; {'text': 'This is an example document'}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">context</span><span class="o">=</span><span class="p">{</span><span class="s1">'stopwords'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'this'</span><span class="p">,</span> <span class="s1">'is'</span><span class="p">,</span> <span class="s1">'an'</span><span class="p">]}))</span>
+<span class="c1">#&gt; {'text': 'example document'}</span>
+</code></pre></div>
+<p>(serializer-কে বাইরে থেকে বাড়তি তথ্য দিতে context কাজের: এখানে কোন শব্দগুলো বাদ দিতে হবে তা প্রতিটি কলে আলাদা করে বলে দেওয়া হচ্ছে।)</p>
+<p>একইভাবে, <a href="/blog/pydantic/concepts/validators#validation-context">যাচাইয়ের জন্য context ব্যবহার</a> করতে পারেন।</p>
+<h2 id="serializing-subclasses">সাব-ক্লাস সিরিয়ালাইজ করা</h2>
+<p><a href="" id="subclasses-of-standard-types"></a></p>
+<h3 id="subclasses-of-supported-types">সমর্থিত টাইপের সাব-ক্লাস</h3>
+<p>সমর্থিত টাইপের সাব-ক্লাসগুলো তাদের প্যারেন্ট ক্লাস অনুযায়ী সিরিয়ালাইজ হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">date</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyDate</span><span class="p">(</span><span class="n">date</span><span class="p">):</span>
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">my_date_format</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s1">'</span><span class="si">%d</span><span class="s1">/%m/%Y'</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">FooModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">date</span><span class="p">:</span> <span class="n">date</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">FooModel</span><span class="p">(</span><span class="n">date</span><span class="o">=</span><span class="n">MyDate</span><span class="p">(</span><span class="mi">2023</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump_json</span><span class="p">())</span>
+<span class="c1">#&gt; {"date":"2023-01-01"}</span>
+</code></pre></div>
+<p><a href="" id="subclass-instances-for-fields-of-basemodel-dataclasses-typeddict"></a></p>
+<h3 id="subclasses-of-model-like-types">মডেলের মতো টাইপের সাব-ক্লাস</h3>
+<p>যখন মডেলের মতো ক্লাস (Pydantic মডেল, <a href="/blog/pydantic/concepts/dataclasses">dataclass</a> ইত্যাদি) ফিল্ডের অ্যানোটেশন হিসেবে ব্যবহার করেন,
+ডিফল্ট আচরণ হলো ফিল্ডের মানকে এমনভাবে সিরিয়ালাইজ করা যেন এটি অ্যানোটেশনে ব্যবহৃত ক্লাসেরই একটি ইনস্ট্যান্স,
+এমনকি যদি এটি একটি সাব-ক্লাস হয়। আরও নির্দিষ্টভাবে, শুধু টাইপ অ্যানোটেশনে ঘোষিত ফিল্ডগুলোই
+সিরিয়ালাইজেশনের ফলাফলে থাকবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserLogin</span><span class="p">(</span><span class="n">User</span><span class="p">):</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OuterModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">User</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">UserLogin</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'pydantic'</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s1">'hunter2'</span><span class="p">)</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">OuterModel</span><span class="p">(</span><span class="n">user</span><span class="o">=</span><span class="n">user</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; user=UserLogin(name='pydantic', password='hunter2')</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>  <span class="c1"># (1)!</span>
+<span class="c1">#&gt; {'user': {'name': 'pydantic'}}</span>
+</code></pre></div>
+<ol>
+<li>লক্ষ্য করুন: password ফিল্ডটি অন্তর্ভুক্ত নয়</li>
+</ol>
+<div class="admonition warning">
+<p class="admonition-title">মাইগ্রেশন সতর্কতা</p>
+<p>এই আচরণ Pydantic V1-এ যেভাবে কাজ করত তা থেকে ভিন্ন, যেখানে মডেলকে পুনরাবৃত্তভাবে ডিকশনারিতে সিরিয়ালাইজ করার সময়
+আমরা সবসময় সব (সাব-ক্লাসের) ফিল্ড অন্তর্ভুক্ত করতাম। এই আচরণ পরিবর্তনের পেছনের উদ্দেশ্য হলো সিরিয়ালাইজ করার সময়
+ঠিক কোন ফিল্ডগুলো অন্তর্ভুক্ত হতে পারে তা আপনি নিশ্চিতভাবে জানেন, এমনকি যদি অবজেক্ট তৈরির সময় সাব-ক্লাস দেওয়া হয়।
+বিশেষ করে, সাব-ক্লাসের ফিল্ড হিসেবে গোপন তথ্যের মতো সংবেদনশীল তথ্য যোগ করার সময় এটি অপ্রত্যাশিত ঘটনা এড়াতে সাহায্য করতে পারে।
+পুরনো V1 আচরণ চালু করতে, পরের অংশ দেখুন।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>OuterModel</code>-এর ফিল্ডের টাইপ বলা আছে <code>User</code> (শুধু <code>name</code>)। আপনি ভেতরে একটি <code>UserLogin</code> (যাতে <code>password</code>-ও আছে) দিলেও, বাইরে পাঠানোর সময় Pydantic শুধু <code>User</code>-এর ফিল্ডগুলোই পাঠায়। এটি একটি নিরাপত্তা বেষ্টনী: ভুল করে পাসওয়ার্ড API রেসপন্সে চলে যাওয়া আটকায়।</p>
+</div>
+<p><a href="" id="serializing-with-duck-typing"></a></p>
+<h3 id="polymorphic-serialization">Polymorphic সিরিয়ালাইজেশন</h3>
+<div class="admonition info">
+<p class="admonition-title">v2.13-এ যোগ হয়েছে</p>
+<p><a href="#serializing-as-any">serialize as any</a> আচরণের একটি ভালো বিকল্প হিসেবে polymorphic সিরিয়ালাইজেশন যোগ করা হয়েছে, আর এটি
+শুধু Pydantic মডেল আর Pydantic dataclass-এ প্রযোজ্য।</p>
+</div>
+<p>Polymorphic সিরিয়ালাইজেশন হলো একটি মডেল (বা <a href="/blog/pydantic/concepts/dataclasses">Pydantic dataclass</a>) ইনস্ট্যান্সকে
+টাইপ হিসেবে ব্যবহৃত ক্লাসের schema-র বদলে সেই ইনস্ট্যান্সের নিজের সিরিয়ালাইজেশন schema অনুযায়ী সিরিয়ালাইজ করার আচরণ।
+এতে সাব-ক্লাসে সংজ্ঞায়িত সব ডেটা সিরিয়ালাইজ করা payload-এ দেখা যাবে।</p>
+<p>এই আচরণ নিচের উপায়ে কনফিগার করা যায়:</p>
+<ul>
+<li>
+<p>configuration স্তরে: মডেল/dataclass <a href="/blog/pydantic/concepts/config">configuration</a>-এ <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict.polymorphic_serialization"><code>polymorphic_serialization</code></a> সেটিং
+  ব্যবহার করুন। configuration-টি সেই ক্লাসে সেট করা উচিত যা polymorphic হবে,
+  polymorphic ক্লাসকে নির্দেশ করে এমন ক্লাসে নয়।</p>
+</li>
+<li>
+<p>চলমান অবস্থার স্তরে: <a href="#serializing-data">সিরিয়ালাইজেশন মেথড</a> কল করার সময় <code>polymorphic_serialization</code> আর্গুমেন্ট ব্যবহার করুন।
+  এটি সব (নেস্টেড) টাইপে প্রযোজ্য হবে, যেকোনো configuration ওভাররাইড করে।</p>
+</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">Duck-typed সিরিয়ালাইজেশন</p>
+<p>এই আচরণকে (আর নিচে আলোচিত <a href="#serializing-as-any">"any" সিরিয়ালাইজেশন</a>-কে) আগে duck-typed সিরিয়ালাইজেশন বলা
+হতো। এটি একটি ভুল নাম ছিল; এটি প্রচলিত প্রোগ্রামিং ভাষার অর্থে
+<a href="https://en.wikipedia.org/wiki/Duck_typing" rel="noopener noreferrer" target="_blank">duck typing</a>-এর মতো কাজ করত না।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>Polymorphic সিরিয়ালাইজেশন শুধু Pydantic মডেল আর <a href="/blog/pydantic/concepts/dataclasses">Pydantic dataclass</a>-এর জন্য সমর্থিত।
+<a class="autorefs autorefs-internal" href="/blog/pydantic/concepts/dataclasses#dataclasses">স্ট্যান্ডার্ড লাইব্রেরির dataclass</a> ব্যবহার করলে, polymorphic সিরিয়ালাইজেশন সমর্থিত <em>নয়</em>,
+এমনকি dataclass-টি একটি Pydantic dataclass-এর সাব-ক্লাস হলেও। এটি ভবিষ্যতের কোনো Pydantic রিলিজে ঠিক হতে পারে।</p>
+</div>
+<p>নিচের উদাহরণে একটি টাইপ <code>User</code> আর এর একটি সাব-ক্লাস <code>UserLogin</code> সংজ্ঞায়িত করা হয়েছে। দ্বিতীয় এক জোড়া টাইপ, <code>PolymorphicUser</code>
+আর <code>PolymorphicUserLogin</code>, <code>polymorphic_serialization</code> চালু করা সমতুল্য টাইপ হিসেবে সংজ্ঞায়িত।</p>
+<p>তারপর আমরা এই প্রতিটি টাইপ সিরিয়ালাইজ করার প্রভাব, আর চলমান অবস্থার
+<code>polymorphic_serialization</code> সেটিংয়ের সাথে এই config-এর পারস্পরিক ক্রিয়া দেখতে পারি:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>  <span class="c1"># (1)!</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserLogin</span><span class="p">(</span><span class="n">User</span><span class="p">):</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OuterModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">User</span>
+<span class="n">outer_model</span> <span class="o">=</span> <span class="n">OuterModel</span><span class="p">(</span>
+    <span class="n">user</span><span class="o">=</span><span class="n">UserLogin</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'pydantic'</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s1">'password'</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">outer_model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>  <span class="c1"># (2)!</span>
+<span class="c1">#&gt; {'user': {'name': 'pydantic'}}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">outer_model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">polymorphic_serialization</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>  <span class="c1"># (3)!</span>
+<span class="c1">#&gt; {'user': {'name': 'pydantic', 'password': 'password'}}</span>
+</code></pre></div>
+<ol>
+<li>চলমান অবস্থার নিচের সেটিংয়ের মতো একই আচরণ পেতে এই মডেলে <code>polymorphic_serialization</code> configuration সেট করা হতো।</li>
+<li>polymorphic সিরিয়ালাইজেশন বন্ধ থাকলে, <code>user</code> বেস টাইপ হিসেবে সিরিয়ালাইজ হয়।</li>
+<li>polymorphic সিরিয়ালাইজেশন চালু থাকলে, <code>user</code> আসল চলমান সাব-ক্লাস হিসেবে সিরিয়ালাইজ হয়।</li>
+</ol>
+<p>উদাহরণে যেমন দেখা গেল, polymorphic সিরিয়ালাইজেশন চালু থাকলে, <code>User</code> মানের বদলে <code>UserLogin</code> সাব-ক্লাসের মান দেওয়া হলে
+<code>User.model_dump()</code> মেথড সেটি মেনে নিয়ে পূর্ণ <code>UserLogin</code> টাইপ সিরিয়ালাইজ করবে। এই আচরণ
+<code>polymorphic_serialization</code> চলমান অবস্থার সেটিং দিয়ে সব জায়গায় ওভাররাইড করা যায়; এই ক্ষেত্রে এটি <code>False</code> সেট করলে
+<code>UserLogin</code> মান ঠিক একটি <code>User</code> মানের মতো সিরিয়ালাইজ হয়, সাব-ক্লাসের <code>password</code> ফিল্ড উপেক্ষা করে।</p>
+<h2 id="serializing-as-any">"as Any" সিরিয়ালাইজেশন</h2>
+<p><a href="#polymorphic-serialization">polymorphic সিরিয়ালাইজেশনের</a> আরও চরম একটি রূপ হলো "any" সিরিয়ালাইজেশন। এই
+মোডে, মান কীভাবে সিরিয়ালাইজ হবে তা অনুমান করতে Pydantic কোনো টাইপ অ্যানোটেশন (আরও নির্দিষ্টভাবে, টাইপ থেকে পাওয়া সিরিয়ালাইজেশন schema)
+ব্যবহার <em>করে না</em>, বরং এর জন্য চলমান অবস্থায় মানের আসল টাইপ পরীক্ষা করে (আর এটি শুধু Pydantic মডেল আর dataclass নয়, <em>সব</em> টাইপে প্রযোজ্য)।</p>
+<p>এর মানে প্রতিটি মান হুবহু তার চলমান টাইপ আর সেই টাইপ সিরিয়ালাইজ করা সম্পর্কে Pydantic-এর জ্ঞানের ভিত্তিতে সিরিয়ালাইজ হবে।
+Pydantic নিচের টাইপগুলো কীভাবে সিরিয়ালাইজ করতে হয় তা অনুমান করতে পারে:</p>
+<ul>
+<li>Python স্ট্যান্ডার্ড লাইব্রেরির অনেক টাইপ (সঠিক সেটটি Pydantic সংস্করণ অনুযায়ী বাড়তে পারে)।</li>
+<li><code>__pydantic_serializer__</code> অ্যাট্রিবিউটসহ টাইপ।</li>
+<li><a href="#serializing-data">সিরিয়ালাইজেশন মেথডে</a> আর্গুমেন্ট হিসেবে দেওয়া <code>fallback</code> ফাংশন দিয়ে সিরিয়ালাইজ করা যায় এমন যেকোনো টাইপ।</li>
+</ul>
+<p>বেশিরভাগ ক্ষেত্রে, এর বদলে আপনি <a href="#polymorphic-serialization">polymorphic সিরিয়ালাইজেশন</a> আচরণ ব্যবহার করতে চাইবেন।</p>
+<p>এই আচরণ ফিল্ড স্তরে আর চলমান অবস্থায়, একটি নির্দিষ্ট সিরিয়ালাইজেশন কলের জন্য কনফিগার করা যায়:</p>
+<ul>
+<li>ফিল্ড স্তরে: <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.SerializeAsAny"><code>SerializeAsAny</code></a> অ্যানোটেশন ব্যবহার করুন।</li>
+<li>চলমান অবস্থার স্তরে: <a href="#serializing-data">সিরিয়ালাইজেশন মেথড</a> কল করার সময় <code>serialize_as_any</code> আর্গুমেন্ট ব্যবহার করুন।</li>
+</ul>
+<p>এই অপশনগুলো নিচে আরও বিস্তারিত আলোচনা করা হয়েছে।</p>
+<h3 id="serializeasany-annotation"><code>SerializeAsAny</code> অ্যানোটেশন</h3>
+<p>যদি duck typing সিরিয়ালাইজেশনের আচরণ চান, তাহলে একটি টাইপে
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.SerializeAsAny"><code>SerializeAsAny</code></a> অ্যানোটেশন
+ব্যবহার করে তা করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">SerializeAsAny</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserLogin</span><span class="p">(</span><span class="n">User</span><span class="p">):</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OuterModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">as_any</span><span class="p">:</span> <span class="n">SerializeAsAny</span><span class="p">[</span><span class="n">User</span><span class="p">]</span>
+    <span class="n">as_user</span><span class="p">:</span> <span class="n">User</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">UserLogin</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'pydantic'</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s1">'password'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">OuterModel</span><span class="p">(</span><span class="n">as_any</span><span class="o">=</span><span class="n">user</span><span class="p">,</span> <span class="n">as_user</span><span class="o">=</span><span class="n">user</span><span class="p">)</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    'as_any': {'name': 'pydantic', 'password': 'password'},</span>
+<span class="sd">    'as_user': {'name': 'pydantic'},</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<p>একটি টাইপ <code>SerializeAsAny[&lt;type&gt;]</code> হিসেবে অ্যানোটেট করা হলে, যাচাইয়ের আচরণ এমন হবে যেন এটি <code>&lt;type&gt;</code> হিসেবে অ্যানোটেট করা,
+আর স্ট্যাটিক টাইপ চেকার অ্যানোটেশনটিকে শুধু <code>&lt;type&gt;</code> হিসেবেই গণ্য করবে।
+সিরিয়ালাইজ করার সময়, ফিল্ডটি এমনভাবে সিরিয়ালাইজ হবে যেন ফিল্ডের টাইপ হিন্ট ছিল <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank"><code>Any</code></a>,
+এখান থেকেই নামটি এসেছে।</p>
+<h3 id="serialize_as_any-runtime-setting"><code>serialize_as_any</code> চলমান অবস্থার সেটিং</h3>
+<p>duck typed সিরিয়ালাইজেশনের আচরণসহ বা ছাড়া মডেলের ডেটা সিরিয়ালাইজ করতে <code>serialize_as_any</code> চলমান অবস্থার সেটিং ব্যবহার করা যায়।
+<code>serialize_as_any</code> বিভিন্ন <a href="#serializing-data">সিরিয়ালাইজেশন মেথডে</a> (যেমন Pydantic মডেলের
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump"><code>model_dump()</code></a> আর <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump_json"><code>model_dump_json()</code></a>) keyword argument হিসেবে দেওয়া যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserLogin</span><span class="p">(</span><span class="n">User</span><span class="p">):</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OuterModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">user1</span><span class="p">:</span> <span class="n">User</span>
+    <span class="n">user2</span><span class="p">:</span> <span class="n">User</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">UserLogin</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'pydantic'</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s1">'password'</span><span class="p">)</span>
+<span class="n">outer_model</span> <span class="o">=</span> <span class="n">OuterModel</span><span class="p">(</span><span class="n">user1</span><span class="o">=</span><span class="n">user</span><span class="p">,</span> <span class="n">user2</span><span class="o">=</span><span class="n">user</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">outer_model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">serialize_as_any</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>  <span class="c1"># (1)!</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    'user1': {'name': 'pydantic', 'password': 'password'},</span>
+<span class="sd">    'user2': {'name': 'pydantic', 'password': 'password'},</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">outer_model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">serialize_as_any</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>  <span class="c1"># (2)!</span>
+<span class="c1">#&gt; {'user1': {'name': 'pydantic'}, 'user2': {'name': 'pydantic'}}</span>
+</code></pre></div>
+<ol>
+<li><code>serialize_as_any</code> <code>True</code> সেট করা থাকলে, ফলাফল V1-এর সাথে মেলে।</li>
+<li><code>serialize_as_any</code> <code>False</code> সেট করা থাকলে (V2-এর ডিফল্ট), সাব-ক্লাসে আছে কিন্তু বেস ক্লাসে নেই এমন ফিল্ড
+   সিরিয়ালাইজেশনে অন্তর্ভুক্ত হয় না।</li>
+</ol>
+<p>তবে লক্ষ্য করুন, <em>serialize as any</em> আচরণ <em>সব</em> মানে প্রযোজ্য হবে, শুধু সেই মানগুলোতে নয় যেখানে duck typing
+প্রাসঙ্গিক। প্রয়োজন হলে এর বদলে <code>SerializeAsAny</code> অ্যানোটেশন ব্যবহার করাই পছন্দ করতে পারেন।</p>
+<p><a href="" id="advanced-include-and-exclude"></a></p>
+<p><a href="" id="model-and-field-level-include-and-exclude"></a></p>
+<h2 id="field-inclusion-and-exclusion">ফিল্ড অন্তর্ভুক্তি আর বাদ দেওয়া</h2>
+<p>সিরিয়ালাইজেশনের জন্য, ফিল্ড অন্তর্ভুক্তি আর বাদ দেওয়া দুইভাবে কনফিগার করা যায়:</p>
+<ul>
+<li>ফিল্ড স্তরে, <a href="/blog/pydantic/concepts/fields"><code>Field()</code> ফাংশনের</a> <code>exclude</code> আর <code>exclude_if</code> প্যারামিটার ব্যবহার করে।</li>
+<li><a href="#serializing-data">সিরিয়ালাইজেশন মেথডের</a> বিভিন্ন সিরিয়ালাইজেশন প্যারামিটার ব্যবহার করে।</li>
+</ul>
+<h3 id="at-the-field-level">ফিল্ড স্তরে</h3>
+<p>ফিল্ড স্তরে, <code>exclude</code> আর <code>exclude_if</code> প্যারামিটার ব্যবহার করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Transaction</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">private_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">exclude</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">exclude_if</span><span class="o">=</span><span class="k">lambda</span> <span class="n">v</span><span class="p">:</span> <span class="n">v</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Transaction</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">private_id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'id': 1}</span>
+</code></pre></div>
+<p>(<code>private_id</code> সবসময় বাদ, আর <code>value</code> বাদ শুধু যখন এর মান <code>0</code>।)</p>
+<p>ফিল্ড স্তরে বাদ দেওয়া নিচে বর্ণিত <code>include</code> সিরিয়ালাইজেশন প্যারামিটারের চেয়ে অগ্রাধিকার পায়।</p>
+<h3 id="as-parameters-to-the-serialization-methods">সিরিয়ালাইজেশন মেথডের প্যারামিটার হিসেবে</h3>
+<p><a href="#serializing-data">সিরিয়ালাইজেশন মেথড</a> (যেমন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump"><code>model_dump()</code></a>) ব্যবহারের সময়,
+ফিল্ড বাদ দিতে বা অন্তর্ভুক্ত করতে কয়েকটি প্যারামিটার ব্যবহার করা যায়।</p>
+<h4 id="excluding-and-including-specific-fields">নির্দিষ্ট ফিল্ড বাদ দেওয়া আর অন্তর্ভুক্ত করা</h4>
+<p>নিচের মডেলগুলো বিবেচনা করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">SecretStr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password</span><span class="p">:</span> <span class="n">SecretStr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Transaction</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">private_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">exclude</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">User</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Transaction</span><span class="p">(</span>
+    <span class="nb">id</span><span class="o">=</span><span class="s1">'1234567890'</span><span class="p">,</span>
+    <span class="n">private_id</span><span class="o">=</span><span class="s1">'123'</span><span class="p">,</span>
+    <span class="n">user</span><span class="o">=</span><span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">42</span><span class="p">,</span> <span class="n">username</span><span class="o">=</span><span class="s1">'JohnDoe'</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s1">'hashedpassword'</span><span class="p">),</span>
+    <span class="n">value</span><span class="o">=</span><span class="mi">9876543210</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>কোন ফিল্ডগুলো বাদ যাবে (বাকিগুলো থাকবে) তা নির্দিষ্ট করতে <code>exclude</code> প্যারামিটার ব্যবহার করা যায়, আর উল্টোটা করতে
+<code>include</code> প্যারামিটার।</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># using a set:</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude</span><span class="o">=</span><span class="p">{</span><span class="s1">'user'</span><span class="p">,</span> <span class="s1">'value'</span><span class="p">}))</span>
+<span class="c1">#&gt; {'id': '1234567890'}</span>
+<span class="c1"># using a dictionary:</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude</span><span class="o">=</span><span class="p">{</span><span class="s1">'user'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'username'</span><span class="p">,</span> <span class="s1">'password'</span><span class="p">},</span> <span class="s1">'value'</span><span class="p">:</span> <span class="kc">True</span><span class="p">}))</span>
+<span class="c1">#&gt; {'id': '1234567890', 'user': {'id': 42}}</span>
+<span class="c1"># same configuration using `include`:</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">include</span><span class="o">=</span><span class="p">{</span><span class="s1">'id'</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s1">'user'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'id'</span><span class="p">}}))</span>
+<span class="c1">#&gt; {'id': '1234567890', 'user': {'id': 42}}</span>
+</code></pre></div>
+<p>লক্ষ্য করুন, <code>exclude</code>-এ একটি ফিল্ড <em>অন্তর্ভুক্ত</em> করতে (বা <code>include</code>-এ একটি ফিল্ড <em>বাদ দিতে</em>) <code>False</code> ব্যবহার সমর্থিত নয়।</p>
+<p>sequence আর ডিকশনারি থেকে নির্দিষ্ট আইটেম বাদ দেওয়া বা অন্তর্ভুক্ত করাও সম্ভব:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Hobby</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">info</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">hobbies</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Hobby</span><span class="p">]</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span>
+    <span class="n">hobbies</span><span class="o">=</span><span class="p">[</span>
+        <span class="n">Hobby</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'Programming'</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="s1">'Writing code and stuff'</span><span class="p">),</span>
+        <span class="n">Hobby</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'Gaming'</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="s1">'Hell Yeah!!!'</span><span class="p">),</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude</span><span class="o">=</span><span class="p">{</span><span class="s1">'hobbies'</span><span class="p">:</span> <span class="p">{</span><span class="o">-</span><span class="mi">1</span><span class="p">:</span> <span class="p">{</span><span class="s1">'info'</span><span class="p">}}}))</span>  <span class="c1"># (1)!</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    'hobbies': [</span>
+<span class="sd">        {'name': 'Programming', 'info': 'Writing code and stuff'},</span>
+<span class="sd">        {'name': 'Gaming'},</span>
+<span class="sd">    ]</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<ol>
+<li>
+<p><code>include</code> দিয়ে সমতুল্য কলটি হতো:</p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span>
+   <span class="n">include</span><span class="o">=</span><span class="p">{</span><span class="s1">'hobbies'</span><span class="p">:</span> <span class="p">{</span><span class="mi">0</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">:</span> <span class="p">{</span><span class="s1">'name'</span><span class="p">}}}</span>
+<span class="p">)</span>
+</code></pre></div>
+</li>
+</ol>
+<p>সব সদস্যে একটি বাদ/অন্তর্ভুক্তির প্যাটার্ন প্রয়োগ করতে বিশেষ key <code>'__all__'</code> ব্যবহার করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude</span><span class="o">=</span><span class="p">{</span><span class="s1">'hobbies'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'__all__'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'info'</span><span class="p">}}}))</span>
+<span class="c1">#&gt; {'hobbies': [{'name': 'Programming'}, {'name': 'Gaming'}]}</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">exclude/include লেখার নিয়ম সহজ ভাষায়</p>
+<ul>
+<li><code>exclude={'user'}</code>: পুরো <code>user</code> ফিল্ড বাদ।</li>
+<li><code>exclude={'user': {'password'}}</code>: <code>user</code>-এর ভেতরের শুধু <code>password</code> বাদ (নেস্টেড ডিকশনারি দিয়ে গভীরে যাওয়া যায়)।</li>
+<li>তালিকার ক্ষেত্রে ইনডেক্স দিয়ে: <code>{'hobbies': {-1}}</code> মানে শেষ উপাদান বাদ।</li>
+<li><code>'__all__'</code>: তালিকা বা ডিকশনারির সব সদস্যে একই নিয়ম।</li>
+</ul>
+</div>
+<h4 id="excluding-and-including-fields-based-on-their-value">মানের ভিত্তিতে ফিল্ড বাদ দেওয়া আর অন্তর্ভুক্ত করা</h4>
+<p><a href="#serializing-data">সিরিয়ালাইজেশন মেথড</a> ব্যবহারের সময়, নিচের প্যারামিটারগুলো দিয়ে ফিল্ডের মানের ভিত্তিতে
+সেগুলো বাদ দেওয়া সম্ভব:</p>
+<ul>
+<li><code>exclude_defaults</code>: যেসব ফিল্ডের মান ডিফল্ট মানের সমান (সমতা (<code>==</code>) তুলনা অপারেটর দিয়ে) সেগুলো সব বাদ।</li>
+<li><code>exclude_none</code>: যেসব ফিল্ডের মান <code>None</code> সেগুলো সব বাদ।</li>
+<li>
+<p><code>exclude_unset</code>: তৈরির সময় কোন ফিল্ডগুলো <em>স্পষ্টভাবে</em> সেট করা হয়েছিল Pydantic তা মনে রাখে
+  (<a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_fields_set"><code>model_fields_set</code></a> প্রপার্টি দিয়ে)। <code>exclude_unset</code> ব্যবহার করলে, যে ফিল্ড
+  স্পষ্টভাবে দেওয়া হয়নি তা বাদ যাবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">18</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">UserModel</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'John'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_fields_set</span><span class="p">)</span>
+<span class="c1">#&gt; {'name'}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="c1">#&gt; {'name': 'John'}</span>
+</code></pre></div>
+<p>লক্ষ্য করুন, ইনস্ট্যান্স তৈরির <em>পরে</em> একটি ফিল্ড বদলালে সেটি unset ফিল্ডের তালিকা থেকে সরে যাবে:</p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span><span class="o">.</span><span class="n">age</span> <span class="o">=</span> <span class="mi">21</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="c1">#&gt; {'name': 'John', 'age': 21}</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p><code>exclude_unset</code>-এর বিকল্প হিসেবে <a href="/blog/pydantic/concepts/types#missing-sentinel"><code>MISSING</code> sentinel</a> ব্যবহার করা যায়।
+<code>MISSING</code> মানওয়ালা যেকোনো ফিল্ড স্বয়ংক্রিয়ভাবে সিরিয়ালাইজেশনের আউটপুট থেকে বাদ পড়ে।</p>
+</div>
+</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">কোনটি কখন</p>
+<ul>
+<li><code>exclude_none</code>: JSON-এ <code>null</code> ভরা ঘরগুলো বাদ দিয়ে ছোট রেসপন্স চাইলে।</li>
+<li><code>exclude_unset</code>: PATCH রিকোয়েস্টে শুধু ক্লায়েন্ট যা পাঠিয়েছে তা-ই আপডেট করতে (FastAPI-র <a href="/blog/fastapi/tutorial/body-updates">বডি আপডেট</a> পেজে ঠিক এটিই ব্যবহার হয়)।</li>
+<li><code>exclude_defaults</code>: ডিফল্ট থেকে যা আলাদা শুধু সেটুকু সংরক্ষণ করতে।</li>
+</ul>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>model_dump()</code> → Python ডিকশনারি; <code>model_dump(mode='json')</code> → JSON-যোগ্য ডিকশনারি; <code>model_dump_json()</code> → JSON স্ট্রিং।</li>
+<li>নিজের মতো আউটপুট: <code>PlainSerializer</code>/<code>WrapSerializer</code> বা <code>@field_serializer</code>; পুরো মডেলের জন্য <code>@model_serializer</code>।</li>
+<li>ফিল্ডের টাইপ বেস ক্লাস হলে সাব-ক্লাসের বাড়তি ফিল্ড বাদ যায় (নিরাপত্তার জন্য); সব চাইলে <code>polymorphic_serialization</code> বা <code>SerializeAsAny</code>।</li>
+<li>বাদ দেওয়া: <code>Field(exclude=True)</code>, অথবা <code>model_dump(exclude=..., include=..., exclude_none=True, exclude_unset=True)</code>।</li>
+</ul>
+</div>

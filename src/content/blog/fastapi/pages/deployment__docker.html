@@ -1,0 +1,414 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>কন্টেইনার আর কন্টেইনার ইমেজ কী, সহজ ভাষায়।</li>
+<li>শূন্য থেকে FastAPI-এর জন্য একটি <code>Dockerfile</code> লেখা, প্রতিটি লাইনের ব্যাখ্যাসহ।</li>
+<li>Docker cache কাজে লাগিয়ে build দ্রুত করা।</li>
+<li>কন্টেইনার দিয়ে HTTPS, রিস্টার্ট, রেপ্লিকেশন, মেমোরি আর মাইগ্রেশন কীভাবে সামলানো হয়।</li>
+</ul>
+</div>
+<p>FastAPI অ্যাপ্লিকেশন ডিপ্লয় করার সময় একটি প্রচলিত পদ্ধতি হলো একটি <strong>Linux কন্টেইনার ইমেজ</strong> তৈরি করা। সাধারণত এটি করা হয় <a href="https://www.docker.com/" rel="noopener noreferrer" target="_blank"><strong>Docker</strong></a> ব্যবহার করে। তারপর সেই কন্টেইনার ইমেজ কয়েকটি সম্ভাব্য উপায়ের যেকোনো একটিতে ডিপ্লয় করতে পারেন।</p>
+<p>Linux কন্টেইনার ব্যবহারের কয়েকটি সুবিধা আছে, যেমন <strong>নিরাপত্তা</strong>, <strong>পুনরাবৃত্তিযোগ্যতা</strong> (সবখানে একইভাবে চলা), <strong>সরলতা</strong>, এবং আরও কিছু।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>তাড়া আছে আর এসব আগে থেকেই জানেন? সরাসরি <a href="#build-a-docker-image-for-fastapi">নিচের <code>Dockerfile</code>-এ 👇</a> চলে যান।</p>
+</div>
+<details>
+<summary>Dockerfile-এর এক ঝলক 👀</summary>
+<div class="highlight"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">python:3.14</span>
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/code</span>
+<span class="k">COPY</span><span class="w"> </span>./requirements.txt<span class="w"> </span>/code/requirements.txt
+<span class="k">RUN</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--no-cache-dir<span class="w"> </span>--upgrade<span class="w"> </span>-r<span class="w"> </span>/code/requirements.txt
+<span class="k">COPY</span><span class="w"> </span>./app<span class="w"> </span>/code/app
+<span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"fastapi"</span><span class="p">,</span><span class="w"> </span><span class="s2">"run"</span><span class="p">,</span><span class="w"> </span><span class="s2">"app/main.py"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"80"</span><span class="p">]</span>
+<span class="c"># Nginx বা Traefik এর মতো প্রক্সির পেছনে চালালে --proxy-headers যোগ করুন</span>
+<span class="c"># CMD ["fastapi", "run", "app/main.py", "--port", "80", "--proxy-headers"]</span>
+</code></pre></div>
+</details>
+<h2 id="what-is-a-container">কন্টেইনার কী</h2>
+<p>কন্টেইনার (মূলত Linux কন্টেইনার) হলো অ্যাপ্লিকেশনকে তার সব ডিপেন্ডেন্সি আর দরকারি ফাইলসহ প্যাকেজ করার একটি খুবই <strong>হালকা</strong> উপায়, যেখানে একই সিস্টেমের অন্য কন্টেইনার (অন্য অ্যাপ্লিকেশন বা কম্পোনেন্ট) থেকে এদের আলাদা রাখা হয়।</p>
+<p>Linux কন্টেইনারগুলো হোস্টের (মেশিন, ভার্চুয়াল মেশিন, ক্লাউড সার্ভার ইত্যাদি) একই Linux কার্নেল ব্যবহার করে চলে। এর মানে শুধু এই যে এগুলো খুবই হালকা (পুরো একটি অপারেটিং সিস্টেম অনুকরণ করা পূর্ণ ভার্চুয়াল মেশিনের তুলনায়)।</p>
+<p>এভাবে কন্টেইনার <strong>খুব কম রিসোর্স</strong> খরচ করে, প্রসেস সরাসরি চালানোর মতোই প্রায় (একটি ভার্চুয়াল মেশিন অনেক বেশি খরচ করত)।</p>
+<p>কন্টেইনারের নিজস্ব <strong>আলাদা</strong> চলমান প্রসেস (সাধারণত একটি মাত্র প্রসেস), ফাইল সিস্টেম আর নেটওয়ার্কও থাকে, যা ডিপ্লয়মেন্ট, নিরাপত্তা, ডেভেলপমেন্ট ইত্যাদি সহজ করে।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>জাহাজের শিপিং কন্টেইনারের কথা ভাবুন। ভেতরে কাপড়, ইলেকট্রনিক্স বা ফল যা-ই থাকুক, বাইরে থেকে সব কন্টেইনার একই মাপের, তাই যেকোনো জাহাজ, ট্রাক বা ক্রেন এগুলো সামলাতে পারে। Docker কন্টেইনারও তেমন: ভেতরে আপনার অ্যাপ, Python-এর নির্দিষ্ট সংস্করণ, সব লাইব্রেরি। ফলে "আমার কম্পিউটারে তো চলছিল!" সমস্যা আর থাকে না, কারণ যেকোনো সার্ভারে ঠিক একই বাক্স চলে।</p>
+</div>
+<h2 id="what-is-a-container-image">কন্টেইনার ইমেজ কী</h2>
+<p>একটি <strong>কন্টেইনার</strong> চালানো হয় একটি <strong>কন্টেইনার ইমেজ</strong> থেকে।</p>
+<p>একটি কন্টেইনার ইমেজ হলো সব ফাইল, এনভায়রনমেন্ট ভেরিয়েবল আর ডিফল্ট কমান্ড/প্রোগ্রামের একটি <strong>স্থির (static)</strong> সংস্করণ, যা একটি কন্টেইনারে থাকা উচিত। এখানে <strong>স্থির</strong> মানে কন্টেইনার <strong>ইমেজটি</strong> চলছে না, এটি চালানো হচ্ছে না, এটি শুধু প্যাকেজ করা ফাইল আর মেটাডেটা।</p>
+<p>সংরক্ষিত স্থির বিষয়বস্তু "<strong>কন্টেইনার ইমেজ</strong>"-এর বিপরীতে, "<strong>কন্টেইনার</strong>" সাধারণত চলমান ইনস্ট্যান্সকে বোঝায়, যে জিনিসটি <strong>চালানো</strong> হচ্ছে।</p>
+<p>যখন <strong>কন্টেইনার</strong> চালু হয়ে চলতে থাকে (একটি <strong>কন্টেইনার ইমেজ</strong> থেকে চালু হয়ে), এটি ফাইল, এনভায়রনমেন্ট ভেরিয়েবল ইত্যাদি তৈরি বা পরিবর্তন করতে পারে। সেই পরিবর্তনগুলো শুধু সেই কন্টেইনারেই থাকবে, কিন্তু মূল কন্টেইনার ইমেজে স্থায়ী হবে না (ডিস্কে সংরক্ষিত হবে না)।</p>
+<p>একটি কন্টেইনার ইমেজকে তুলনা করা যায় <strong>প্রোগ্রাম</strong> ফাইল আর বিষয়বস্তুর সাথে, যেমন <code>python</code> আর কোনো ফাইল <code>main.py</code>।</p>
+<p>আর <strong>কন্টেইনার</strong> নিজে (<strong>কন্টেইনার ইমেজের</strong> বিপরীতে) হলো ইমেজের আসল চলমান ইনস্ট্যান্স, যা তুলনীয় একটি <strong>প্রসেসের</strong> সাথে। আসলে, একটি কন্টেইনার শুধু তখনই চলে যখন এতে একটি <strong>প্রসেস চলছে</strong> (আর সাধারণত এটি একটি মাত্র প্রসেস)। এতে কোনো প্রসেস না চললে কন্টেইনার থেমে যায়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>কন্টেইনার ইমেজ হলো কেকের ছাঁচ (বা রেসিপি), আর কন্টেইনার হলো সেই ছাঁচে বানানো আসল কেক। এক ছাঁচ থেকে অনেক কেক বানানো যায়, আর কোনো কেকে আইসিং লাগালে ছাঁচ বদলায় না।</p>
+</div>
+<h2 id="container-images">কন্টেইনার ইমেজ</h2>
+<p><strong>কন্টেইনার ইমেজ</strong> আর <strong>কন্টেইনার</strong> তৈরি ও পরিচালনার প্রধান টুলগুলোর একটি হলো Docker।</p>
+<p>আর একটি পাবলিক <a href="https://hub.docker.com/" rel="noopener noreferrer" target="_blank">Docker Hub</a> আছে, যেখানে অনেক টুল, পরিবেশ, ডেটাবেস আর অ্যাপ্লিকেশনের জন্য আগে থেকে তৈরি <strong>অফিসিয়াল কন্টেইনার ইমেজ</strong> আছে।</p>
+<p>যেমন, একটি অফিসিয়াল <a href="https://hub.docker.com/_/python" rel="noopener noreferrer" target="_blank">Python ইমেজ</a> আছে।</p>
+<p>আর ডেটাবেসের মতো বিভিন্ন জিনিসের জন্য আরও অনেক ইমেজ আছে, যেমন:</p>
+<ul>
+<li><a href="https://hub.docker.com/_/postgres" rel="noopener noreferrer" target="_blank">PostgreSQL</a></li>
+<li><a href="https://hub.docker.com/_/mysql" rel="noopener noreferrer" target="_blank">MySQL</a></li>
+<li><a href="https://hub.docker.com/_/mongo" rel="noopener noreferrer" target="_blank">MongoDB</a></li>
+<li><a href="https://hub.docker.com/_/redis" rel="noopener noreferrer" target="_blank">Redis</a>, ইত্যাদি।</li>
+</ul>
+<p>আগে থেকে তৈরি কন্টেইনার ইমেজ ব্যবহার করে বিভিন্ন টুল <strong>একত্রিত</strong> করে ব্যবহার করা খুবই সহজ। যেমন, একটি নতুন ডেটাবেস চেষ্টা করে দেখতে। বেশিরভাগ ক্ষেত্রে আপনি <strong>অফিসিয়াল ইমেজগুলো</strong> ব্যবহার করতে পারেন, আর শুধু এনভায়রনমেন্ট ভেরিয়েবল দিয়ে কনফিগার করতে পারেন।</p>
+<p>এভাবে, অনেক ক্ষেত্রে আপনি কন্টেইনার আর Docker সম্পর্কে শিখে সেই জ্ঞান অনেক ভিন্ন ভিন্ন টুল আর কম্পোনেন্টের সাথে আবার ব্যবহার করতে পারেন।</p>
+<p>তাই আপনি বিভিন্ন জিনিস নিয়ে <strong>একাধিক কন্টেইনার</strong> চালাবেন, যেমন একটি ডেটাবেস, একটি Python অ্যাপ্লিকেশন, একটি React ফ্রন্টএন্ড অ্যাপ্লিকেশনসহ একটি ওয়েব সার্ভার, আর তাদের অভ্যন্তরীণ নেটওয়ার্কের মাধ্যমে এগুলো একসাথে যুক্ত করবেন।</p>
+<p>সব কন্টেইনার ব্যবস্থাপনা সিস্টেমে (যেমন Docker বা Kubernetes) এই নেটওয়ার্কিং ফিচারগুলো যুক্ত আছে।</p>
+<h2 id="containers-and-processes">কন্টেইনার এবং প্রসেস</h2>
+<p>একটি <strong>কন্টেইনার ইমেজ</strong> সাধারণত এর মেটাডেটায় রাখে যে <strong>কন্টেইনার</strong> চালু হলে কোন ডিফল্ট প্রোগ্রাম বা কমান্ড চালাতে হবে আর সেই প্রোগ্রামে কোন প্যারামিটার দিতে হবে। কমান্ড লাইনে যেমন হতো তার খুবই কাছাকাছি।</p>
+<p>যখন একটি <strong>কন্টেইনার</strong> চালু হয়, এটি সেই কমান্ড/প্রোগ্রাম চালাবে (যদিও আপনি এটি ওভাররাইড করে ভিন্ন কমান্ড/প্রোগ্রাম চালাতে পারেন)।</p>
+<p>যতক্ষণ <strong>মূল প্রসেস</strong> (কমান্ড বা প্রোগ্রাম) চলছে, ততক্ষণ একটি কন্টেইনার চলে।</p>
+<p>একটি কন্টেইনারে সাধারণত <strong>একটি মাত্র প্রসেস</strong> থাকে, তবে মূল প্রসেস থেকে সাবপ্রসেস চালু করাও সম্ভব, আর এভাবে একই কন্টেইনারে <strong>একাধিক প্রসেস</strong> থাকবে।</p>
+<p>কিন্তু <strong>অন্তত একটি চলমান প্রসেস</strong> ছাড়া একটি চলমান কন্টেইনার থাকা সম্ভব নয়। মূল প্রসেস থামলে কন্টেইনার থেমে যায়।</p>
+<h2 id="build-a-docker-image-for-fastapi">FastAPI-এর জন্য একটি Docker ইমেজ তৈরি করুন</h2>
+<p>ঠিক আছে, এবার কিছু তৈরি করি! 🚀</p>
+<p>আমি দেখাব কীভাবে <strong>অফিসিয়াল Python</strong> ইমেজের ওপর ভিত্তি করে <strong>শূন্য থেকে</strong> FastAPI-এর জন্য একটি <strong>Docker ইমেজ</strong> তৈরি করতে হয়।</p>
+<p><strong>বেশিরভাগ ক্ষেত্রে</strong> আপনি এটাই করতে চাইবেন, যেমন:</p>
+<ul>
+<li><strong>Kubernetes</strong> বা এমন টুল ব্যবহার করার সময়</li>
+<li>একটি <strong>Raspberry Pi</strong>-তে চালানোর সময়</li>
+<li>এমন একটি ক্লাউড সার্ভিস ব্যবহার করার সময় যা আপনার হয়ে একটি কন্টেইনার ইমেজ চালাবে, ইত্যাদি।</li>
+</ul>
+<h3 id="package-requirements">প্যাকেজের প্রয়োজনীয়তা</h3>
+<p>যখন <code>uv</code> দিয়ে আপনার প্রজেক্ট পরিচালনা করেন, এর সরাসরি ডিপেন্ডেন্সিগুলো <code>pyproject.toml</code>-এ ঘোষণা করা থাকে আর ঠিক কোন সংস্করণ নির্বাচিত হয়েছে তা <code>uv.lock</code>-এ সংরক্ষিত থাকে।</p>
+<p>আপনার অ্যাপ্লিকেশনের দরকারি প্যাকেজগুলো এভাবে যোগ করতে পারেন:</p>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>uv add "fastapi[standard]" pydantic
+<span class="go">---&gt; 100%</span></code></pre></div></div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>নিচের Dockerfile কন্টেইনারের ভেতরে <code>pip</code> ব্যবহার করে। আপনার uv প্রজেক্ট থেকে লক করা ডিপেন্ডেন্সিগুলো এর প্রত্যাশিত <code>requirements.txt</code> ফরম্যাটে এক্সপোর্ট করতে পারেন:</p>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>uv export --format requirements-txt --no-dev --no-emit-project --output-file requirements.txt</code></pre></div></div>
+<p>তৈরি হওয়া <code>requirements.txt</code> হলো কন্টেইনার build-এর জন্য একটি এক্সপোর্ট। ডিপেন্ডেন্সি পরিচালনা <code>uv add</code> দিয়েই চালিয়ে যান, আর <code>uv.lock</code> বদলালে এটি আবার তৈরি করুন।</p>
+</div>
+<h3 id="create-the-fastapi-code"><strong>FastAPI</strong> কোড তৈরি করুন</h3>
+<ul>
+<li>একটি <code>app</code> ডিরেক্টরি তৈরি করে তাতে প্রবেশ করুন।</li>
+<li>একটি খালি ফাইল <code>__init__.py</code> তৈরি করুন।</li>
+<li>একটি <code>main.py</code> ফাইল তৈরি করুন, এতে লিখুন:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">read_root</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"Hello"</span><span class="p">:</span> <span class="s2">"World"</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">read_item</span><span class="p">(</span><span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"item_id"</span><span class="p">:</span> <span class="n">item_id</span><span class="p">,</span> <span class="s2">"q"</span><span class="p">:</span> <span class="n">q</span><span class="p">}</span>
+</code></pre></div>
+<h3 id="dockerfile">Dockerfile</h3>
+<p>এখন একই প্রজেক্ট ডিরেক্টরিতে একটি <code>Dockerfile</code> ফাইল তৈরি করুন, এতে লিখুন:</p>
+<div class="annotate highlight"><pre><span></span><code><span class="c"># (1)!</span>
+<span class="k">FROM</span><span class="w"> </span><span class="s">python:3.14</span>
+<span class="c"># (2)!</span>
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/code</span>
+<span class="c"># (3)!</span>
+<span class="k">COPY</span><span class="w"> </span>./requirements.txt<span class="w"> </span>/code/requirements.txt
+<span class="c"># (4)!</span>
+<span class="k">RUN</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--no-cache-dir<span class="w"> </span>--upgrade<span class="w"> </span>-r<span class="w"> </span>/code/requirements.txt
+<span class="c"># (5)!</span>
+<span class="k">COPY</span><span class="w"> </span>./app<span class="w"> </span>/code/app
+<span class="c"># (6)!</span>
+<span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"fastapi"</span><span class="p">,</span><span class="w"> </span><span class="s2">"run"</span><span class="p">,</span><span class="w"> </span><span class="s2">"app/main.py"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"80"</span><span class="p">]</span>
+</code></pre></div>
+<ol>
+<li>
+<p>অফিসিয়াল Python বেস ইমেজ থেকে শুরু করুন।</p>
+</li>
+<li>
+<p>বর্তমান কাজের ডিরেক্টরি <code>/code</code> সেট করুন।</p>
+<p>এখানেই আমরা <code>requirements.txt</code> ফাইল আর <code>app</code> ডিরেক্টরি রাখব।</p>
+</li>
+<li>
+<p>প্রয়োজনীয়তার ফাইলটি <code>/code</code> ডিরেক্টরিতে কপি করুন।</p>
+<p>প্রথমে <strong>শুধু</strong> প্রয়োজনীয়তার ফাইলটি কপি করুন, বাকি কোড নয়।</p>
+<p>যেহেতু এই ফাইলটি <strong>খুব একটা বদলায় না</strong>, Docker এটি শনাক্ত করে এই ধাপের জন্য <strong>cache</strong> ব্যবহার করবে, ফলে পরের ধাপের জন্যও cache চালু থাকবে।</p>
+</li>
+<li>
+<p>প্রয়োজনীয়তার ফাইলে থাকা প্যাকেজ ডিপেন্ডেন্সিগুলো ইনস্টল করুন।</p>
+<p><code>--no-cache-dir</code> অপশন <code>pip</code>-কে বলে ডাউনলোড করা প্যাকেজগুলো লোকালি সংরক্ষণ না করতে, কারণ সেটা শুধু তখনই দরকার যদি একই প্যাকেজ ইনস্টল করতে <code>pip</code> আবার চালানো হতো, কিন্তু কন্টেইনার নিয়ে কাজ করার সময় তা হয় না।</p>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p><code>--no-cache-dir</code> শুধু <code>pip</code>-এর সাথে সম্পর্কিত, Docker বা কন্টেইনারের সাথে এর কোনো সম্পর্ক নেই।</p>
+</div>
+<p><code>--upgrade</code> অপশন <code>pip</code>-কে বলে প্যাকেজগুলো ইতিমধ্যে ইনস্টল করা থাকলে সেগুলো আপগ্রেড করতে।</p>
+<p>যেহেতু ফাইল কপি করার আগের ধাপটি <strong>Docker cache</strong> শনাক্ত করতে পারে, তাই এই ধাপও উপলব্ধ থাকলে <strong>Docker cache ব্যবহার করবে</strong>।</p>
+<p>এই ধাপে cache ব্যবহার করলে ডেভেলপমেন্টের সময় বারবার ইমেজ তৈরি করার সময় আপনার অনেক <strong>সময় বাঁচবে</strong>, <strong>প্রতিবার</strong> সব ডিপেন্ডেন্সি <strong>ডাউনলোড আর ইনস্টল</strong> করার বদলে।</p>
+</li>
+<li>
+<p><code>./app</code> ডিরেক্টরিটি <code>/code</code> ডিরেক্টরির ভেতরে কপি করুন।</p>
+<p>যেহেতু এতে সব কোড আছে, যা <strong>সবচেয়ে বেশি বদলায়</strong>, তাই এই ধাপ বা <strong>পরের কোনো ধাপের</strong> জন্য Docker <strong>cache</strong> সহজে ব্যবহার হবে না।</p>
+<p>তাই কন্টেইনার ইমেজ build-এর সময় কমাতে এটি <code>Dockerfile</code>-এর <strong>শেষের দিকে</strong> রাখা গুরুত্বপূর্ণ।</p>
+</li>
+<li>
+<p><code>fastapi run</code> ব্যবহার করার জন্য <strong>কমান্ড</strong> সেট করুন, যা ভেতরে Uvicorn ব্যবহার করে।</p>
+<p><code>CMD</code> স্ট্রিংয়ের একটি তালিকা নেয়, এই স্ট্রিংগুলোর প্রতিটি হলো কমান্ড লাইনে আপনি স্পেস দিয়ে আলাদা করে যা লিখতেন।</p>
+<p>এই কমান্ড চালানো হবে <strong>বর্তমান কাজের ডিরেক্টরি</strong> থেকে, অর্থাৎ ওপরে <code>WORKDIR /code</code> দিয়ে সেট করা সেই <code>/code</code> ডিরেক্টরি থেকে।</p>
+</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>কোডের প্রতিটি সংখ্যার বুদবুদে ক্লিক করে দেখুন প্রতিটি লাইন কী করে। 👆</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>নিচে যেমন ব্যাখ্যা করা হয়েছে, <code>CMD</code> নির্দেশনার <strong>exec form</strong> <strong>সবসময়</strong> ব্যবহার করতে ভুলবেন না।</p>
+</div>
+<h4 id="use-cmd-exec-form"><code>CMD</code> ব্যবহার করুন - Exec Form</h4>
+<p><a href="https://docs.docker.com/reference/dockerfile/#cmd" rel="noopener noreferrer" target="_blank"><code>CMD</code></a> Docker নির্দেশনা দুটি রূপে লেখা যায়:</p>
+<p>✅ <strong>Exec</strong> form:</p>
+<div class="highlight"><pre><span></span><code><span class="c"># ✅ এভাবে করুন</span>
+<span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"fastapi"</span><span class="p">,</span><span class="w"> </span><span class="s2">"run"</span><span class="p">,</span><span class="w"> </span><span class="s2">"app/main.py"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"80"</span><span class="p">]</span>
+</code></pre></div>
+<p>⛔️ <strong>Shell</strong> form:</p>
+<div class="highlight"><pre><span></span><code><span class="c"># ⛔️ এভাবে করবেন না</span>
+<span class="k">CMD</span><span class="w"> </span>fastapi<span class="w"> </span>run<span class="w"> </span>app/main.py<span class="w"> </span>--port<span class="w"> </span><span class="m">80</span>
+</code></pre></div>
+<p>সবসময় <strong>exec</strong> form ব্যবহার করুন, যাতে FastAPI সুন্দরভাবে বন্ধ হতে পারে আর <a href="/blog/fastapi/advanced/events">lifespan ইভেন্ট</a> চালু হয়।</p>
+<p>(কারণ shell form-এ কমান্ডটি একটি শেলের ভেতরে চলে, ফলে Docker-এর পাঠানো "বন্ধ হও" সংকেত আপনার অ্যাপ পর্যন্ত পৌঁছায় না।)</p>
+<p>এ নিয়ে আরও পড়তে পারেন <a href="https://docs.docker.com/reference/dockerfile/#shell-and-exec-form" rel="noopener noreferrer" target="_blank">shell আর exec form নিয়ে Docker ডকসে</a>।</p>
+<p><code>docker compose</code> ব্যবহারের সময় এটি বেশ লক্ষণীয় হতে পারে। আরও কারিগরি বিবরণের জন্য এই Docker Compose FAQ অংশটি দেখুন: <a href="https://docs.docker.com/compose/faq/#why-do-my-services-take-10-seconds-to-recreate-or-stop" rel="noopener noreferrer" target="_blank">Why do my services take 10 seconds to recreate or stop?</a>।</p>
+<h4 id="directory-structure">ডিরেক্টরির কাঠামো</h4>
+<p>এখন আপনার এমন একটি ডিরেক্টরি কাঠামো থাকা উচিত:</p>
+<div class="highlight"><pre><span></span><code>.
+├── app
+│   ├── __init__.py
+│   └── main.py
+├── Dockerfile
+└── requirements.txt
+</code></pre></div>
+<h4 id="behind-a-tls-termination-proxy">একটি TLS Termination Proxy-র পেছনে</h4>
+<p>যদি আপনার কন্টেইনার Nginx বা Traefik এর মতো একটি TLS Termination Proxy-র (লোড ব্যালান্সার) পেছনে চালান, তাহলে <code>--proxy-headers</code> অপশন যোগ করুন। এটি Uvicorn-কে (FastAPI CLI-এর মাধ্যমে) বলবে ওই প্রক্সির পাঠানো হেডারগুলো বিশ্বাস করতে, যা জানায় যে অ্যাপ্লিকেশনটি HTTPS-এর পেছনে চলছে, ইত্যাদি।</p>
+<div class="highlight"><pre><span></span><code><span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"fastapi"</span><span class="p">,</span><span class="w"> </span><span class="s2">"run"</span><span class="p">,</span><span class="w"> </span><span class="s2">"app/main.py"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--proxy-headers"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"80"</span><span class="p">]</span>
+</code></pre></div>
+<h4 id="docker-cache">Docker Cache</h4>
+<p>এই <code>Dockerfile</code>-এ একটি গুরুত্বপূর্ণ কৌশল আছে: আমরা প্রথমে <strong>শুধু ডিপেন্ডেন্সির ফাইলটি</strong> কপি করি, বাকি কোড নয়। কেন, বলছি।</p>
+<div class="highlight"><pre><span></span><code><span class="k">COPY</span><span class="w"> </span>./requirements.txt<span class="w"> </span>/code/requirements.txt
+</code></pre></div>
+<p>Docker আর অন্যান্য টুল এই কন্টেইনার ইমেজগুলো <strong>ধাপে ধাপে</strong> <strong>তৈরি</strong> করে, <strong>একটির ওপর আরেকটি স্তর (layer)</strong> যোগ করে, <code>Dockerfile</code>-এর ওপর থেকে শুরু করে, আর <code>Dockerfile</code>-এর প্রতিটি নির্দেশনায় তৈরি হওয়া ফাইলগুলো যোগ করে।</p>
+<p>ইমেজ তৈরির সময় Docker আর এমন টুলগুলো একটি <strong>অভ্যন্তরীণ cache</strong>-ও ব্যবহার করে। যদি শেষবার কন্টেইনার ইমেজ তৈরির পর থেকে একটি ফাইল না বদলায়, তাহলে এটি আবার ফাইল কপি করে শূন্য থেকে নতুন স্তর তৈরি করার বদলে, শেষবার তৈরি করা <strong>একই স্তরটি আবার ব্যবহার করবে</strong>।</p>
+<p>শুধু ফাইল কপি এড়ানো হয়তো খুব বেশি উন্নতি আনে না, কিন্তু যেহেতু এটি সেই ধাপের জন্য cache ব্যবহার করেছে, তাই এটি <strong>পরের ধাপের জন্যও cache ব্যবহার করতে পারে</strong>। যেমন, ডিপেন্ডেন্সি ইনস্টল করার এই নির্দেশনার জন্য cache ব্যবহার করতে পারে:</p>
+<div class="highlight"><pre><span></span><code><span class="k">RUN</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--no-cache-dir<span class="w"> </span>--upgrade<span class="w"> </span>-r<span class="w"> </span>/code/requirements.txt
+</code></pre></div>
+<p>প্যাকেজের প্রয়োজনীয়তার ফাইলটি <strong>খুব একটা বদলায় না</strong>। তাই শুধু সেই ফাইলটি কপি করলে Docker সেই ধাপের জন্য <strong>cache ব্যবহার করতে</strong> পারবে।</p>
+<p>আর তারপর, Docker সেই ডিপেন্ডেন্সিগুলো ডাউনলোড আর ইনস্টল করার <strong>পরের ধাপের জন্যও cache ব্যবহার করতে</strong> পারবে। আর এখানেই আমরা <strong>অনেক সময় বাঁচাই</strong>। ✨ ...আর অপেক্ষার একঘেয়েমি এড়াই। 😪😆</p>
+<p>প্যাকেজ ডিপেন্ডেন্সি ডাউনলোড আর ইনস্টল করতে <strong>কয়েক মিনিট লাগতে পারে</strong>, কিন্তু <strong>cache</strong> ব্যবহার করলে বড়জোর <strong>কয়েক সেকেন্ড লাগবে</strong>।</p>
+<p>আর যেহেতু ডেভেলপমেন্টের সময় আপনার কোডের পরিবর্তন কাজ করছে কিনা দেখতে বারবার কন্টেইনার ইমেজ তৈরি করবেন, তাই এতে জমে অনেক সময় বাঁচবে।</p>
+<p>তারপর, <code>Dockerfile</code>-এর শেষের দিকে, আমরা সব কোড কপি করি। যেহেতু এটাই <strong>সবচেয়ে বেশি বদলায়</strong>, আমরা এটি শেষের দিকে রাখি, কারণ প্রায় সবসময় এই ধাপের পরের কিছুই cache ব্যবহার করতে পারবে না।</p>
+<div class="highlight"><pre><span></span><code><span class="k">COPY</span><span class="w"> </span>./app<span class="w"> </span>/code/app
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>ধরুন প্রতিদিন আপনি একটি কেক বানান। বেস (ময়দা, ডিম) প্রতিদিন একই, শুধু ওপরের সাজ বদলায়। বুদ্ধিমানের কাজ হলো বেস একবার বানিয়ে ফ্রিজে রাখা (cache), আর প্রতিদিন শুধু সাজটা নতুন করা। Dockerfile-এ ডিপেন্ডেন্সি (কম বদলায়) আগে আর কোড (বেশি বদলায়) পরে রাখার কারণ এটাই। উল্টো করলে, প্রতিবার কোডে একটি অক্ষর বদলালেও সব প্যাকেজ আবার ডাউনলোড হবে।</p>
+</div>
+<h3 id="build-the-docker-image">Docker ইমেজ তৈরি করুন</h3>
+<p>এখন যেহেতু সব ফাইল জায়গামতো আছে, চলুন কন্টেইনার ইমেজ তৈরি করি।</p>
+<ul>
+<li>প্রজেক্ট ডিরেক্টরিতে যান (যেখানে আপনার <code>Dockerfile</code> আছে, আর যাতে আপনার <code>app</code> ডিরেক্টরি আছে)।</li>
+<li>আপনার FastAPI ইমেজ তৈরি করুন:</li>
+</ul>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>docker build -t myimage .
+<span class="go"></span>
+<span class="go">---&gt; 100%</span></code></pre></div></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>শেষের <code>.</code> লক্ষ্য করুন, এটি <code>./</code>-এর সমতুল্য, এটি Docker-কে বলে কন্টেইনার ইমেজ তৈরি করতে কোন ডিরেক্টরি ব্যবহার করতে হবে।</p>
+<p>এই ক্ষেত্রে, এটি বর্তমান ডিরেক্টরিই (<code>.</code>)।</p>
+</div>
+<h3 id="start-the-docker-container">Docker কন্টেইনার চালু করুন</h3>
+<ul>
+<li>আপনার ইমেজের ভিত্তিতে একটি কন্টেইনার চালান:</li>
+</ul>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>docker run -d --name mycontainer -p 80:80 myimage</code></pre></div></div>
+<div class="admonition info">
+<p class="admonition-title">কমান্ডটি সহজ ভাষায়</p>
+<ul>
+<li><code>-d</code>: ব্যাকগ্রাউন্ডে চালাও (টার্মিনাল আটকে রেখো না)।</li>
+<li><code>--name mycontainer</code>: কন্টেইনারের একটি নাম দাও, পরে বন্ধ বা লগ দেখতে কাজে লাগবে।</li>
+<li><code>-p 80:80</code>: আপনার কম্পিউটারের পোর্ট 80-কে কন্টেইনারের পোর্ট 80-এর সাথে যুক্ত করো।</li>
+<li><code>myimage</code>: কোন ইমেজ থেকে কন্টেইনার বানাতে হবে।</li>
+</ul>
+</div>
+<h2 id="check-it">যাচাই করুন</h2>
+<p>আপনার Docker কন্টেইনারের URL-এ এটি যাচাই করতে পারবেন, যেমন: <a href="http://192.168.99.100/items/5?q=somequery" rel="noopener noreferrer" target="_blank">http://192.168.99.100/items/5?q=somequery</a> বা <a href="http://127.0.0.1/items/5?q=somequery" rel="noopener noreferrer" target="_blank">http://127.0.0.1/items/5?q=somequery</a> (বা আপনার Docker হোস্ট ব্যবহার করে সমতুল্য কিছু)।</p>
+<p>আপনি এমন কিছু দেখবেন:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"item_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="nt">"q"</span><span class="p">:</span><span class="w"> </span><span class="s2">"somequery"</span><span class="p">}</span>
+</code></pre></div>
+<h2 id="interactive-api-docs">ইন্টারঅ্যাকটিভ API ডকস</h2>
+<p>এখন <a href="http://192.168.99.100/docs" rel="noopener noreferrer" target="_blank">http://192.168.99.100/docs</a> বা <a href="http://127.0.0.1/docs" rel="noopener noreferrer" target="_blank">http://127.0.0.1/docs</a>-এ যেতে পারেন (বা আপনার Docker হোস্ট ব্যবহার করে সমতুল্য কিছু)।</p>
+<p>আপনি স্বয়ংক্রিয় ইন্টারঅ্যাকটিভ API ডকুমেন্টেশন দেখবেন (<a href="https://github.com/swagger-api/swagger-ui" rel="noopener noreferrer" target="_blank">Swagger UI</a> দিয়ে তৈরি):</p>
+<p><img alt="Swagger UI" decoding="async" loading="lazy" src="https://fastapi.tiangolo.com/img/index/index-01-swagger-ui-simple.png"/></p>
+<h2 id="alternative-api-docs">বিকল্প API ডকস</h2>
+<p>আর আপনি <a href="http://192.168.99.100/redoc" rel="noopener noreferrer" target="_blank">http://192.168.99.100/redoc</a> বা <a href="http://127.0.0.1/redoc" rel="noopener noreferrer" target="_blank">http://127.0.0.1/redoc</a>-এও যেতে পারেন (বা আপনার Docker হোস্ট ব্যবহার করে সমতুল্য কিছু)।</p>
+<p>আপনি বিকল্প স্বয়ংক্রিয় ডকুমেন্টেশন দেখবেন (<a href="https://github.com/Redocly/redoc" rel="noopener noreferrer" target="_blank">ReDoc</a> দিয়ে তৈরি):</p>
+<p><img alt="ReDoc" decoding="async" loading="lazy" src="https://fastapi.tiangolo.com/img/index/index-02-redoc-simple.png"/></p>
+<h2 id="build-a-docker-image-with-a-single-file-fastapi">এক-ফাইলের FastAPI দিয়ে একটি Docker ইমেজ তৈরি করুন</h2>
+<p>যদি আপনার FastAPI একটি মাত্র ফাইল হয়, যেমন <code>./app</code> ডিরেক্টরি ছাড়া <code>main.py</code>, তাহলে আপনার ফাইল কাঠামো দেখতে এমন হতে পারে:</p>
+<div class="highlight"><pre><span></span><code>.
+├── Dockerfile
+├── main.py
+└── requirements.txt
+</code></pre></div>
+<p>তাহলে <code>Dockerfile</code>-এর ভেতরে ফাইল কপি করার সংশ্লিষ্ট পাথগুলো শুধু বদলাতে হবে:</p>
+<div class="annotate highlight"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">python:3.14</span>
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/code</span>
+<span class="k">COPY</span><span class="w"> </span>./requirements.txt<span class="w"> </span>/code/requirements.txt
+<span class="k">RUN</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--no-cache-dir<span class="w"> </span>--upgrade<span class="w"> </span>-r<span class="w"> </span>/code/requirements.txt
+<span class="c"># (1)!</span>
+<span class="hll"><span class="k">COPY</span><span class="w"> </span>./main.py<span class="w"> </span>/code/
+</span>
+<span class="c"># (2)!</span>
+<span class="hll"><span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"fastapi"</span><span class="p">,</span><span class="w"> </span><span class="s2">"run"</span><span class="p">,</span><span class="w"> </span><span class="s2">"main.py"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"80"</span><span class="p">]</span>
+</span></code></pre></div>
+<ol>
+<li>
+<p><code>main.py</code> ফাইলটি সরাসরি <code>/code</code> ডিরেক্টরিতে কপি করুন (কোনো <code>./app</code> ডিরেক্টরি ছাড়া)।</p>
+</li>
+<li>
+<p>এক ফাইল <code>main.py</code>-এ থাকা আপনার অ্যাপ্লিকেশন চালাতে <code>fastapi run</code> ব্যবহার করুন।</p>
+</li>
+</ol>
+<p>যখন <code>fastapi run</code>-এ ফাইলটি দেন, এটি স্বয়ংক্রিয়ভাবে শনাক্ত করবে যে এটি একটি মাত্র ফাইল, কোনো প্যাকেজের অংশ নয়, আর জানবে কীভাবে এটি ইমপোর্ট করে আপনার FastAPI অ্যাপ চালাতে হবে। 😎</p>
+<h2 id="deployment-concepts">ডিপ্লয়মেন্টের ধারণা</h2>
+<p>কন্টেইনারের প্রেক্ষিতে একই <a href="/blog/fastapi/deployment/concepts">ডিপ্লয়মেন্টের ধারণাগুলো</a> নিয়ে আবার কথা বলি।</p>
+<p>কন্টেইনার মূলত একটি অ্যাপ্লিকেশন <strong>তৈরি আর ডিপ্লয়</strong> করার প্রক্রিয়া সহজ করার একটি টুল, কিন্তু এই <strong>ডিপ্লয়মেন্ট ধারণাগুলো</strong> সামলানোর কোনো নির্দিষ্ট পদ্ধতি এটি চাপিয়ে দেয় না, আর কয়েকটি সম্ভাব্য কৌশল আছে।</p>
+<p><strong>সুখবর</strong> হলো, প্রতিটি ভিন্ন কৌশলেই সব ডিপ্লয়মেন্ট ধারণা কভার করার একটি উপায় আছে। 🎉</p>
+<p>চলুন কন্টেইনারের প্রেক্ষিতে এই <strong>ডিপ্লয়মেন্ট ধারণাগুলো</strong> পর্যালোচনা করি:</p>
+<ul>
+<li>HTTPS</li>
+<li>কম্পিউটার চালু হলে নিজে থেকে চালু হওয়া</li>
+<li>রিস্টার্ট</li>
+<li>রেপ্লিকেশন (কতগুলো প্রসেস চলছে)</li>
+<li>মেমোরি</li>
+<li>চালু করার আগের ধাপগুলো</li>
+</ul>
+<h2 id="https">HTTPS</h2>
+<p>যদি শুধু একটি FastAPI অ্যাপ্লিকেশনের <strong>কন্টেইনার ইমেজে</strong> (আর পরে চলমান <strong>কন্টেইনারে</strong>) মনোযোগ দিই, তাহলে HTTPS সাধারণত অন্য একটি টুল <strong>বাইরে থেকে</strong> সামলাবে।</p>
+<p>এটি অন্য একটি কন্টেইনার হতে পারে, যেমন <a href="https://traefik.io/" rel="noopener noreferrer" target="_blank">Traefik</a> দিয়ে, যা <strong>HTTPS</strong> আর <strong>সার্টিফিকেটের</strong> <strong>স্বয়ংক্রিয়</strong> সংগ্রহ সামলায়।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>Traefik-এর Docker, Kubernetes আর অন্যান্যের সাথে সংযোগ আছে, তাই এটি দিয়ে আপনার কন্টেইনারের জন্য HTTPS সেটআপ আর কনফিগার করা খুবই সহজ।</p>
+</div>
+<p>বিকল্পভাবে, একটি ক্লাউড প্রোভাইডার তাদের একটি সেবা হিসেবে HTTPS সামলাতে পারে (অ্যাপ্লিকেশন তখনো একটি কন্টেইনারে চলবে)।</p>
+<h2 id="running-on-startup-and-restarts">চালু হলেই চলা এবং রিস্টার্ট</h2>
+<p>সাধারণত আপনার কন্টেইনার <strong>চালু আর চালিয়ে রাখার</strong> দায়িত্বে অন্য একটি টুল থাকে।</p>
+<p>এটি সরাসরি <strong>Docker</strong>, <strong>Docker Compose</strong>, <strong>Kubernetes</strong>, একটি <strong>ক্লাউড সার্ভিস</strong> ইত্যাদি হতে পারে।</p>
+<p>বেশিরভাগ (বা সব) ক্ষেত্রে, চালু হলে কন্টেইনার চালানো আর ব্যর্থ হলে রিস্টার্ট চালু করার একটি সহজ অপশন আছে। যেমন, Docker-এ এটি <code>--restart</code> কমান্ড লাইন অপশন।</p>
+<p>কন্টেইনার ব্যবহার না করে অ্যাপ্লিকেশনগুলোকে চালু হলে চালানো আর রিস্টার্টসহ চালানো ঝামেলাপূর্ণ আর কঠিন হতে পারে। কিন্তু <strong>কন্টেইনার নিয়ে কাজ করলে</strong> বেশিরভাগ ক্ষেত্রে সেই সুবিধা ডিফল্টভাবেই থাকে। ✨</p>
+<p>(যেমন <code>docker run -d --restart always ...</code> দিলে কম্পিউটার রিস্টার্ট হলে বা অ্যাপ ক্র্যাশ করলে Docker নিজেই কন্টেইনার আবার চালু করবে।)</p>
+<h2 id="replication-number-of-processes">রেপ্লিকেশন - প্রসেসের সংখ্যা</h2>
+<p>যদি আপনার <strong>Kubernetes</strong>, Docker Swarm Mode, Nomad, বা একাধিক মেশিনে বিতরণকৃত কন্টেইনার পরিচালনার অন্য কোনো জটিল সিস্টেমসহ মেশিনের একটি <dfn title="কয়েকটি মেশিনের একটি দল, যেগুলো কোনোভাবে যুক্ত হয়ে একসাথে কাজ করার জন্য কনফিগার করা।">ক্লাস্টার</dfn> থাকে, তাহলে আপনি সম্ভবত প্রতিটি কন্টেইনারে একটি <strong>প্রসেস ম্যানেজার</strong> (যেমন ওয়ার্কারসহ Uvicorn) ব্যবহারের বদলে <strong>ক্লাস্টার স্তরে</strong> <strong>রেপ্লিকেশন সামলাতে</strong> চাইবেন।</p>
+<p>Kubernetes-এর মতো ওই বিতরণকৃত কন্টেইনার ব্যবস্থাপনা সিস্টেমগুলোর একটিতে সাধারণত <strong>কন্টেইনারের রেপ্লিকেশন</strong> সামলানোর একটি সমন্বিত উপায় থাকে, আগত রিকোয়েস্টের জন্য <strong>লোড ব্যালান্সিং</strong> সাপোর্টসহ। সবই <strong>ক্লাস্টার স্তরে</strong>।</p>
+<p>সেই ক্ষেত্রে, আপনি সম্ভবত <a href="#dockerfile">ওপরে ব্যাখ্যা করা</a> মতো <strong>শূন্য থেকে একটি Docker ইমেজ</strong> তৈরি করতে চাইবেন, আপনার ডিপেন্ডেন্সি ইনস্টল করে, আর একাধিক Uvicorn ওয়ার্কারের বদলে <strong>একটি মাত্র Uvicorn প্রসেস</strong> চালিয়ে।</p>
+<h3 id="load-balancer">লোড ব্যালান্সার</h3>
+<p>কন্টেইনার ব্যবহার করলে, সাধারণত আপনার কোনো কম্পোনেন্ট <strong>মূল পোর্টে শুনবে</strong>। এটি সম্ভবত অন্য একটি কন্টেইনার হতে পারে যা <strong>HTTPS</strong> সামলাতে একটি <strong>TLS Termination Proxy</strong>-ও, বা এমন কোনো টুল।</p>
+<p>যেহেতু এই কম্পোনেন্ট রিকোয়েস্টের <strong>ভার (load)</strong> নিয়ে সেটি ওয়ার্কারদের মধ্যে (আশা করা যায়) <strong>ভারসাম্যপূর্ণভাবে</strong> ভাগ করবে, তাই একে সাধারণত <strong>লোড ব্যালান্সার</strong>-ও বলা হয়।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>HTTPS-এর জন্য ব্যবহৃত একই <strong>TLS Termination Proxy</strong> কম্পোনেন্টটি সম্ভবত একটি <strong>লোড ব্যালান্সারও</strong> হবে।</p>
+</div>
+<p>আর কন্টেইনার নিয়ে কাজ করার সময়, যে সিস্টেম দিয়ে আপনি এগুলো চালু আর পরিচালনা করেন, তাতেই ইতিমধ্যে অভ্যন্তরীণ টুল থাকবে যা সেই <strong>লোড ব্যালান্সার</strong> (যা একটি <strong>TLS Termination Proxy</strong>-ও হতে পারে) থেকে আপনার অ্যাপসহ কন্টেইনার(গুলো)তে <strong>নেটওয়ার্ক যোগাযোগ</strong> (যেমন HTTP রিকোয়েস্ট) পাঠাবে।</p>
+<h3 id="one-load-balancer-multiple-worker-containers">একটি লোড ব্যালান্সার - একাধিক ওয়ার্কার কন্টেইনার</h3>
+<p><strong>Kubernetes</strong> বা এমন বিতরণকৃত কন্টেইনার ব্যবস্থাপনা সিস্টেম নিয়ে কাজ করার সময়, তাদের অভ্যন্তরীণ নেটওয়ার্কিং ব্যবস্থা ব্যবহার করে মূল <strong>পোর্টে</strong> শুনতে থাকা একটি মাত্র <strong>লোড ব্যালান্সার</strong> আপনার অ্যাপ চালানো সম্ভাব্য <strong>একাধিক কন্টেইনারে</strong> যোগাযোগ (রিকোয়েস্ট) পাঠাতে পারবে।</p>
+<p>আপনার অ্যাপ চালানো এই কন্টেইনারগুলোর প্রতিটিতে সাধারণত <strong>শুধু একটি প্রসেস</strong> থাকবে (যেমন আপনার FastAPI অ্যাপ্লিকেশন চালানো একটি Uvicorn প্রসেস)। এরা সবাই হবে <strong>অভিন্ন কন্টেইনার</strong>, একই জিনিস চালাবে, কিন্তু প্রত্যেকের নিজের প্রসেস, মেমোরি ইত্যাদি থাকবে। এভাবে আপনি CPU-র <strong>ভিন্ন ভিন্ন কোরে</strong>, বা এমনকি <strong>ভিন্ন ভিন্ন মেশিনে</strong> <strong>সমান্তরাল কাজের</strong> সুবিধা নেবেন।</p>
+<p>আর <strong>লোড ব্যালান্সারসহ</strong> বিতরণকৃত কন্টেইনার সিস্টেম আপনার অ্যাপসহ প্রতিটি কন্টেইনারে <strong>পালাক্রমে রিকোয়েস্ট ভাগ করবে</strong>। তাই প্রতিটি রিকোয়েস্ট আপনার অ্যাপ চালানো একাধিক <strong>রেপ্লিকেট করা কন্টেইনারের</strong> যেকোনো একটি সামলাতে পারে।</p>
+<p>আর সাধারণত এই <strong>লোড ব্যালান্সার</strong> আপনার ক্লাস্টারের <em>অন্য</em> অ্যাপে যাওয়া রিকোয়েস্টও সামলাতে পারবে (যেমন একটি ভিন্ন ডোমেইনে, বা একটি ভিন্ন URL পাথ প্রিফিক্সের নিচে), আর সেই যোগাযোগ আপনার ক্লাস্টারে চলা <em>সেই অন্য</em> অ্যাপ্লিকেশনের সঠিক কন্টেইনারে পাঠাবে।</p>
+<h3 id="one-process-per-container">প্রতি কন্টেইনারে একটি প্রসেস</h3>
+<p>এই ধরনের পরিস্থিতিতে, আপনি সম্ভবত <strong>প্রতি কন্টেইনারে একটি মাত্র (Uvicorn) প্রসেস</strong> রাখতে চাইবেন, কারণ আপনি ইতিমধ্যে ক্লাস্টার স্তরে রেপ্লিকেশন সামলাচ্ছেন।</p>
+<p>তাই এই ক্ষেত্রে আপনি কন্টেইনারে একাধিক ওয়ার্কার রাখতে চাইবেন <strong>না</strong>, যেমন <code>--workers</code> কমান্ড লাইন অপশন দিয়ে। আপনি প্রতি কন্টেইনারে শুধু <strong>একটি মাত্র Uvicorn প্রসেস</strong> রাখতে চাইবেন (কিন্তু সম্ভবত একাধিক কন্টেইনার)।</p>
+<p>কন্টেইনারের ভেতরে আরেকটি প্রসেস ম্যানেজার রাখলে (একাধিক ওয়ার্কারের ক্ষেত্রে যেমন হতো) শুধু <strong>অপ্রয়োজনীয় জটিলতা</strong> যোগ হবে, যা আপনি সম্ভবত ইতিমধ্যে আপনার ক্লাস্টার সিস্টেম দিয়ে সামলাচ্ছেন।</p>
+<h3 id="containers-with-multiple-processes-and-special-cases">একাধিক প্রসেসসহ কন্টেইনার এবং বিশেষ ক্ষেত্র</h3>
+<p>অবশ্যই, এমন <strong>বিশেষ ক্ষেত্র</strong> আছে যেখানে আপনি ভেতরে কয়েকটি <strong>Uvicorn ওয়ার্কার প্রসেস</strong>-সহ <strong>একটি কন্টেইনার</strong> রাখতে চাইতে পারেন।</p>
+<p>সেই ক্ষেত্রে, যতগুলো ওয়ার্কার চালাতে চান তা সেট করতে <code>--workers</code> কমান্ড লাইন অপশন ব্যবহার করতে পারেন:</p>
+<div class="annotate highlight"><pre><span></span><code><span class="k">FROM</span><span class="w"> </span><span class="s">python:3.14</span>
+<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/code</span>
+<span class="k">COPY</span><span class="w"> </span>./requirements.txt<span class="w"> </span>/code/requirements.txt
+<span class="k">RUN</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--no-cache-dir<span class="w"> </span>--upgrade<span class="w"> </span>-r<span class="w"> </span>/code/requirements.txt
+<span class="k">COPY</span><span class="w"> </span>./app<span class="w"> </span>/code/app
+<span class="c"># (1)!</span>
+<span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"fastapi"</span><span class="p">,</span><span class="w"> </span><span class="s2">"run"</span><span class="p">,</span><span class="w"> </span><span class="s2">"app/main.py"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--port"</span><span class="p">,</span><span class="w"> </span><span class="s2">"80"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--workers"</span><span class="p">,</span><span class="w"> </span><span class="s2">"4"</span><span class="p">]</span>
+</code></pre></div>
+<ol>
+<li>এখানে আমরা ওয়ার্কারের সংখ্যা ৪ সেট করতে <code>--workers</code> কমান্ড লাইন অপশন ব্যবহার করছি।</li>
+</ol>
+<p>এটি কখন যুক্তিসঙ্গত হতে পারে তার কিছু উদাহরণ:</p>
+<h4 id="a-simple-app">একটি সহজ অ্যাপ</h4>
+<p>যদি আপনার অ্যাপ্লিকেশন <strong>যথেষ্ট সহজ</strong> হয় যে এটি একটি ক্লাস্টারে নয়, <strong>একটি মাত্র সার্ভারে</strong> চালাতে পারেন, তাহলে কন্টেইনারে একটি প্রসেস ম্যানেজার চাইতে পারেন।</p>
+<h4 id="docker-compose">Docker Compose</h4>
+<p>আপনি হয়তো <strong>Docker Compose</strong> দিয়ে <strong>একটি মাত্র সার্ভারে</strong> (ক্লাস্টার নয়) ডিপ্লয় করছেন, তাই শেয়ার করা নেটওয়ার্ক আর <strong>লোড ব্যালান্সিং</strong> বজায় রেখে (Docker Compose দিয়ে) কন্টেইনারের রেপ্লিকেশন পরিচালনার সহজ উপায় আপনার থাকবে না।</p>
+<p>তখন আপনি ভেতরে <strong>কয়েকটি ওয়ার্কার প্রসেস</strong> চালু করা একটি <strong>প্রসেস ম্যানেজার</strong>-সহ <strong>একটি মাত্র কন্টেইনার</strong> চাইতে পারেন।</p>
+<hr/>
+<p>মূল কথা হলো, এগুলোর <strong>কোনোটিই</strong> এমন <strong>পাথরে খোদাই করা নিয়ম</strong> নয় যা আপনাকে অন্ধভাবে মানতে হবে। এই ধারণাগুলো দিয়ে আপনি <strong>নিজের ক্ষেত্রটি মূল্যায়ন</strong> করে আপনার সিস্টেমের জন্য সেরা পদ্ধতি ঠিক করতে পারেন, এই ধারণাগুলো কীভাবে পরিচালনা করবেন তা দেখে:</p>
+<ul>
+<li>নিরাপত্তা - HTTPS</li>
+<li>কম্পিউটার চালু হলে নিজে থেকে চালু হওয়া</li>
+<li>রিস্টার্ট</li>
+<li>রেপ্লিকেশন (কতগুলো প্রসেস চলছে)</li>
+<li>মেমোরি</li>
+<li>চালু করার আগের ধাপগুলো</li>
+</ul>
+<h2 id="memory">মেমোরি</h2>
+<p>যদি <strong>প্রতি কন্টেইনারে একটি প্রসেস</strong> চালান, তাহলে ওই প্রতিটি কন্টেইনারের খরচ করা মেমোরির পরিমাণ মোটামুটি সুনির্দিষ্ট, স্থির আর সীমিত থাকবে (রেপ্লিকেট করা হলে একাধিক)।</p>
+<p>আর তারপর আপনার কন্টেইনার ব্যবস্থাপনা সিস্টেমের কনফিগারেশনে (যেমন <strong>Kubernetes</strong>-এ) সেই একই মেমোরি সীমা আর প্রয়োজনীয়তা সেট করতে পারেন। এভাবে এটি কন্টেইনারগুলোর দরকারি মেমোরির পরিমাণ আর ক্লাস্টারের মেশিনগুলোতে উপলব্ধ পরিমাণ বিবেচনা করে <strong>উপলব্ধ মেশিনে</strong> <strong>কন্টেইনারগুলো রেপ্লিকেট</strong> করতে পারবে।</p>
+<p>যদি আপনার অ্যাপ্লিকেশন <strong>সহজ</strong> হয়, তাহলে এটি সম্ভবত <strong>কোনো সমস্যা হবে না</strong>, আর হয়তো কঠোর মেমোরি সীমা নির্দিষ্ট করার দরকারও হবে না। কিন্তু যদি আপনি <strong>অনেক মেমোরি ব্যবহার করেন</strong> (যেমন <strong>মেশিন লার্নিং</strong> মডেল দিয়ে), তাহলে আপনার কতটা মেমোরি খরচ হচ্ছে তা দেখে <strong>প্রতিটি মেশিনে</strong> চলা <strong>কন্টেইনারের সংখ্যা</strong> ঠিক করা উচিত (আর হয়তো আপনার ক্লাস্টারে আরও মেশিন যোগ করা উচিত)।</p>
+<p>যদি <strong>প্রতি কন্টেইনারে একাধিক প্রসেস</strong> চালান, তাহলে আপনাকে নিশ্চিত করতে হবে যে চালু করা প্রসেসের সংখ্যা উপলব্ধ মেমোরির চেয়ে <strong>বেশি মেমোরি খরচ</strong> না করে।</p>
+<h2 id="previous-steps-before-starting-and-containers">চালু করার আগের ধাপ এবং কন্টেইনার</h2>
+<p>যদি কন্টেইনার ব্যবহার করেন (যেমন Docker, Kubernetes), তাহলে দুটি প্রধান পদ্ধতি ব্যবহার করতে পারেন।</p>
+<h3 id="multiple-containers">একাধিক কন্টেইনার</h3>
+<p>যদি আপনার <strong>একাধিক কন্টেইনার</strong> থাকে, সম্ভবত প্রতিটি <strong>একটি মাত্র প্রসেস</strong> চালাচ্ছে (যেমন একটি <strong>Kubernetes</strong> ক্লাস্টারে), তাহলে আপনি সম্ভবত রেপ্লিকেট করা ওয়ার্কার কন্টেইনারগুলো চালানোর <strong>আগে</strong>, একটি মাত্র প্রসেস চালানো একটি <strong>আলাদা কন্টেইনার</strong> রাখতে চাইবেন যা <strong>আগের ধাপগুলোর</strong> কাজ করবে।</p>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>যদি Kubernetes ব্যবহার করেন, তাহলে এটি সম্ভবত একটি <a href="https://kubernetes.io/docs/concepts/workloads/pods/init-containers/" rel="noopener noreferrer" target="_blank">Init Container</a> হবে।</p>
+</div>
+<p>যদি আপনার ক্ষেত্রে ওই আগের ধাপগুলো <strong>সমান্তরালে একাধিকবার</strong> চালাতে কোনো সমস্যা না থাকে (যেমন যদি আপনি ডেটাবেস মাইগ্রেশন না চালিয়ে শুধু দেখছেন ডেটাবেস প্রস্তুত কিনা), তাহলে মূল প্রসেস চালু করার ঠিক আগে প্রতিটি কন্টেইনারে এগুলো রাখতেও পারেন।</p>
+<h3 id="single-container">একটি মাত্র কন্টেইনার</h3>
+<p>যদি আপনার একটি সহজ সেটআপ থাকে, যেখানে <strong>একটি মাত্র কন্টেইনার</strong> তারপর একাধিক <strong>ওয়ার্কার প্রসেস</strong> (বা শুধু একটি প্রসেস) চালু করে, তাহলে অ্যাপসহ প্রসেসটি চালু করার ঠিক আগে একই কন্টেইনারে ওই আগের ধাপগুলো চালাতে পারেন।</p>
+<h3 id="base-docker-image">বেস Docker ইমেজ</h3>
+<p>একসময় একটি অফিসিয়াল FastAPI Docker ইমেজ ছিল: <a href="https://github.com/tiangolo/uvicorn-gunicorn-fastapi-docker" rel="noopener noreferrer" target="_blank">tiangolo/uvicorn-gunicorn-fastapi</a>। কিন্তু এটি এখন পুরনো (deprecated)। ⛔️</p>
+<p>আপনার সম্ভবত এই বেস Docker ইমেজ (বা এমন অন্য কোনোটি) ব্যবহার করা <strong>উচিত নয়</strong>।</p>
+<p>যদি আপনি <strong>Kubernetes</strong> (বা অন্যগুলো) ব্যবহার করেন আর ইতিমধ্যে একাধিক <strong>কন্টেইনার</strong> দিয়ে ক্লাস্টার স্তরে <strong>রেপ্লিকেশন</strong> সেট করছেন, সেই ক্ষেত্রে ওপরে বর্ণিত মতো <strong>শূন্য থেকে একটি ইমেজ তৈরি</strong> করাই ভালো: <a href="#build-a-docker-image-for-fastapi">FastAPI-এর জন্য একটি Docker ইমেজ তৈরি করুন</a>।</p>
+<p>আর যদি একাধিক ওয়ার্কার দরকার হয়, তাহলে সহজভাবে <code>--workers</code> কমান্ড লাইন অপশন ব্যবহার করতে পারেন।</p>
+<div class="admonition note">
+<p class="admonition-title">কারিগরি বিবরণ</p>
+<p>Docker ইমেজটি তৈরি করা হয়েছিল যখন Uvicorn মৃত ওয়ার্কারদের পরিচালনা আর রিস্টার্ট সাপোর্ট করত না, তাই Uvicorn-এর সাথে Gunicorn ব্যবহার করতে হতো, যা শুধু Gunicorn-কে দিয়ে Uvicorn ওয়ার্কার প্রসেসগুলো পরিচালনা আর রিস্টার্ট করাতে বেশ কিছু জটিলতা যোগ করত।</p>
+<p>কিন্তু এখন যেহেতু Uvicorn (আর <code>fastapi</code> কমান্ড) <code>--workers</code> ব্যবহার সাপোর্ট করে, তাই নিজের ইমেজ তৈরির বদলে একটি বেস Docker ইমেজ ব্যবহারের কোনো কারণ নেই (প্রায় একই পরিমাণ কোড 😅)।</p>
+</div>
+<h2 id="deploy-the-container-image">কন্টেইনার ইমেজ ডিপ্লয় করুন</h2>
+<p>একটি কন্টেইনার (Docker) ইমেজ হয়ে গেলে এটি ডিপ্লয় করার কয়েকটি উপায় আছে।</p>
+<p>যেমন:</p>
+<ul>
+<li>একটি মাত্র সার্ভারে <strong>Docker Compose</strong> দিয়ে</li>
+<li>একটি <strong>Kubernetes</strong> ক্লাস্টার দিয়ে</li>
+<li>একটি Docker Swarm Mode ক্লাস্টার দিয়ে</li>
+<li>Nomad-এর মতো অন্য কোনো টুল দিয়ে</li>
+<li>এমন একটি ক্লাউড সার্ভিস দিয়ে যা আপনার কন্টেইনার ইমেজ নিয়ে ডিপ্লয় করে</li>
+</ul>
+<h2 id="docker-image-with-uv"><code>uv</code>-সহ Docker ইমেজ</h2>
+<p>যদি আপনার প্রজেক্ট ইনস্টল আর পরিচালনার জন্য <a href="https://github.com/astral-sh/uv" rel="noopener noreferrer" target="_blank">uv</a> ব্যবহার করেন, তাহলে তাদের <a href="https://docs.astral.sh/uv/guides/integration/docker/" rel="noopener noreferrer" target="_blank">uv Docker গাইড</a> অনুসরণ করতে পারেন।</p>
+<h2 id="recap">সংক্ষেপে</h2>
+<p>কন্টেইনার সিস্টেম ব্যবহার করে (যেমন <strong>Docker</strong> আর <strong>Kubernetes</strong> দিয়ে) সব <strong>ডিপ্লয়মেন্ট ধারণা</strong> সামলানো বেশ সহজ হয়ে যায়:</p>
+<ul>
+<li>HTTPS</li>
+<li>কম্পিউটার চালু হলে নিজে থেকে চালু হওয়া</li>
+<li>রিস্টার্ট</li>
+<li>রেপ্লিকেশন (কতগুলো প্রসেস চলছে)</li>
+<li>মেমোরি</li>
+<li>চালু করার আগের ধাপগুলো</li>
+</ul>
+<p>বেশিরভাগ ক্ষেত্রে, আপনি সম্ভবত কোনো বেস ইমেজ ব্যবহার করতে চাইবেন না, বরং অফিসিয়াল Python Docker ইমেজের ওপর ভিত্তি করে <strong>শূন্য থেকে একটি কন্টেইনার ইমেজ তৈরি</strong> করবেন।</p>
+<p><code>Dockerfile</code>-এ নির্দেশনাগুলোর <strong>ক্রম</strong> আর <strong>Docker cache</strong>-এর দিকে খেয়াল রেখে আপনি <strong>build-এর সময় কমাতে</strong> পারেন, আপনার উৎপাদনশীলতা বাড়াতে (আর একঘেয়েমি এড়াতে)। 😎</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>ইমেজ = ছাঁচ/রেসিপি, কন্টেইনার = সেই ইমেজ থেকে চলমান প্রসেস।</li>
+<li><code>Dockerfile</code>-এ আগে <code>requirements.txt</code> কপি করে ইনস্টল, তারপর কোড কপি, এতে cache কাজে লাগে।</li>
+<li><code>CMD</code> সবসময় exec form-এ: <code>CMD ["fastapi", "run", ...]</code>।</li>
+<li><code>docker build -t myimage .</code> দিয়ে তৈরি, <code>docker run -d -p 80:80 myimage</code> দিয়ে চালান।</li>
+<li>Kubernetes-এ প্রতি কন্টেইনারে একটি প্রসেস, একা সার্ভারে দরকার হলে <code>--workers</code>।</li>
+</ul>
+</div>

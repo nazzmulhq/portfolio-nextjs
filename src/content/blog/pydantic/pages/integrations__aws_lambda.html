@@ -1,0 +1,118 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>AWS Lambda ফাংশনের জন্য <code>pydantic</code> সঠিকভাবে ইনস্টল করা (<code>.zip</code>, Layer বা container image)।</li>
+<li>সবচেয়ে প্রচলিত এরর <code>no module named pydantic_core._pydantic_core</code> কেন হয় আর কীভাবে ঠিক করবেন।</li>
+<li><code>email-validator</code>-এর metadata সমস্যা, আর Lambda-তে যাচাই ব্যর্থতা ডিবাগ করা।</li>
+</ul>
+</div>
+<p><code>pydantic</code> AWS Lambda ফাংশনের সাথে ভালোভাবে কাজ করে। এই গাইডে আলোচনা করব একটি AWS Lambda ফাংশনের জন্য <code>pydantic</code> কীভাবে সেটআপ করতে হয়।</p>
+<h2 id="installing-python-libraries-for-aws-lambda-functions">AWS Lambda ফাংশনের জন্য Python লাইব্রেরি ইনস্টল</h2>
+<p>AWS Lambda ফাংশনে Python লাইব্রেরি ব্যবহারের অনেক উপায় আছে। <a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-python.html" rel="noopener noreferrer" target="_blank">AWS Lambda ডকুমেন্টেশনে</a> যেমন বলা আছে, সবচেয়ে প্রচলিত উপায়গুলো:</p>
+<ul>
+<li>আপনার কোড আর dependency প্যাকেজ করতে একটি <a href="https://docs.aws.amazon.com/lambda/latest/dg/python-package.html" rel="noopener noreferrer" target="_blank"><code>.zip</code> ফাইল archive</a> ব্যবহার</li>
+<li>একাধিক ফাংশনের মধ্যে লাইব্রেরি ভাগ করতে <a href="https://docs.aws.amazon.com/lambda/latest/dg/python-layers.html" rel="noopener noreferrer" target="_blank">AWS Lambda Layers</a> ব্যবহার</li>
+<li>আপনার কোড আর dependency প্যাকেজ করতে একটি <a href="https://docs.aws.amazon.com/lambda/latest/dg/python-image.html" rel="noopener noreferrer" target="_blank">container image</a> ব্যবহার</li>
+</ul>
+<p>এই সব উপায়ই <code>pydantic</code>-এর সাথে ব্যবহার করা যায়। আপনার জন্য সেরা উপায় নির্ভর করবে আপনার নির্দিষ্ট প্রয়োজন আর সীমাবদ্ধতার ওপর। এখানে প্রথম দুটি ক্ষেত্র আরও বিস্তারিত দেখাব, কারণ
+container image-এ dependency ব্যবস্থাপনা আরও সরল। container image ব্যবহার করলে, <code>pydantic</code> ইনস্টলের জন্য <a href="https://github.com/pydantic/pydantic/issues/6557#issuecomment-1699456562" rel="noopener noreferrer" target="_blank">এই মন্তব্যটি</a> কাজের মনে হতে পারে।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>একাধিক ফাংশনে <code>pydantic</code> ব্যবহার করলে, AWS Lambda Layers বিবেচনা করতে পারেন, যা একাধিক ফাংশনের মধ্যে নির্বিঘ্নে লাইব্রেরি ভাগ করতে দেয়।</p>
+</div>
+<p>যে dependency ব্যবস্থাপনার উপায়ই বেছে নিন, ঝামেলামুক্ত dependency ব্যবস্থাপনা নিশ্চিত করতে
+এই নির্দেশিকাগুলো মেনে চলা উপকারী।</p>
+<h2 id="installing-pydantic-for-aws-lambda-functions">AWS Lambda ফাংশনের জন্য <code>pydantic</code> ইনস্টল</h2>
+<p>কোড আর dependency দিয়ে আপনার <code>.zip</code> ফাইল archive তৈরি করার সময়, বা একটি Lambda Layer-এর জন্য <code>.zip</code> ফাইল সাজানোর সময়, সম্ভবত আপনি dependency ইনস্টল আর ব্যবস্থাপনার জন্য একটি local virtual environment ব্যবহার করবেন। <code>pip</code> ব্যবহার করলে এটি একটু জটিল হতে পারে, কারণ <code>pip</code> আপনার নিজের কম্পিউটারের প্ল্যাটফর্মের জন্য compile করা wheel ইনস্টল করে, যা Lambda পরিবেশের সাথে মানানসই না-ও হতে পারে।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>pydantic-core</code>-এর ভেতরে Rust থেকে compile করা একটি যন্ত্রাংশ আছে, যা প্রতিটি অপারেটিং সিস্টেম আর CPU-র জন্য আলাদা, যেমন মোবাইলের চার্জার প্রতিটি মডেলের জন্য আলাদা। Mac-এ ইনস্টল করা যন্ত্রাংশ Lambda-র Linux সার্ভারে লাগে না। তাই ইনস্টলের সময় <code>pip</code>-কে স্পষ্ট বলে দিতে হয় "Linux-এর জন্য নামাও"।</p>
+</div>
+<p>তাই আমরা নিচের মতো একটি কমান্ড ব্যবহারের পরামর্শ দিই:</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--platform<span class="w"> </span>manylinux2014_x86_64<span class="w"> </span><span class="se">\ </span><span class="w"> </span><span class="c1"># (1)!</span>
+<span class="w">    </span>--target<span class="o">=</span>&lt;your_package_dir&gt;<span class="w"> </span><span class="se">\ </span><span class="w"> </span><span class="c1"># (2)!</span>
+<span class="w">    </span>--implementation<span class="w"> </span>cp<span class="w"> </span><span class="se">\ </span><span class="w"> </span><span class="c1"># (3)!</span>
+<span class="w">    </span>--python-version<span class="w"> </span><span class="m">3</span>.10<span class="w"> </span><span class="se">\ </span><span class="w"> </span><span class="c1"># (4)!</span>
+<span class="w">    </span>--only-binary<span class="o">=</span>:all:<span class="w"> </span><span class="se">\ </span><span class="w"> </span><span class="c1"># (5)!</span>
+<span class="w">    </span>--upgrade<span class="w"> </span>pydantic<span class="w">  </span><span class="c1"># (6)!</span>
+</code></pre></div>
+<ol>
+<li>আপনার Lambda runtime-এর সাথে মেলে এমন প্ল্যাটফর্ম ব্যবহার করুন।</li>
+<li>যে ফোল্ডারে প্যাকেজ ইনস্টল করতে চান তা উল্লেখ করুন (Lambda Layer-এর জন্য প্রায়ই <code>python</code>)।</li>
+<li>CPython বাস্তবায়ন ব্যবহার করুন।</li>
+<li>Python সংস্করণ অবশ্যই Lambda runtime-এর সাথে মানানসই হতে হবে।</li>
+<li>এই ফ্ল্যাগ নিশ্চিত করে যে প্যাকেজটি আগে থেকে তৈরি (pre-built) binary wheel থেকে ইনস্টল হবে।</li>
+<li><code>pydantic</code>-এর সর্বশেষ সংস্করণ ইনস্টল হবে।</li>
+</ol>
+<h2 id="troubleshooting">সমস্যা সমাধান</h2>
+<h3 id="missing-pydantic_core-module"><code>pydantic_core</code> মডিউল পাওয়া যাচ্ছে না</h3>
+<p>এই</p>
+<div class="highlight"><pre><span></span><code><span class="go">no module named `pydantic_core._pydantic_core`</span>
+</code></pre></div>
+<p>এররটি একটি প্রচলিত সমস্যা, যা বোঝায় আপনি <code>pydantic</code> ভুলভাবে ইনস্টল করেছেন। এই সমস্যা ডিবাগ করতে, নিচের ধাপগুলো চেষ্টা করতে পারেন (ব্যর্থ import-এর আগে):</p>
+<ol>
+<li>
+<p>ইনস্টল হওয়া <code>pydantic-core</code> প্যাকেজের বিষয়বস্তু পরীক্ষা করুন। compile করা লাইব্রেরি আর তার type stub দুটোই কি আছে?</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">importlib.metadata</span><span class="w"> </span><span class="kn">import</span> <span class="n">files</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">file</span> <span class="k">for</span> <span class="n">file</span> <span class="ow">in</span> <span class="n">files</span><span class="p">(</span><span class="s1">'pydantic-core'</span><span class="p">)</span> <span class="k">if</span> <span class="n">file</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s1">'_pydantic_core'</span><span class="p">)])</span>
+<span class="sd">"""</span>
+<span class="sd">[PackagePath('pydantic_core/_pydantic_core.pyi'), PackagePath('pydantic_core/_pydantic_core.cpython-312-x86_64-linux-gnu.so')]</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<p>ওপরে print হওয়ার মতো দুটি ফাইল দেখার কথা। compile করা লাইব্রেরি ফাইলের এক্সটেনশন হবে <code>.so</code> বা <code>.pyd</code>, আর নাম অপারেটিং সিস্টেম আর Python সংস্করণ অনুযায়ী বদলায়।</p>
+</li>
+<li>
+<p>পরীক্ষা করুন আপনার lambda-র Python সংস্করণ ওপরে পাওয়া compile করা লাইব্রেরির সংস্করণের সাথে মানানসই কিনা।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">sysconfig</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sysconfig</span><span class="o">.</span><span class="n">get_config_var</span><span class="p">(</span><span class="s2">"EXT_SUFFIX"</span><span class="p">))</span>
+<span class="c1">#&gt; '.cpython-312-x86_64-linux-gnu.so'</span>
+</code></pre></div>
+</li>
+</ol>
+<p>এখানে compile করা লাইব্রেরির মতোই একই suffix দেখার কথা, যেমন এখানে দেখছি এই suffix <code>.cpython-312-x86_64-linux-gnu.so</code> আসলেই <code>_pydantic_core.cpython-312-x86_64-linux-gnu.so</code>-এর সাথে মেলে।</p>
+<p>এই দুই পরীক্ষা না মিললে, আপনার build ধাপগুলো আপনার lambda-র লক্ষ্য প্ল্যাটফর্মের জন্য সঠিক native কোড ইনস্টল করেনি। ইনস্টল হওয়া লাইব্রেরির সংস্করণ বদলাতে আপনার build ধাপগুলো ঠিক করা উচিত।</p>
+<p>সবচেয়ে সম্ভাব্য এরর:</p>
+<ul>
+<li>
+<p>আপনার অপারেটিং সিস্টেম বা CPU architecture মেলেনি (যেমন darwin বনাম x86_64-linux-gnu)। আপনার lambda-র dependency ইনস্টলের সময় <code>pip install</code>-এ সঠিক <code>--platform</code> আর্গুমেন্ট দিয়ে চেষ্টা করুন, অথবা সঠিক প্ল্যাটফর্মের জন্য একটি linux docker container-এর ভেতরে build করুন। এখন সম্ভাব্য প্ল্যাটফর্মের মধ্যে আছে <code>--platform manylinux2014_x86_64</code> বা <code>--platform manylinux2014_aarch64</code>, তবে Pydantic-এর ভবিষ্যৎ কোনো বড় রিলিজে এগুলো বদলাতে পারে।</p>
+</li>
+<li>
+<p>আপনার Python সংস্করণ মেলেনি (যেমন <code>cpython-310</code> বনাম <code>cpython-312</code>)। <code>pip install</code>-এ সঠিক <code>--python-version</code> আর্গুমেন্ট দিয়ে চেষ্টা করুন, অথবা আপনার build-এ ব্যবহৃত Python সংস্করণ বদলান।</p>
+</li>
+</ul>
+<h3 id="no-package-metadata-was-found-for-email-validator"><code>email-validator</code>-এর জন্য কোনো প্যাকেজ metadata পাওয়া যায়নি</h3>
+<p><code>email-validator</code>-এর কোন সংস্করণ ইনস্টল আছে তা <a href="https://github.com/pydantic/pydantic/pull/6033" rel="noopener noreferrer" target="_blank">পরীক্ষা করতে</a> Pydantic <code>importlib.metadata</code> থেকে <code>version</code> ব্যবহার করে।
+প্যাকেজের সংস্করণের এই ব্যবস্থা AWS Lambda-র সাথে কিছুটা অসামঞ্জস্যপূর্ণ, যদিও Python-এ প্যাকেজের সংস্করণ নির্ধারণে এটিই শিল্পের মানক।
+এই সমস্যা ঠিক করার কয়েকটি উপায় আছে:</p>
+<p>serverless framework দিয়ে আপনার lambda deploy করলে, সম্ভবত আপনার deployment প্যাকেজে <code>email-validator</code> প্যাকেজের উপযুক্ত metadata অন্তর্ভুক্ত হচ্ছে না। <a href="https://github.com/serverless/serverless-python-requirements/tree/master" rel="noopener noreferrer" target="_blank"><code>serverless-python-requirements</code></a>-এর মতো টুল
+প্যাকেজের আকার কমাতে metadata সরিয়ে দেয়। আপনার <code>serverless.yml</code> ফাইলে <code>slim</code> সেটিং false করে এই সমস্যা ঠিক করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">pythonRequirements</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">dockerizePip</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">non-linux</span>
+<span class="w">    </span><span class="nt">slim</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<span class="w">    </span><span class="nt">fileName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">requirements.txt</span>
+</code></pre></div>
+<p>এই সমাধান আর প্রাসঙ্গিক হতে পারে এমন অন্য <code>slim</code> সেটিংস নিয়ে আরও পড়তে পারেন এই <a href="https://biercoff.com/how-to-fix-package-not-found-error-importlib-metadata/" rel="noopener noreferrer" target="_blank">blog post-এ</a>।</p>
+<p>আপনার কোড আর/অথবা dependency-র জন্য <code>.zip</code> archive ব্যবহার করলে, নিশ্চিত করুন আপনার প্যাকেজে প্রয়োজনীয় সংস্করণের metadata আছে। এজন্য <code>email-validator</code> প্যাকেজের <code>dist-info</code> ফোল্ডারটি আপনার <code>.zip</code> archive-এ অন্তর্ভুক্ত করুন।</p>
+<p><a href="https://github.com/python-jsonschema/jsonschema/issues/584" rel="noopener noreferrer" target="_blank"><code>jsonschema</code></a>-এর মতো অন্যান্য জনপ্রিয় python লাইব্রেরির ক্ষেত্রেও এই সমস্যার খবর পাওয়া গেছে, তাই
+সমস্যা আর সম্ভাব্য সমাধান নিয়ে সেখানেও আরও পড়তে পারেন।</p>
+<h2 id="extra-resources">বাড়তি রিসোর্স</h2>
+<h3 id="more-debugging-tips">আরও ডিবাগিং টিপস</h3>
+<p>আপনার AWS Lambda-র জন্য <code>pydantic</code> ইনস্টলে এখনো সমস্যা হলে, <a href="https://github.com/pydantic/pydantic/issues/6557" rel="noopener noreferrer" target="_blank">এই issue</a> দেখতে পারেন, যেখানে অন্য ডেভেলপারদের মুখোমুখি হওয়া নানা সমস্যা আর সমাধান আছে।</p>
+<h3 id="validating-event-and-context-data"><code>event</code> আর <code>context</code> ডেটা যাচাই</h3>
+<p>AWS Lambda ফাংশনে <code>event</code> আর <code>context</code> ডেটা যাচাইয়ে <code>pydantic</code> কীভাবে ব্যবহার করবেন তা আরও জানতে আমাদের <a href="https://pydantic.dev/articles/lambda-intro" rel="noopener noreferrer" target="_blank">blog post</a> দেখুন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderEvent</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">amount</span><span class="p">:</span> <span class="nb">float</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">handler</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="n">context</span><span class="p">):</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">order</span> <span class="o">=</span> <span class="n">OrderEvent</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">event</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s1">'statusCode'</span><span class="p">:</span> <span class="mi">400</span><span class="p">,</span> <span class="s1">'body'</span><span class="p">:</span> <span class="n">exc</span><span class="o">.</span><span class="n">json</span><span class="p">()}</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s1">'statusCode'</span><span class="p">:</span> <span class="mi">200</span><span class="p">,</span> <span class="s1">'body'</span><span class="p">:</span> <span class="sa">f</span><span class="s1">'অর্ডার </span><span class="si">{</span><span class="n">order</span><span class="o">.</span><span class="n">order_id</span><span class="si">}</span><span class="s1"> গ্রহণ করা হলো'</span><span class="p">}</span>
+</code></pre></div>
+<p>Lambda-তে যাচাই ব্যর্থতা ডিবাগ করা বিশেষভাবে ঝামেলার: debugger যুক্ত করা যায় না, আর যে
+event ব্যর্থতা ঘটাল তা invocation-এর সাথেই হারিয়ে যায়। <a href="/blog/pydantic/integrations/logfire">Logfire</a> দিয়ে যাচাই রেকর্ড করলে,
+প্রতিটি ব্যর্থ যাচাই তার গোছানো এরর আর প্রত্যাখ্যাত মানসহ জমা থাকে, আর এর <a href="https://pydantic.dev/docs/logfire/integrations/aws-lambda/" rel="noopener noreferrer" target="_blank">AWS Lambda integration</a>
+আশেপাশের invocation-ও ধরে রাখে।</p>

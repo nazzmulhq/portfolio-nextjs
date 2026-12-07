@@ -1,0 +1,107 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>টেস্টের সময় অ্যাপের <code>lifespan</code> (চালু ও বন্ধ হওয়ার কোড) কীভাবে চালাবেন।</li>
+<li>কেন <code>TestClient</code>-কে <code>with</code> স্টেটমেন্টের ভেতরে ব্যবহার করতে হয়।</li>
+<li>পুরনো <code>startup</code> আর <code>shutdown</code> ইভেন্ট টেস্ট করা।</li>
+</ul>
+</div>
+<p>অনেক অ্যাপ চালু হওয়ার সময় কিছু প্রস্তুতি নেয় (যেমন ডেটাবেস সংযোগ খোলা, মেশিন লার্নিং মডেল লোড করা) আর বন্ধ হওয়ার সময় পরিষ্কার করে। এগুলো লেখা হয় <code>lifespan</code>-এ (বিস্তারিত দেখুন <a href="/blog/fastapi/advanced/events">Lifespan ইভেন্ট</a> পেজে)।</p>
+<p>টেস্টে যখন <code>lifespan</code> চালানো দরকার, তখন <code>TestClient</code>-কে একটি <code>with</code> স্টেটমেন্টের সাথে ব্যবহার করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="hll"><span class="nd">@asynccontextmanager</span>
+</span><span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">:</span> <span class="n">FastAPI</span><span class="p">):</span>
+</span><span class="hll">    <span class="n">items</span><span class="p">[</span><span class="s2">"foo"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Fighters"</span><span class="p">}</span>
+</span><span class="hll">    <span class="n">items</span><span class="p">[</span><span class="s2">"bar"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Tenders"</span><span class="p">}</span>
+</span><span class="hll">    <span class="k">yield</span>
+</span><span class="hll">    <span class="c1"># clean up items</span>
+</span><span class="hll">    <span class="n">items</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+</span>
+<span class="hll"><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">lifespan</span><span class="o">=</span><span class="n">lifespan</span><span class="p">)</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_items</span><span class="p">(</span><span class="n">item_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">items</span><span class="p">[</span><span class="n">item_id</span><span class="p">]</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_read_items</span><span class="p">():</span>
+<span class="hll">    <span class="c1"># Before the lifespan starts, "items" is still empty</span>
+</span><span class="hll">    <span class="k">assert</span> <span class="n">items</span> <span class="o">==</span> <span class="p">{}</span>
+</span>
+<span class="hll">    <span class="k">with</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+</span><span class="hll">        <span class="c1"># Inside the "with TestClient" block, the lifespan starts and items added</span>
+</span><span class="hll">        <span class="k">assert</span> <span class="n">items</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"foo"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Fighters"</span><span class="p">},</span> <span class="s2">"bar"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Tenders"</span><span class="p">}}</span>
+</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/foo"</span><span class="p">)</span>
+        <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+        <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Fighters"</span><span class="p">}</span>
+        <span class="c1"># After the requests is done, the items are still there</span>
+        <span class="k">assert</span> <span class="n">items</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"foo"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Fighters"</span><span class="p">},</span> <span class="s2">"bar"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Tenders"</span><span class="p">}}</span>
+<span class="hll">    <span class="c1"># The end of the "with TestClient" block simulates terminating the app, so</span>
+</span><span class="hll">    <span class="c1"># the lifespan ends and items are cleaned up</span>
+</span><span class="hll">    <span class="k">assert</span> <span class="n">items</span> <span class="o">==</span> <span class="p">{}</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৯–১৫: <code>lifespan</code> ফাংশন। <code>yield</code>-এর আগের অংশ (লাইন ১১–১২) অ্যাপ চালু হওয়ার সময় চলে আর <code>items</code>-এ ডেটা রাখে। <code>yield</code>-এর পরের অংশ (লাইন ১৫) অ্যাপ বন্ধ হওয়ার সময় চলে আর <code>items</code> খালি করে।</li>
+<li>লাইন ১৮: <code>FastAPI(lifespan=lifespan)</code> দিয়ে অ্যাপকে lifespan জানানো।</li>
+<li>লাইন ২৭–২৮: <code>with</code> ব্লকের আগে lifespan এখনো চলেনি, তাই <code>items</code> খালি।</li>
+<li>লাইন ৩০–৩২: <code>with TestClient(app) as client:</code> ব্লকে ঢুকলেই lifespan শুরু হয়, তাই <code>items</code>-এ ডেটা চলে আসে।</li>
+<li>লাইন ৪১–৪৩: <code>with</code> ব্লক শেষ হওয়া মানে অ্যাপ বন্ধ হওয়ার অনুকরণ। lifespan-এর শেষ অংশ চলে আর <code>items</code> আবার খালি হয়।</li>
+</ul>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p>শুধু <code>client = TestClient(app)</code> লিখলে (<code>with</code> ছাড়া) lifespan চলে <strong>না</strong>। তখন চালু হওয়ার সময়ের প্রস্তুতি (যেমন ডেটা লোড) হবে না আর টেস্ট অপ্রত্যাশিতভাবে ব্যর্থ হতে পারে। lifespan দরকার হলে সবসময় <code>with TestClient(app) as client:</code> ব্যবহার করুন।</p>
+</div>
+<p>আরও বিস্তারিত পড়তে পারেন <a href="https://starlette.dev/lifespan/#running-lifespan-in-tests" rel="noopener noreferrer" target="_blank">"অফিসিয়াল Starlette ডকুমেন্টেশন সাইটে টেস্টে lifespan চালানো"</a> অংশে।</p>
+<p>পুরনো (deprecated) <code>startup</code> আর <code>shutdown</code> ইভেন্টের জন্য <code>TestClient</code> এভাবে ব্যবহার করতে পারেন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">on_event</span><span class="p">(</span><span class="s2">"startup"</span><span class="p">)</span>
+</span><span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">startup_event</span><span class="p">():</span>
+</span><span class="hll">    <span class="n">items</span><span class="p">[</span><span class="s2">"foo"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Fighters"</span><span class="p">}</span>
+</span><span class="hll">    <span class="n">items</span><span class="p">[</span><span class="s2">"bar"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Tenders"</span><span class="p">}</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_items</span><span class="p">(</span><span class="n">item_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">items</span><span class="p">[</span><span class="n">item_id</span><span class="p">]</span>
+<span class="hll"><span class="k">def</span><span class="w"> </span><span class="nf">test_read_items</span><span class="p">():</span>
+</span><span class="hll">    <span class="k">with</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+</span><span class="hll">        <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/foo"</span><span class="p">)</span>
+</span><span class="hll">        <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+</span><span class="hll">        <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Fighters"</span><span class="p">}</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৯–১২: <code>@app.on_event("startup")</code> দিয়ে অ্যাপ চালু হওয়ার সময় চলার একটি ফাংশন, যা <code>items</code>-এ ডেটা রাখে।</li>
+<li>লাইন ২১: এখানেও <code>with TestClient(app) as client:</code> ব্যবহার করা হয়েছে, যাতে startup ইভেন্ট চলে।</li>
+<li>লাইন ২২–২৪: এখন <code>/items/foo</code> রিকোয়েস্ট করলে startup-এ রাখা ডেটা পাওয়া যায়।</li>
+</ul>
+<p>নতুন কোডে <code>on_event</code>-এর বদলে <code>lifespan</code> ব্যবহার করাই ভালো।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>with TestClient(app) as client:</code> ব্লকে ঢুকলে অ্যাপ "চালু" হয়, বের হলে "বন্ধ" হয়।</li>
+<li>lifespan বা startup/shutdown কোড টেস্টে চালাতে চাইলে <code>with</code> বাধ্যতামূলক।</li>
+<li>নতুন প্রজেক্টে <code>lifespan</code> ব্যবহার করুন, <code>on_event</code> পুরনো পদ্ধতি।</li>
+</ul>
+</div>

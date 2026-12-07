@@ -1,0 +1,178 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>mypy (static type checker) দিয়ে Pydantic কোড পরীক্ষা, আর Pydantic-এর mypy plugin কী বাড়তি সুবিধা দেয়।</li>
+<li>plugin চালু করা আর এর তিনটি সেটিং (<code>init_typed</code>, <code>init_forbid_extra</code>, <code>warn_required_dynamic_aliases</code>)।</li>
+</ul>
+</div>
+<p>Pydantic কোনো বাড়তি সেটআপ ছাড়াই <a href="https://www.mypy-lang.org/" rel="noopener noreferrer" target="_blank">mypy</a>-এর সাথে ভালো কাজ করে।</p>
+<p>তবে Pydantic-এর সাথে একটি mypy plugin-ও আসে, যা Pydantic-নির্দিষ্ট কিছু গুরুত্বপূর্ণ সুবিধা যোগ করে
+আপনার কোডের টাইপ-পরীক্ষার ক্ষমতা বাড়ায়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>mypy হলো প্রুফরিডার, যে বই ছাপার (কোড চালানোর) আগেই ভুল ধরে। কিন্তু সে Pydantic-এর বিশেষ নিয়ম জানে না, যেমন "<code>'2'</code> স্ট্রিং দিলেও Pydantic সেটিকে সংখ্যা বানিয়ে নেবে"। plugin হলো প্রুফরিডারের হাতে দেওয়া Pydantic-এর নিয়মের বই, যাতে সে ভুল ধরে কিন্তু অকারণে আপত্তি না তোলে।</p>
+</div>
+<p>যেমন, নিচের script-টি দেখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">first_name</span> <span class="o">=</span> <span class="s1">'John'</span>
+    <span class="n">last_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">signup_ts</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">list_of_ints</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">age</span><span class="o">=</span><span class="mi">42</span><span class="p">,</span> <span class="n">list_of_ints</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'2'</span><span class="p">,</span> <span class="sa">b</span><span class="s1">'3'</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">middle_name</span><span class="p">)</span>  <span class="c1"># not a model field!</span>
+<span class="n">Model</span><span class="p">()</span>  <span class="c1"># will raise a validation error for age and list_of_ints</span>
+</code></pre></div>
+<p>কোনো বিশেষ কনফিগারেশন ছাড়া mypy <a href="/blog/pydantic/errors/usage_errors#model-field-missing-annotation">মডেলের ফিল্ডে annotation না থাকা</a> ধরতে পারে না,
+আর <code>list_of_ints</code> আর্গুমেন্ট নিয়ে এরর দেয়, যা Pydantic ঠিকভাবেই পার্স করে:</p>
+<div class="highlight"><pre><span></span><code><span class="go">15: error: List item 1 has incompatible type "str"; expected "int"  [list-item]</span>
+<span class="go">15: error: List item 2 has incompatible type "bytes"; expected "int"  [list-item]</span>
+<span class="go">16: error: "Model" has no attribute "middle_name"  [attr-defined]</span>
+<span class="go">17: error: Missing named argument "age" for "Model"  [call-arg]</span>
+<span class="go">17: error: Missing named argument "list_of_ints" for "Model"  [call-arg]</span>
+</code></pre></div>
+<p>কিন্তু <a href="#enabling-the-plugin">plugin চালু থাকলে</a> এটি সঠিক এররগুলো দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="go">9: error: Untyped fields disallowed  [pydantic-field]</span>
+<span class="go">16: error: "Model" has no attribute "middle_name"  [attr-defined]</span>
+<span class="go">17: error: Missing named argument "age" for "Model"  [call-arg]</span>
+<span class="go">17: error: Missing named argument "list_of_ints" for "Model"  [call-arg]</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">পার্থক্যটি সহজ ভাষায়</p>
+<ul>
+<li>plugin ছাড়া: <code>'2'</code> আর <code>b'3'</code> নিয়ে ভুল আপত্তি (Pydantic তো এগুলো সংখ্যা বানিয়ে নেয়), অথচ ৯ নম্বর লাইনে টাইপ ছাড়া <code>first_name</code> ফিল্ডটি ধরা পড়েনি।</li>
+<li>plugin সহ: অকারণ আপত্তি নেই, আর আসল ভুলটি (<code>Untyped fields disallowed</code>) ধরা পড়েছে।</li>
+</ul>
+</div>
+<p>pydantic mypy plugin থাকলে নির্ভয়ে আপনার মডেল refactor করতে পারেন, কারণ জানেন ফিল্ডের নাম বা টাইপ বদলালে
+mypy যেকোনো ভুল ধরবে।</p>
+<p>মনে রাখুন, Pydantic plugin ছাড়াই mypy কিছু সুবিধা আগে থেকেই সমর্থন করে, যেমন Pydantic মডেল আর dataclass-এর জন্য
+<code>__init__</code> মেথড তৈরি করা। বাড়তি সুবিধার তালিকার জন্য দেখুন <a href="#mypy-plugin-capabilities">mypy plugin-এর ক্ষমতা</a>।</p>
+<p>Pydantic mypy plugin সর্বশেষ mypy সংস্করণের বিপরীতে পরীক্ষা করা হয়। পুরনো সংস্করণে কাজ করতে পারে, তবে পরীক্ষা করা হবে না।</p>
+<h2 id="enabling-the-plugin">plugin চালু করা</h2>
+<p>plugin চালু করতে, আপনার <a href="https://mypy.readthedocs.io/en/latest/config_file.html" rel="noopener noreferrer" target="_blank">mypy config ফাইলে</a>
+plugin-এর তালিকায় শুধু <code>pydantic.mypy</code> যোগ করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><input id="__tabbed_1_2" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1"><code>mypy.ini</code></label><label for="__tabbed_1_2"><code>pyproject.toml</code></label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="k">[mypy]</span>
+<span class="na">plugins</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">pydantic.mypy</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="k">[tool.mypy]</span>
+<span class="n">plugins</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s1">'pydantic.mypy'</span><span class="p">]</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">মনে রাখুন</p>
+<p><code>pydantic.v1</code> মডেল ব্যবহার করলে, আপনার plugin-এর তালিকায় <code>pydantic.v1.mypy</code> যোগ করতে হবে।</p>
+</div>
+<p>আরও বিস্তারিত জানতে দেখুন <a href="#configuring-the-plugin">plugin কনফিগারেশন</a>।</p>
+<h2 id="mypy-plugin-capabilities">mypy plugin-এর ক্ষমতা</h2>
+<h3 id="generate-a-init-signature-for-pydantic-models">Pydantic মডেলের জন্য একটি <code>__init__</code> signature তৈরি</h3>
+<ul>
+<li>গতিশীলভাবে নির্ধারিত alias নেই এমন যেকোনো বাধ্যতামূলক ফিল্ড বাধ্যতামূলক keyword আর্গুমেন্ট হিসেবে
+  থাকবে।</li>
+<li>[<code>validate_by_name</code>][pydantic.ConfigDict.validate_by_name] মডেল কনফিগারেশন মান <code>True</code> হলে,
+  তৈরি হওয়া signature alias-এর বদলে ফিল্ডের নাম ব্যবহার করবে।</li>
+<li><a href="#init_forbid_extra"><code>init_forbid_extra</code></a> আর <a href="#init_typed"><code>init_typed</code></a> plugin কনফিগারেশন
+  মান দিয়ে তৈরি হওয়া <code>__init__</code> মেথড আরও সূক্ষ্মভাবে ঠিক করা যায়।</li>
+</ul>
+<h3 id="generate-a-typed-signature-for-model_construct"><code>model_construct</code>-এর জন্য একটি টাইপসহ signature তৈরি</h3>
+<ul>
+<li>ইনপুট ডেটা বৈধ বলে জানা থাকলে আর পার্স করার দরকার না থাকলে, মডেল যাচাইয়ের বিকল্প হলো <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_construct"><code>model_construct</code></a> মেথড
+  (দেখুন <a href="/blog/pydantic/concepts/models#creating-models-without-validation">ডকুমেন্টেশন</a>)।
+  এই মেথড চলার সময় কোনো যাচাই করে না বলে, এরর ধরতে static পরীক্ষা গুরুত্বপূর্ণ।</li>
+</ul>
+<h3 id="support-for-frozen-models">frozen মডেলের সমর্থন</h3>
+<ul>
+<li>[<code>frozen</code>][pydantic.ConfigDict.frozen] কনফিগারেশন <code>True</code> হলে, একটি মডেল ফিল্ড বদলানোর চেষ্টা করলে
+  এরর পাবেন (দেখুন <a href="/blog/pydantic/concepts/models#faux-immutability">ছদ্ম অপরিবর্তনীয়তা</a>)</li>
+</ul>
+<h3 id="respect-the-type-of-the-fields-default-and-default_factory"><code>Field</code>-এর <code>default</code> আর <code>default_factory</code>-এর টাইপ মানা</h3>
+<ul>
+<li>একটি ফিল্ডে <code>default</code> আর <code>default_factory</code> দুটোই থাকলে static পরীক্ষার সময় এরর হবে।</li>
+<li><code>default</code> আর <code>default_factory</code> মানের টাইপ অবশ্যই ফিল্ডের টাইপের সাথে মানানসই হতে হবে।</li>
+</ul>
+<h3 id="warn-about-the-use-of-untyped-fields">টাইপ ছাড়া ফিল্ড ব্যবহারে সতর্কতা</h3>
+<ul>
+<li>annotation ছাড়া একটি ফিল্ড সংজ্ঞায়িত করলে <a href="/blog/pydantic/errors/usage_errors#model-field-missing-annotation">চলার সময় এরর</a> হলেও,
+  plugin একটি টাইপ-পরীক্ষার এররও দেবে।</li>
+</ul>
+<h3 id="prevent-the-use-of-required-dynamic-aliases">বাধ্যতামূলক গতিশীল alias ব্যবহার আটকানো</h3>
+<p>দেখুন <a href="#warn_required_dynamic_aliases"><code>warn_required_dynamic_aliases</code></a> plugin কনফিগারেশন মানের ডকুমেন্টেশন।</p>
+<h2 id="configuring-the-plugin">plugin কনফিগার করা</h2>
+<p>plugin-এর সেটিংসের মান বদলাতে, আপনার mypy config ফাইলে <code>[pydantic-mypy]</code> নামে একটি অংশ তৈরি করুন,
+আর যে সেটিংস বদলাতে চান সেগুলোর key-value জোড়া যোগ করুন।</p>
+<p>plugin-এর সব কঠোরতার ফ্ল্যাগ চালু করা (আর mypy-র আরও কিছু কঠোরতার ফ্ল্যাগসহ) একটি কনফিগারেশন ফাইল দেখতে এমন হতে পারে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><input id="__tabbed_2_2" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1"><code>mypy.ini</code></label><label for="__tabbed_2_2"><code>pyproject.toml</code></label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="k">[mypy]</span>
+<span class="na">plugins</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">pydantic.mypy</span>
+<span class="na">follow_imports</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">silent</span>
+<span class="na">warn_redundant_casts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">True</span>
+<span class="na">warn_unused_ignores</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">True</span>
+<span class="na">disallow_any_generics</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">True</span>
+<span class="na">no_implicit_reexport</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">True</span>
+<span class="na">disallow_untyped_defs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">True</span>
+<span class="k">[pydantic-mypy]</span>
+<span class="na">init_forbid_extra</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">True</span>
+<span class="na">init_typed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">True</span>
+<span class="na">warn_required_dynamic_aliases</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">True</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="k">[tool.mypy]</span>
+<span class="n">plugins</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"pydantic.mypy"</span><span class="p">]</span>
+<span class="n">follow_imports</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"silent"</span>
+<span class="n">warn_redundant_casts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<span class="n">warn_unused_ignores</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<span class="n">disallow_any_generics</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<span class="n">no_implicit_reexport</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<span class="n">disallow_untyped_defs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<span class="k">[tool.pydantic-mypy]</span>
+<span class="n">init_forbid_extra</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<span class="n">init_typed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<span class="n">warn_required_dynamic_aliases</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h3 id="init_typed"><code>init_typed</code></h3>
+<p><strong>ডিফল্ট</strong>: <code>False</code>।</p>
+<p>Pydantic ডিফল্টভাবে <a href="/blog/pydantic/concepts/models#data-conversion">ডেটা রূপান্তর</a> করে বলে, নিচেরটি চলার সময় তবুও বৈধ:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'1'</span><span class="p">)</span>
+</code></pre></div>
+<p>এই কারণে, <code>__init__()</code> মেথড তৈরির সময় plugin ফিল্ডের annotation-এর জন্য <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank"><code>Any</code></a> ব্যবহার করবে,
+যদি না <code>init_typed</code> সেট থাকে বা মডেলে <a href="/blog/pydantic/concepts/strict_mode">strict mode</a> চালু থাকে।</p>
+<h3 id="init_forbid_extra"><code>init_forbid_extra</code></h3>
+<p><strong>ডিফল্ট</strong>: <code>False</code>।</p>
+<p>ডিফল্টভাবে, Pydantic যেকোনো বাড়তি দেওয়া আর্গুমেন্ট অনুমোদন করে (আর উপেক্ষা করে):</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="n">Model</span><span class="p">(</span><span class="n">unrelated</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+</code></pre></div>
+<p>এই কারণে, <code>__init__()</code> মেথড তৈরির সময় plugin একটি বাড়তি <code>**kwargs: Any</code> প্যারামিটার যোগ করবে, যদি না
+<code>init_forbid_extra</code> সেট থাকে বা [<code>extra</code>][pydantic.ConfigDict.extra] কনফিগারেশন মান <code>'forbid'</code> হয়।</p>
+<h3 id="warn_required_dynamic_aliases"><code>warn_required_dynamic_aliases</code></h3>
+<p><strong>ডিফল্ট</strong>: <code>False</code>।</p>
+<p>[<code>validate_by_name</code>][pydantic.ConfigDict.validate_by_name] <code>False</code> এমন একটি মডেলে গতিশীলভাবে নির্ধারিত alias
+বা alias generator ব্যবহার করলে এরর দেবে কিনা। এমন alias থাকলে
+mypy <code>__init__()</code>-এর ডাক ঠিকমতো টাইপ-পরীক্ষা করতে পারে না। সেক্ষেত্রে এটি ডিফল্টভাবে
+সব আর্গুমেন্টকে বাধ্যতামূলক নয় ধরে, <code>__init__()</code>-কে <code>(**kwargs: Any) -&gt; None</code> হিসেবে তৈরি করে।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>plugins = pydantic.mypy</code> যোগ করলেই plugin চালু।</li>
+<li>plugin Pydantic-এর রূপান্তরের নিয়ম বোঝে, টাইপ ছাড়া ফিল্ড ধরে, frozen মডেলে মান বসানো ধরে।</li>
+<li>বেশি কঠোর পরীক্ষা চাইলে <code>[pydantic-mypy]</code>-এ <code>init_typed</code>, <code>init_forbid_extra</code>, <code>warn_required_dynamic_aliases</code> চালু করুন।</li>
+</ul>
+</div>

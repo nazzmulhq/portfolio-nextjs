@@ -1,0 +1,806 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>validator কী, আর Pydantic-এর নিজের যাচাইয়ের বাইরে নিজের নিয়ম কীভাবে যোগ করবেন।</li>
+<li>ফিল্ড validator-এর চার ধরন: <em>after</em>, <em>before</em>, <em>plain</em>, <em>wrap</em>; আর মডেল validator-এর তিন ধরন।</li>
+<li>annotated pattern নাকি decorator, কোনটি কখন।</li>
+<li>এরর তোলা, <code>ValidationInfo</code> (আগে যাচাই হওয়া ডেটা, context), validator-এর ক্রম, আর কিছু বিশেষ টাইপ।</li>
+</ul>
+</div>
+<p>Pydantic-এর <a href="/blog/pydantic/concepts/fields#field-constraints">নিজস্ব যাচাই ক্ষমতা</a> ছাড়াও,
+আরও জটিল শর্ত চাপাতে আর ডেটার সঠিকতা নিশ্চিত করতে আপনি ফিল্ড আর মডেল পর্যায়ে নিজের (custom) validator ব্যবহার করতে পারেন।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>Pydantic হলো বিমানবন্দরের নিরাপত্তা স্ক্যানার: ব্যাগে কী আছে (টাইপ ঠিক আছে কিনা) নিজে থেকেই দেখে। validator হলো আপনার নিজের নিয়োগ দেওয়া বাড়তি পরিদর্শক। তিনি স্ক্যানারের <strong>পরে</strong> দাঁড়াতে পারেন (<em>after</em>: "ওজন কি ২০ কেজির কম?"), <strong>আগে</strong> দাঁড়াতে পারেন (<em>before</em>: "ব্যাগ খোলা থাকলে আগে বন্ধ করে দিই"), স্ক্যানারের <strong>বদলে</strong> কাজ করতে পারেন (<em>plain</em>), বা স্ক্যানারকে <strong>ঘিরে</strong> দাঁড়াতে পারেন (<em>wrap</em>: আগে-পরে দুটোই দেখেন, দরকারে স্ক্যানার এড়িয়ে যান)।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সরাসরি দরকারি validator অংশে যেতে চান?</p>
+<div class="grid cards">
+<ul>
+<li>
+<p>ফিল্ড validator</p>
+<hr/>
+<ul>
+<li><a href="#field-after-validator">ফিল্ড <em>after</em> validator</a></li>
+<li><a href="#field-before-validator">ফিল্ড <em>before</em> validator</a></li>
+<li><a href="#field-plain-validator">ফিল্ড <em>plain</em> validator</a></li>
+<li><a href="#field-wrap-validator">ফিল্ড <em>wrap</em> validator</a></li>
+</ul>
+</li>
+<li>
+<p>মডেল validator</p>
+<hr/>
+<ul>
+<li><a href="#model-before-validator">মডেল <em>before</em> validator</a></li>
+<li><a href="#model-after-validator">মডেল <em>after</em> validator</a></li>
+<li><a href="#model-wrap-validator">মডেল <em>wrap</em> validator</a></li>
+</ul>
+</li>
+</ul>
+</div>
+</div>
+<h2 id="field-validators">ফিল্ড validator</h2>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.WrapValidator"><code>pydantic.functional_validators.WrapValidator</code></a><br/>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.PlainValidator"><code>pydantic.functional_validators.PlainValidator</code></a><br/>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.BeforeValidator"><code>pydantic.functional_validators.BeforeValidator</code></a><br/>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.AfterValidator"><code>pydantic.functional_validators.AfterValidator</code></a><br/>
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.field_validator"><code>pydantic.functional_validators.field_validator</code></a><br/></p>
+</details>
+<p>সবচেয়ে সহজ রূপে, ফিল্ড validator হলো এমন একটি callable (ফাংশন) যা যাচাই করার মানটি আর্গুমেন্ট হিসেবে নেয় আর
+<strong>যাচাই করা মানটি ফেরত দেয়</strong>। এটি নির্দিষ্ট শর্ত পরীক্ষা করতে পারে (দেখুন
+<a href="#raising-validation-errors">যাচাই এরর তোলা</a>) আর মানটি বদলাতেও পারে (রূপান্তর বা পরিবর্তন)।</p>
+<p><strong>চার</strong> ধরনের validator ব্যবহার করা যায়। সবগুলোই
+<a href="/blog/pydantic/concepts/fields#the-annotated-pattern">annotated pattern</a> দিয়ে, অথবা একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#classmethod" rel="noopener noreferrer" target="_blank">class method</a>-এর ওপর
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.field_validator"><code>@field_validator</code></a> decorator বসিয়ে সংজ্ঞায়িত করা যায়:</p>
+<table>
+<thead>
+<tr>
+<th>ধরন</th>
+<th>কখন চলে</th>
+<th>ইনপুট কেমন</th>
+<th>কখন ব্যবহার</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>after</em></td>
+<td>Pydantic-এর যাচাইয়ের <strong>পরে</strong></td>
+<td>ইতিমধ্যে সঠিক টাইপের মান</td>
+<td>বাড়তি শর্ত পরীক্ষা (সবচেয়ে প্রচলিত, সবচেয়ে নিরাপদ)</td>
+</tr>
+<tr>
+<td><em>before</em></td>
+<td>Pydantic-এর যাচাইয়ের <strong>আগে</strong></td>
+<td>কাঁচা ইনপুট, যা খুশি হতে পারে</td>
+<td>ইনপুট আগে থেকে গুছিয়ে নেওয়া</td>
+</tr>
+<tr>
+<td><em>plain</em></td>
+<td>Pydantic-এর যাচাইয়ের <strong>বদলে</strong></td>
+<td>কাঁচা ইনপুট</td>
+<td>পুরো যাচাই নিজে করা</td>
+</tr>
+<tr>
+<td><em>wrap</em></td>
+<td>Pydantic-এর যাচাইকে <strong>ঘিরে</strong></td>
+<td>কাঁচা ইনপুট + <code>handler</code></td>
+<td>আগে-পরে দুটোই নিয়ন্ত্রণ, এরর ধরে সামলানো</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>
+<p id="field-after-validator"><strong><em>After</em> validator</strong>: Pydantic-এর ভেতরের যাচাইয়ের পরে চলে। সাধারণত এগুলো বেশি টাইপ-নিরাপদ, তাই লেখাও সহজ।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><input id="__tabbed_1_2" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Annotated pattern</label><label for="__tabbed_1_2">Decorator</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<p>এখানে একটি validator যাচাই করছে, আর মান না বদলে ফেরত দিচ্ছে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AfterValidator</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">is_even</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">value</span> <span class="o">%</span> <span class="mi">2</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s1"> is not an even number'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">value</span>  <span class="c1"># (1)!</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">AfterValidator</span><span class="p">(</span><span class="n">is_even</span><span class="p">)]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    number</span>
+<span class="sd">      Value error, 1 is not an even number [type=value_error, input_value=1, input_type=int]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li>মনে রাখুন, যাচাই করা মান ফেরত দেওয়া জরুরি।</li>
+</ol>
+</div>
+<div class="tabbed-block">
+<p>এখানেও একটি validator যাচাই করছে আর মান না বদলে ফেরত দিচ্ছে,
+এবার <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.field_validator"><code>field_validator()</code></a> decorator দিয়ে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'number'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">is_even</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">value</span> <span class="o">%</span> <span class="mi">2</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s1"> is not an even number'</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">value</span>  <span class="c1"># (2)!</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    number</span>
+<span class="sd">      Value error, 1 is not an even number [type=value_error, input_value=1, input_type=int]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li>decorator-এর ডিফল্ট মোড <code>'after'</code>, তাই এটি না লিখলেও চলে।</li>
+<li>মনে রাখুন, যাচাই করা মান ফেরত দেওয়া জরুরি।</li>
+</ol>
+</div>
+</div>
+</div>
+<details class="tip">
+<summary>মান বদলানোর উদাহরণ</summary>
+<p>এখানে একটি validator যাচাই করা মানটি বদলে দিচ্ছে (কোনো এক্সেপশন তোলা হচ্ছে না)।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><input id="__tabbed_2_2" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Annotated pattern</label><label for="__tabbed_2_2">Decorator</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AfterValidator</span><span class="p">,</span> <span class="n">BaseModel</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">double_number</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">value</span> <span class="o">*</span> <span class="mi">2</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">AfterValidator</span><span class="p">(</span><span class="n">double_number</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="c1">#&gt; number=4</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'number'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">double_number</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">value</span> <span class="o">*</span> <span class="mi">2</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="c1">#&gt; number=4</span>
+</code></pre></div>
+<ol>
+<li>decorator-এর ডিফল্ট মোড <code>'after'</code>, তাই এটি না লিখলেও চলে।</li>
+</ol>
+</div>
+</div>
+</div>
+</details>
+</li>
+<li>
+<p id="field-before-validator"><strong><em>Before</em> validator</strong>: Pydantic-এর ভেতরের পার্সিং আর যাচাইয়ের আগে চলে (যেমন <code>str</code> থেকে <code>int</code>-এ রূপান্তরের আগে)।
+  এগুলো <a href="#field-after-validator"><em>after</em> validator</a>-এর চেয়ে নমনীয়, কিন্তু এদের কাঁচা ইনপুট সামলাতে হয়, যা
+  তাত্ত্বিকভাবে যেকোনো অবজেক্ট হতে পারে। validator ফাংশনে পরে <a href="#raising-validation-errors">যাচাই এরর</a> তুলতে পারেন এমন
+  হলে মানটি সরাসরি বদলানো (mutate) এড়িয়ে চলুন, কারণ <a href="/blog/pydantic/concepts/unions">union</a> ব্যবহার করলে বদলানো মান অন্য
+  validator-এর কাছে চলে যেতে পারে।</p>
+<p>এই callable যা ফেরত দেয়, Pydantic তারপর সেটিকে দেওয়া টাইপ annotation অনুযায়ী যাচাই করে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:2"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><input id="__tabbed_3_2" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Annotated pattern</label><label for="__tabbed_3_2">Decorator</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">BeforeValidator</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ensure_list</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>  <span class="c1"># (1)!</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>  <span class="c1"># (2)!</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">value</span><span class="p">]</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">value</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">numbers</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">BeforeValidator</span><span class="p">(</span><span class="n">ensure_list</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">numbers</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="c1">#&gt; numbers=[2]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">numbers</span><span class="o">=</span><span class="s1">'str'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># (3)!</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    numbers.0</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='str', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li>
+<p>লক্ষ করুন, <code>value</code>-এর টাইপ হিসেবে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank"><code>Any</code></a> দেওয়া হয়েছে। <em>Before</em> validator কাঁচা ইনপুট নেয়, যা
+   যেকোনো কিছু হতে পারে।</p>
+</li>
+<li>
+<p>মনে রাখুন, অন্য sequence টাইপও (যেমন tuple) পরীক্ষা করতে চাইতে পারেন, যেগুলো সাধারণত <code>list</code> টাইপের
+   বিপরীতে সফলভাবে যাচাই হয়। <em>Before</em> validator বেশি নমনীয়তা দেয়, কিন্তু আপনাকে প্রতিটি সম্ভাব্য
+   ক্ষেত্র হিসাবে রাখতে হয়।</p>
+</li>
+<li>
+<p>আমাদের <code>ensure_list</code> validator মূল ইনপুটের ওপর যা-ই করুক, Pydantic তারপরও <code>int</code> টাইপের বিপরীতে যাচাই করে।</p>
+</li>
+</ol>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">numbers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'numbers'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'before'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">ensure_list</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>  <span class="c1"># (1)!</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>  <span class="c1"># (2)!</span>
+            <span class="k">return</span> <span class="p">[</span><span class="n">value</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">value</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">numbers</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="c1">#&gt; numbers=[2]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">numbers</span><span class="o">=</span><span class="s1">'str'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># (3)!</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    numbers.0</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='str', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li>
+<p>লক্ষ করুন, <code>value</code>-এর টাইপ হিসেবে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank"><code>Any</code></a> দেওয়া হয়েছে। <em>Before</em> validator কাঁচা ইনপুট নেয়, যা
+   যেকোনো কিছু হতে পারে।</p>
+</li>
+<li>
+<p>মনে রাখুন, অন্য sequence টাইপও (যেমন tuple) পরীক্ষা করতে চাইতে পারেন, যেগুলো সাধারণত <code>list</code> টাইপের
+   বিপরীতে সফলভাবে যাচাই হয়। <em>Before</em> validator বেশি নমনীয়তা দেয়, কিন্তু আপনাকে প্রতিটি সম্ভাব্য
+   ক্ষেত্র হিসাবে রাখতে হয়।</p>
+</li>
+<li>
+<p>আমাদের <code>ensure_list</code> validator মূল ইনপুটের ওপর যা-ই করুক, Pydantic তারপরও <code>int</code> টাইপের বিপরীতে যাচাই করে।</p>
+</li>
+</ol>
+</div>
+</div>
+</div>
+</li>
+<li>
+<p id="field-plain-validator"><strong><em>Plain</em> validator</strong>: <em>before</em> validator-এর মতোই কাজ করে, কিন্তু ফেরত দেওয়ার পরেই <strong>যাচাই সাথে সাথে শেষ</strong> হয়ে যায়,
+  ফলে আর কোনো validator চলে না আর Pydantic ফিল্ডের টাইপের বিপরীতে নিজের কোনো যাচাই করে না।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:2"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><input id="__tabbed_4_2" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Annotated pattern</label><label for="__tabbed_4_2">Decorator</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PlainValidator</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">val_number</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span> <span class="o">*</span> <span class="mi">2</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">value</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">PlainValidator</span><span class="p">(</span><span class="n">val_number</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">4</span><span class="p">))</span>
+<span class="c1">#&gt; number=8</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="s1">'invalid'</span><span class="p">))</span>  <span class="c1"># (1)!</span>
+<span class="c1">#&gt; number='invalid'</span>
+</code></pre></div>
+<ol>
+<li><code>'invalid'</code> <code>int</code> টাইপ হিসেবে যাচাই হওয়ার কথা নয়, তবু Pydantic ইনপুটটি গ্রহণ করে।</li>
+</ol>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'number'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'plain'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">val_number</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">value</span> <span class="o">*</span> <span class="mi">2</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">value</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="mi">4</span><span class="p">))</span>
+<span class="c1">#&gt; number=8</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">number</span><span class="o">=</span><span class="s1">'invalid'</span><span class="p">))</span>  <span class="c1"># (1)!</span>
+<span class="c1">#&gt; number='invalid'</span>
+</code></pre></div>
+<ol>
+<li><code>'invalid'</code> <code>int</code> টাইপ হিসেবে যাচাই হওয়ার কথা নয়, তবু Pydantic ইনপুটটি গ্রহণ করে।</li>
+</ol>
+</div>
+</div>
+</div>
+</li>
+<li>
+<p id="field-wrap-validator"><strong><em>Wrap</em> validator</strong>: সবচেয়ে নমনীয়। Pydantic আর অন্য validator ইনপুট প্রক্রিয়া করার আগে বা পরে কোড চালাতে পারেন,
+  অথবা আগেভাগে মান ফেরত দিয়ে বা এরর তুলে সাথে সাথে যাচাই শেষ করতে পারেন।</p>
+<p>এমন validator-এ একটি <strong>বাধ্যতামূলক</strong> বাড়তি <em>handler</em> প্যারামিটার থাকতে হয়: এটি একটি callable যা যাচাই করার মান
+আর্গুমেন্ট হিসেবে নেয়। ভেতরে ভেতরে এই handler মানটির যাচাই Pydantic-এর হাতে তুলে দেয়। handler-এর ডাক আপনি
+একটি <a href="https://docs.python.org/3/tutorial/errors.html#handling-exceptions" rel="noopener noreferrer" target="_blank"><code>try..except</code></a> ব্লকে মুড়ে রাখতে পারেন, অথবা একেবারেই না ডাকতে পারেন।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="5:2"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio"/><input id="__tabbed_5_2" name="__tabbed_5" type="radio"/><div class="tabbed-labels"><label for="__tabbed_5_1">Annotated pattern</label><label for="__tabbed_5_2">Decorator</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">ValidatorFunctionWrapHandler</span><span class="p">,</span> <span class="n">WrapValidator</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">truncate</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">ValidatorFunctionWrapHandler</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">err</span><span class="o">.</span><span class="n">errors</span><span class="p">()[</span><span class="mi">0</span><span class="p">][</span><span class="s1">'type'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'string_too_long'</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">[:</span><span class="mi">5</span><span class="p">])</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">raise</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_string</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">5</span><span class="p">),</span> <span class="n">WrapValidator</span><span class="p">(</span><span class="n">truncate</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">my_string</span><span class="o">=</span><span class="s1">'abcde'</span><span class="p">))</span>
+<span class="c1">#&gt; my_string='abcde'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">my_string</span><span class="o">=</span><span class="s1">'abcdef'</span><span class="p">))</span>
+<span class="c1">#&gt; my_string='abcde'</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">ValidatorFunctionWrapHandler</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_string</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">5</span><span class="p">)]</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'my_string'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">truncate</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">ValidatorFunctionWrapHandler</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">err</span><span class="o">.</span><span class="n">errors</span><span class="p">()[</span><span class="mi">0</span><span class="p">][</span><span class="s1">'type'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'string_too_long'</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">[:</span><span class="mi">5</span><span class="p">])</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="k">raise</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">my_string</span><span class="o">=</span><span class="s1">'abcde'</span><span class="p">))</span>
+<span class="c1">#&gt; my_string='abcde'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">my_string</span><span class="o">=</span><span class="s1">'abcdef'</span><span class="p">))</span>
+<span class="c1">#&gt; my_string='abcde'</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</li>
+</ul>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায় (wrap উদাহরণ)</p>
+<p><code>truncate</code> প্রথমে <code>handler(value)</code> ডেকে Pydantic-কে স্বাভাবিক যাচাই করতে দেয়। লেখা ৫ অক্ষরের বেশি হলে <code>string_too_long</code> এরর আসে; তখন validator সেটি ধরে প্রথম ৫ অক্ষর কেটে আবার <code>handler</code>-এ পাঠায়। ফলে <code>'abcdef'</code> এরর না দিয়ে <code>'abcde'</code> হয়ে যায়। অন্য যেকোনো এরর হলে <code>raise</code> দিয়ে আবার তুলে দেওয়া হয়।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">ডিফল্ট মানের যাচাই</p>
+<p><a href="/blog/pydantic/concepts/fields#validate-default-values">ফিল্ড ডকুমেন্টেশনে</a> যেমন বলা আছে, ফিল্ডের ডিফল্ট মান
+কনফিগার না করলে যাচাই <em>হয় না</em>, তাই নিজের validator-ও তাদের ওপর প্রয়োগ হয় না।</p>
+</div>
+<h3 id="which-validator-pattern-to-use">কোন validator pattern ব্যবহার করবেন</h3>
+<p>দুটো পদ্ধতি দিয়েই একই কাজ করা যায়, তবে প্রতিটির নিজস্ব সুবিধা আছে।</p>
+<h4 id="using-the-annotated-pattern">annotated pattern ব্যবহার</h4>
+<p><a href="/blog/pydantic/concepts/fields#the-annotated-pattern">annotated pattern</a>-এর একটি বড় সুবিধা হলো
+validator বারবার ব্যবহার (reuse) করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AfterValidator</span><span class="p">,</span> <span class="n">BaseModel</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">is_even</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">value</span> <span class="o">%</span> <span class="mi">2</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s1"> is not an even number'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">value</span>
+<span class="n">EvenNumber</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">AfterValidator</span><span class="p">(</span><span class="n">is_even</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model1</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_number</span><span class="p">:</span> <span class="n">EvenNumber</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model2</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">other_number</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">EvenNumber</span><span class="p">,</span> <span class="n">AfterValidator</span><span class="p">(</span><span class="k">lambda</span> <span class="n">v</span><span class="p">:</span> <span class="n">v</span> <span class="o">+</span> <span class="mi">2</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model3</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">list_of_even_numbers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">EvenNumber</span><span class="p">]</span>  <span class="c1"># (1)!</span>
+</code></pre></div>
+<ol>
+<li><a href="/blog/pydantic/concepts/fields#the-annotated-pattern">annotated pattern</a> ডকুমেন্টেশনে যেমন বলা আছে,
+   annotation-এর নির্দিষ্ট অংশের জন্যও validator ব্যবহার করা যায় (এখানে
+   যাচাই প্রয়োগ হচ্ছে তালিকার প্রতিটি আইটেমে, পুরো তালিকায় নয়)।</li>
+</ol>
+<p>শুধু ফিল্ডের annotation দেখেই বোঝা যায় কোন টাইপে কোন validator প্রয়োগ হচ্ছে, এটিও একটি সুবিধা।</p>
+<h4 id="using-the-decorator-pattern">decorator pattern ব্যবহার</h4>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.field_validator"><code>field_validator()</code></a> decorator-এর একটি বড় সুবিধা হলো
+একই ফাংশন একাধিক ফিল্ডে প্রয়োগ করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">f1</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">f2</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'f1'</span><span class="p">,</span> <span class="s1">'f2'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'before'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">capitalize</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">value</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span>
+</code></pre></div>
+<p>decorator ব্যবহার নিয়ে আরও কয়েকটি কথা:</p>
+<ul>
+<li>validator সব ফিল্ডে (subclass-এ সংজ্ঞায়িত ফিল্ডসহ) প্রয়োগ করতে চাইলে, ফিল্ডের নাম হিসেবে
+  <code>'*'</code> দিন।</li>
+<li>ডিফল্টভাবে, decorator নিশ্চিত করে যে দেওয়া ফিল্ডের নাম(গুলো) মডেলে সংজ্ঞায়িত আছে। ক্লাস তৈরির সময়
+  এই পরীক্ষা বন্ধ করতে চাইলে <code>check_fields</code> আর্গুমেন্টে <code>False</code> দিন।
+  এটি কাজে লাগে যখন ফিল্ড validator একটি base class-এ সংজ্ঞায়িত, আর ফিল্ডটি
+  subclass-এ থাকবে বলে আশা করা হয়।</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">কোনটি বেছে নেবেন</p>
+<ul>
+<li>একই নিয়ম বহু মডেলে লাগবে (যেমন "জোড় সংখ্যা", "বাংলাদেশি ফোন নম্বর")? → <strong>annotated pattern</strong>, একটি টাইপ বানিয়ে সব জায়গায় ব্যবহার করুন।</li>
+<li>একটি মডেলের কয়েকটি ফিল্ডে একই নিয়ম, বা validator-কে মডেলের সাথেই রাখতে চান? → <strong>decorator</strong>।</li>
+</ul>
+</div>
+<h2 id="model-validators">মডেল validator</h2>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.model_validator"><code>pydantic.functional_validators.model_validator</code></a><br/></p>
+</details>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.model_validator"><code>model_validator()</code></a> decorator দিয়ে পুরো মডেলের ডেটার ওপরও
+যাচাই করা যায়। একাধিক ফিল্ড মিলিয়ে দেখতে হলে (যেমন "পাসওয়ার্ড আর নিশ্চিত-পাসওয়ার্ড একই কিনা") এটিই ঠিক জায়গা।</p>
+<p><strong>তিন</strong> ধরনের মডেল validator ব্যবহার করা যায়:</p>
+<ul>
+<li>
+<p id="model-after-validator"><strong><em>After</em> validator</strong>: পুরো মডেল যাচাই হওয়ার পরে চলে। তাই এগুলো
+  <em>instance</em> মেথড হিসেবে সংজ্ঞায়িত হয়, আর এদের initialization-পরবর্তী hook হিসেবে ভাবা যায়। গুরুত্বপূর্ণ: যাচাই করা
+  instance-টি ফেরত দিতে হবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">model_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password_repeat</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_passwords_match</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">password</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">password_repeat</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Passwords do not match'</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span>
+</code></pre></div>
+</li>
+<li>
+<p id="model-before-validator"><strong><em>Before</em> validator</strong>: মডেল তৈরি হওয়ার আগে চলে। এগুলো <em>after</em> validator-এর চেয়ে নমনীয়,
+  কিন্তু এদের কাঁচা ইনপুট সামলাতে হয়, যা তাত্ত্বিকভাবে যেকোনো অবজেক্ট হতে পারে। validator ফাংশনে পরে
+  <a href="#raising-validation-errors">যাচাই এরর</a> তুলতে পারেন এমন হলে মানটি সরাসরি বদলানো এড়িয়ে চলুন,
+  কারণ <a href="/blog/pydantic/concepts/unions">union</a> ব্যবহার করলে বদলানো মান অন্য validator-এর কাছে চলে যেতে পারে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">model_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'before'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_card_number_not_present</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>  <span class="c1"># (1)!</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>  <span class="c1"># (2)!</span>
+            <span class="k">if</span> <span class="s1">'card_number'</span> <span class="ow">in</span> <span class="n">data</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"'card_number' should not be included"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">data</span>
+</code></pre></div>
+<ol>
+<li>লক্ষ করুন, <code>data</code>-এর টাইপ হিসেবে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank"><code>Any</code></a> দেওয়া হয়েছে। <em>Before</em> validator কাঁচা ইনপুট নেয়, যা
+   যেকোনো কিছু হতে পারে।</li>
+<li>বেশিরভাগ সময় ইনপুট ডেটা একটি ডিকশনারি হবে (যেমন <code>UserModel(username='...')</code> ডাকলে)। তবে
+   সবসময় তা নয়। যেমন, [<code>from_attributes</code>][pydantic.ConfigDict.from_attributes]
+   কনফিগারেশন সেট থাকলে <code>data</code> আর্গুমেন্টে যেকোনো ক্লাসের instance আসতে পারে।</li>
+</ol>
+</li>
+<li>
+<p id="model-wrap-validator"><strong><em>Wrap</em> validator</strong>: সবচেয়ে নমনীয়। Pydantic আর
+  অন্য validator ইনপুট ডেটা প্রক্রিয়া করার আগে বা পরে কোড চালাতে পারেন, অথবা আগেভাগে ডেটা ফেরত দিয়ে
+  বা এরর তুলে সাথে সাথে যাচাই শেষ করতে পারেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ModelWrapValidatorHandler</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">model_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">log_failed_validation</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">ModelWrapValidatorHandler</span><span class="p">[</span><span class="n">Self</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">ValidationError</span><span class="p">:</span>
+            <span class="n">logging</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s1">'Model </span><span class="si">%s</span><span class="s1"> failed to validate with data </span><span class="si">%s</span><span class="s1">'</span><span class="p">,</span> <span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+            <span class="k">raise</span>
+</code></pre></div>
+</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">উত্তরাধিকার (inheritance) নিয়ে</p>
+<p>base class-এ সংজ্ঞায়িত মডেল validator subclass-এর instance যাচাইয়ের সময়ও ডাকা হবে।</p>
+<p>subclass-এ একই নামের মডেল validator লিখলে (override করলে) base class-এর validator বাতিল হয়, ফলে শুধু subclass-এর সংস্করণটিই ডাকা হবে।</p>
+</div>
+<h2 id="raising-validation-errors">যাচাই এরর তোলা</h2>
+<p>যাচাই এরর তুলতে তিন ধরনের এক্সেপশন ব্যবহার করা যায়:</p>
+<ul>
+<li><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" rel="noopener noreferrer" target="_blank"><code>ValueError</code></a>: validator-এর ভেতরে সবচেয়ে বেশি এটিই তোলা হয়।</li>
+<li><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#AssertionError" rel="noopener noreferrer" target="_blank"><code>AssertionError</code></a>: [assert][] স্টেটমেন্টও কাজ করে, তবে মনে রাখুন Python
+  [-O][] অপ্টিমাইজেশন ফ্ল্যাগ দিয়ে চালালে এই স্টেটমেন্টগুলো বাদ পড়ে যায়।</li>
+<li>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.PydanticCustomError"><code>PydanticCustomError</code></a>: একটু বেশি লিখতে হয়, কিন্তু বাড়তি নমনীয়তা দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticCustomError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'x'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_x</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">v</span> <span class="o">%</span> <span class="mi">42</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">PydanticCustomError</span><span class="p">(</span>
+                <span class="s1">'the_answer_error'</span><span class="p">,</span>
+                <span class="s1">'</span><span class="si">{number}</span><span class="s1"> is the answer!'</span><span class="p">,</span>
+                <span class="p">{</span><span class="s1">'number'</span><span class="p">:</span> <span class="n">v</span><span class="p">},</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="mi">42</span> <span class="o">*</span> <span class="mi">2</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    x</span>
+<span class="sd">      84 is the answer! [type=the_answer_error, input_value=84, input_type=int]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+</li>
+</ul>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>PydanticCustomError</code>-এর তিনটি অংশ: এররের ধরন (<code>'the_answer_error'</code>, যা <code>type=</code> হিসেবে দেখায়), বার্তার ছাঁচ (<code>'{number} is the answer!'</code>), আর ছাঁচের ফাঁকা ঘর পূরণের ডিকশনারি (<code>{'number': v}</code>)। ফলে API-র ক্লায়েন্ট এররের ধরন দেখে প্রোগ্রাম দিয়েই বুঝতে পারে কী ভুল হয়েছে।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p>validator-এর ভেতরে <code>ValidationError</code> নিজে তুলবেন না; <code>ValueError</code> বা <code>PydanticCustomError</code> তুলুন, Pydantic সেটিকে নিজে <code>ValidationError</code>-এ মুড়ে দেবে।</p>
+</div>
+<p>প্রোডাকশনে কোনো validator ডেটা প্রত্যাখ্যান করলে, <a href="/blog/pydantic/errors/troubleshooting">Logfire</a> তার গোছানো এরর তথ্যে
+প্রত্যাখ্যাত মানটি রেকর্ড করতে পারে, ফলে দেখতে পারবেন কোন নিয়ম ভাঙল।</p>
+<h2 id="validation-info">যাচাইয়ের তথ্য (Validation info)</h2>
+<p>ফিল্ড আর মডেল দুই ধরনের validator callable-ই (সব মোডে) চাইলে একটি বাড়তি
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core_schema#pydantic_core.core_schema.ValidationInfo"><code>ValidationInfo</code></a> আর্গুমেন্ট নিতে পারে, যা দরকারি বাড়তি তথ্য দেয়, যেমন:</p>
+<ul>
+<li><a href="#validation-data">ইতিমধ্যে যাচাই হওয়া ডেটা</a></li>
+<li><a href="#validation-context">ব্যবহারকারীর দেওয়া context</a></li>
+<li>বর্তমান <a href="/blog/pydantic/concepts/models#validating-data">যাচাই মোড</a>: <code>'python'</code>, <code>'json'</code> অথবা <code>'strings'</code> (দেখুন [<code>mode</code>][pydantic.ValidationInfo.mode] property)</li>
+<li>বর্তমান ফিল্ডের নাম, যদি <a href="#field-validators">ফিল্ড validator</a> হয় (দেখুন [<code>field_name</code>][pydantic.ValidationInfo.field_name] property)।</li>
+</ul>
+<h3 id="validation-data">যাচাই হওয়া ডেটা</h3>
+<p>ফিল্ড validator-এ, ইতিমধ্যে যাচাই হওয়া ডেটা [<code>data</code>][pydantic.ValidationInfo.data]
+property দিয়ে পাওয়া যায়। এখানে একটি উদাহরণ, যা ওপরের <a href="#model-after-validator"><em>after</em> মডেল validator</a>
+উদাহরণের বিকল্প হিসেবে ব্যবহার করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationInfo</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password_repeat</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'password_repeat'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_passwords_match</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">ValidationInfo</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">value</span> <span class="o">!=</span> <span class="n">info</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s1">'password'</span><span class="p">]:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Passwords do not match'</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">value</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>যাচাই হয় <a href="/blog/pydantic/concepts/models#field-ordering">ফিল্ড যে ক্রমে সংজ্ঞায়িত</a> সেই ক্রমে, তাই
+খেয়াল রাখতে হবে যেন এখনো যাচাই হয়নি এমন ফিল্ড পড়তে না যান। যেমন ওপরের কোডে
+<code>username</code>-এর যাচাই করা মান এখনো পাওয়া যায় না, কারণ এটি <code>password_repeat</code>-এর <em>পরে</em> সংজ্ঞায়িত।</p>
+</div>
+<p><a href="#model-validators">মডেল validator</a>-এর ক্ষেত্রে [<code>data</code>][pydantic.ValidationInfo.data] property <code>None</code> থাকে।</p>
+<h3 id="validation-context">যাচাইয়ের context</h3>
+<p><a href="/blog/pydantic/concepts/models#validating-data">যাচাই মেথডগুলোতে</a> একটি context অবজেক্ট পাঠাতে পারেন, যা
+validator ফাংশনের ভেতরে [<code>context</code>][pydantic.ValidationInfo.context] property দিয়ে পাওয়া যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationInfo</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'text'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">remove_stopwords</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">ValidationInfo</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">info</span><span class="o">.</span><span class="n">context</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="n">stopwords</span> <span class="o">=</span> <span class="n">info</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'stopwords'</span><span class="p">,</span> <span class="nb">set</span><span class="p">())</span>
+            <span class="n">v</span> <span class="o">=</span> <span class="s1">' '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">w</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">v</span><span class="o">.</span><span class="n">split</span><span class="p">()</span> <span class="k">if</span> <span class="n">w</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">stopwords</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="n">data</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'text'</span><span class="p">:</span> <span class="s1">'This is an example document'</span><span class="p">}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>  <span class="c1"># no context</span>
+<span class="c1">#&gt; text='This is an example document'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="p">{</span><span class="s1">'stopwords'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'this'</span><span class="p">,</span> <span class="s1">'is'</span><span class="p">,</span> <span class="s1">'an'</span><span class="p">]}))</span>
+<span class="c1">#&gt; text='example document'</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>context হলো পরিদর্শকের হাতে দেওয়া একটি চিরকুট: "আজ এই শব্দগুলো বাদ দিও"। মডেলের গঠন না বদলেই একই validator ভিন্ন ভিন্ন পরিস্থিতিতে ভিন্নভাবে কাজ করে।</p>
+</div>
+<p>একইভাবে, <a href="/blog/pydantic/concepts/serialization#serialization-context">সিরিয়ালাইজেশনেও context ব্যবহার</a> করা যায়।</p>
+<details class="note">
+<summary>সরাসরি মডেল তৈরির সময় context দেওয়া</summary>
+<p>সরাসরি মডেল তৈরির সময় (অর্থাৎ <code>Model(...)</code> ডাকলে) এখন context দেওয়া সম্ভব নয়।
+একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/contextvars.html#contextvars.ContextVar" rel="noopener noreferrer" target="_blank"><code>ContextVar</code></a> আর নিজের <code>__init__</code> মেথড দিয়ে এর বিকল্প ব্যবস্থা করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Generator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">contextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextvars</span><span class="w"> </span><span class="kn">import</span> <span class="n">ContextVar</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationInfo</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="n">_init_context_var</span> <span class="o">=</span> <span class="n">ContextVar</span><span class="p">(</span><span class="s1">'_init_context_var'</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<span class="nd">@contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">init_context</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+    <span class="n">token</span> <span class="o">=</span> <span class="n">_init_context_var</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">yield</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="n">_init_context_var</span><span class="o">.</span><span class="n">reset</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_number</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">/</span><span class="p">,</span> <span class="o">**</span><span class="n">data</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__pydantic_validator__</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span>
+            <span class="n">data</span><span class="p">,</span>
+            <span class="n">self_instance</span><span class="o">=</span><span class="bp">self</span><span class="p">,</span>
+            <span class="n">context</span><span class="o">=</span><span class="n">_init_context_var</span><span class="o">.</span><span class="n">get</span><span class="p">(),</span>
+        <span class="p">)</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'my_number'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">multiply_with_context</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">ValidationInfo</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">info</span><span class="o">.</span><span class="n">context</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="n">multiplier</span> <span class="o">=</span> <span class="n">info</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'multiplier'</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+            <span class="n">value</span> <span class="o">=</span> <span class="n">value</span> <span class="o">*</span> <span class="n">multiplier</span>
+        <span class="k">return</span> <span class="n">value</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">my_number</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="c1">#&gt; my_number=2</span>
+<span class="k">with</span> <span class="n">init_context</span><span class="p">({</span><span class="s1">'multiplier'</span><span class="p">:</span> <span class="mi">3</span><span class="p">}):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">my_number</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+    <span class="c1">#&gt; my_number=6</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">my_number</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="c1">#&gt; my_number=2</span>
+</code></pre></div>
+</details>
+<h2 id="ordering-of-validators">validator-এর ক্রম</h2>
+<p><a href="#using-the-annotated-pattern">annotated pattern</a> ব্যবহার করলে validator যে ক্রমে প্রয়োগ হয়
+তা এরকম: <a href="#field-before-validator"><em>before</em></a> আর <a href="#field-wrap-validator"><em>wrap</em></a> validator
+ডান থেকে বামে চলে, তারপর <a href="#field-after-validator"><em>after</em></a> validator বাম থেকে ডানে চলে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AfterValidator</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">BeforeValidator</span><span class="p">,</span> <span class="n">WrapValidator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+        <span class="nb">str</span><span class="p">,</span>
+        <span class="n">AfterValidator</span><span class="p">(</span><span class="n">runs_3rd</span><span class="p">),</span>
+        <span class="n">AfterValidator</span><span class="p">(</span><span class="n">runs_4th</span><span class="p">),</span>
+        <span class="n">BeforeValidator</span><span class="p">(</span><span class="n">runs_2nd</span><span class="p">),</span>
+        <span class="n">WrapValidator</span><span class="p">(</span><span class="n">runs_1st</span><span class="p">),</span>
+    <span class="p">]</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>পেঁয়াজের খোসার মতো ভাবুন। ডানের <em>before</em>/<em>wrap</em> হলো বাইরের খোসা, তাই ইনপুট সবার আগে সেখানে পৌঁছায়, তারপর ভেতরের দিকে (বামে) যায়। মাঝখানে Pydantic নিজের যাচাই করে। তারপর <em>after</em> validator-গুলো বাম থেকে ডানে, যে ক্রমে লেখা সেই ক্রমেই চলে।</p>
+</div>
+<p>ভেতরে ভেতরে, <a href="#using-the-decorator-pattern">decorator</a> দিয়ে সংজ্ঞায়িত validator-গুলো তাদের annotated
+রূপে রূপান্তরিত হয় আর ফিল্ডের আগের metadata-র পরে, সবশেষে যোগ হয়। অর্থাৎ ক্রমের
+একই নিয়ম এখানেও খাটে।</p>
+<h2 id="special-types">বিশেষ টাইপ</h2>
+<p>যাচাই নিজের মতো করতে Pydantic কয়েকটি বিশেষ ইউটিলিটি দেয়।</p>
+<ul>
+<li>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.InstanceOf"><code>InstanceOf</code></a> দিয়ে যাচাই করা যায় যে একটি মান নির্দিষ্ট ক্লাসের instance কিনা।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">InstanceOf</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Fruit</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Banana</span><span class="p">(</span><span class="n">Fruit</span><span class="p">):</span> <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Apple</span><span class="p">(</span><span class="n">Fruit</span><span class="p">):</span> <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Basket</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">fruits</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">InstanceOf</span><span class="p">[</span><span class="n">Fruit</span><span class="p">]]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Basket</span><span class="p">(</span><span class="n">fruits</span><span class="o">=</span><span class="p">[</span><span class="n">Banana</span><span class="p">(),</span> <span class="n">Apple</span><span class="p">()]))</span>
+<span class="c1">#&gt; fruits=[Banana, Apple]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Basket</span><span class="p">(</span><span class="n">fruits</span><span class="o">=</span><span class="p">[</span><span class="n">Banana</span><span class="p">(),</span> <span class="s1">'Apple'</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Basket</span>
+<span class="sd">    fruits.1</span>
+<span class="sd">      Input should be an instance of Fruit [type=is_instance_of, input_value='Apple', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+</li>
+<li>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.SkipValidation"><code>SkipValidation</code></a> দিয়ে একটি ফিল্ডের যাচাই বাদ দেওয়া যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">SkipValidation</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">names</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">SkipValidation</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">names</span><span class="o">=</span><span class="p">[</span><span class="s1">'foo'</span><span class="p">,</span> <span class="s1">'bar'</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; names=['foo', 'bar']</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">names</span><span class="o">=</span><span class="p">[</span><span class="s1">'foo'</span><span class="p">,</span> <span class="mi">123</span><span class="p">])</span>  <span class="c1"># (1)!</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; names=['foo', 123]</span>
+</code></pre></div>
+<ol>
+<li>লক্ষ করুন, দ্বিতীয় আইটেমের যাচাই বাদ পড়েছে। টাইপ ভুল হলে সিরিয়ালাইজেশনের সময়
+   একটি সতর্কবার্তা দেখাবে।</li>
+</ol>
+</li>
+<li>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.ValidateAs"><code>ValidateAs</code></a> দিয়ে Pydantic নিজে সমর্থন করে এমন একটি টাইপের মাধ্যমে
+  নিজের একটি টাইপ যাচাই করা যায়। একাধিক ফিল্ডওয়ালা নিজের টাইপের ক্ষেত্রে এটি বিশেষভাবে কাজে লাগে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidateAs</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyCls</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">a</span> <span class="o">=</span> <span class="n">a</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"MyCls(a=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">a</span><span class="si">}</span><span class="s2">)"</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ValModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span>
+    <span class="n">Annotated</span><span class="p">[</span><span class="n">MyCls</span><span class="p">,</span> <span class="n">ValidateAs</span><span class="p">(</span><span class="n">ValModel</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">v</span><span class="p">:</span> <span class="n">MyCls</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="n">v</span><span class="o">.</span><span class="n">a</span><span class="p">))]</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">({</span><span class="s1">'a'</span><span class="p">:</span> <span class="mi">1</span><span class="p">}))</span>
+<span class="c1">#&gt; MyCls(a=1)</span>
+</code></pre></div>
+</li>
+<li>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.PydanticUseDefault"><code>PydanticUseDefault</code></a> দিয়ে Pydantic-কে জানানো যায় যে ডিফল্ট মানটি
+  ব্যবহার করতে হবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUseDefault</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">BeforeValidator</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">default_if_none</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">PydanticUseDefault</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">value</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">BeforeValidator</span><span class="p">(</span><span class="n">default_if_none</span><span class="p">)]</span> <span class="o">=</span> <span class="s1">'default_name'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">))</span>
+<span class="c1">#&gt; name='default_name'</span>
+</code></pre></div>
+</li>
+</ul>
+<h2 id="json-schema-and-field-validators">JSON Schema আর ফিল্ড validator</h2>
+<p><a href="#field-before-validator"><em>before</em></a>, <a href="#field-plain-validator"><em>plain</em></a> বা <a href="#field-wrap-validator"><em>wrap</em></a>
+ফিল্ড validator ব্যবহার করলে, গ্রহণযোগ্য ইনপুট টাইপ ফিল্ডের annotation থেকে আলাদা হতে পারে।</p>
+<p>এই উদাহরণটি দেখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'value'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'before'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">cast_ints</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+            <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">value</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="s1">'a'</span><span class="p">))</span>
+<span class="c1">#&gt; value='a'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+<span class="c1">#&gt; value='1'</span>
+</code></pre></div>
+<p><code>value</code>-এর টাইপ hint <code>str</code> হলেও, <code>cast_ints</code> validator পূর্ণসংখ্যাও গ্রহণ করে। সঠিক
+ইনপুট টাইপ জানাতে <code>json_schema_input_type</code> আর্গুমেন্ট দেওয়া যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'value'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'before'</span><span class="p">,</span> <span class="n">json_schema_input_type</span><span class="o">=</span><span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">cast_ints</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+            <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">value</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">()[</span><span class="s1">'properties'</span><span class="p">][</span><span class="s1">'value'</span><span class="p">])</span>
+<span class="c1">#&gt; {'anyOf': [{'type': 'integer'}, {'type': 'string'}], 'title': 'Value'}</span>
+</code></pre></div>
+<p>সুবিধার জন্য, আর্গুমেন্টটি না দিলে Pydantic ফিল্ডের টাইপই ব্যবহার করবে (তবে
+<a href="#field-plain-validator"><em>plain</em></a> validator হলে <code>json_schema_input_type</code>-এর ডিফল্ট
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank"><code>Any</code></a>, কারণ সেক্ষেত্রে ফিল্ডের টাইপ পুরোপুরি উপেক্ষা করা হয়)।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>বেশিরভাগ ক্ষেত্রে <em>after</em> validator: টাইপ ঠিক হওয়ার পরে বাড়তি শর্ত; মান ফেরত দিতে ভুলবেন না।</li>
+<li>কাঁচা ইনপুট গুছাতে <em>before</em>, পুরো যাচাই নিজে করতে <em>plain</em>, আগে-পরে দুটো নিয়ন্ত্রণে <em>wrap</em> (<code>handler</code> সহ)।</li>
+<li>বারবার ব্যবহারে <code>Annotated[..., AfterValidator(...)]</code>; একাধিক ফিল্ডে <code>@field_validator('a', 'b')</code>।</li>
+<li>একাধিক ফিল্ড মিলিয়ে দেখতে <code>@model_validator(mode='after')</code>।</li>
+<li>এরর তুলতে <code>ValueError</code>; আগের ফিল্ড পেতে <code>info.data</code>, বাড়তি তথ্যে <code>info.context</code>।</li>
+</ul>
+</div>

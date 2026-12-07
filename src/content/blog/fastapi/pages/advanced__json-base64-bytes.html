@@ -1,0 +1,260 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>বাইনারি ডেটা (bytes) কেন সরাসরি JSON-এ রাখা যায় না।</li>
+<li>base64 কী, আর কখন এটি ব্যবহার করা উচিত (আর কখন নয়)।</li>
+<li>Pydantic-এর <code>val_json_bytes</code> আর <code>ser_json_bytes</code> দিয়ে স্বয়ংক্রিয়ভাবে base64 ডিকোড ও এনকোড করা।</li>
+</ul>
+</div>
+<p>যদি আপনার অ্যাপকে JSON ডেটা গ্রহণ আর পাঠাতে হয়, কিন্তু এর মধ্যে বাইনারি ডেটা রাখতে হয়, তাহলে সেটিকে base64 হিসেবে এনকোড করতে পারেন।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>JSON হলো একটি চিঠি, যাতে শুধু পড়ার মতো অক্ষর লেখা যায়। একটি ছবি বা ফাইলের বাইনারি ডেটা অনেকটা কাঁচা যন্ত্রাংশের মতো, চিঠির খামে সরাসরি ভরা যায় না। base64 সেই যন্ত্রাংশকে শুধু অক্ষর (A–Z, a–z, 0–9, <code>+</code>, <code>/</code>, <code>=</code>) দিয়ে লেখা একটি দীর্ঘ "কোড"-এ রূপান্তর করে, যা চিঠিতে লেখা যায়। প্রাপক আবার সেই কোড থেকে আসল যন্ত্রাংশ ফিরিয়ে আনে। যেমন <code>hello</code> এর base64 হলো <code>aGVsbG8=</code>।</p>
+</div>
+<h2 id="base64-vs-files">Base64 বনাম ফাইল</h2>
+<p>প্রথমে ভেবে দেখুন, JSON-এ এনকোড করার বদলে বাইনারি ডেটা আপলোডের জন্য <a href="/blog/fastapi/tutorial/request-files">রিকোয়েস্ট ফাইল</a> আর বাইনারি ডেটা পাঠানোর জন্য <a href="/blog/fastapi/advanced/custom-response#fileresponse">কাস্টম রেসপন্স - FileResponse</a> ব্যবহার করতে পারেন কিনা।</p>
+<p>JSON-এ শুধু UTF-8 এনকোড করা স্ট্রিং থাকতে পারে, তাই এতে কাঁচা bytes রাখা যায় না।</p>
+<p>Base64 বাইনারি ডেটাকে স্ট্রিংয়ে এনকোড করতে পারে, কিন্তু তা করতে মূল বাইনারি ডেটার চেয়ে বেশি অক্ষর লাগে, তাই এটি সাধারণত নিয়মিত ফাইলের চেয়ে কম দক্ষ হয়।</p>
+<p>শুধু তখনই base64 ব্যবহার করুন, যখন JSON-এ বাইনারি ডেটা রাখা একেবারেই জরুরি আর এর জন্য ফাইল ব্যবহার করা সম্ভব নয়।</p>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p>বড় ছবি বা ভিডিও base64 করে JSON-এ পাঠাবেন না। base64 ডেটার আকার প্রায় এক-তৃতীয়াংশ বাড়িয়ে দেয়, আর পুরো JSON মেমোরিতে রাখতে হয়। বড় ফাইলের জন্য ফাইল আপলোড/ডাউনলোডই সঠিক পথ।</p>
+</div>
+<h2 id="pydantic-bytes">Pydantic <code>bytes</code></h2>
+<p>আপনি <code>bytes</code> ফিল্ডসহ একটি Pydantic মডেল ঘোষণা করে, মডেল কনফিগে <code>val_json_bytes</code> দিয়ে বলে দিতে পারেন যে ইনপুট JSON ডেটা <em>যাচাই (validate)</em> করার সময় base64 ব্যবহার করতে হবে। সেই যাচাইয়ের অংশ হিসেবে এটি base64 স্ট্রিংকে bytes-এ ডিকোড করবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataInput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+<span class="hll">    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"val_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">}</span>
+</span>
+<span class="c1"># Code here omitted 👈</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/data"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_data</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">DataInput</span><span class="p">):</span>
+    <span class="n">content</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"description"</span><span class="p">:</span> <span class="n">body</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">content</span><span class="p">}</span>
+<span class="c1"># Code below omitted 👇</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>👀 Full file preview</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataInput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+<span class="hll">    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"val_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">}</span>
+</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataOutput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"ser_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataInputOutput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"val_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">,</span>
+        <span class="s2">"ser_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/data"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_data</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">DataInput</span><span class="p">):</span>
+    <span class="n">content</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"description"</span><span class="p">:</span> <span class="n">body</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">content</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/data"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_data</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">DataOutput</span><span class="p">:</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="s2">"hello"</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">DataOutput</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"A plumbus"</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/data-in-out"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_data_in_out</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">DataInputOutput</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataInputOutput</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">body</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৫–৭: <code>DataInput</code> মডেলে <code>data: bytes</code> ফিল্ড।</li>
+<li>লাইন ৯: <code>model_config = {"val_json_bytes": "base64"}</code> মানে "ইনপুট JSON-এ <code>data</code> একটি base64 স্ট্রিং হিসেবে আসবে, সেটিকে bytes-এ ডিকোড করো।"</li>
+<li>লাইন ৩২–৩৫: পাথ অপারেশনে <code>body.data</code> ইতিমধ্যে আসল bytes। <code>.decode("utf-8")</code> দিয়ে সেটিকে আবার টেক্সটে রূপান্তর করে ফেরত দেওয়া হচ্ছে।</li>
+</ul>
+</div>
+<p><code>/docs</code> দেখলে দেখাবে যে <code>data</code> ফিল্ডটি base64 এনকোড করা bytes আশা করে:</p>
+<div class="screenshot">
+<img decoding="async" loading="lazy" src="/blog-assets/fastapi/img--tutorial--json-base64-bytes--image01.png"/>
+</div>
+<p>আপনি এমন একটি রিকোয়েস্ট পাঠাতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">    </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Some data"</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"data"</span><span class="p">:</span><span class="w"> </span><span class="s2">"aGVsbG8="</span>
+<span class="p">}</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p><code>aGVsbG8=</code> হলো <code>hello</code>-এর base64 এনকোডিং।</p>
+</div>
+<p>তারপর Pydantic base64 স্ট্রিংটি ডিকোড করে মডেলের <code>data</code> ফিল্ডে আপনাকে মূল bytes দেবে।</p>
+<p>আপনি এমন একটি রেসপন্স পাবেন:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Some data"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"content"</span><span class="p">:</span><span class="w"> </span><span class="s2">"hello"</span>
+<span class="p">}</span>
+</code></pre></div>
+<h2 id="pydantic-bytes-for-output-data">আউটপুট ডেটার জন্য Pydantic <code>bytes</code></h2>
+<p>আউটপুট ডেটার জন্যও মডেল কনফিগে <code>ser_json_bytes</code>-সহ <code>bytes</code> ফিল্ড ব্যবহার করতে পারেন, তখন JSON রেসপন্স তৈরির সময় Pydantic bytes-কে base64 হিসেবে <em>সিরিয়ালাইজ</em> করবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="c1"># Code here omitted 👈</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataOutput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+<span class="hll">    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"ser_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">}</span>
+</span>
+<span class="c1"># Code here omitted 👈</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="c1"># Code here omitted 👈</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/data"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_data</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">DataOutput</span><span class="p">:</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="s2">"hello"</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">DataOutput</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"A plumbus"</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>
+<span class="c1"># Code below omitted 👇</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>👀 Full file preview</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:1"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataInput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"val_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataOutput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+<span class="hll">    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"ser_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">}</span>
+</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataInputOutput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"val_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">,</span>
+        <span class="s2">"ser_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/data"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_data</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">DataInput</span><span class="p">):</span>
+    <span class="n">content</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"description"</span><span class="p">:</span> <span class="n">body</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">content</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/data"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_data</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">DataOutput</span><span class="p">:</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="s2">"hello"</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">DataOutput</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"A plumbus"</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/data-in-out"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_data_in_out</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">DataInputOutput</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataInputOutput</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">body</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ১৬: <code>"ser_json_bytes": "base64"</code> মানে "JSON-এ পাঠানোর সময় bytes-কে base64 স্ট্রিং বানাও।"</li>
+<li>লাইন ৩৮–৪১: <code>"hello".encode("utf-8")</code> দিয়ে bytes তৈরি করে <code>DataOutput</code>-এ রাখা হয়। ক্লায়েন্ট পাবে <code>"data": "aGVsbG8="</code>।</li>
+</ul>
+</div>
+<h2 id="pydantic-bytes-for-input-and-output-data">ইনপুট আর আউটপুট দুটোর জন্য Pydantic <code>bytes</code></h2>
+<p>আর অবশ্যই, JSON ডেটা গ্রহণ ও পাঠানোর সময় base64 ব্যবহারের জন্য কনফিগার করা একই মডেল দিয়ে <code>val_json_bytes</code> দিয়ে ইনপুট (<em>যাচাই</em>) আর <code>ser_json_bytes</code> দিয়ে আউটপুট (<em>সিরিয়ালাইজ</em>) দুটোই সামলাতে পারেন।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="5:1"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio"/><div class="tabbed-labels"><label for="__tabbed_5_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="c1"># Code here omitted 👈</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataInputOutput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+<span class="hll">    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span>
+</span><span class="hll">        <span class="s2">"val_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">,</span>
+</span><span class="hll">        <span class="s2">"ser_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">,</span>
+</span><span class="hll">    <span class="p">}</span>
+</span>
+<span class="c1"># Code here omitted 👈</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="c1"># Code here omitted 👈</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/data-in-out"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_data_in_out</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">DataInputOutput</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataInputOutput</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">body</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>👀 Full file preview</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="6:1"><input checked="checked" id="__tabbed_6_1" name="__tabbed_6" type="radio"/><div class="tabbed-labels"><label for="__tabbed_6_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataInput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"val_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataOutput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"ser_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataInputOutput</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span>
+<span class="hll">    <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span>
+</span><span class="hll">        <span class="s2">"val_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">,</span>
+</span><span class="hll">        <span class="s2">"ser_json_bytes"</span><span class="p">:</span> <span class="s2">"base64"</span><span class="p">,</span>
+</span><span class="hll">    <span class="p">}</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/data"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_data</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">DataInput</span><span class="p">):</span>
+    <span class="n">content</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"description"</span><span class="p">:</span> <span class="n">body</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">content</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/data"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_data</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">DataOutput</span><span class="p">:</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="s2">"hello"</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">DataOutput</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"A plumbus"</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/data-in-out"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">post_data_in_out</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">DataInputOutput</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataInputOutput</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">body</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>JSON-এ কাঁচা bytes রাখা যায় না, base64 দিয়ে টেক্সটে রূপান্তর করতে হয়।</li>
+<li>ইনপুটে base64 → bytes: <code>"val_json_bytes": "base64"</code>। আউটপুটে bytes → base64: <code>"ser_json_bytes": "base64"</code>।</li>
+<li>সম্ভব হলে base64-এর বদলে সাধারণ ফাইল আপলোড/রেসপন্স ব্যবহার করুন, এটি বেশি দক্ষ।</li>
+</ul>
+</div>

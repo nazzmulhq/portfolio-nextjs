@@ -60,12 +60,27 @@ const GA = {
         "https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://www.google.com https://stats.g.doubleclick.net",
 };
 
+/**
+ * Image hosts the blog's imported posts use (src/content/blog): GitHub
+ * avatars on the FastAPI people/sponsor pages, screenshots and sponsor logos
+ * on fastapi.tiangolo.com, and README badges.
+ */
+const BLOG_IMG = [
+    "https://avatars.githubusercontent.com",
+    "https://fastapi.tiangolo.com",
+    "https://typer.tiangolo.com",
+    "https://img.shields.io",
+    "https://coverage-badge.samuelcolvin.workers.dev",
+    "https://static.pepy.tech",
+    "https://github.com",
+].join(" ");
+
 export const SITE_CSP = [
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline' ${GA.script}${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
-    `img-src 'self' data: blob: https://img.icons8.com ${GA.img}`,
+    `img-src 'self' data: blob: https://img.icons8.com ${GA.img} ${BLOG_IMG}`,
     "media-src 'self'",
     `connect-src 'self' ${GA.connect}${isDev ? " ws: wss:" : ""}`,
     "frame-src 'none'",

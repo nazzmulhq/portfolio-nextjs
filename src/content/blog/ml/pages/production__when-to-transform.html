@@ -1,0 +1,106 @@
+<div class="page-meta"><span>⏱ ৩ মিনিট</span> · <span>মূল পাতা: <a href="https://developers.google.com/machine-learning/crash-course/production-ml-systems/transforming-data" rel="noopener" target="_blank">Production ML systems: When to transform data?</a></span></div><h2 id="m7-p4-1">সংক্ষেপে</h2>
+<ul>
+<li>Feature engineering training-এর <strong>আগে</strong> বা training <strong>চলাকালে</strong> করা যায়; প্রতিটার নিজস্ব সুবিধা-অসুবিধা আছে।</li>
+<li>Training-এর আগে transform করা পুরো dataset-এর জন্য একবারের কাজ, কিন্তু <strong>training-serving skew</strong> এড়াতে prediction-এর সময় একই transformation আবার তৈরি করতে হয়।</li>
+<li>Training চলাকালে transform করলে training আর prediction-এ একই transformation হয়, কিন্তু model-এর latency বাড়তে পারে আর batch processing জটিল হতে পারে।</li>
+<li>Training চলাকালে transform করলে কিছু সমস্যা দেখা দেয়, যেমন ভিন্ন distribution-এর batch জুড়ে Z-score normalization।</li>
+</ul>
+<p>Raw data-কে feature engineering (transform) করতে হয়। Data কখন transform করবেন? মোটা দাগে, নিচের দুটো সময়ের যেকোনোটায় feature engineering করা যায়:</p>
+<ul>
+<li>Model train করার <strong>আগে</strong>।</li>
+<li>Model train করার <strong>সময়</strong>।</li>
+</ul>
+<h2 id="m7-p4-2">Training-এর আগে data transform করা</h2>
+<p>এই পদ্ধতিতে দুটো ধাপ:</p>
+<ol>
+<li>Raw data transform করতে কোড লিখুন বা বিশেষ tool ব্যবহার করুন।</li>
+<li>Transform করা data এমন কোথাও রাখুন যেখান থেকে model তা নিতে পারে, যেমন disk-এ।</li>
+</ol>
+<p><strong>সুবিধা</strong></p>
+<ul>
+<li>System raw data <strong>শুধু একবার</strong> transform করে।</li>
+<li>সবচেয়ে ভালো transformation কৌশল ঠিক করতে system <strong>পুরো dataset</strong> বিশ্লেষণ করতে পারে।</li>
+</ul>
+<p><strong>অসুবিধা</strong></p>
+<ul>
+<li>Prediction-এর সময় আপনাকে একই transformation আবার তৈরি করতে হবে। <strong>Training-serving skew</strong>-এর ব্যাপারে সাবধান!</li>
+</ul>
+<p>Training-serving skew বেশি বিপজ্জনক যখন আপনার system <strong>dynamic (online) inference</strong> করে। Dynamic inference ব্যবহারকারী system-এ, raw dataset transform করার software সাধারণত prediction serve করার software থেকে আলাদা, ফলে training-serving skew হতে পারে। উল্টোদিকে, <strong>static (offline) inference</strong> ব্যবহারকারী system কখনো কখনো একই software ব্যবহার করতে পারে।</p>
+<h2 id="m7-p4-3">Training চলাকালে data transform করা</h2>
+<p>এই পদ্ধতিতে transformation model-কোডেরই অংশ। Model raw data নেয় আর নিজেই তা transform করে।</p>
+<p><strong>সুবিধা</strong></p>
+<ul>
+<li>Transformation বদলালেও একই raw data file ব্যবহার করতে পারেন।</li>
+<li>Training আর prediction-এর সময় <strong>একই transformation</strong> নিশ্চিত হয়।</li>
+</ul>
+<p><strong>অসুবিধা</strong></p>
+<ul>
+<li>জটিল transform model-এর <strong>latency</strong> বাড়াতে পারে।</li>
+<li>Transformation <strong>প্রতিটা batch</strong>-এর জন্য হয়।</li>
+</ul>
+<p>প্রতি batch-এ data transform করা বেশ জটিল হতে পারে। যেমন, ধরুন আপনি raw numerical data transform করতে <strong>Z-score normalization</strong> ব্যবহার করতে চান। Z-score normalization-এর জন্য feature-এর mean আর standard deviation দরকার। কিন্তু প্রতি batch-এ transformation মানে আপনার কাছে শুধু <strong>একটা batch</strong> data থাকবে, পুরো dataset নয়। তাই batch-গুলোর মধ্যে বড় পার্থক্য থাকলে, ধরুন একটা batch-এ Z-score <strong>−2.5</strong> মানে আরেকটা batch-এর <strong>−2.5</strong>-এর সমান অর্থ বহন করবে না। একটা সমাধান হিসেবে, আপনার system পুরো dataset জুড়ে mean আর standard deviation <strong>আগেভাগে হিসাব</strong> করে model-এ <strong>ধ্রুবক (constant)</strong> হিসেবে ব্যবহার করতে পারে।</p>
+<h3>সংখ্যা দিয়ে উদাহরণ (বাড়তি)</h3>
+<p>ধরুন দুটো batch-এর পরিসংখ্যান এমন:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Batch</th>
+<th>Mean (<span class="imath"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi></mrow><annotation encoding="application/x-tex">\mu</annotation></semantics></math></span></span>)</th>
+<th>Standard deviation (<span class="imath"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>σ</mi></mrow><annotation encoding="application/x-tex">\sigma</annotation></semantics></math></span></span>)</th>
+<th>Z-score −2.5 মানে raw মান</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Batch A</td>
+<td>10</td>
+<td>2</td>
+<td><span class="imath"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10</mn><mo>−</mo><mn>2.5</mn><mo>×</mo><mn>2</mn><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">10 - 2.5 \times 2 = 5</annotation></semantics></math></span></span></td>
+</tr>
+<tr>
+<td>Batch B</td>
+<td>30</td>
+<td>4</td>
+<td><span class="imath"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>30</mn><mo>−</mo><mn>2.5</mn><mo>×</mo><mn>4</mn><mo>=</mo><mn>20</mn></mrow><annotation encoding="application/x-tex">30 - 2.5 \times 4 = 20</annotation></semantics></math></span></span></td>
+</tr>
+</tbody>
+</table></div>
+<p>একই Z-score (−2.5) Batch A-তে বোঝায় raw মান 5, আর Batch B-তে বোঝায় 20। অর্থাৎ model একই সংখ্যা দেখছে, কিন্তু আসল অর্থ আলাদা। পুরো dataset-এর <span class="imath"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi></mrow><annotation encoding="application/x-tex">\mu</annotation></semantics></math></span></span> আর <span class="imath"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>σ</mi></mrow><annotation encoding="application/x-tex">\sigma</annotation></semantics></math></span></span> আগে থেকে হিসাব করে ধ্রুবক হিসেবে ব্যবহার করলে এই অসঙ্গতি থাকে না:</p>
+<div class="math"><span class="katex"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi><mo>=</mo><mfrac><mrow><mi>x</mi><mo>−</mo><msub><mi>μ</mi><mtext>পুরো dataset</mtext></msub></mrow><msub><mi>σ</mi><mtext>পুরো dataset</mtext></msub></mfrac></mrow><annotation encoding="application/x-tex">z = \frac{x - \mu_{\text{পুরো dataset}}}{\sigma_{\text{পুরো dataset}}}</annotation></semantics></math></span></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Training-এর আগে transform</th>
+<th>Training চলাকালে transform</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>কতবার transform হয়</td>
+<td>একবার</td>
+<td>প্রতিটা batch-এ</td>
+</tr>
+<tr>
+<td>পুরো dataset দেখে কৌশল ঠিক করা</td>
+<td>পারে</td>
+<td>কঠিন (শুধু একটা batch দেখা যায়)</td>
+</tr>
+<tr>
+<td>Training-serving skew-এর ঝুঁকি</td>
+<td>বেশি (serving-এ আলাদা কোড)</td>
+<td>কম (একই কোড)</td>
+</tr>
+<tr>
+<td>Model latency</td>
+<td>বাড়ে না</td>
+<td>জটিল transform হলে বাড়ে</td>
+</tr>
+</tbody>
+</table></div>
+<p class="cap">দুই পদ্ধতির তুলনা (বাড়তি সারসংক্ষেপ)।</p>
+<div class="keyterms"><div class="kt-title">মূল শব্দ (Key terms)</div>
+<ul>
+<li>Training-serving skew</li>
+<li>Z-score normalization</li>
+</ul></div>

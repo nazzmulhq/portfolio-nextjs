@@ -1,0 +1,203 @@
+<div class="admonition note">
+<p class="admonition-title">কেন এই পোস্ট</p>
+<p>এই ব্লগের সব উদাহরণ 2.0-স্টাইলে লেখা। কিন্তু অনেক প্রজেক্ট, টিউটোরিয়াল আর StackOverflow উত্তর এখনো 1.x-স্টাইলে (<code>session.query()</code>, <code>engine.execute()</code> …)। এই পোস্ট অফিসিয়াল <a href="https://docs.sqlalchemy.org/en/21/changelog/migration_20.html" target="_blank" rel="noopener noreferrer">SQLAlchemy 2.0 - Major Migration Guide</a>-এর প্রতিটি অংশ সহজ বাংলায় ব্যাখ্যা করে: কী বাদ গেছে, তার বদলে কী, আর কোন ক্রমে বদলাবেন।</p>
+</div>
+
+<h2 id="what-removed">১. এক নজরে: 2.0-তে যা চূড়ান্তভাবে বাদ</h2>
+<ul>
+<li>Bound <code>MetaData</code> আর "connectionless" execution (<code>engine.execute()</code>, <code>stmt.execute()</code>)।</li>
+<li><code>Connection</code>-এর অনুকৃত autocommit, আর <code>Session(autocommit=True)</code>।</li>
+<li><code>select()</code>-এ লিস্ট আর keyword আর্গুমেন্ট।</li>
+<li>Python 2 সমর্থন।</li>
+</ul>
+<p>1.4 ছিল সেতু: 2.0-র প্রায় সব নতুন API (নতুন ORM execution, SQL ক্যাশিং, নতুন Declarative, নতুন <code>Result</code>, positional <code>select()</code>/<code>case()</code>, asyncio) 1.4-এই এসেছিল, তাই ধাপে ধাপে মাইগ্রেট করা যায়।</p>
+
+<h2 id="steps">২. ধাপে ধাপে মাইগ্রেশন</h2>
+<h3 id="step-13">পূর্বশর্ত ১: 1.3-এ পরিষ্কার অ্যাপ</h3>
+<p>আগে অ্যাপটি 1.3-এ কোনো <code>SADeprecationWarning</code> ছাড়া চলুক। 1.4-এ <code>relationship.viewonly</code> আর <code>sync_backref</code>-এর আচরণে কিছু পরিবর্তন আছে, সেগুলো দেখে নিন।</p>
+<h3 id="step-14">পূর্বশর্ত ২: 1.4-এ চলমান অ্যাপ</h3>
+<p>1.4-এর পরিবর্তনগুলো যাচাই করুন: <code>URL</code> অবজেক্ট এখন অপরিবর্তনীয়; একটি SELECT আর আপনাআপনি FROM clause নয়; <code>select().join()</code> এখন JOIN শর্ত যোগ করে, subquery বানায় না; স্টেটমেন্ট গঠন ও যাচাই কম্পাইলের সময় হয়।</p>
+<h3 id="step-1">ধাপ ১: শুধু Python 3</h3>
+<p>2.0-র জন্য Python 3.7+ (1.4 চলত 3.6+-এ)। (2.1-এর জন্য এখন 3.11+; দেখুন <a href="/blog/sqlalchemy/guide/whats-new-21">2.1-এ নতুন কী</a>।)</p>
+<h3 id="step-2">ধাপ ২: <code>RemovedIn20Warning</code> চালু করুন</h3>
+<div class="highlight"><pre><span></span><code><span class="nv">SQLALCHEMY_WARN_20</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>python<span class="w"> </span>-W<span class="w"> </span>always::DeprecationWarning<span class="w"> </span>app.py
+</code></pre></div>
+<p>এখন পুরোনো ব্যবহারগুলো সতর্কবার্তা দেবে। পুরোনো আর নতুন রূপ পাশাপাশি:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># 1.x (সতর্কবার্তা দেবে)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SELECT * FROM book"</span><span class="p">)</span>             <span class="c1"># connectionless + string SQL</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">insert</span><span class="p">(),</span> <span class="p">{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"Padma"</span><span class="p">})</span>          <span class="c1"># implicit autocommit</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">([</span><span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">],</span> <span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">price</span> <span class="o">&gt;</span> <span class="mi">100</span><span class="p">)</span>               <span class="c1"># লিস্ট + positional WHERE</span>
+
+<span class="c1"># 2.0</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>                                  <span class="c1"># স্পষ্ট ট্রানজ্যাকশন</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT * FROM book"</span><span class="p">))</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">insert</span><span class="p">(),</span> <span class="p">{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"Padma"</span><span class="p">})</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">price</span> <span class="o">&gt;</span> <span class="mi">100</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="step-3">ধাপ ৩: সব সতর্কবার্তা সারান, ধাপে ধাপে</h3>
+<p>Python-এর <code>warnings</code> filter দিয়ে একেকটি শ্রেণিকে error বানান (যেমন শুধু execute/scalar, তারপর implicit autocommit, তারপর <code>connection.execute()</code>-এর প্যারামিটার-স্টাইল, <code>Connection.connect()</code>, <code>DefaultGenerator.execute()</code>)। একটি শ্রেণি পরিষ্কার হলে filter সরিয়ে পরেরটায় যান।</p>
+<h3 id="step-4">ধাপ ৪: Engine-এ <code>future=True</code> (1.4-এ)</h3>
+<p><code>create_engine(url, future=True)</code> দিলে 1.4-এই Engine আর Connection পুরো 2.0 আচরণ পায়: implicit autocommit নেই, স্ট্রিং SQL-এর জন্য <code>text()</code> (বা <code>exec_driver_sql()</code>) লাগে, Engine-এ connectionless execution নেই, আর Connection-এ "commit as you go"-এর জন্য <code>commit()</code>/<code>rollback()</code>।</p>
+<h3 id="step-5">ধাপ ৫: Session-এ <code>future=True</code> (1.4-এ)</h3>
+<p><code>Session(engine, future=True)</code> বা <code>sessionmaker(..., future=True)</code>: bound metadata থেকে bind খোঁজা বন্ধ, <code>begin(subtransactions=True)</code> বাদ, <code>commit()</code> সবসময় আসল COMMIT, <code>rollback()</code> পুরো স্ট্যাক ফেরায়। Session context manager হিসেবে চলে, আর <code>sessionmaker.begin()</code> একসাথে বানিয়ে শুরু করে।</p>
+<h3 id="step-6">ধাপ ৬: স্পষ্ট-টাইপড পুরোনো মডেলে <code>__allow_unmapped__</code></h3>
+<p>2.0 ক্লাস তৈরির সময়েই এরর দেয় যদি কোনো relationship-এর annotation <code>Mapped[...]</code> ব্যবহার না করে (যেমন পুরোনো mypy plugin-এর <code>addresses: List["Address"] = relationship(...)</code>)। সাময়িক সমাধান:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span>
+    <span class="n">__allow_unmapped__</span> <span class="o">=</span> <span class="kc">True</span>   <span class="c1"># Mapped[] ছাড়া annotation উপেক্ষা করবে (শুধু রানটাইমে)</span>
+</code></pre></div>
+<p>স্থায়ী সমাধান: annotation-গুলো <code>Mapped[List["Address"]]</code>-এ বদলান। এটা শুধু রানটাইম আচরণ; Mypy-কে প্রভাবিত করে না।</p>
+<h3 id="step-7">ধাপ ৭: 2.0 রিলিজে টেস্ট</h3>
+<p>সবশেষে সর্বশেষ 2.x রিলিজে পুরো টেস্ট চালান, আর <a href="/blog/sqlalchemy/guide/whats-new-20">2.0-এ নতুন কী</a> পোস্টের আচরণ-বদলগুলো দেখে নিন।</p>
+
+<h2 id="core-connection">৩. Core: Connection আর Transaction</h2>
+<h3 id="autocommit-removed">৩.১ লাইব্রেরি-লেভেলের "autocommit" বাদ (ড্রাইভার-লেভেলেরটা আছে)</h3>
+<p>আগে SQLAlchemy স্টেটমেন্টের লেখা দেখে (regex দিয়ে) আন্দাজ করত INSERT/UPDATE হলে নিজে COMMIT করবে কি না, আর <code>autocommit</code> execution option ছিল। এখন কিছুই নিজে commit হয় না; দুটি উপায়:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># "begin once": ব্লক শেষে commit, এক্সেপশনে rollback</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+
+<span class="c1"># "commit as you go": autobegin, নিজে commit</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<p>ডেটাবেস ড্রাইভারের আসল autocommit এখনো পাওয়া যায়: <code>engine.connect().execution_options(isolation_level="AUTOCOMMIT")</code>; তখন <code>begin()</code>/<code>commit()</code> ড্রাইভার-লেভেলে কিছুই করে না।</p>
+<h3 id="connectionless-removed">৩.২ "Implicit"/"connectionless" execution আর bound metadata বাদ</h3>
+<p><code>MetaData(bind=engine)</code>, <code>engine.execute()</code>, <code>stmt.execute()</code> সব বাদ। Engine বা Connection স্পষ্ট পাঠান: <code>metadata.create_all(engine)</code>, <code>metadata.reflect(engine)</code>, <code>Table(..., autoload_with=engine)</code>। স্টেটমেন্ট চালানোর জায়গা এখন শুধু দুটি: <code>Connection.execute()</code> আর <code>Session.execute()</code>। আগের অনেক বিকল্পের জায়গায় এখন এক পথ: স্পষ্ট connection, স্পষ্ট ট্রানজ্যাকশন।</p>
+<h3 id="execute-strict">৩.৩ <code>execute()</code> আরও কঠোর</h3>
+<ul>
+<li>কাঁচা স্ট্রিং SQL নেয় না: <code>text()</code>-এ মুড়ুন, অথবা <code>conn.exec_driver_sql()</code>।</li>
+<li>Positional প্যারামিটার আর <code>**kwargs</code> বাদ: একটি dict দিন, বা executemany-র জন্য dict-এর লিস্ট।</li>
+<li>Execution option স্টেটমেন্ট-প্রতি।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT * FROM book WHERE id = :id"</span><span class="p">),</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">5</span><span class="p">})</span>
+<span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">insert</span><span class="p">(),</span> <span class="p">[{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"A"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"B"</span><span class="p">}])</span>   <span class="c1"># executemany</span>
+</code></pre></div>
+<h3 id="row-named-tuple">৩.৪ ⚠ Result-এর রো এখন named tuple-এর মতো</h3>
+<p>সবচেয়ে সূক্ষ্ম পরিবর্তন: <code>"title" in row</code> এখন <strong>মান</strong> খোঁজে, key নয়। Key দিয়ে কাজ করতে:</p>
+<div class="highlight"><pre><span></span><code><span class="n">row</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">title</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+<span class="n">row</span><span class="o">.</span><span class="n">title</span>                      <span class="c1"># attribute</span>
+<span class="n">row</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>                         <span class="c1"># index</span>
+<span class="n">row</span><span class="o">.</span><span class="n">_mapping</span><span class="p">[</span><span class="s2">"title"</span><span class="p">]</span>          <span class="c1"># key দিয়ে</span>
+<span class="s2">"title"</span> <span class="ow">in</span> <span class="n">row</span><span class="o">.</span><span class="n">_mapping</span>        <span class="c1"># key আছে কি না</span>
+<span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">mappings</span><span class="p">():</span>   <span class="c1"># dict-এর মতো রো</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">[</span><span class="s2">"title"</span><span class="p">])</span>
+</code></pre></div>
+
+<h2 id="core-usage">৪. Core: স্টেটমেন্ট লেখা</h2>
+<h3 id="select-positional">৪.১ <code>select()</code> শুধু positional কলাম নেয়</h3>
+<p><code>select([...])</code> লিস্ট (deprecation সতর্কবার্তা), positional WHERE, আর <code>select_from=</code>, <code>order_by=</code>-এর মতো keyword বাদ। বদলে method chaining:</p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">select</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">title</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">author</span><span class="p">))</span>
+    <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">author</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"Humayun"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">title</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="k">case</span><span class="p">((</span><span class="n">book</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">price</span> <span class="o">&gt;</span> <span class="mi">500</span><span class="p">,</span> <span class="s2">"দামি"</span><span class="p">),</span> <span class="n">else_</span><span class="o">=</span><span class="s2">"সাধারণ"</span><span class="p">)</span>   <span class="c1"># case()-এও WHEN positional</span>
+</code></pre></div>
+<h3 id="dml-kwargs">৪.২ INSERT/UPDATE/DELETE-এ constructor keyword বাদ</h3>
+<table>
+<thead><tr><th>1.x</th><th>2.0</th></tr></thead>
+<tbody>
+<tr><td><code>insert(t, values={...})</code></td><td><code>insert(t).values(...)</code></td></tr>
+<tr><td><code>insert(t, inline=True)</code></td><td><code>insert(t).inline()</code></td></tr>
+<tr><td><code>insert(t, returning=[...])</code></td><td><code>insert(t).returning(...)</code></td></tr>
+<tr><td><code>delete(t, whereclause)</code></td><td><code>delete(t).where(...)</code></td></tr>
+<tr><td><code>update(t, preserve_parameter_order=True)</code></td><td><code>update(t).ordered_values(...)</code></td></tr>
+</tbody>
+</table>
+
+<h2 id="orm-config">৫. ORM কনফিগারেশন</h2>
+<ul>
+<li><strong>Declarative এখন প্রথম-শ্রেণির API</strong>: <code>declarative_base</code> আর <code>declared_attr</code> এসেছে <code>sqlalchemy.orm</code>-এ (আগে <code>sqlalchemy.ext.declarative</code>); আচরণ একই। নতুন কেন্দ্রীয় অবজেক্ট <code>registry</code>, আর আধুনিক রূপ <code>class Base(DeclarativeBase)</code>।</li>
+<li><strong>পুরোনো <code>mapper()</code> ফাংশন</strong> এখন <code>registry().map_imperatively(Class, table)</code>। Imperative mapping-এও এখন স্ট্রিং দিয়ে <code>relationship("Address")</code> লেখা যায়। (তিন স্টাইলের তুলনা: <a href="/blog/sqlalchemy/basic-relationships#declarative-vs-imperative">বেসিক রিলেশনশিপ প্যাটার্ন</a>।)</li>
+</ul>
+
+<h2 id="orm-usage">৬. ORM ব্যবহার: <code>Query</code> থেকে <code>select()</code></h2>
+<h3 id="query-table">৬.১ প্রধান কুয়েরি প্যাটার্নের রূপান্তর-টেবিল</h3>
+<table>
+<thead><tr><th>1.x <code>Query</code></th><th>2.0</th></tr></thead>
+<tbody>
+<tr><td><code>session.query(User).get(42)</code></td><td><code>session.get(User, 42)</code></td></tr>
+<tr><td><code>session.query(User).all()</code></td><td><code>session.scalars(select(User)).all()</code></td></tr>
+<tr><td><code>...filter_by(name="x").one()</code></td><td><code>session.execute(select(User).filter_by(name="x")).scalar_one()</code></td></tr>
+<tr><td><code>...first()</code></td><td><code>session.scalars(select(User).limit(1)).first()</code></td></tr>
+<tr><td><code>...options(joinedload(User.addresses)).all()</code></td><td><code>session.scalars(select(User).options(joinedload(User.addresses))).unique().all()</code></td></tr>
+<tr><td><code>query.from_statement(text(...))</code></td><td><code>select(User).from_statement(text(...))</code></td></tr>
+<tr><td><code>...populate_existing()</code></td><td><code>select(User).execution_options(populate_existing=True)</code></td></tr>
+<tr><td><code>query.filter(...).update({...}, synchronize_session="fetch")</code></td><td><code>session.execute(update(User).where(...).values(...).execution_options(synchronize_session="fetch"))</code></td></tr>
+<tr><td><code>query.filter(...).delete()</code></td><td><code>session.execute(delete(User).where(...))</code></td></tr>
+<tr><td><code>query.count()</code></td><td><code>session.scalar(select(func.count()).select_from(User))</code></td></tr>
+</tbody>
+</table>
+<h3 id="query-unified">৬.২ <code>Query</code> আর Core <code>Select</code> এক হয়েছে</h3>
+<p><code>Query</code> এখন "legacy", তবে চলে। নতুন কোডে <code>session.execute(select(...))</code>। ফলাফল একটি <code>Result</code>: ডিফল্টে tuple-এর রো দেয় আর নিজে থেকে deduplicate করে না। অবজেক্ট চাইলে <code>.scalars()</code>, joined eager load-এ <code>.unique()</code>। <code>Select</code>-এ এখন ORM-ধাঁচের <code>filter()</code>, <code>filter_by()</code>, <code>join()</code>, <code>options()</code> আছে। <code>first()</code> নিজে LIMIT বসায় না, তাই <code>.limit(1)</code> দিন।</p>
+<h3 id="get-moved">৬.৩ <code>get()</code> এখন Session-এ</h3>
+<p><code>session.query(User).get(5)</code> → <code>session.get(User, 5)</code>। Identity map-এ থাকলে কোনো SQL ছাড়াই ফেরত দেয়।</p>
+<h3 id="join-attributes">৬.৪ Join আর loader option-এ স্ট্রিং নয়, অ্যাট্রিবিউট</h3>
+<p><code>join("addresses")</code>, <code>joinedload("addresses")</code>, <code>with_parent(obj, "addresses")</code> বাদ; লিখুন <code>join(User.addresses)</code>, <code>joinedload(User.addresses)</code>।</p>
+<h3 id="join-chaining">৬.৫ এক <code>join()</code>-এ অনেক অ্যাট্রিবিউটের লিস্ট বাদ</h3>
+<div class="highlight"><pre><span></span><code><span class="c1"># 1.x: query.join(User.orders, Order.items)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">items</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Item</span><span class="p">)</span><span class="o">.</span><span class="n">join_from</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">orders</span><span class="p">)</span>   <span class="c1"># বাম দিক স্পষ্ট</span>
+</code></pre></div>
+<h3 id="aliased-true">৬.৬ <code>join(..., aliased=True)</code> আর <code>from_joinpoint</code> বাদ</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">aliased</span>
+
+<span class="n">parent</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">Node</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Node</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">Node</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">of_type</span><span class="p">(</span><span class="n">parent</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">parent</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"root"</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="distinct-extra">৬.৭ DISTINCT-এর সাথে বাড়তি কলামে ORDER BY</h3>
+<p>DISTINCT থাকলে ORDER BY-এর কলামগুলো এখন নিজে SELECT-এ যোগ হয় না; স্পষ্ট করে রাখুন, তারপর শুধু entity নিতে <code>Result.columns(User)</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">distinct</span><span class="p">()</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span>
+<span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">columns</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">scalars</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="from-self">৬.৮ <code>from_self()</code> আর <code>select_entity_from()</code> বাদ</h3>
+<div class="highlight"><pre><span></span><code><span class="n">subq</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"a%"</span><span class="p">))</span><span class="o">.</span><span class="n">subquery</span><span class="p">()</span>
+<span class="n">ua</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">subq</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">ua</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">ua</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>          <span class="c1"># সাবকুয়েরি থেকে entity</span>
+</code></pre></div>
+<p>দুটোরই বিকল্প <code>aliased(Entity, subquery)</code>; LIMIT নিজে যোগ হয় না।</p>
+<h3 id="in-subquery">৬.৯ <code>in_()</code>/<code>not_in()</code>-এ <code>Query</code> দেওয়া বাদ</h3>
+<p><code>User.id.in_(session.query(Order.user_id))</code> নয়; লিখুন <code>User.id.in_(select(Order.user_id))</code>। আংশিক মাইগ্রেট করা কোডেও এটা বদলাতে হবে।</p>
+<h3 id="not-uniquified">৬.১০ ⚠ ORM রো আর নিজে unique হয় না</h3>
+<p><code>joinedload()</code> দিয়ে collection লোড করলে একই parent একাধিক রোতে আসে। <code>.unique()</code> না ডাকলে SQLAlchemy এরর দেয়। Collection-এর জন্য <code>selectinload()</code> সাধারণত ভালো পছন্দ, তাতে <code>unique()</code> লাগে না।</p>
+<h3 id="write-only">৬.১১ "Dynamic" relationship-এর বদলে "Write Only"</h3>
+<p><code>lazy="dynamic"</code> 2.0-তে চলে কিন্তু legacy। নতুন <code>lazy="write_only"</code> (<code>WriteOnlyMapped</code>) একটি <code>WriteOnlyCollection</code> দেয়, যা নিজে থেকে iterate হয় না (তাই ভুল করে লাখো রো লোড হয় না), asyncio-তে চলে, আর bulk DML দেয়: <code>.select()</code>, <code>.insert()</code>, <code>.update()</code>, <code>.delete()</code>, <code>.add()</code>, <code>.remove()</code>। 1.4-এ একই কাজ <code>with_parent()</code> + <code>select()</code> দিয়ে। বিস্তারিত: <a href="/blog/sqlalchemy/relationships#s16-3">Write-only collection</a> আর <a href="/blog/sqlalchemy/api/collections#writeonlycollection">WriteOnlyCollection API</a>।</p>
+<h3 id="session-autocommit">৬.১২ Session-এর autocommit মোড বাদ, autobegin এসেছে</h3>
+<p><code>Session(autocommit=True)</code> বাদ। Session প্রথম কাজের সময় নিজে ট্রানজ্যাকশন শুরু করে (autobegin); চাইলে <code>session.begin()</code> স্পষ্ট ডাকা যায়।</p>
+<h3 id="subtransactions">৬.১৩ Session-এর "subtransaction" বাদ</h3>
+<p>Nested <code>begin(subtransactions=True)</code> বাদ। সবচেয়ে বাইরের স্তরে একটি <code>with session.begin():</code> রাখুন। পুরোনো কোড টিকিয়ে রাখার shim: ট্রানজ্যাকশন চালু না থাকলেই শুরু করা:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">contextmanager</span>
+
+
+<span class="nd">@contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">transaction</span><span class="p">(</span><span class="n">session</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">session</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">():</span>
+        <span class="k">yield</span>                      <span class="c1"># বাইরের ট্রানজ্যাকশনেই থাকি</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+            <span class="k">yield</span>
+</code></pre></div>
+<p>শুধু একটি অংশ ফেরাতে চাইলে আসল nested ট্রানজ্যাকশন: <code>session.begin_nested()</code> (SAVEPOINT)।</p>
+
+<h2 id="extensions">৭. এক্সটেনশন ও রেসিপি</h2>
+<ul>
+<li><strong>Dogpile cache রেসিপি আর Horizontal Sharding</strong> আর <code>Query</code>-কে সাবক্লাস করে না; <code>do_orm_execute()</code> ইভেন্ট ব্যবহার করে (উদাহরণ: <a href="/blog/sqlalchemy/guide/examples">উদাহরণ সংগ্রহ</a>)।</li>
+<li><strong>Baked query এক্সটেনশন</strong> অপ্রয়োজনীয়: 1.4+-এর বিল্ট-ইন SQL কম্পাইল-ক্যাশ একই কাজ নিজে করে।</li>
+<li><strong>Asyncio</strong> Core আর ORM দুটোতেই 2.0-স্টাইল ("future") প্যাটার্ন ব্যবহার করে।</li>
+</ul>
+
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>চালানোর জায়গা দুটি: <code>Connection.execute()</code> আর <code>Session.execute()</code>; ট্রানজ্যাকশন সবসময় স্পষ্ট।</li>
+<li>স্ট্রিং SQL মানেই <code>text()</code>; প্যারামিটার মানেই dict।</li>
+<li><code>select(a, b).where(...)</code>, লিস্ট নয়।</li>
+<li><code>session.query(X)</code> → <code>session.scalars(select(X))</code>; <code>get</code> → <code>session.get</code>।</li>
+<li>Row named tuple; key-র জন্য <code>._mapping</code> বা <code>.mappings()</code>।</li>
+<li>joinedload collection → <code>.unique()</code>, অথবা <code>selectinload()</code>।</li>
+<li>বড় collection → <code>WriteOnlyMapped</code>।</li>
+</ul>
+</div>

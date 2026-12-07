@@ -1,0 +1,318 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>মাইগ্রেশন কী, আর <code>create_all()</code> কেন প্রোডাকশনে যথেষ্ট নয়।</li>
+<li>async প্রজেক্টে Alembic সেটআপ, আর <code>env.py</code>-কে আপনার <code>Base</code> ও <code>settings</code>-এর সাথে জোড়া।</li>
+<li><code>autogenerate</code> দিয়ে মাইগ্রেশন তৈরি, <code>upgrade</code> / <code>downgrade</code>, ইতিহাস দেখা।</li>
+<li>autogenerate কী ধরতে পারে না (যেমন নাম বদল), আর ডেটা মাইগ্রেশন।</li>
+<li>টিমে ও প্রোডাকশনে মাইগ্রেশনের নিয়ম, আর সাধারণ এরর।</li>
+</ul>
+</div>
+<h2 id="bn-what">মাইগ্রেশন কী?</h2>
+<p>আপনার অ্যাপ চলছে, ডেটাবেসে হাজার অর্ডার। এখন <code>orders</code> টেবিলে একটি নতুন কলাম <code>note</code> লাগবে। <code>create_all()</code> এখানে কিছুই করবে না, কারণ টেবিল আগে থেকেই আছে। আর টেবিল মুছে আবার বানালে সব ডেটা হারাবে।</p>
+<p><strong>মাইগ্রেশন</strong> হলো ডেটাবেসের কাঠামো (স্কিমা) ধাপে ধাপে বদলানোর ছোট ছোট স্ক্রিপ্ট, যেমন "<code>orders</code>-এ <code>note</code> কলাম যোগ করো"। প্রতিটি স্ক্রিপ্টের একটি ভার্সন নম্বর থাকে, আর ডেটাবেস মনে রাখে কোন পর্যন্ত চালানো হয়েছে।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>Alembic হলো ডেটাবেসের জন্য Git।</strong> Git যেমন কোডের প্রতিটি পরিবর্তনের ইতিহাস রাখে, আর আপনি যেকোনো ভার্সনে যেতে পারেন, Alembic তেমনি স্কিমার প্রতিটি পরিবর্তন রাখে। নতুন ডেভেলপার এক কমান্ডে (<code>alembic upgrade head</code>) নিজের খালি ডেটাবেসকে একদম সর্বশেষ অবস্থায় আনতে পারেন। প্রোডাকশনেও একই কমান্ড, একই ফল।</p>
+</div>
+<h2 id="bn-init">ইনস্টল ও শুরু</h2>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>alembic
+alembic<span class="w"> </span>init<span class="w"> </span>-t<span class="w"> </span>async<span class="w"> </span>migrations
+</code></pre></div>
+<p><code>-t async</code> দিলে async engine-এর উপযোগী টেমপ্লেট তৈরি হয়। দুটি জিনিস পাবেন:</p>
+<div class="highlight"><pre><span></span><code>alembic.ini              # Alembic-এর কনফিগারেশন
+migrations/
+├── env.py               # মাইগ্রেশন কীভাবে চলবে (এটা আমরা বদলাব)
+├── script.py.mako       # নতুন মাইগ্রেশন ফাইলের টেমপ্লেট
+└── versions/            # মাইগ্রেশন ফাইলগুলো এখানে জমা হবে
+</code></pre></div>
+<p><code>alembic.ini</code>-তে <code>sqlalchemy.url = driver://user:pass@localhost/dbname</code> লাইনটি যেমন আছে তেমন রাখুন। আসল URL আমরা <code>env.py</code>-তে <code>settings</code> থেকে বসাব, যাতে পাসওয়ার্ড ফাইলে না থাকে।</p>
+<h2 id="bn-env-py"><code>env.py</code> কনফিগার করা</h2>
+<p><code>migrations/env.py</code> পুরোটা এভাবে লিখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">logging.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">fileConfig</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">alembic</span><span class="w"> </span><span class="kn">import</span> <span class="n">context</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">pool</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">Connection</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">async_engine_from_config</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">app.models</span>  <span class="c1"># noqa: F401  — সব মডেল লোড হোক, যাতে metadata-তে সব টেবিল থাকে</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">settings</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+<span class="n">config</span> <span class="o">=</span> <span class="n">context</span><span class="o">.</span><span class="n">config</span>
+<span class="c1"># ডেটাবেস URL আসবে settings (.env) থেকে; '%' থাকলে configparser-এর জন্য '%%' করতে হয়</span>
+<span class="n">config</span><span class="o">.</span><span class="n">set_main_option</span><span class="p">(</span><span class="s2">"sqlalchemy.url"</span><span class="p">,</span> <span class="n">settings</span><span class="o">.</span><span class="n">DATABASE_URL</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"%"</span><span class="p">,</span> <span class="s2">"</span><span class="si">%%</span><span class="s2">"</span><span class="p">))</span>
+<span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">config_file_name</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">fileConfig</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">config_file_name</span><span class="p">)</span>
+<span class="c1"># autogenerate এই metadata-কে আসল ডেটাবেসের সাথে তুলনা করবে</span>
+<span class="n">target_metadata</span> <span class="o">=</span> <span class="n">Base</span><span class="o">.</span><span class="n">metadata</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">run_migrations_offline</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""`alembic upgrade head --sql`: ডেটাবেসে না গিয়ে শুধু SQL স্ক্রিপ্ট তৈরি।"""</span>
+    <span class="n">context</span><span class="o">.</span><span class="n">configure</span><span class="p">(</span>
+        <span class="n">url</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get_main_option</span><span class="p">(</span><span class="s2">"sqlalchemy.url"</span><span class="p">),</span>
+        <span class="n">target_metadata</span><span class="o">=</span><span class="n">target_metadata</span><span class="p">,</span>
+        <span class="n">literal_binds</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">dialect_opts</span><span class="o">=</span><span class="p">{</span><span class="s2">"paramstyle"</span><span class="p">:</span> <span class="s2">"named"</span><span class="p">},</span>
+    <span class="p">)</span>
+    <span class="k">with</span> <span class="n">context</span><span class="o">.</span><span class="n">begin_transaction</span><span class="p">():</span>
+        <span class="n">context</span><span class="o">.</span><span class="n">run_migrations</span><span class="p">()</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">do_run_migrations</span><span class="p">(</span><span class="n">connection</span><span class="p">:</span> <span class="n">Connection</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">context</span><span class="o">.</span><span class="n">configure</span><span class="p">(</span>
+        <span class="n">connection</span><span class="o">=</span><span class="n">connection</span><span class="p">,</span>
+        <span class="n">target_metadata</span><span class="o">=</span><span class="n">target_metadata</span><span class="p">,</span>
+        <span class="n">compare_server_default</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>   <span class="c1"># server_default বদলালেও ধরবে</span>
+    <span class="p">)</span>
+    <span class="k">with</span> <span class="n">context</span><span class="o">.</span><span class="n">begin_transaction</span><span class="p">():</span>
+        <span class="n">context</span><span class="o">.</span><span class="n">run_migrations</span><span class="p">()</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">run_async_migrations</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">connectable</span> <span class="o">=</span> <span class="n">async_engine_from_config</span><span class="p">(</span>
+        <span class="n">config</span><span class="o">.</span><span class="n">get_section</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">config_ini_section</span><span class="p">,</span> <span class="p">{}),</span>
+        <span class="n">prefix</span><span class="o">=</span><span class="s2">"sqlalchemy."</span><span class="p">,</span>
+        <span class="n">poolclass</span><span class="o">=</span><span class="n">pool</span><span class="o">.</span><span class="n">NullPool</span><span class="p">,</span>       <span class="c1"># মাইগ্রেশন একবারের কাজ, পুলের দরকার নেই</span>
+    <span class="p">)</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">connectable</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">connection</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">connection</span><span class="o">.</span><span class="n">run_sync</span><span class="p">(</span><span class="n">do_run_migrations</span><span class="p">)</span>   <span class="c1"># Alembic নিজে sync, তাই run_sync</span>
+    <span class="k">await</span> <span class="n">connectable</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">run_migrations_online</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">run_async_migrations</span><span class="p">())</span>
+<span class="k">if</span> <span class="n">context</span><span class="o">.</span><span class="n">is_offline_mode</span><span class="p">():</span>
+    <span class="n">run_migrations_offline</span><span class="p">()</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="n">run_migrations_online</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>টেমপ্লেট থেকে আমরা মাত্র তিনটি জিনিস বদলেছি:</p>
+<ol>
+<li><strong><code>import app.models</code></strong>: এটা না থাকলে মডেলগুলো লোডই হয় না, <code>Base.metadata</code> খালি থাকে, আর autogenerate ভাবে আপনি সব টেবিল মুছে ফেলতে চান!</li>
+<li><strong><code>config.set_main_option("sqlalchemy.url", ...)</code></strong>: URL আসছে <code>.env</code> থেকে, অ্যাপ যেখান থেকে পায় ঠিক সেখান থেকে।</li>
+<li><strong><code>target_metadata = Base.metadata</code></strong>: autogenerate কিসের সাথে তুলনা করবে।</li>
+</ol>
+<p><code>compare_server_default=True</code> দিলে <code>server_default</code> বদলানোও ধরা পড়ে। কলামের টাইপ বদল Alembic-এর নতুন ভার্সনে নিজে থেকেই ধরা হয়।</p>
+</div>
+<h2 id="bn-first-migration">প্রথম মাইগ্রেশন</h2>
+<div class="highlight"><pre><span></span><code>alembic<span class="w"> </span>revision<span class="w"> </span>--autogenerate<span class="w"> </span>-m<span class="w"> </span><span class="s2">"create orders and order_items"</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>INFO  [alembic.autogenerate.compare.tables] Detected added table 'orders'
+INFO  [alembic.autogenerate.compare.constraints] Detected added index 'ix_orders_customer_id' on '('customer_id',)'
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'order_items'
+...
+Generating migrations/versions/f61686a6d6ee_create_orders_and_order_items.py ...  done
+</code></pre></div>
+<p>তৈরি হওয়া ফাইলটি খুলে <strong>অবশ্যই পড়ে দেখুন</strong>:</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">upgrade</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">create_table</span><span class="p">(</span><span class="s1">'orders'</span><span class="p">,</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'order_id'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Integer</span><span class="p">(),</span> <span class="n">autoincrement</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'customer_id'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Integer</span><span class="p">(),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'order_code'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">String</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="mi">32</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'status'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">String</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="mi">20</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'total_amount'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Numeric</span><span class="p">(</span><span class="n">precision</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span> <span class="n">scale</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'version'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Integer</span><span class="p">(),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'is_deleted'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Boolean</span><span class="p">(),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'created_at'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">server_default</span><span class="o">=</span><span class="n">sa</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="s1">'now()'</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'updated_at'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">PrimaryKeyConstraint</span><span class="p">(</span><span class="s1">'order_id'</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="s1">'pk_orders'</span><span class="p">)),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">UniqueConstraint</span><span class="p">(</span><span class="s1">'order_code'</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="s1">'uq_orders_order_code'</span><span class="p">))</span>
+    <span class="p">)</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">create_index</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="s1">'ix_orders_customer_id'</span><span class="p">),</span> <span class="s1">'orders'</span><span class="p">,</span> <span class="p">[</span><span class="s1">'customer_id'</span><span class="p">],</span> <span class="n">unique</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="o">...</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">create_table</span><span class="p">(</span><span class="s1">'order_items'</span><span class="p">,</span>
+    <span class="o">...</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">ForeignKeyConstraint</span><span class="p">([</span><span class="s1">'order_id'</span><span class="p">],</span> <span class="p">[</span><span class="s1">'orders.order_id'</span><span class="p">],</span> <span class="n">name</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="s1">'fk_order_items_order_id_orders'</span><span class="p">),</span> <span class="n">ondelete</span><span class="o">=</span><span class="s1">'CASCADE'</span><span class="p">),</span>
+    <span class="n">sa</span><span class="o">.</span><span class="n">PrimaryKeyConstraint</span><span class="p">(</span><span class="s1">'item_id'</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="s1">'pk_order_items'</span><span class="p">))</span>
+    <span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">downgrade</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">drop_index</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="s1">'ix_order_items_order_id'</span><span class="p">),</span> <span class="n">table_name</span><span class="o">=</span><span class="s1">'order_items'</span><span class="p">)</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">drop_table</span><span class="p">(</span><span class="s1">'order_items'</span><span class="p">)</span>
+    <span class="o">...</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">drop_table</span><span class="p">(</span><span class="s1">'orders'</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>upgrade()</code>: সামনে যাওয়ার ধাপ। <code>downgrade()</code>: পেছনে ফেরার ধাপ, ঠিক উল্টো ক্রমে।</li>
+<li><code>pk_orders</code>, <code>uq_orders_order_code</code>, <code>fk_order_items_order_id_orders</code>: সব নাম এসেছে আমাদের <a href="/blog/sqlalchemy/models#s3">naming convention</a> থেকে। তাই সব পরিবেশে (ডেভ, টেস্ট, প্রোডাকশন) নামগুলো হুবহু একই।</li>
+<li>ফাইলের নামের শুরুর <code>f61686a6d6ee</code> হলো ভার্সন id (revision)। ফাইলের ভেতরে <code>down_revision</code> বলে দেয় এর আগেরটি কোন।</li>
+</ul>
+</div>
+<p>ডেটাবেসে চালান:</p>
+<div class="highlight"><pre><span></span><code>alembic<span class="w"> </span>upgrade<span class="w"> </span>head
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>INFO  [alembic.runtime.migration] Running upgrade  -&gt; f61686a6d6ee, create orders and order_items
+</code></pre></div>
+<p><code>head</code> মানে "সর্বশেষ ভার্সন পর্যন্ত"। Alembic ডেটাবেসে একটি ছোট <code>alembic_version</code> টেবিল বানিয়ে সেখানে বর্তমান ভার্সন লিখে রাখে।</p>
+<h2 id="bn-add-column">মডেল বদলালে: নতুন কলাম</h2>
+<p><code>Order</code> মডেলে একটি কলাম যোগ করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="n">note</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">255</span><span class="p">))</span>
+</code></pre></div>
+<p>তারপর:</p>
+<div class="highlight"><pre><span></span><code>alembic<span class="w"> </span>revision<span class="w"> </span>--autogenerate<span class="w"> </span>-m<span class="w"> </span><span class="s2">"add note to orders"</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">upgrade</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">add_column</span><span class="p">(</span><span class="s1">'orders'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s1">'note'</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">String</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="mi">255</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">downgrade</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">drop_column</span><span class="p">(</span><span class="s1">'orders'</span><span class="p">,</span> <span class="s1">'note'</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>alembic<span class="w"> </span>upgrade<span class="w"> </span>head
+</code></pre></div>
+<p>পুরোনো সব রো থেকে যায়, শুধু নতুন কলাম যোগ হয় (মান <code>NULL</code>)।</p>
+<h2 id="bn-commands">দরকারি কমান্ড</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কমান্ড</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>alembic revision --autogenerate -m "বার্তা"</code></td>
+<td style="text-align: left;">মডেল আর ডেটাবেস মিলিয়ে নতুন মাইগ্রেশন ফাইল</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic revision -m "বার্তা"</code></td>
+<td style="text-align: left;">খালি মাইগ্রেশন ফাইল (নিজে লিখবেন)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic upgrade head</code></td>
+<td style="text-align: left;">সর্বশেষ পর্যন্ত সব চালানো</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic upgrade +1</code></td>
+<td style="text-align: left;">পরের একটি</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic downgrade -1</code></td>
+<td style="text-align: left;">এক ধাপ পেছনে</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic downgrade base</code></td>
+<td style="text-align: left;">সব মাইগ্রেশন উল্টে একদম শুরুতে (সাবধান!)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic current</code></td>
+<td style="text-align: left;">ডেটাবেস এখন কোন ভার্সনে</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic history</code></td>
+<td style="text-align: left;">সব মাইগ্রেশনের তালিকা</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic upgrade head --sql &gt; migrate.sql</code></td>
+<td style="text-align: left;">ডেটাবেসে না চালিয়ে শুধু SQL ফাইল (DBA-কে রিভিউর জন্য দিতে)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic check</code></td>
+<td style="text-align: left;">মডেল আর ডেটাবেসে অমিল আছে কি না (CI-তে কাজের)</td>
+</tr>
+</tbody>
+</table>
+<p><code>alembic check</code> সব মিললে বলে <code>No new upgrade operations detected.</code>। কেউ মডেল বদলে মাইগ্রেশন বানাতে ভুলে গেলে এটা ফেইল করে।</p>
+<h2 id="bn-autogenerate-limits">autogenerate যা ধরতে পারে না</h2>
+<p>autogenerate খুব কাজের, কিন্তু অন্ধভাবে বিশ্বাস করবেন না:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">পরিবর্তন</th>
+<th style="text-align: left;">autogenerate কী করে</th>
+<th style="text-align: left;">আপনি কী করবেন</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">কলাম বা টেবিলের <strong>নাম বদল</strong></td>
+<td style="text-align: left;">পুরোনোটা মুছে নতুনটা যোগ করে → <strong>ডেটা হারায়!</strong></td>
+<td style="text-align: left;">নিজে <code>op.alter_column("orders", "note", new_column_name="remarks")</code> লিখুন</td>
+</tr>
+<tr>
+<td style="text-align: left;">PostgreSQL <code>ENUM</code>-এ নতুন মান</td>
+<td style="text-align: left;">ধরে না</td>
+<td style="text-align: left;"><code>op.execute("ALTER TYPE order_status ADD VALUE 'REFUNDED'")</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">ডেটা বদলানো (যেমন পুরোনো রো-তে মান বসানো)</td>
+<td style="text-align: left;">কখনো করে না</td>
+<td style="text-align: left;">ডেটা মাইগ্রেশন, নিচে দেখুন</td>
+</tr>
+<tr>
+<td style="text-align: left;">মডেল ইমপোর্ট না হলে</td>
+<td style="text-align: left;">ভাবে সব টেবিল মুছে ফেলা হয়েছে</td>
+<td style="text-align: left;"><code>env.py</code>-তে <code>import app.models</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition danger">
+<p class="admonition-title">বিপদ</p>
+<p>মাইগ্রেশন ফাইলে <code>op.drop_table</code> বা <code>op.drop_column</code> দেখলে থামুন। নিশ্চিত হন যে সত্যিই ডেটা মুছতে চান, নাকি এটা আসলে একটি নাম বদল যা autogenerate ভুল বুঝেছে।</p>
+</div>
+<h2 id="bn-data-migration">ডেটা মাইগ্রেশন</h2>
+<p>ধরুন নতুন একটি <strong>বাধ্যতামূলক</strong> কলাম <code>priority</code> যোগ করতে চান। সরাসরি <code>nullable=False</code> দিয়ে যোগ করলে পুরোনো রো-গুলোর মান কী হবে? তাই তিন ধাপে:</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">upgrade</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="c1"># ১. প্রথমে NULL-যোগ্য হিসেবে যোগ</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">add_column</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Column</span><span class="p">(</span><span class="s2">"priority"</span><span class="p">,</span> <span class="n">sa</span><span class="o">.</span><span class="n">Integer</span><span class="p">(),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+    <span class="c1"># ২. পুরোনো সব রো-তে একটি মান</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"UPDATE orders SET priority = 0 WHERE priority IS NULL"</span><span class="p">)</span>
+    <span class="c1"># ৩. এখন বাধ্যতামূলক করা</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">alter_column</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="s2">"priority"</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">downgrade</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">op</span><span class="o">.</span><span class="n">drop_column</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="s2">"priority"</span><span class="p">)</span>
+</code></pre></div>
+<p>অথবা এক লাইনে: <code>sa.Column("priority", sa.Integer(), nullable=False, server_default="0")</code>।</p>
+<div class="admonition warning">
+<p class="admonition-title">মাইগ্রেশনে মডেল ইমপোর্ট নয়</p>
+<p>মাইগ্রেশন ফাইলে <code>from app.models.order import Order</code> লিখবেন না। আজকের মডেল ছয় মাস পরে বদলে যাবে, তখন পুরোনো মাইগ্রেশন ভেঙে যাবে। SQL (<code>op.execute</code>) অথবা মাইগ্রেশনের ভেতরেই ছোট একটি <code>sa.table(...)</code> সংজ্ঞা ব্যবহার করুন।</p>
+</div>
+<h2 id="bn-rules">টিম ও প্রোডাকশনের নিয়ম</h2>
+<ul>
+<li><strong>একবার চালানো মাইগ্রেশন আর বদলাবেন না।</strong> ভুল হলে নতুন একটি মাইগ্রেশন লিখে সংশোধন করুন। অন্যদের ডেটাবেসে পুরোনোটা আগেই চলে গেছে।</li>
+<li><strong>মাইগ্রেশন ফাইল কোডের সাথে Git-এ কমিট করুন।</strong> মডেল বদল আর তার মাইগ্রেশন একই কমিটে।</li>
+<li><strong>ডিপ্লয়ের সময় আগে মাইগ্রেশন, তারপর নতুন কোড।</strong> যেমন Docker-এ <code>alembic upgrade head &amp;&amp; fastapi run app/main.py</code>।</li>
+<li><strong>দুই "head" হলে:</strong> দুজন ডেভেলপার একই সময়ে মাইগ্রেশন বানালে <code>alembic heads</code> দুটি দেখাবে। <code>alembic merge heads -m "merge"</code> দিয়ে এক করুন।</li>
+<li><strong>বড় টেবিলে সাবধান:</strong> কোটি রো-র টেবিলে ইনডেক্স বানাতে <code>op.create_index(..., postgresql_concurrently=True)</code>, আর মাইগ্রেশনটিকে ট্রানজ্যাকশনের বাইরে চালাতে হয় (<code>with op.get_context().autocommit_block():</code>)।</li>
+<li><strong><code>create_all()</code> বনাম Alembic:</strong> <code>create_all()</code> শুধু শেখা বা টেস্টের জন্য। প্রোডাকশনের স্কিমা সবসময় Alembic দিয়ে।</li>
+</ul>
+<h2 id="bn-errors">সাধারণ এরর</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">এরর</th>
+<th style="text-align: left;">কারণ ও সমাধান</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">autogenerate সব টেবিল মুছতে চাইছে</td>
+<td style="text-align: left;"><code>env.py</code>-তে মডেল ইমপোর্ট হয়নি, বা ভুল <code>Base</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Target database is not up to date.</code></td>
+<td style="text-align: left;">নতুন মাইগ্রেশন বানানোর আগে <code>alembic upgrade head</code> চালান</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Can't locate revision identified by '...'</code></td>
+<td style="text-align: left;">ডেটাবেসে এমন একটি ভার্সন লেখা যার ফাইল আপনার কাছে নেই (অন্য ব্রাঞ্চের)। সঠিক ব্রাঞ্চে যান</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Multiple head revisions are present</code></td>
+<td style="text-align: left;"><code>alembic merge heads</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ModuleNotFoundError: No module named 'app'</code></td>
+<td style="text-align: left;">প্রজেক্টের রুট থেকে কমান্ড চালান; <code>alembic.ini</code>-তে <code>prepend_sys_path = .</code> আছে কি না দেখুন</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ValueError: invalid interpolation syntax</code></td>
+<td style="text-align: left;">URL-এ <code>%</code> আছে; <code>env.py</code>-এর <code>.replace("%", "%%")</code> লাইনটি রাখুন</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>alembic init -t async migrations</code>, তারপর <code>env.py</code>-তে মডেল ইমপোর্ট, <code>settings</code> থেকে URL, আর <code>target_metadata = Base.metadata</code>।</li>
+<li>মডেল বদলান → <code>alembic revision --autogenerate -m "..."</code> → ফাইল পড়ে দেখুন → <code>alembic upgrade head</code>।</li>
+<li>নাম বদল, enum, ডেটা বদল নিজে লিখুন।</li>
+<li>চালানো মাইগ্রেশন বদলাবেন না; নতুন একটি লিখুন।</li>
+<li>CI-তে <code>alembic check</code>।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> প্রজেক্টের জন্য নির্ভরযোগ্য টেস্ট লিখুন <a href="/blog/sqlalchemy/testing">টেস্টিং</a> অধ্যায়ে।</p>

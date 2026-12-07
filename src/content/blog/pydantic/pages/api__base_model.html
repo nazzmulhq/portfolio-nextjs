@@ -1,0 +1,3125 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা পাবেন</p>
+<ul>
+<li><code>BaseModel</code>-এর প্রতিটি গুরুত্বপূর্ণ অ্যাট্রিবিউট আর মেথড, কাজ অনুযায়ী দলে ভাগ করে: মডেল তৈরি ও যাচাই, ডেটা বের করা (dump), কপি, JSON Schema, hook।</li>
+<li>প্রতিটি মেথডের প্যারামিটারের বাংলা সারণি আর চালানো যায় এমন উদাহরণ (আউটপুটসহ)।</li>
+<li><code>create_model()</code> দিয়ে চলার সময় মডেল তৈরি।</li>
+<li>সবশেষে স্বয়ংক্রিয়ভাবে তৈরি পূর্ণ API তালিকা (ইংরেজিতে)।</li>
+</ul>
+</div>
+<p>Pydantic মডেল হলো এমন ক্লাস, যা <code>BaseModel</code> থেকে উত্তরাধিকার নেয় আর annotation দেওয়া অ্যাট্রিবিউট হিসেবে ফিল্ড সংজ্ঞায়িত করে।</p>
+<h2 id="bn-overview">এক নজরে</h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>BaseModel</code> হলো একটি ছাঁচ (form template)। আপনি ঘরগুলো (ফিল্ড) আর প্রতিটি ঘরে কী ধরনের তথ্য যাবে (টাইপ) তা লেখেন। তারপর যে-ই ফর্ম পূরণ করুক (ডিকশনারি, JSON, অবজেক্ট), Pydantic মিলিয়ে দেখে, ঠিক রূপে বদলে দেয়, আর ভুল থাকলে কোন ঘরে কী ভুল তা জানায়। ফর্ম তৈরি হয়ে গেলে সেটিকে আবার ডিকশনারি বা JSON-এ (<code>model_dump</code>) বদলে অন্য কোথাও পাঠানো যায়।</p>
+</div>
+<table>
+<thead>
+<tr>
+<th>কাজ</th>
+<th>সদস্য</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>মডেলের তথ্য (ক্লাসে)</td>
+<td><code>model_config</code>, <code>model_fields</code>, <code>model_computed_fields</code>, <code>__pydantic_core_schema__</code></td>
+</tr>
+<tr>
+<td>instance-এর তথ্য</td>
+<td><code>model_fields_set</code>, <code>model_extra</code></td>
+</tr>
+<tr>
+<td>তৈরি আর যাচাই</td>
+<td><code>__init__</code>, <code>model_validate()</code>, <code>model_validate_json()</code>, <code>model_validate_strings()</code>, <code>model_construct()</code></td>
+</tr>
+<tr>
+<td>ডেটা বের করা</td>
+<td><code>model_dump()</code>, <code>model_dump_json()</code></td>
+</tr>
+<tr>
+<td>কপি</td>
+<td><code>model_copy()</code></td>
+</tr>
+<tr>
+<td>JSON Schema</td>
+<td><code>model_json_schema()</code></td>
+</tr>
+<tr>
+<td>hook আর বিশেষ</td>
+<td><code>model_post_init()</code>, <code>model_rebuild()</code>, <code>model_parametrized_name()</code></td>
+</tr>
+</tbody>
+</table>
+<p>এই পেজের সব উদাহরণে নিচের মডেলটি ব্যবহার হবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">date</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">computed_field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Address</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">city</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">zip_code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">extra</span><span class="o">=</span><span class="s1">'allow'</span><span class="p">)</span>  <span class="c1"># অচেনা ফিল্ডও রাখবে</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+    <span class="n">joined</span><span class="p">:</span> <span class="n">date</span>
+    <span class="n">address</span><span class="p">:</span> <span class="n">Address</span>
+    <span class="n">tags</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="nd">@computed_field</span>
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">display_name</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s1">'#</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">id</span><span class="si">}</span><span class="s1"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s1">'</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'7'</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'রহিম'</span><span class="p">,</span> <span class="n">joined</span><span class="o">=</span><span class="s1">'2024-01-15'</span><span class="p">,</span> <span class="n">address</span><span class="o">=</span><span class="p">{</span><span class="s1">'city'</span><span class="p">:</span> <span class="s1">'ঢাকা'</span><span class="p">},</span> <span class="n">role</span><span class="o">=</span><span class="s1">'admin'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">u</span><span class="p">))</span>
+<span class="c1">#&gt; User(id=7, name='রহিম', joined=datetime.date(2024, 1, 15), address=Address(city='ঢাকা', zip_code=None), tags=[], role='admin', display_name='#7 রহিম')</span>
+</code></pre></div>
+<h2 id="bn-class-attributes">ক্লাসের অ্যাট্রিবিউট</h2>
+<table>
+<thead>
+<tr>
+<th>অ্যাট্রিবিউট</th>
+<th>কী রাখে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_config</code></td>
+<td>মডেলের কনফিগারেশন, একটি <a href="/blog/pydantic/api/config"><code>ConfigDict</code></a> (যেমন <code>extra</code>, <code>strict</code>, <code>frozen</code>)</td>
+</tr>
+<tr>
+<td><code>model_fields</code></td>
+<td>ফিল্ডের নাম থেকে <a href="/blog/pydantic/api/fields"><code>FieldInfo</code></a>-র ডিকশনারি: টাইপ, ডিফল্ট, alias, শর্ত</td>
+</tr>
+<tr>
+<td><code>model_computed_fields</code></td>
+<td><code>@computed_field</code> দিয়ে বানানো ফিল্ডের তালিকা</td>
+</tr>
+<tr>
+<td><code>__pydantic_core_schema__</code></td>
+<td>ভেতরের core schema (দেখুন <a href="/blog/pydantic/internals/architecture">Architecture</a>); সাধারণত দরকার হয় না</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">model_fields</span><span class="p">))</span>
+<span class="c1">#&gt; ['id', 'name', 'joined', 'address', 'tags']</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">model_computed_fields</span><span class="p">))</span>
+<span class="c1">#&gt; ['display_name']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">model_fields</span><span class="p">[</span><span class="s1">'name'</span><span class="p">]</span><span class="o">.</span><span class="n">metadata</span><span class="p">)</span>
+<span class="c1">#&gt; [MinLen(min_length=2)]</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p><code>model_fields</code> ক্লাস থেকে পড়ুন (<code>User.model_fields</code>), instance থেকে নয় (<code>u.model_fields</code>); instance থেকে পড়া নতুন সংস্করণে deprecated।</p>
+</div>
+<h2 id="bn-instance-attributes">instance-এর অ্যাট্রিবিউট</h2>
+<table>
+<thead>
+<tr>
+<th>অ্যাট্রিবিউট</th>
+<th>কী রাখে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_fields_set</code></td>
+<td>যে ফিল্ডগুলো তৈরির সময় স্পষ্টভাবে দেওয়া হয়েছিল (ডিফল্ট থেকে আসা নয়)</td>
+</tr>
+<tr>
+<td><code>model_extra</code></td>
+<td><code>extra='allow'</code> হলে অচেনা ফিল্ডগুলোর ডিকশনারি, নইলে <code>None</code></td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">model_fields_set</span><span class="p">)</span>
+<span class="c1">#&gt; {'id', 'name', 'joined', 'address', 'role'}  (ক্রম ভিন্ন হতে পারে; tags নেই, কারণ সেটি ডিফল্ট)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">model_extra</span><span class="p">)</span>
+<span class="c1">#&gt; {'role': 'admin'}</span>
+</code></pre></div>
+<h2 id="bn-validate">মডেল তৈরি আর যাচাই</h2>
+<table>
+<thead>
+<tr>
+<th>উপায়</th>
+<th>ইনপুট</th>
+<th>কখন</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>User(**data)</code></td>
+<td>keyword আর্গুমেন্ট</td>
+<td>কোডে সরাসরি মান দিলে</td>
+</tr>
+<tr>
+<td><code>User.model_validate(obj)</code></td>
+<td>ডিকশনারি বা অবজেক্ট</td>
+<td>API/ডেটাবেস থেকে পাওয়া ডিকশনারি; ORM অবজেক্ট (<code>from_attributes=True</code>)</td>
+</tr>
+<tr>
+<td><code>User.model_validate_json(text)</code></td>
+<td>JSON স্ট্রিং/bytes</td>
+<td>JSON সরাসরি; <code>json.loads()</code>-এর চেয়ে দ্রুত</td>
+</tr>
+<tr>
+<td><code>User.model_validate_strings(obj)</code></td>
+<td>সব মান স্ট্রিং</td>
+<td>ফর্ম, query string, CSV থেকে আসা ডেটা</td>
+</tr>
+<tr>
+<td><code>User.model_construct(**values)</code></td>
+<td>যেকোনো</td>
+<td><strong>যাচাই ছাড়াই</strong> তৈরি; শুধু বিশ্বস্ত, ইতিমধ্যে যাচাই হওয়া ডেটার জন্য</td>
+</tr>
+</tbody>
+</table>
+<p><code>model_validate*</code> মেথডগুলোর প্যারামিটার:</p>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>strict</code></td>
+<td><code>True</code> হলে টাইপ রূপান্তর বন্ধ (<a href="/blog/pydantic/concepts/strict_mode">Strict Mode</a>)</td>
+</tr>
+<tr>
+<td><code>extra</code></td>
+<td>এই ডাকের জন্য বাড়তি ফিল্ডের নিয়ম: <code>'ignore'</code>, <code>'allow'</code>, <code>'forbid'</code></td>
+</tr>
+<tr>
+<td><code>from_attributes</code></td>
+<td>ডিকশনারির বদলে অবজেক্টের অ্যাট্রিবিউট থেকে পড়া (শুধু <code>model_validate</code>)</td>
+</tr>
+<tr>
+<td><code>context</code></td>
+<td>validator-এ <code>info.context</code> হিসেবে পাঠানো বাড়তি তথ্য</td>
+</tr>
+<tr>
+<td><code>by_alias</code> / <code>by_name</code></td>
+<td>ইনপুটে alias দিয়ে নাকি ফিল্ডের নাম দিয়ে মান খোঁজা হবে</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="n">data</span> <span class="o">=</span> <span class="s1">'{"id": 1, "name": "Ali", "joined": "2024-02-01", "address": {"city": "Khulna"}}'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">model_validate_json</span><span class="p">(</span><span class="n">data</span><span class="p">)</span><span class="o">.</span><span class="n">address</span><span class="o">.</span><span class="n">city</span><span class="p">)</span>
+<span class="c1">#&gt; Khulna</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">model_construct</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'x'</span><span class="p">)</span>  <span class="c1"># name-এর min_length যাচাই হয়নি!</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="c1">#&gt; 1 x</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title"><code>model_construct()</code> সাবধানে</p>
+<p><code>model_construct()</code> কোনো যাচাই বা রূপান্তর করে না, অনুপস্থিত বাধ্যতামূলক ফিল্ডও চুপচাপ বাদ রাখে। শুধু তখনই ব্যবহার করুন যখন ডেটা আগেই যাচাই হয়েছে (যেমন নিজের ডেটাবেস থেকে পড়া) আর গতি জরুরি।</p>
+</div>
+<h2 id="bn-dump">ডেটা বের করা: <code>model_dump()</code> আর <code>model_dump_json()</code></h2>
+<p><code>model_dump()</code> ডিকশনারি দেয়, <code>model_dump_json()</code> JSON স্ট্রিং দেয়। দুটোর প্রায় সব প্যারামিটার এক:</p>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>ডিফল্ট</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mode</code> (শুধু <code>model_dump</code>)</td>
+<td><code>'python'</code></td>
+<td><code>'python'</code>: Python অবজেক্ট রাখে (<code>date</code>); <code>'json'</code>: JSON-যোগ্য রূপে (<code>'2024-01-15'</code>)</td>
+</tr>
+<tr>
+<td><code>include</code> / <code>exclude</code></td>
+<td><code>None</code></td>
+<td>কোন ফিল্ড রাখবে/বাদ দেবে, যেমন <code>{'id', 'name'}</code>; নেস্টেড: <code>{'address': {'zip_code'}}</code></td>
+</tr>
+<tr>
+<td><code>by_alias</code></td>
+<td><code>None</code></td>
+<td>alias নামে key লিখবে কিনা</td>
+</tr>
+<tr>
+<td><code>exclude_unset</code></td>
+<td><code>False</code></td>
+<td>যে ফিল্ড দেওয়া হয়নি (ডিফল্ট থেকে এসেছে) তা বাদ</td>
+</tr>
+<tr>
+<td><code>exclude_defaults</code></td>
+<td><code>False</code></td>
+<td>যার মান ডিফল্টের সমান তা বাদ</td>
+</tr>
+<tr>
+<td><code>exclude_none</code></td>
+<td><code>False</code></td>
+<td><code>None</code> মানের ফিল্ড বাদ</td>
+</tr>
+<tr>
+<td><code>exclude_computed_fields</code></td>
+<td><code>False</code></td>
+<td><code>@computed_field</code> বাদ</td>
+</tr>
+<tr>
+<td><code>round_trip</code></td>
+<td><code>False</code></td>
+<td>এমনভাবে dump যাতে আবার যাচাই করে একই মডেল পাওয়া যায়</td>
+</tr>
+<tr>
+<td><code>context</code></td>
+<td><code>None</code></td>
+<td>serializer-এ পাঠানো বাড়তি তথ্য</td>
+</tr>
+<tr>
+<td><code>warnings</code></td>
+<td><code>True</code></td>
+<td>টাইপ না মিললে সতর্কবার্তা দেবে কিনা (<code>'none'</code>, <code>'warn'</code>, <code>'error'</code>)</td>
+</tr>
+<tr>
+<td><code>fallback</code></td>
+<td><code>None</code></td>
+<td>অচেনা টাইপ সিরিয়ালাইজ করার ফাংশন</td>
+</tr>
+<tr>
+<td><code>serialize_as_any</code></td>
+<td><code>False</code></td>
+<td>subclass-এর বাড়তি ফিল্ডসহ dump (duck typing)</td>
+</tr>
+<tr>
+<td><code>indent</code> (শুধু <code>model_dump_json</code>)</td>
+<td><code>None</code></td>
+<td>JSON সুন্দর করে সাজাতে ফাঁকা জায়গা, যেমন <code>2</code></td>
+</tr>
+<tr>
+<td><code>ensure_ascii</code> (শুধু <code>model_dump_json</code>)</td>
+<td><code>False</code></td>
+<td><code>True</code> হলে বাংলার মতো non-ASCII অক্ষর <code>\uXXXX</code>-এ বদলে যায়</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'json'</span><span class="p">,</span> <span class="n">include</span><span class="o">=</span><span class="p">{</span><span class="s1">'id'</span><span class="p">,</span> <span class="s1">'joined'</span><span class="p">}))</span>
+<span class="c1">#&gt; {'id': 7, 'joined': '2024-01-15'}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exclude</span><span class="o">=</span><span class="p">{</span><span class="s1">'address'</span><span class="p">}))</span>
+<span class="c1">#&gt; {'id': 7, 'name': 'রহিম', 'joined': datetime.date(2024, 1, 15), 'role': 'admin', 'display_name': '#7 রহিম'}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">model_dump_json</span><span class="p">(</span><span class="n">exclude</span><span class="o">=</span><span class="p">{</span><span class="s1">'address'</span><span class="p">,</span> <span class="s1">'tags'</span><span class="p">,</span> <span class="s1">'role'</span><span class="p">}))</span>
+<span class="c1">#&gt; {"id":7,"name":"রহিম","joined":"2024-01-15","display_name":"#7 রহিম"}</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>exclude_unset=True</code> হলো "শুধু যা ব্যবহারকারী নিজে লিখেছেন"। PATCH রিকোয়েস্টে এটি খুব কাজের: শুধু পাঠানো ফিল্ডগুলো আপডেট করুন, বাকিগুলো ডিফল্ট দিয়ে মুছে যাবে না। ওপরের ফলে <code>tags</code> নেই, কারণ সেটি দেওয়া হয়নি।</p>
+</div>
+<h2 id="bn-copy">কপি: <code>model_copy()</code></h2>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>update</code></td>
+<td>নতুন কপিতে বদলানো মানের ডিকশনারি (<strong>যাচাই হয় না</strong>)</td>
+</tr>
+<tr>
+<td><code>deep</code></td>
+<td><code>True</code> হলে নেস্টেড অবজেক্টসহ সম্পূর্ণ নতুন কপি; <code>False</code> হলে ভেতরের অবজেক্ট ভাগাভাগি</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="n">u2</span> <span class="o">=</span> <span class="n">u</span><span class="o">.</span><span class="n">model_copy</span><span class="p">(</span><span class="n">update</span><span class="o">=</span><span class="p">{</span><span class="s1">'name'</span><span class="p">:</span> <span class="s1">'করিম'</span><span class="p">})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u2</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="c1">#&gt; করিম রহিম</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p><code>update</code>-এর মান যাচাই হয় না; <code>update={'id': 'abc'}</code> দিলেও এরর হবে না। যাচাই চাইলে <code>User.model_validate(u.model_dump() | {'id': ...})</code> ব্যবহার করুন।</p>
+</div>
+<h2 id="bn-json-schema">JSON Schema: <code>model_json_schema()</code></h2>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>ডিফল্ট</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>by_alias</code></td>
+<td><code>True</code></td>
+<td>schema-তে alias নাম ব্যবহার</td>
+</tr>
+<tr>
+<td><code>ref_template</code></td>
+<td><code>'#/$defs/{model}'</code></td>
+<td>নেস্টেড মডেলের <code>$ref</code> ঠিকানার ছাঁচ</td>
+</tr>
+<tr>
+<td><code>schema_generator</code></td>
+<td><code>GenerateJsonSchema</code></td>
+<td>নিজের মতো schema বানাতে subclass দিন</td>
+</tr>
+<tr>
+<td><code>mode</code></td>
+<td><code>'validation'</code></td>
+<td><code>'validation'</code>: ইনপুটের schema; <code>'serialization'</code>: আউটপুটের schema (computed field সহ)</td>
+</tr>
+<tr>
+<td><code>union_format</code></td>
+<td><code>'any_of'</code></td>
+<td>union কীভাবে লিখবে: <code>'any_of'</code> বা <code>'primitive_type_array'</code></td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">()[</span><span class="s1">'required'</span><span class="p">])</span>
+<span class="c1">#&gt; ['id', 'name', 'joined', 'address']</span>
+</code></pre></div>
+<p>বিস্তারিত: <a href="/blog/pydantic/concepts/json_schema">JSON Schema</a>।</p>
+<h2 id="bn-hooks">hook আর বিশেষ মেথড</h2>
+<table>
+<thead>
+<tr>
+<th>মেথড</th>
+<th>কখন/কী</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_post_init(self, context)</code></td>
+<td>যাচাই শেষ হওয়ার ঠিক পরে ডাকা হয়; বাড়তি প্রস্তুতি বা private অ্যাট্রিবিউট বসাতে override করুন</td>
+</tr>
+<tr>
+<td><code>model_rebuild()</code></td>
+<td>forward reference পরে সংজ্ঞায়িত হলে schema আবার তৈরি (দেখুন <a href="/blog/pydantic/concepts/forward_annotations">Forward Annotations</a>)</td>
+</tr>
+<tr>
+<td><code>model_parametrized_name(params)</code></td>
+<td>generic মডেলের প্যারামিটারসহ নাম (<code>Response[int]</code>) কীভাবে হবে তা বদলাতে override</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PrivateAttr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Counter</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">start</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">_value</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">PrivateAttr</span><span class="p">()</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">model_post_init</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_value</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">start</span>  <span class="c1"># যাচাইয়ের পরে private অবস্থা প্রস্তুত</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Counter</span><span class="p">(</span><span class="n">start</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span><span class="o">.</span><span class="n">_value</span><span class="p">)</span>
+<span class="c1">#&gt; 5</span>
+</code></pre></div>
+<h2 id="bn-create-model"><code>create_model()</code></h2>
+<p>চলার সময় নতুন মডেল ক্লাস তৈরি করে। ফিল্ড দেওয়া হয় keyword আর্গুমেন্টে: <code>name=(টাইপ, ডিফল্ট)</code> বা শুধু <code>name=টাইপ</code> (বাধ্যতামূলক)।</p>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_name</code></td>
+<td>নতুন ক্লাসের নাম</td>
+</tr>
+<tr>
+<td><code>__base__</code></td>
+<td>যে মডেল থেকে উত্তরাধিকার নেবে</td>
+</tr>
+<tr>
+<td><code>__config__</code></td>
+<td><code>ConfigDict</code> (<code>__base__</code>-এর সাথে একসাথে নয়)</td>
+</tr>
+<tr>
+<td><code>__validators__</code></td>
+<td>validator ফাংশনের ডিকশনারি</td>
+</tr>
+<tr>
+<td><code>__doc__</code>, <code>__module__</code>, <code>__qualname__</code></td>
+<td>ক্লাসের docstring আর পরিচয়</td>
+</tr>
+<tr>
+<td><code>**field_definitions</code></td>
+<td>ফিল্ডগুলো</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_model</span>
+<span class="n">Product</span> <span class="o">=</span> <span class="n">create_model</span><span class="p">(</span><span class="s1">'Product'</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="nb">str</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="p">(</span><span class="nb">float</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Product</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'কলম'</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="s1">'12.5'</span><span class="p">))</span>
+<span class="c1">#&gt; name='কলম' price=12.5</span>
+</code></pre></div>
+<p>আরও উদাহরণ: <a href="/blog/pydantic/examples/dynamic_models">গতিশীল মডেল</a>।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>তৈরি: <code>Model(**data)</code>, <code>Model.model_validate(dict)</code>, <code>Model.model_validate_json(text)</code>; যাচাই ছাড়া: <code>model_construct()</code>।</li>
+<li>বের করা: <code>model_dump(mode='json', exclude_unset=True, ...)</code>, <code>model_dump_json(indent=2)</code>।</li>
+<li>তথ্য: <code>Model.model_fields</code>, <code>m.model_fields_set</code>, <code>m.model_extra</code>।</li>
+<li>কপি: <code>m.model_copy(update={...})</code> (যাচাই ছাড়া)।</li>
+<li>schema: <code>Model.model_json_schema()</code>; hook: <code>model_post_init()</code>।</li>
+</ul>
+</div>
+<h2 id="bn-full-api">পূর্ণ API তালিকা</h2>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="pydantic.BaseModel">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">pydantic.BaseModel</span>
+</h2>
+<div class="doc doc-contents first">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/models">Models</a></p>
+<p>A base class for creating Pydantic models.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">ATTRIBUTE</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__class_vars__">__class_vars__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The names of the class variables defined on the model.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#set" rel="noopener noreferrer" target="_blank">set</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>]</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__private_attributes__">__private_attributes__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>Metadata about the private attributes of the model.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.ModelPrivateAttr">ModelPrivateAttr</a>]</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__signature__">__signature__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The synthesized <code>__init__</code> <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/inspect.html#inspect.Signature" rel="noopener noreferrer" target="_blank"><code>Signature</code></a> of the model.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/inspect.html#inspect.Signature" rel="noopener noreferrer" target="_blank">Signature</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_complete__">__pydantic_complete__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>Whether model building is completed, or if there are still undefined fields.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.__pydantic_core_schema__">__pydantic_core_schema__</a></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The core schema of the model.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic_core.CoreSchema">CoreSchema</span></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_custom_init__">__pydantic_custom_init__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>Whether the model has a custom <code>__init__</code> function.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_decorators__">__pydantic_decorators__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>Metadata containing the decorators defined on the model.
+This replaces <code>Model.__validators__</code> and <code>Model.__root_validators__</code> from Pydantic V1.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic._internal._decorators.DecoratorInfos">DecoratorInfos</span></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_generic_metadata__">__pydantic_generic_metadata__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>A dictionary containing metadata about generic Pydantic models.
+The <code>origin</code> and <code>args</code> items map to the <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#genericalias.__origin__" rel="noopener noreferrer" target="_blank"><code>__origin__</code></a>
+and <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#genericalias.__args__" rel="noopener noreferrer" target="_blank"><code>__args__</code></a> attributes of [generic aliases][types-genericalias],
+and the <code>parameter</code> item maps to the <code>__parameter__</code> attribute of generic classes.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic._internal._generics.PydanticGenericMetadata">PydanticGenericMetadata</span></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_parent_namespace__">__pydantic_parent_namespace__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>Parent namespace of the model, used for automatic rebuilding of models.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_post_init__">__pydantic_post_init__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The name of the post-init method for the model, if defined.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code>None | <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a>['model_post_init']</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_root_model__">__pydantic_root_model__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>Whether the model is a <a class="autorefs autorefs-internal" href="/blog/pydantic/api/root_model#pydantic.root_model.RootModel"><code>RootModel</code></a>.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_serializer__">__pydantic_serializer__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The <code>pydantic-core</code> <code>SchemaSerializer</code> used to dump instances of the model.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.SchemaSerializer">SchemaSerializer</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_validator__">__pydantic_validator__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The <code>pydantic-core</code> <code>SchemaValidator</code> used to validate instances of the model.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.SchemaValidator">SchemaValidator</a> | <span title="pydantic.plugin._schema_validator.PluggableSchemaValidator">PluggableSchemaValidator</span></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_fields__">__pydantic_fields__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>A dictionary of field names and their corresponding <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.FieldInfo"><code>FieldInfo</code></a> objects.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.FieldInfo">FieldInfo</a>]</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_computed_fields__">__pydantic_computed_fields__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>A dictionary of computed field names and their corresponding <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.ComputedFieldInfo"><code>ComputedFieldInfo</code></a> objects.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.ComputedFieldInfo">ComputedFieldInfo</a>]</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_extra__">__pydantic_extra__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>A dictionary containing extra values, if <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict.extra"><code>extra</code></a>
+is set to <code>'allow'</code>.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_fields_set__">__pydantic_fields_set__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The names of fields explicitly set during instantiation.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#set" rel="noopener noreferrer" target="_blank">set</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>]</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.BaseModel.__pydantic_private__">__pydantic_private__</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>Values of private attributes set on the model instance.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.__init__">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">__init__</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">data</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Raises <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> if the input data cannot be
+validated to form a valid model.</p>
+<p><code>self</code> is explicitly positional-only to allow <code>self</code> as a field name.</p>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_config">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">model_config</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">model_config</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict">ConfigDict</a></span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Configuration for the model, should be a dictionary conforming to <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict"><code>ConfigDict</code></a>.</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_fields">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_fields</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_fields</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>A mapping of field names to their respective <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.FieldInfo"><code>FieldInfo</code></a> instances.</p>
+<p>!!! warning
+    Accessing this attribute from a model instance is deprecated, and will not work in Pydantic V3.
+    Instead, you should access this attribute from the model class.</p>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_computed_fields">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_computed_fields</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_computed_fields</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>A mapping of computed field names to their respective <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.ComputedFieldInfo"><code>ComputedFieldInfo</code></a> instances.</p>
+<p>!!! warning
+    Accessing this attribute from a model instance is deprecated, and will not work in Pydantic V3.
+    Instead, you should access this attribute from the model class.</p>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.__pydantic_core_schema__">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">__pydantic_core_schema__</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">__pydantic_core_schema__</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>The core schema of the model.</p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_extra">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">model_extra</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">model_extra</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Get extra fields set during validation.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>A dictionary of extra fields, or <code>None</code> if <code>config.extra</code> is not set to <code>"allow"</code>.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_fields_set">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">model_fields_set</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">model_fields_set</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Returns the set of fields that have been explicitly set on this model instance.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#set" rel="noopener noreferrer" target="_blank">set</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>]</code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>A set of strings representing the fields that have been set,
+i.e. that were not filled from defaults.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_construct">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_construct</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_construct</span><span class="p">(</span><span class="n">_fields_set</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Creates a new instance of the <code>Model</code> class with validated data.</p>
+<p>Creates a new model setting <code>__dict__</code> and <code>__pydantic_fields_set__</code> from trusted or pre-validated data.
+Default values are respected, but no other validation is performed.</p>
+<p>!!! note
+    <code>model_construct()</code> generally respects the <code>model_config.extra</code> setting on the provided model.
+    That is, if <code>model_config.extra == 'allow'</code>, then all extra passed values are added to the model instance's <code>__dict__</code>
+    and <code>__pydantic_extra__</code> fields. If <code>model_config.extra == 'ignore'</code> (the default), then all extra passed values are ignored.
+    Because no validation is performed with a call to <code>model_construct()</code>, having <code>model_config.extra == 'forbid'</code> does not result in
+    an error if extra values are passed, but they will be ignored.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>_fields_set</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A set of field names that were originally explicitly set during instantiation. If provided,
+this is directly used for the <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_fields_set"><code>model_fields_set</code></a> attribute.
+Otherwise, the field names from the <code>values</code> argument will be used.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#set" rel="noopener noreferrer" target="_blank">set</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>values</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Trusted or pre-validated data dictionary.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>{}</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.Self" rel="noopener noreferrer" target="_blank">Self</a></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>A new instance of the <code>Model</code> class with validated data.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_copy">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_copy</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_copy</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">update</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deep</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/models#model-copy"><code>model_copy</code></a></p>
+<p>Returns a copy of the model.</p>
+<p>!!! note
+    The underlying instance's <a class="autorefs autorefs-external" href="https://docs.python.org/3/reference/datamodel.html#object.__dict__" rel="noopener noreferrer" target="_blank"><code>__dict__</code></a> attribute is copied. This
+    might have unexpected side effects if you store anything in it, on top of the model
+    fields (e.g. the value of <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/functools.html#functools.cached_property" rel="noopener noreferrer" target="_blank">cached properties</a>).</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>update</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A mapping of values to update the copied model. Updates are <em>not</em>
+applied recursively, and no validation is performed on updated values.
+Only the known fields are updated (if unknown keys are being passed and
+the model has [<code>extra</code>][pydantic.ConfigDict.extra] set to <code>'allow'</code>, they
+are added as extra data).</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" rel="noopener noreferrer" target="_blank">Mapping</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>deep</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether a <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/copy.html#copy.deepcopy" rel="noopener noreferrer" target="_blank">deep copy</a> of the model should be performed.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.Self" rel="noopener noreferrer" target="_blank">Self</a></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>New model instance.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_dump">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_dump</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_dump</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">mode</span><span class="o">=</span><span class="s2">"python"</span><span class="p">,</span>
+    <span class="n">include</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">exclude</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">context</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">exclude_unset</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">exclude_defaults</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">exclude_none</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">exclude_computed_fields</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">round_trip</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">fallback</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">serialize_as_any</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">polymorphic_serialization</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/serialization#python-mode"><code>model_dump</code></a></p>
+<p>Generate a dictionary representation of the model, optionally specifying which fields to include or exclude.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>mode</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The mode in which <code>to_python</code> should run.
+If mode is 'json', the output will only contain JSON serializable types.
+If mode is 'python', the output may contain non-JSON-serializable Python objects.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a>['json', 'python'] | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>'python'</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>include</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A set of fields to include in the output.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic.main.IncEx">IncEx</span> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A set of fields to exclude from the output.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic.main.IncEx">IncEx</span> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>context</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Additional context to pass to the serializer.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_alias</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use the field's alias in the dictionary key if defined.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_unset</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to exclude fields that have not been explicitly set.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_defaults</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to exclude fields that are set to their default value.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_none</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to exclude fields that have a value of <code>None</code>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_computed_fields</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to exclude computed fields.
+While this can be useful for round-tripping, it is usually recommended to use the dedicated
+<code>round_trip</code> parameter instead.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>round_trip</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>If True, dumped values should be valid as input for non-idempotent types such as Json[T].</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>warnings</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>How to handle serialization errors. False/"none" ignores them, True/"warn" logs errors,
+"error" raises a <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.PydanticSerializationError"><code>PydanticSerializationError</code></a>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a>['none', 'warn', 'error']</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>True</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>fallback</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A function to call when an unknown value is encountered. If not provided,
+a <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.PydanticSerializationError"><code>PydanticSerializationError</code></a> error is raised.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Callable" rel="noopener noreferrer" target="_blank">Callable</a>[[<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>], <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>serialize_as_any</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to serialize fields with duck-typing serialization behavior.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>polymorphic_serialization</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use model and dataclass polymorphic serialization for this call.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>]</code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>A dictionary representation of the model.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_dump_json">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_dump_json</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_dump_json</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">indent</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">include</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">exclude</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">context</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">exclude_unset</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">exclude_defaults</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">exclude_none</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">exclude_computed_fields</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">round_trip</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">fallback</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">serialize_as_any</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">polymorphic_serialization</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/serialization#json-mode"><code>model_dump_json</code></a></p>
+<p>Generates a JSON representation of the model using Pydantic's <code>to_json</code> method.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>indent</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Indentation to use in the JSON output. If None is passed, the output will be compact.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#integers">int</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>ensure_ascii</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>If <code>True</code>, the output is guaranteed to have all incoming non-ASCII characters escaped.
+If <code>False</code> (the default), these characters will be output as-is.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>include</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Field(s) to include in the JSON output.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic.main.IncEx">IncEx</span> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Field(s) to exclude from the JSON output.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic.main.IncEx">IncEx</span> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>context</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Additional context to pass to the serializer.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_alias</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to serialize using field aliases.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_unset</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to exclude fields that have not been explicitly set.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_defaults</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to exclude fields that are set to their default value.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_none</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to exclude fields that have a value of <code>None</code>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_computed_fields</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to exclude computed fields.
+While this can be useful for round-tripping, it is usually recommended to use the dedicated
+<code>round_trip</code> parameter instead.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>round_trip</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>If True, dumped values should be valid as input for non-idempotent types such as Json[T].</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>warnings</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>How to handle serialization errors. False/"none" ignores them, True/"warn" logs errors,
+"error" raises a <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.PydanticSerializationError"><code>PydanticSerializationError</code></a>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a>['none', 'warn', 'error']</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>True</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>fallback</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A function to call when an unknown value is encountered. If not provided,
+a <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.PydanticSerializationError"><code>PydanticSerializationError</code></a> error is raised.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Callable" rel="noopener noreferrer" target="_blank">Callable</a>[[<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>], <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>serialize_as_any</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to serialize fields with duck-typing serialization behavior.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>polymorphic_serialization</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use model and dataclass polymorphic serialization for this call.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>A JSON string representation of the model.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_json_schema">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_json_schema</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_json_schema</span><span class="p">(</span>
+    <span class="n">by_alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">ref_template</span><span class="o">=</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.DEFAULT_REF_TEMPLATE">DEFAULT_REF_TEMPLATE</a></span><span class="p">,</span>
+    <span class="n">schema_generator</span><span class="o">=</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.GenerateJsonSchema">GenerateJsonSchema</a></span><span class="p">,</span>
+    <span class="n">mode</span><span class="o">=</span><span class="s2">"validation"</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">union_format</span><span class="o">=</span><span class="s2">"any_of"</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Generates a JSON schema for a model class.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>by_alias</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use field aliases as keys in the generated JSON Schema. If <code>None</code> (the default),
+aliases are used unless disabled by the configuration (i.e. <code>validate_by_alias=False</code> for validation
+schemas). An explicit value takes precedence over the configuration.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>ref_template</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The reference template.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.DEFAULT_REF_TEMPLATE">DEFAULT_REF_TEMPLATE</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>union_format</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The format to use when combining schemas from unions together. Can be one of:</p>
+<ul>
+<li><code>'any_of'</code>: Use the <a href="https://json-schema.org/understanding-json-schema/reference/combining#anyOf" rel="noopener noreferrer" target="_blank"><code>anyOf</code></a>
+keyword to combine schemas (the default).</li>
+<li><code>'primitive_type_array'</code>: Use the <a href="https://json-schema.org/understanding-json-schema/reference/type" rel="noopener noreferrer" target="_blank"><code>type</code></a>
+keyword as an array of strings, containing each type of the combination. If any of the schemas is not a primitive
+type (<code>string</code>, <code>boolean</code>, <code>null</code>, <code>integer</code> or <code>number</code>) or contains constraints/metadata, falls back to
+<code>any_of</code>.</li>
+</ul>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a>['any_of', 'primitive_type_array']</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>'any_of'</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>schema_generator</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>To override the logic used to generate the JSON schema, as a subclass of
+<code>GenerateJsonSchema</code> with your desired modifications</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#type">type</a>[<a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.GenerateJsonSchema">GenerateJsonSchema</a>]</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.GenerateJsonSchema">GenerateJsonSchema</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>mode</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The mode in which to generate the schema.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.JsonSchemaMode">JsonSchemaMode</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>'validation'</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Dict" rel="noopener noreferrer" target="_blank">Dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>]</code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>The JSON schema for the given model class.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_parametrized_name">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_parametrized_name</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_parametrized_name</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Compute the class name for parametrizations of generic classes.</p>
+<p>This method can be overridden to achieve a custom naming scheme for generic BaseModels.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>params</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Tuple of types of the class. Given a generic class
+<code>Model</code> with 2 type variables and a concrete model <code>Model[str, int]</code>,
+the value <code>(str, int)</code> would be passed to <code>params</code>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" rel="noopener noreferrer" target="_blank">tuple</a>[<a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.TypeForm" rel="noopener noreferrer" target="_blank">TypeForm</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>], ...]</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>String representing the new class where <code>params</code> are passed to <code>cls</code> as type variables.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RAISES</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-raises-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError" rel="noopener noreferrer" target="_blank">TypeError</a></code>
+</span>
+</td>
+<td class="doc-raises-details">
+<div class="doc-md-description">
+<p>Raised when trying to generate concrete names for non-generic models.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_post_init">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_post_init</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_post_init</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Override this method to perform additional initialization after <code>__init__</code> and <code>model_construct</code>.
+This is useful if you want to do some validation that requires the entire model to be initialized.</p>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_rebuild">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_rebuild</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_rebuild</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">force</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">raise_errors</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">_parent_namespace_depth</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+    <span class="n">_types_namespace</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Try to rebuild the pydantic-core schema for the model.</p>
+<p>This may be necessary when one of the annotations is a ForwardRef which could not be resolved during
+the initial attempt to build the schema, and automatic rebuilding fails.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>force</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to force the rebuilding of the model schema, defaults to <code>False</code>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>raise_errors</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to raise errors, defaults to <code>True</code>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>True</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>_parent_namespace_depth</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The depth level of the parent namespace, defaults to 2.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#integers">int</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>2</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>_types_namespace</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The types namespace, defaults to <code>None</code>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic._internal._namespace_utils.MappingNamespace">MappingNamespace</span> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>Returns <code>None</code> if the schema is already "complete" and rebuilding was not required.</p>
+</div>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>If rebuilding <em>was</em> required, returns <code>True</code> if rebuilding was successful, otherwise <code>False</code>.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_validate">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_validate</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_validate</span><span class="p">(</span>
+    <span class="n">obj</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">strict</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">extra</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">from_attributes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">context</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_name</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Validate a pydantic model instance.</p>
+<p>If validation fails, the resulting <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> reports the
+rejected locations and values. <a href="/blog/pydantic/integrations/logfire">Logfire</a> can retain the complete validation
+input and surrounding trace context for production debugging (see
+<a href="/blog/pydantic/errors/troubleshooting">Troubleshooting validation errors</a>).</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>obj</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The object to validate.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>strict</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to enforce types strictly.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>extra</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to ignore, allow, or forbid extra data during model validation.
+See the [<code>extra</code> configuration value][pydantic.ConfigDict.extra] for details.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ExtraValues">ExtraValues</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>from_attributes</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to extract data from object attributes.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>context</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Additional context to pass to the validator.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_alias</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use the field's alias when validating against the provided input data.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_name</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use the field's name when validating against the provided input data.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RAISES</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-raises-annotation">
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError">ValidationError</a></code>
+</span>
+</td>
+<td class="doc-raises-details">
+<div class="doc-md-description">
+<p>If the object could not be validated.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.Self" rel="noopener noreferrer" target="_blank">Self</a></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>The validated model instance.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_validate_json">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_validate_json</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_validate_json</span><span class="p">(</span>
+    <span class="n">json_data</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">strict</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">extra</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">context</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_name</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/json#json-parsing">JSON Parsing</a></p>
+<p>Validate the given JSON data against the Pydantic model.</p>
+<p>A <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> raised here reports the rejected locations and
+values, but may not retain the complete source document. Recording validations with
+<a href="/blog/pydantic/integrations/logfire">Logfire</a> keeps the complete JSON input alongside the error — see
+<a href="/blog/pydantic/errors/troubleshooting">Troubleshooting validation errors</a>.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>json_data</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The JSON data to validate.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a> | <a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#bytes">bytes</a> | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#bytearray" rel="noopener noreferrer" target="_blank">bytearray</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>strict</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to enforce types strictly.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>extra</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to ignore, allow, or forbid extra data during model validation.
+See the [<code>extra</code> configuration value][pydantic.ConfigDict.extra] for details.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ExtraValues">ExtraValues</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>context</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Extra variables to pass to the validator.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_alias</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use the field's alias when validating against the provided input data.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_name</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use the field's name when validating against the provided input data.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.Self" rel="noopener noreferrer" target="_blank">Self</a></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>The validated Pydantic model.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RAISES</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-raises-annotation">
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError">ValidationError</a></code>
+</span>
+</td>
+<td class="doc-raises-details">
+<div class="doc-md-description">
+<p>If <code>json_data</code> is not a JSON string or the object could not be validated.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.BaseModel.model_validate_strings">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">model_validate_strings</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_validate_strings</span><span class="p">(</span>
+    <span class="n">obj</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">strict</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">extra</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">context</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_name</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Validate the given object with string data against the Pydantic model.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>obj</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The object containing string data to validate.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>strict</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to enforce types strictly.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>extra</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to ignore, allow, or forbid extra data during model validation.
+See the [<code>extra</code> configuration value][pydantic.ConfigDict.extra] for details.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ExtraValues">ExtraValues</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>context</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Extra variables to pass to the validator.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_alias</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use the field's alias when validating against the provided input data.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_name</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to use the field's name when validating against the provided input data.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.Self" rel="noopener noreferrer" target="_blank">Self</a></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>The validated Pydantic model.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h2 class="doc doc-heading" id="pydantic.create_model">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code> <span class="doc doc-object-name doc-function-name">pydantic.create_model</span>
+</h2>
+<div class="doc-overloads">
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">create_model</span><span class="p">(</span>
+    <span class="n">model_name</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span>
+    <span class="o">/</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">__config__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict">ConfigDict</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="vm">__doc__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">__base__</span><span class="p">:</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="vm">__module__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span> <span class="o">=</span> <span class="n"><span title="__name__">__name__</span></span><span class="p">,</span>
+    <span class="n">__validators__</span><span class="p">:</span> <span class="p">(</span>
+        <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">__namespace__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">__cls_kwargs__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="vm">__qualname__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">field_definitions</span><span class="p">:</span> <span class="p">(</span>
+        <span class="n"><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.TypeForm" rel="noopener noreferrer" target="_blank">TypeForm</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" rel="noopener noreferrer" target="_blank">tuple</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.TypeForm" rel="noopener noreferrer" target="_blank">TypeForm</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">],</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]</span>
+    <span class="p">),</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#type">type</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel">BaseModel</a></span><span class="p">]</span>
+</code></pre></div><div class="doc-signature highlight"><pre><span></span><code><span class="nf">create_model</span><span class="p">(</span>
+    <span class="n">model_name</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span>
+    <span class="o">/</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">__config__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict">ConfigDict</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="vm">__doc__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">__base__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#type">type</a></span><span class="p">[</span><span class="n"><span title="pydantic.main.ModelT">ModelT</span></span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" rel="noopener noreferrer" target="_blank">tuple</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#type">type</a></span><span class="p">[</span><span class="n"><span title="pydantic.main.ModelT">ModelT</span></span><span class="p">],</span> <span class="o">...</span><span class="p">],</span>
+    <span class="vm">__module__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span> <span class="o">=</span> <span class="n"><span title="__name__">__name__</span></span><span class="p">,</span>
+    <span class="n">__validators__</span><span class="p">:</span> <span class="p">(</span>
+        <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">__namespace__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">__cls_kwargs__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="vm">__qualname__</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">field_definitions</span><span class="p">:</span> <span class="p">(</span>
+        <span class="n"><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.TypeForm" rel="noopener noreferrer" target="_blank">TypeForm</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" rel="noopener noreferrer" target="_blank">tuple</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.TypeForm" rel="noopener noreferrer" target="_blank">TypeForm</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">],</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]</span>
+    <span class="p">),</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#type">type</a></span><span class="p">[</span><span class="n"><span title="pydantic.main.ModelT">ModelT</span></span><span class="p">]</span>
+</code></pre></div> </div>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">create_model</span><span class="p">(</span>
+    <span class="n">model_name</span><span class="p">,</span>
+    <span class="o">/</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">__config__</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="vm">__doc__</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">__base__</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="vm">__module__</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">__validators__</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">__namespace__</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">__cls_kwargs__</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="vm">__qualname__</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="o">**</span><span class="n">field_definitions</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/models#dynamic-model-creation">Dynamic Model Creation</a></p>
+<p>Dynamically creates and returns a new Pydantic model. In other words, <code>create_model()</code> dynamically creates a
+subclass of <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel"><code>BaseModel</code></a>.</p>
+<p>!!! warning
+    This function may execute arbitrary code contained in field annotations, if string references need to be evaluated.</p>
+<div class="highlight"><pre><span></span><code>See [Security implications of introspecting annotations](https://docs.python.org/3/library/annotationlib.html#annotationlib-security) for more information.
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>model_name</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The name of the newly created model.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>__config__</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The configuration of the new model.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict">ConfigDict</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>__doc__</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The docstring of the new model.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>__base__</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The base class or classes for the new model.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#type">type</a>[<span title="pydantic.main.ModelT">ModelT</span>] | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" rel="noopener noreferrer" target="_blank">tuple</a>[<a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#type">type</a>[<span title="pydantic.main.ModelT">ModelT</span>], ...] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>__module__</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The name of the module that the model belongs to;
+if <code>None</code>, the value is taken from <code>sys._getframe(1)</code></p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>__validators__</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A dictionary of methods that validate fields. The keys are the names of the validation methods to
+be added to the model, and the values are the validation methods themselves. You can read more about functional
+validators <a href="/blog/pydantic/concepts/validators#field-validators">here</a>.</p>
+<p>/// version-changed | v2.14
+It is now recommended to use the <code>__namespace__</code> argument, which isn't restricted to validators.
+<code>__validators__</code> will be deprecated in v3.
+///</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Callable" rel="noopener noreferrer" target="_blank">Callable</a>[..., <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>]] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>__namespace__</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A dictionary of attributes to add to the class namespace of the new model, such as
+<a href="/blog/pydantic/concepts/validators">validators</a>, methods or <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.computed_field">computed fields</a>.
+Keys take precedence over the ones from <code>__validators__</code>, and must not clash with any of the field names
+or with the attributes that have a dedicated argument (<code>__annotations__</code>, <code>__module__</code>, <code>__qualname__</code>,
+<code>__doc__</code> and <code>model_config</code>).</p>
+<p>/// version-added | v2.14
+This argument replaces <code>__validators__</code>, which will be deprecated in v3.
+///</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>__cls_kwargs__</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A dictionary of keyword arguments for class creation, such as <code>metaclass</code>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>__qualname__</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The qualified name of the newly created model.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>**field_definitions</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Field definitions of the new model. Either:</p>
+<ul>
+<li>a single element, representing the type annotation of the field.</li>
+<li>a two-tuple, the first element being the type and the second element the assigned value
+  (either a default or the <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> function).</li>
+</ul>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.TypeForm" rel="noopener noreferrer" target="_blank">TypeForm</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" rel="noopener noreferrer" target="_blank">tuple</a>[<a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.TypeForm" rel="noopener noreferrer" target="_blank">TypeForm</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>], <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>]</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>{}</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#type">type</a>[<span title="pydantic.main.ModelT">ModelT</span>]</code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>The new <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel">model</a>.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RAISES</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-raises-annotation">
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/errors#pydantic.errors.PydanticUserError">PydanticUserError</a></code>
+</span>
+</td>
+<td class="doc-raises-details">
+<div class="doc-md-description">
+<p>If <code>__base__</code> and <code>__config__</code> are both passed,
+or if a key of <code>__namespace__</code> clashes with a field name or with an attribute that has a dedicated argument.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/main.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/main.py</a></p>
+</div>
+</div>

@@ -1,0 +1,423 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>আগের অধ্যায়গুলোর সব টুকরো জুড়ে একটি পূর্ণ, লেয়ার করা FastAPI প্রজেক্ট।</li>
+<li><code>core/config.py</code>, <code>core/database.py</code>, মডেল, স্কিমা, repository, router আর <code>main.py</code>, প্রতিটি ফাইলের পুরো কোড।</li>
+<li>একটি জেনেরিক <code>CRUDBase</code> repository, যা যেকোনো মডেলকে CRUD দেয়।</li>
+<li>পুরো Order API: তৈরি, পড়া, তালিকা, PUT, PATCH, soft/hard delete।</li>
+</ul>
+</div>
+<p>এই পেজের প্রতিটি ফাইল আমরা একসাথে চালিয়ে দেখেছি: <code>uvicorn</code> দিয়ে সার্ভার চালু, আসল HTTP রিকোয়েস্ট, আর PostgreSQL 16। <a href="/blog/sqlalchemy/testing">টেস্টিং</a> অধ্যায়ের টেস্টগুলোও এই প্রজেক্টের ওপরেই চলে।</p>
+<h2 id="bn-layout">প্রজেক্টের কাঠামো</h2>
+<div class="highlight"><pre><span></span><code>shop/
+├── .env
+├── alembic.ini                 # Alembic অধ্যায়ে তৈরি হবে
+├── migrations/                 # Alembic অধ্যায়ে তৈরি হবে
+├── app/
+│   ├── __init__.py
+│   ├── main.py
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── config.py
+│   │   └── database.py
+│   ├── models/
+│   │   ├── __init__.py
+│   │   └── order.py
+│   ├── schemas/
+│   │   ├── __init__.py
+│   │   └── order.py
+│   ├── crud/
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   └── order.py
+│   └── api/
+│       ├── __init__.py
+│       └── v1/
+│           ├── __init__.py
+│           └── orders.py
+└── tests/
+</code></pre></div>
+<p>একটি রিকোয়েস্ট এই পথে চলে:</p>
+<div class="highlight"><pre><span></span><code>HTTP রিকোয়েস্ট
+   → api/v1/orders.py      (পাথ অপারেশন: ইনপুট নেয়, স্ট্যাটাস কোড ঠিক করে)
+   → schemas/order.py      (Pydantic: ইনপুট ভ্যালিডেশন)
+   → crud/order.py         (ডেটাবেসের কাজ)
+   → models/order.py       (টেবিল)
+   → core/database.py      (সেশন, engine)
+   → PostgreSQL
+</code></pre></div>
+<h2 id="bn-config">ধাপ ১: কনফিগারেশন — <code>app/core/config.py</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseSettings</span><span class="p">,</span> <span class="n">SettingsConfigDict</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Settings</span><span class="p">(</span><span class="n">BaseSettings</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""সব কনফিগারেশন এক জায়গায়। মান আসে এনভায়রনমেন্ট ভেরিয়েবল বা .env ফাইল থেকে।"""</span>
+    <span class="n">DATABASE_URL</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"postgresql+asyncpg://postgres:postgres@localhost:5432/shop"</span>
+    <span class="n">DB_ECHO</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>          <span class="c1"># True দিলে প্রতিটি SQL টার্মিনালে প্রিন্ট হবে</span>
+    <span class="n">DB_POOL_SIZE</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span>
+    <span class="n">DB_MAX_OVERFLOW</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">SettingsConfigDict</span><span class="p">(</span><span class="n">env_file</span><span class="o">=</span><span class="s2">".env"</span><span class="p">,</span> <span class="n">extra</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">)</span>
+<span class="n">settings</span> <span class="o">=</span> <span class="n">Settings</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="bn-database">ধাপ ২: ডেটাবেস — <code>app/core/database.py</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">MetaData</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncAttrs</span><span class="p">,</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">async_sessionmaker</span><span class="p">,</span> <span class="n">create_async_engine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">DeclarativeBase</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">settings</span>
+<span class="c1"># কনস্ট্রেইন্টের নামের নিয়ম — Alembic-এর জন্য জরুরি</span>
+<span class="n">NAMING_CONVENTION</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"ix"</span><span class="p">:</span> <span class="s2">"ix_</span><span class="si">%(column_0_label)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"uq"</span><span class="p">:</span> <span class="s2">"uq_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(column_0_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"ck"</span><span class="p">:</span> <span class="s2">"ck_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(constraint_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"fk"</span><span class="p">:</span> <span class="s2">"fk_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(column_0_name)s</span><span class="s2">_</span><span class="si">%(referred_table_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"pk"</span><span class="p">:</span> <span class="s2">"pk_</span><span class="si">%(table_name)s</span><span class="s2">"</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">(</span><span class="n">AsyncAttrs</span><span class="p">,</span> <span class="n">DeclarativeBase</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""সব মডেলের বেস ক্লাস।"""</span>
+    <span class="n">metadata</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">(</span><span class="n">naming_convention</span><span class="o">=</span><span class="n">NAMING_CONVENTION</span><span class="p">)</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span>
+    <span class="n">settings</span><span class="o">.</span><span class="n">DATABASE_URL</span><span class="p">,</span>
+    <span class="n">echo</span><span class="o">=</span><span class="n">settings</span><span class="o">.</span><span class="n">DB_ECHO</span><span class="p">,</span>
+    <span class="n">pool_size</span><span class="o">=</span><span class="n">settings</span><span class="o">.</span><span class="n">DB_POOL_SIZE</span><span class="p">,</span>
+    <span class="n">max_overflow</span><span class="o">=</span><span class="n">settings</span><span class="o">.</span><span class="n">DB_MAX_OVERFLOW</span><span class="p">,</span>
+    <span class="n">pool_pre_ping</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">pool_recycle</span><span class="o">=</span><span class="mi">1800</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">AsyncSessionLocal</span> <span class="o">=</span> <span class="n">async_sessionmaker</span><span class="p">(</span>
+    <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span>
+    <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>   <span class="c1"># async-এ অত্যাবশ্যক</span>
+<span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""প্রতি রিকোয়েস্টে একটি নতুন সেশন; কাজ শেষে নিজে থেকেই বন্ধ হয়।"""</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncSessionLocal</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">session</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+            <span class="k">raise</span>
+<span class="c1"># এন্ডপয়েন্টে বারবার Depends(get_db) না লিখে এই টাইপটি ব্যবহার করুন</span>
+<span class="n">SessionDep</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)]</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>এখানে আগের অধ্যায়গুলোর সব নিয়ম একসাথে: <a href="/blog/sqlalchemy/models#s3">naming convention</a>, <a href="/blog/sqlalchemy/engine-session#s19-1">পুল সেটিং</a>, <a href="/blog/sqlalchemy/engine-session#s20-3"><code>expire_on_commit=False</code></a>, আর <a href="/blog/sqlalchemy/engine-session#s20-4"><code>get_db</code> ডিপেন্ডেন্সি</a>। <code>AsyncAttrs</code> থাকায় দরকারে <code>await obj.awaitable_attrs.x</code> ব্যবহার করা যায়।</p>
+</div>
+<h2 id="bn-models-schemas">ধাপ ৩: মডেল ও স্কিমা</h2>
+<ul>
+<li><code>app/models/order.py</code>: <a href="/blog/sqlalchemy/crud#s33-1">CRUD ১ অধ্যায়ের §33.1</a>-এর <code>Order</code> ও <code>OrderItem</code> হুবহু।</li>
+<li><code>app/schemas/order.py</code>: <a href="/blog/sqlalchemy/crud#s33-2">§33.2</a>-এর Pydantic স্কিমাগুলো হুবহু।</li>
+</ul>
+<p><code>app/models/__init__.py</code>-এ সব মডেল ইমপোর্ট করুন, যাতে <code>Base.metadata</code> আর Alembic সব টেবিল চেনে:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># app/models/__init__.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.models.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">Order</span><span class="p">,</span> <span class="n">OrderItem</span>
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"Order"</span><span class="p">,</span> <span class="s2">"OrderItem"</span><span class="p">]</span>
+</code></pre></div>
+<h2 id="s42">42. জেনেরিক রিইউজেবল CRUD Repository</h2>
+<p>একটি টাইপড বেস ক্লাস যা প্রতিটি মডেলকে স্ট্যান্ডার্ড CRUD দেয়:
+</p><div class="highlight"><pre><span></span><code><span class="c1"># app/crud/base.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Generic</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">Type</span><span class="p">,</span> <span class="n">TypeVar</span><span class="p">,</span> <span class="n">Union</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">func</span><span class="p">,</span> <span class="n">select</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+<span class="n">ModelType</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s2">"ModelType"</span><span class="p">,</span> <span class="n">bound</span><span class="o">=</span><span class="n">Base</span><span class="p">)</span>
+<span class="n">CreateSchemaType</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s2">"CreateSchemaType"</span><span class="p">,</span> <span class="n">bound</span><span class="o">=</span><span class="n">BaseModel</span><span class="p">)</span>
+<span class="n">UpdateSchemaType</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s2">"UpdateSchemaType"</span><span class="p">,</span> <span class="n">bound</span><span class="o">=</span><span class="n">BaseModel</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CRUDBase</span><span class="p">(</span><span class="n">Generic</span><span class="p">[</span><span class="n">ModelType</span><span class="p">,</span> <span class="n">CreateSchemaType</span><span class="p">,</span> <span class="n">UpdateSchemaType</span><span class="p">]):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="n">Type</span><span class="p">[</span><span class="n">ModelType</span><span class="p">]):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">model</span> <span class="o">=</span> <span class="n">model</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="nb">id</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">ModelType</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="nb">id</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_multi</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">skip</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ModelType</span><span class="p">]:</span>
+        <span class="n">pk</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">__mapper__</span><span class="o">.</span><span class="n">primary_key</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>           <span class="c1"># পেজিংয়ের জন্য নির্দিষ্ট ক্রম</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">pk</span><span class="p">)</span><span class="o">.</span><span class="n">offset</span><span class="p">(</span><span class="n">skip</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">count</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">)))</span><span class="o">.</span><span class="n">scalar_one</span><span class="p">()</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">obj_in</span><span class="p">:</span> <span class="n">CreateSchemaType</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ModelType</span><span class="p">:</span>
+        <span class="n">db_obj</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">(</span><span class="o">**</span><span class="n">obj_in</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">db_obj</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">db_obj</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">db_obj</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">db_obj</span><span class="p">:</span> <span class="n">ModelType</span><span class="p">,</span>
+        <span class="n">obj_in</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">UpdateSchemaType</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ModelType</span><span class="p">:</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="n">obj_in</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">obj_in</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="n">obj_in</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">field</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="nb">setattr</span><span class="p">(</span><span class="n">db_obj</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">db_obj</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">db_obj</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">remove</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="nb">id</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">ModelType</span><span class="p">]:</span>
+        <span class="n">obj</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="nb">id</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">obj</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">obj</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>Generic[ModelType, CreateSchemaType, UpdateSchemaType]</code>: একটি "ছাঁচ" ক্লাস। <code>CRUDBase(Order)</code> লিখলে সব মেথড <code>Order</code>-এর জন্য কাজ করে, <code>CRUDBase(Product)</code> লিখলে <code>Product</code>-এর জন্য। টাইপ চেকার আর এডিটরও সঠিক টাইপ দেখায়।</li>
+<li><code>self.model.__mapper__.primary_key[0]</code>: মডেলের primary key কলাম খুঁজে বের করে, যাতে pagination-এর ক্রম সবসময় নির্দিষ্ট থাকে।</li>
+<li><code>update()</code>-এ <code>exclude_unset=True</code>: PATCH-এর মতো, শুধু পাঠানো ফিল্ড বদলায়।</li>
+</ul>
+</div>
+<p>একটি নির্দিষ্ট রিপোজিটরি ডোমেইন কুয়েরি যোগ করে:
+</p><div class="highlight"><pre><span></span><code><span class="c1"># app/crud/order.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">select</span><span class="p">,</span> <span class="n">update</span><span class="p">,</span> <span class="n">func</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">selectinload</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CRUDOrder</span><span class="p">(</span><span class="n">CRUDBase</span><span class="p">[</span><span class="n">Order</span><span class="p">,</span> <span class="n">OrderCreate</span><span class="p">,</span> <span class="n">OrderUpdatePartial</span><span class="p">]):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_with_items</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">items</span><span class="p">))</span>
+            <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">()</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_with_items</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">OrderCreate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">create_order_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>        <span class="c1"># §34.3</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">soft_delete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">soft_delete_order</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>           <span class="c1"># §37.4</span>
+<span class="n">order_crud</span> <span class="o">=</span> <span class="n">CRUDOrder</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+</code></pre></div>
+<details>
+<summary><code>app/crud/order.py</code> পুরো ফাইল দেখুন</summary>
+<p>ওপরের ক্লাস যে দুটি ফাংশন ডাকে (<a href="/blog/sqlalchemy/crud#s34-3">§34.3</a>-এর <code>create_order_with_items</code> আর <a href="/blog/sqlalchemy/crud-update-delete#s37-4">§37.4</a>-এর <code>soft_delete_order</code>), সেগুলোও একই ফাইলে রাখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># app/crud/order.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">func</span><span class="p">,</span> <span class="n">select</span><span class="p">,</span> <span class="n">update</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">selectinload</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.crud.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">CRUDBase</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.models.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">Order</span><span class="p">,</span> <span class="n">OrderItem</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.schemas.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderCreate</span><span class="p">,</span> <span class="n">OrderUpdatePartial</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_order_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">OrderCreate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="n">Order</span><span class="p">(</span>
+        <span class="n">customer_id</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">customer_id</span><span class="p">,</span>
+        <span class="n">order_code</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">order_code</span><span class="p">,</span>
+        <span class="n">status</span><span class="o">=</span><span class="s2">"PENDING"</span><span class="p">,</span>
+        <span class="n">total_amount</span><span class="o">=</span><span class="nb">sum</span><span class="p">(</span><span class="n">i</span><span class="o">.</span><span class="n">quantity</span> <span class="o">*</span> <span class="n">i</span><span class="o">.</span><span class="n">unit_price</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">items</span><span class="p">),</span>
+        <span class="n">items</span><span class="o">=</span><span class="p">[</span>
+            <span class="n">OrderItem</span><span class="p">(</span><span class="n">product_sku</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">product_sku</span><span class="p">,</span> <span class="n">quantity</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">quantity</span><span class="p">,</span> <span class="n">unit_price</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">unit_price</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">items</span>
+        <span class="p">],</span>
+    <span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">order</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">soft_delete_order</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">update</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">is_deleted</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">updated_at</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">rowcount</span> <span class="o">&gt;</span> <span class="mi">0</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CRUDOrder</span><span class="p">(</span><span class="n">CRUDBase</span><span class="p">[</span><span class="n">Order</span><span class="p">,</span> <span class="n">OrderCreate</span><span class="p">,</span> <span class="n">OrderUpdatePartial</span><span class="p">]):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_with_items</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">items</span><span class="p">))</span>
+            <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">()</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_with_items</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">OrderCreate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">create_order_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">soft_delete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">soft_delete_order</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+<span class="n">order_crud</span> <span class="o">=</span> <span class="n">CRUDOrder</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+</code></pre></div>
+</details>
+<p><code>create()</code> পুরো schema মডেল কনস্ট্রাক্টরে পাঠায় — ফ্ল্যাট schema-র জন্য এটি কাজ করে। নেস্টেড schema (যেমন <code>OrderCreate.items</code>)-র জন্য <code>create_with_items</code>-এর মতো আলাদা মেথড লাগে।</p>
+<h2 id="s43">43. এন্ড-টু-এন্ড FastAPI Router</h2>
+<div class="highlight"><pre><span></span><code><span class="c1"># app/api/v1/orders.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRouter</span><span class="p">,</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">status</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">select</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">IntegrityError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">selectinload</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_db</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.crud.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">order_crud</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.models.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">Order</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.schemas.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderCreate</span><span class="p">,</span> <span class="n">OrderResponse</span><span class="p">,</span> <span class="n">OrderUpdateFull</span><span class="p">,</span> <span class="n">OrderUpdatePartial</span>
+<span class="n">router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s2">"/orders"</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"Orders"</span><span class="p">])</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">OrderResponse</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_201_CREATED</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_order</span><span class="p">(</span><span class="n">payload</span><span class="p">:</span> <span class="n">OrderCreate</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)):</span>
+<span class="w">    </span><span class="sd">"""নেস্টেড আইটেমসহ অর্ডার তৈরি। একই order_code আবার এলে 409।"""</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">create_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">payload</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>                     <span class="c1"># বাধ্যতামূলক: নইলে সেশন অকেজো থাকে</span>
+        <span class="k">if</span> <span class="s2">"uq_orders_order_code"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">orig</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">409</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="sa">f</span><span class="s2">"Order code '</span><span class="si">{</span><span class="n">payload</span><span class="o">.</span><span class="n">order_code</span><span class="si">}</span><span class="s2">' already exists."</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Database integrity constraint violated."</span><span class="p">)</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/</span><span class="si">{order_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">OrderResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_order</span><span class="p">(</span><span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)):</span>
+<span class="w">    </span><span class="sd">"""আইটেম eager-load করে একটি অর্ডার (রেসপন্সে items আছে বলে বাধ্যতামূলক)।"""</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">get_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">order</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_404_NOT_FOUND</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="sa">f</span><span class="s2">"Order </span><span class="si">{</span><span class="n">order_id</span><span class="si">}</span><span class="s2"> not found."</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">order</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="nb">list</span><span class="p">[</span><span class="n">OrderResponse</span><span class="p">])</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_orders</span><span class="p">(</span>
+    <span class="n">skip</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
+    <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">100</span><span class="p">),</span>
+    <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">),</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Offset-paginated তালিকা। OrderResponse-এ items থাকায় সেগুলো eager-load করতে হবে।"""</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">items</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span><span class="o">.</span><span class="n">desc</span><span class="p">())</span>
+        <span class="o">.</span><span class="n">offset</span><span class="p">(</span><span class="n">skip</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"/</span><span class="si">{order_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">OrderResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_order_full_endpoint</span><span class="p">(</span><span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">payload</span><span class="p">:</span> <span class="n">OrderUpdateFull</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)):</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">order</span> <span class="ow">or</span> <span class="n">order</span><span class="o">.</span><span class="n">is_deleted</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Order not found"</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">db_obj</span><span class="o">=</span><span class="n">order</span><span class="p">,</span> <span class="n">obj_in</span><span class="o">=</span><span class="n">payload</span><span class="p">)</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">get_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>   <span class="c1"># রেসপন্সের জন্য items-সহ রিলোড</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span><span class="s2">"/</span><span class="si">{order_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">OrderResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_order_partial_endpoint</span><span class="p">(</span><span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">payload</span><span class="p">:</span> <span class="n">OrderUpdatePartial</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)):</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">order</span> <span class="ow">or</span> <span class="n">order</span><span class="o">.</span><span class="n">is_deleted</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Order not found"</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">db_obj</span><span class="o">=</span><span class="n">order</span><span class="p">,</span> <span class="n">obj_in</span><span class="o">=</span><span class="n">payload</span><span class="p">)</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">get_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>   <span class="c1"># রেসপন্সের জন্য items-সহ রিলোড</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/</span><span class="si">{order_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_order</span><span class="p">(</span>
+    <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">soft</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"True = soft delete, False = permanent delete"</span><span class="p">),</span>
+    <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">),</span>
+<span class="p">):</span>
+    <span class="n">success</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">soft_delete</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">soft</span>
+        <span class="k">else</span> <span class="nb">bool</span><span class="p">(</span><span class="k">await</span> <span class="n">order_crud</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="nb">id</span><span class="o">=</span><span class="n">order_id</span><span class="p">))</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">success</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Order not found"</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">এন্ডপয়েন্ট</th>
+<th style="text-align: left;">কী করে</th>
+<th style="text-align: left;">স্ট্যাটাস কোড</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>POST /api/v1/orders/</code></td>
+<td style="text-align: left;">আইটেমসহ অর্ডার তৈরি; একই <code>order_code</code> হলে 409</td>
+<td style="text-align: left;"><code>201</code>, <code>409</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET /api/v1/orders/{id}</code></td>
+<td style="text-align: left;">একটি অর্ডার, আইটেমসহ</td>
+<td style="text-align: left;"><code>200</code>, <code>404</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET /api/v1/orders/?skip=0&amp;limit=20</code></td>
+<td style="text-align: left;">তালিকা, প্রতি পেজে ২টি কুয়েরি (N+1 নেই)</td>
+<td style="text-align: left;"><code>200</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>PUT /api/v1/orders/{id}</code></td>
+<td style="text-align: left;"><code>status</code> ও <code>total_amount</code> দুটোই বদলায়</td>
+<td style="text-align: left;"><code>200</code>, <code>404</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>PATCH /api/v1/orders/{id}</code></td>
+<td style="text-align: left;">পাঠানো ফিল্ডগুলো বদলায়</td>
+<td style="text-align: left;"><code>200</code>, <code>404</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>DELETE /api/v1/orders/{id}?soft=true</code></td>
+<td style="text-align: left;">soft delete (ডিফল্ট) বা স্থায়ীভাবে মোছা</td>
+<td style="text-align: left;"><code>204</code>, <code>404</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>response_model=OrderResponse</code>: FastAPI রিটার্ন করা ORM অবজেক্টকে এই স্কিমা দিয়ে JSON বানায়, অতিরিক্ত কিছু যায় না।</li>
+<li><code>Query(20, ge=1, le=100)</code>: ক্লায়েন্ট একবারে ১০০-র বেশি চাইতে পারবে না।</li>
+<li>create-এ <code>IntegrityError</code> ধরা হয়েছে: ডুপ্লিকেট কোডে সার্ভার ক্র্যাশ (500) না হয়ে পরিষ্কার <code>409</code> যায়।</li>
+</ul>
+</div>
+<p>PUT/PATCH কেন <code>get_with_items()</code> দিয়ে আবার আনে: <code>OrderResponse</code> <code>items</code> সিরিয়ালাইজ করে, এবং <code>lazy="raise"</code> থাকলে কালেকশনটি স্পষ্টভাবে লোড করতে হয়। <code>CRUDBase.update()</code>-এর ভেতরের <code>refresh()</code> কলামের মান রিলোড করে কিন্তু <code>lazy="raise"</code> কালেকশন eager-load করে না, তাই রিটার্নের আগে এন্ডপয়েন্ট <code>selectinload(Order.items)</code> দিয়ে অর্ডারটি আবার লোড করে।</p>
+<h2 id="bn-main">ধাপ ৪: অ্যাপ — <code>app/main.py</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.api.v1.orders</span><span class="w"> </span><span class="kn">import</span> <span class="n">router</span> <span class="k">as</span> <span class="n">orders_router</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">engine</span>
+<span class="nd">@asynccontextmanager</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">:</span> <span class="n">FastAPI</span><span class="p">):</span>
+    <span class="c1"># অ্যাপ চালুর সময় কিছু করার থাকলে এখানে (টেবিল বানাবে Alembic)</span>
+    <span class="k">yield</span>
+    <span class="c1"># অ্যাপ বন্ধের সময় পুলের সব কানেকশন সুন্দরভাবে বন্ধ</span>
+    <span class="k">await</span> <span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"Order Service"</span><span class="p">,</span> <span class="n">lifespan</span><span class="o">=</span><span class="n">lifespan</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">orders_router</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"/api/v1"</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="bn-run">চালিয়ে দেখুন</h2>
+<p>টেবিল তৈরি করুন <a href="/blog/sqlalchemy/alembic">Alembic</a> দিয়ে (পরের অধ্যায়ে পুরো ধাপ আছে):</p>
+<div class="highlight"><pre><span></span><code>alembic<span class="w"> </span>upgrade<span class="w"> </span>head
+</code></pre></div>
+<p>তারপর সার্ভার চালু করুন:</p>
+<div class="highlight"><pre><span></span><code>fastapi<span class="w"> </span>dev<span class="w"> </span>app/main.py
+</code></pre></div>
+<p>একটি অর্ডার তৈরি করুন:</p>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://127.0.0.1:8000/api/v1/orders/<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"customer_id": 1, "order_code": "LIVE-1", "items": [{"product_sku": "A", "quantity": 1, "unit_price": "9.99"}]}'</span>
+</code></pre></div>
+<p>রেসপন্স (<code>201 Created</code>):</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"customer_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"order_code"</span><span class="p">:</span><span class="w"> </span><span class="s2">"LIVE-1"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"order_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"PENDING"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"total_amount"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9.99"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-11-24T03:45:33.024797Z"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"updated_at"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"items"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"product_sku"</span><span class="p">:</span><span class="w"> </span><span class="s2">"A"</span><span class="p">,</span><span class="w"> </span><span class="nt">"quantity"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"unit_price"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9.99"</span><span class="p">,</span><span class="w"> </span><span class="nt">"item_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="nt">"order_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">}]</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>একই কমান্ড আবার চালালে পাবেন <code>409</code>: <code>{"detail": "Order code 'LIVE-1' already exists."}</code>। বাকি এন্ডপয়েন্টগুলো <a href="http://127.0.0.1:8000/docs" rel="noopener noreferrer" target="_blank">http://127.0.0.1:8000/docs</a>-এ Swagger UI থেকে চেষ্টা করুন।</p>
+<div class="admonition tip">
+<p class="admonition-title">নতুন একটি রিসোর্স যোগ করতে</p>
+<p>ধরুন <code>Product</code> যোগ করবেন। প্রতিটি লেয়ারে একটি করে ফাইল:</p>
+<ol>
+<li><code>app/models/product.py</code>-এ মডেল, আর <code>app/models/__init__.py</code>-এ ইমপোর্ট।</li>
+<li><code>app/schemas/product.py</code>-এ <code>ProductCreate</code>, <code>ProductUpdate</code>, <code>ProductResponse</code>।</li>
+<li><code>app/crud/product.py</code>-এ <code>product_crud = CRUDBase[Product, ProductCreate, ProductUpdate](Product)</code>। বিশেষ কুয়েরি লাগলে সাবক্লাস।</li>
+<li><code>app/api/v1/products.py</code>-এ router, আর <code>main.py</code>-এ <code>app.include_router(...)</code>।</li>
+<li><code>alembic revision --autogenerate -m "add products"</code> আর <code>alembic upgrade head</code>।</li>
+</ol>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>লেয়ার: <code>api</code> (HTTP) → <code>schemas</code> (ভ্যালিডেশন) → <code>crud</code> (ডেটাবেস) → <code>models</code> (টেবিল) → <code>core</code> (সেশন, কনফিগ)।</li>
+<li><code>core/database.py</code>-এ একটি <code>engine</code>, একটি <code>AsyncSessionLocal</code>, একটি <code>get_db</code>।</li>
+<li><code>CRUDBase</code> সাধারণ কাজ দেয়; বিশেষ কুয়েরি সাবক্লাসে।</li>
+<li>রেসপন্সে নেস্টেড ডেটা থাকলে এন্ডপয়েন্টে <code>selectinload</code> অথবা <code>get_with_items</code>।</li>
+<li>ডেটাবেসের এরর (<code>IntegrityError</code>) ধরে সঠিক HTTP কোডে বদলান।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> টেবিল তৈরি ও বদলানো শিখুন <a href="/blog/sqlalchemy/alembic">Alembic দিয়ে মাইগ্রেশন</a> অধ্যায়ে।</p>

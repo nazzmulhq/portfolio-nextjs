@@ -1,0 +1,636 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><code>association_proxy()</code>-এর <strong>প্রতিটি</strong> প্যারামিটার।</li>
+<li><code>AssociationProxy</code>, <code>AssociationProxyInstance</code> আর তার রূপ (<code>ObjectAssociationProxyInstance</code>, <code>ColumnAssociationProxyInstance</code>, <code>AmbiguousAssociationProxyInstance</code>, <code>AliasedAssociationProxyInstance</code>), <code>AssociationProxyExtensionType</code>।</li>
+</ul>
+</div>
+<p>রিলেশনশিপের ভেতরের একটি অ্যাট্রিবিউটকে সরাসরি দেখায়। যেমন ইউজার আর কিওয়ার্ডের মাঝে একটি association অবজেক্ট (<code>UserKeyword</code>) থাকলে প্রতিবার <code>[uk.keyword.word for uk in user.user_keywords]</code> না লিখে শুধু <code>user.keywords</code> লেখা যায়, আর <code>user.keywords.append("python")</code> লিখলে মাঝের অবজেক্ট নিজে থেকে তৈরি হয়। many-to-many-এর association object প্যাটার্ন দেখুন <a href="/blog/sqlalchemy/relationships#s13">Relationship অধ্যায়ে</a>।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">user_keywords</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"UserKeyword"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"user"</span><span class="p">,</span> <span class="n">cascade</span><span class="o">=</span><span class="s2">"all, delete-orphan"</span><span class="p">)</span>
+    <span class="c1"># user.keywords → ['python', 'sql']; append("x") দিলে নতুন UserKeyword + Keyword তৈরি</span>
+    <span class="n">keywords</span><span class="p">:</span> <span class="n">AssociationProxy</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">association_proxy</span><span class="p">(</span>
+        <span class="s2">"user_keywords"</span><span class="p">,</span> <span class="s2">"word"</span><span class="p">,</span> <span class="n">creator</span><span class="o">=</span><span class="k">lambda</span> <span class="n">w</span><span class="p">:</span> <span class="n">UserKeyword</span><span class="p">(</span><span class="n">keyword</span><span class="o">=</span><span class="n">Keyword</span><span class="p">(</span><span class="n">word</span><span class="o">=</span><span class="n">w</span><span class="p">)))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserKeyword</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>      <span class="c1"># user_id, keyword_id, level ("expert"/"beginner"), user, keyword</span>
+    <span class="n">word</span><span class="p">:</span> <span class="n">AssociationProxy</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">association_proxy</span><span class="p">(</span><span class="s2">"keyword"</span><span class="p">,</span> <span class="s2">"word"</span><span class="p">)</span>
+    <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Keyword</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>          <span class="c1"># id, word</span>
+    <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Address</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>          <span class="c1"># id, city, user_id, user</span>
+    <span class="n">user_name</span><span class="p">:</span> <span class="n">AssociationProxy</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">association_proxy</span><span class="p">(</span><span class="s2">"user"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span>
+</code></pre></div>
+<p>ডেটা: রহিম (কিওয়ার্ড: python expert, sql beginner; ঠিকানা ঢাকা), করিম (কিওয়ার্ড: sql expert)। PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="association-proxy"><code>association_proxy()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">association_proxy</span><span class="p">,</span> <span class="n">AssociationProxy</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">association_proxy</span><span class="p">(</span><span class="n">target_collection</span><span class="p">,</span> <span class="n">attr</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">creator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">getset_factory</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">proxy_factory</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">proxy_bulk_set</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cascade_scalar_deletes</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">create_on_none_assignment</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">init</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="nb">repr</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="n">default_factory</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="n">compare</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="n">kw_only</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="nb">hash</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="n">dataclass_metadata</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি association proxy অ্যাট্রিবিউট বানায়: <code>association_proxy("রিলেশনশিপের নাম", "লক্ষ্য অ্যাট্রিবিউট")</code>। কালেকশন রিলেশনশিপে একটি "list-এর মতো" অবজেক্ট দেয় (পড়া, যোগ, বাদ সবই চলে), একক রিলেশনশিপে সরাসরি মান। টাইপ হিন্ট: <code>AssociationProxy[list[str]]</code>। কুয়েরিতেও ব্যবহার করা যায়: <code>User.keywords.any(...)</code>, <code>Address.user_name == "..."</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">rahim</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">rahim</span><span class="o">.</span><span class="n">keywords</span><span class="p">))</span>                  <span class="c1"># ['python', 'sql']</span>
+<span class="n">rahim</span><span class="o">.</span><span class="n">keywords</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"fastapi"</span><span class="p">)</span>             <span class="c1"># নতুন UserKeyword + Keyword নিজে থেকে</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Keyword</span><span class="o">.</span><span class="n">word</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Keyword</span><span class="o">.</span><span class="n">word</span> <span class="o">==</span> <span class="s2">"fastapi"</span><span class="p">)))</span>   <span class="c1"># fastapi</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">keywords</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">Keyword</span><span class="o">.</span><span class="n">word</span> <span class="o">==</span> <span class="s2">"sql"</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>
+<span class="c1"># ['রহিম', 'করিম']</span>
+</code></pre></div>
+<h3 id="association-proxy-params"><code>association_proxy()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>target_collection</code></td>
+<td style="text-align: left;">এই ক্লাসের যে রিলেশনশিপের ভেতর দিয়ে যাওয়া হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>attr</code></td>
+<td style="text-align: left;">লক্ষ্য অবজেক্টের যে অ্যাট্রিবিউট দেখানো হবে (নিজেও আরেকটি proxy হতে পারে, যেমন এখানে <code>UserKeyword.word</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>creator</code></td>
+<td style="text-align: left;">নতুন মান যোগ করলে মাঝের অবজেক্ট বানানোর ফাংশন: <code>creator(value)</code> (dict কালেকশনে <code>creator(key, value)</code>)। না দিলে লক্ষ্য ক্লাসকে একটি পজিশনাল আর্গুমেন্টে ডাকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>getset_factory</code></td>
+<td style="text-align: left;">মান পড়া/বসানোর নিজের ফাংশন-জোড়া বানানোর factory (উন্নত ব্যবহার)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>proxy_factory</code></td>
+<td style="text-align: left;">কালেকশনের জন্য নিজের proxy-কালেকশন ক্লাস।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>proxy_bulk_set</code></td>
+<td style="text-align: left;"><code>proxy_factory</code>-এর সাথে: পুরো কালেকশন একসাথে বসানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict (<code>AssociationProxy.info</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cascade_scalar_deletes</code></td>
+<td style="text-align: left;">(২.০.১৮) একক proxy-তে <code>None</code> বসালে বা <code>del</code> করলে মাঝের অবজেক্টটিও মুছে ফেলবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>create_on_none_assignment</code></td>
+<td style="text-align: left;">(২.০.১৮) একক proxy-তে <code>None</code> বসালেও মাঝের অবজেক্ট (না থাকলে) তৈরি করবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>init</code></td>
+<td style="text-align: left;">(dataclass মডেলে) <code>__init__</code>-এ থাকবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>repr</code></td>
+<td style="text-align: left;">(dataclass) <code>__repr__</code>-এ থাকবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>default</code></td>
+<td style="text-align: left;">(dataclass) ডিফল্ট মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>default_factory</code></td>
+<td style="text-align: left;">(dataclass) ডিফল্ট-বানানো ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>compare</code></td>
+<td style="text-align: left;">(dataclass) <code>__eq__</code>-এ থাকবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw_only</code></td>
+<td style="text-align: left;">(dataclass) শুধু keyword আর্গুমেন্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>hash</code></td>
+<td style="text-align: left;">(২.০.৩৬, dataclass) <code>__hash__</code>-এ থাকবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dataclass_metadata</code></td>
+<td style="text-align: left;">(২.০.৪২, dataclass) dataclass field-এর metadata।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>একক (scalar) রিলেশনশিপের proxy</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">user_name</span><span class="p">)</span>                                                        <span class="c1"># রহিম</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['ঢাকা']</span>
+</code></pre></div>
+<h2 id="associationproxy"><code>AssociationProxy</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">AssociationProxy</span>
+</code></pre></div>
+<p><code>association_proxy()</code> যে descriptor বানায়: ক্লাসে থাকে। ক্লাস দিয়ে পড়লে (<code>User.keywords</code>) একটি <code>AssociationProxyInstance</code> পাওয়া যায় (কুয়েরির জন্য), অবজেক্ট দিয়ে পড়লে আসল মান/কালেকশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">desc</span> <span class="o">=</span> <span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="p">[</span><span class="s2">"keywords"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">desc</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">keywords</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># AssociationProxy ObjectAssociationProxyInstance</span>
+<span class="c1"># (লক্ষ্য `UserKeyword.word` নিজেই আরেকটি proxy, কলাম নয়; তাই Object…; `Address.user_name`-এ Column…)</span>
+</code></pre></div>
+<h3 id="associationproxy-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssociationProxy</span><span class="p">(</span><span class="n">target_collection</span><span class="p">,</span> <span class="n">attr</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">creator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">getset_factory</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">proxy_factory</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">proxy_bulk_set</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cascade_scalar_deletes</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">create_on_none_assignment</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">attribute_options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>target_collection</code></td>
+<td style="text-align: left;">রিলেশনশিপের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>attr</code></td>
+<td style="text-align: left;">লক্ষ্য অ্যাট্রিবিউট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>creator</code></td>
+<td style="text-align: left;">মাঝের অবজেক্ট বানানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>getset_factory</code></td>
+<td style="text-align: left;">get/set ফাংশন factory।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>proxy_factory</code></td>
+<td style="text-align: left;">proxy-কালেকশন ক্লাস।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>proxy_bulk_set</code></td>
+<td style="text-align: left;">পুরো কালেকশন বসানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cascade_scalar_deletes</code></td>
+<td style="text-align: left;">একক proxy-তে None দিলে মাঝের অবজেক্ট মোছা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>create_on_none_assignment</code></td>
+<td style="text-align: left;">None দিলেও মাঝের অবজেক্ট তৈরি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>attribute_options</code></td>
+<td style="text-align: left;">(ভেতরের) dataclass অপশনগুলোর গুচ্ছ।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="associationproxy-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-extension-type"><code>extension_type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">inspection-এ ধরন: <code>AssociationProxyExtensionType.ASSOCIATION_PROXY</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-for-class"><code>for_class()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি নির্দিষ্ট ক্লাসের (বা সাবক্লাসের) জন্য <code>AssociationProxyInstance</code> দেয় (<code>User.keywords</code> লেখার সমান)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-is-aliased-class"><code>is_aliased_class</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-is-attribute"><code>is_attribute</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">inspection-এ অ্যাট্রিবিউট (<code>True</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-is-bundle"><code>is_bundle</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-is-clause-element"><code>is_clause_element</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-is-instance"><code>is_instance</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-is-mapper"><code>is_mapper</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-is-property"><code>is_property</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxy-is-selectable"><code>is_selectable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="associationproxy-extension-type"><code>AssociationProxy.extension_type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>inspection-এ ধরন: <code>AssociationProxyExtensionType.ASSOCIATION_PROXY</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="p">[</span><span class="s2">"keywords"</span><span class="p">]</span><span class="o">.</span><span class="n">extension_type</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># ASSOCIATION_PROXY</span>
+</code></pre></div>
+<h3 id="associationproxy-for-class"><code>AssociationProxy.for_class()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssociationProxy</span><span class="o">.</span><span class="n">for_class</span><span class="p">(</span><span class="n">class_</span><span class="p">,</span> <span class="n">obj</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি নির্দিষ্ট ক্লাসের (বা সাবক্লাসের) জন্য <code>AssociationProxyInstance</code> দেয় (<code>User.keywords</code> লেখার সমান)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ap</span> <span class="o">=</span> <span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="p">[</span><span class="s2">"keywords"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">ap</span><span class="o">.</span><span class="n">for_class</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># ObjectAssociationProxyInstance</span>
+</code></pre></div>
+<h3 id="associationproxy-info"><code>AssociationProxy.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>নিজের মেটাডেটার dict।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="p">[</span><span class="s2">"keywords"</span><span class="p">]</span><span class="o">.</span><span class="n">info</span><span class="p">)</span>   <span class="c1"># {}</span>
+</code></pre></div>
+<h3 id="associationproxy-is-aliased-class"><code>AssociationProxy.is_aliased_class</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="associationproxy-is-attribute"><code>AssociationProxy.is_attribute</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>inspection-এ অ্যাট্রিবিউট (<code>True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="p">[</span><span class="s2">"keywords"</span><span class="p">]</span><span class="o">.</span><span class="n">is_attribute</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="associationproxy-is-bundle"><code>AssociationProxy.is_bundle</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="associationproxy-is-clause-element"><code>AssociationProxy.is_clause_element</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="associationproxy-is-instance"><code>AssociationProxy.is_instance</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="associationproxy-is-mapper"><code>AssociationProxy.is_mapper</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="associationproxy-is-property"><code>AssociationProxy.is_property</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="associationproxy-is-selectable"><code>AssociationProxy.is_selectable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h2 id="associationproxyinstance"><code>AssociationProxyInstance</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">AssociationProxyInstance</span>
+</code></pre></div>
+<p>ক্লাস-স্তরের proxy (<code>User.keywords</code>): কুয়েরি বানানোর অবজেক্ট। লক্ষ্য অ্যাট্রিবিউট কলাম হলে <code>ColumnAssociationProxyInstance</code>, অবজেক্ট (রিলেশনশিপ) হলে <code>ObjectAssociationProxyInstance</code>। কলামের তুলনা-অপারেটরগুলো (<code>==</code>, <code>like()</code> …) <code>EXISTS</code> সাবকুয়েরিতে অনুবাদ হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">keywords</span><span class="p">,</span> <span class="n">AssociationProxyInstance</span><span class="p">))</span>                               <span class="c1"># True</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">keywords</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="s2">"python"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>  <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-any"><code>any()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কালেকশন proxy-তে: অন্তত একটি লক্ষ্য শর্ত মানে → <code>EXISTS</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-attr"><code>attr</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>(local_attr, remote_attr)</code> জোড়া; JOIN করতে কাজে লাগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-delete"><code>delete()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">অবজেক্টে <code>del obj.proxy</code> চালানোর ভেতরের মেথড।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-for-proxy"><code>for_proxy()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">(ক্লাস মেথড) একটি <code>AssociationProxy</code> থেকে সঠিক ধরনের instance বানানোর ফ্যাক্টরি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-get"><code>get()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্ট থেকে proxy-র মান পড়ে (<code>obj.proxy</code>-এর মতো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-has"><code>has()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একক proxy-তে: লক্ষ্য অবজেক্ট শর্ত মানে → <code>EXISTS</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">মূল <code>AssociationProxy</code>-এর info dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-local-attr"><code>local_attr</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">এই ক্লাসের যে রিলেশনশিপ দিয়ে যাওয়া হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-remote-attr"><code>remote_attr</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">লক্ষ্য ক্লাসের যে অ্যাট্রিবিউট দেখানো হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-scalar"><code>scalar</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">একক (many-to-one) রিলেশনশিপের proxy কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyinstance-set"><code>set()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">অবজেক্টে proxy-র মান বসানোর ভেতরের মেথড (<code>obj.proxy = value</code>)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪৭টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>AssociationProxyInstance</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-contains"><code>contains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+</details>
+<h3 id="associationproxyinstance-any"><code>AssociationProxyInstance.any()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssociationProxyInstance</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">criterion</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কালেকশন proxy-তে: অন্তত একটি লক্ষ্য শর্ত মানে → <code>EXISTS</code>। শর্ত লক্ষ্যের ক্লাসে লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">keywords</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">Keyword</span><span class="o">.</span><span class="n">word</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"py%"</span><span class="p">))))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-attr"><code>AssociationProxyInstance.attr</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>(local_attr, remote_attr)</code> জোড়া; JOIN করতে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">local</span><span class="p">,</span> <span class="n">remote</span> <span class="o">=</span> <span class="n">Address</span><span class="o">.</span><span class="n">user_name</span><span class="o">.</span><span class="n">attr</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">local</span><span class="p">,</span> <span class="n">remote</span><span class="p">)</span>   <span class="c1"># Address.user User.name</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-delete"><code>AssociationProxyInstance.delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssociationProxyInstance</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অবজেক্টে <code>del obj.proxy</code> চালানোর ভেতরের মেথড।</p>
+<h3 id="associationproxyinstance-for-proxy"><code>AssociationProxyInstance.for_proxy()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssociationProxyInstance</span><span class="o">.</span><span class="n">for_proxy</span><span class="p">(</span><span class="n">parent</span><span class="p">,</span> <span class="n">owning_class</span><span class="p">,</span> <span class="n">parent_instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>(ক্লাস মেথড) একটি <code>AssociationProxy</code> থেকে সঠিক ধরনের instance বানানোর ফ্যাক্টরি।</p>
+<h3 id="associationproxyinstance-get"><code>AssociationProxyInstance.get()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssociationProxyInstance</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্ট থেকে proxy-র মান পড়ে (<code>obj.proxy</code>-এর মতো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_name</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">a</span><span class="p">))</span>   <span class="c1"># রহিম</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-has"><code>AssociationProxyInstance.has()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssociationProxyInstance</span><span class="o">.</span><span class="n">has</span><span class="p">(</span><span class="n">criterion</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একক proxy-তে: লক্ষ্য অবজেক্ট শর্ত মানে → <code>EXISTS</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_name</span><span class="o">.</span><span class="n">has</span><span class="p">()))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['ঢাকা']</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-info"><code>AssociationProxyInstance.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>মূল <code>AssociationProxy</code>-এর info dict।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">keywords</span><span class="o">.</span><span class="n">info</span><span class="p">)</span>   <span class="c1"># {}</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-local-attr"><code>AssociationProxyInstance.local_attr</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>এই ক্লাসের যে রিলেশনশিপ দিয়ে যাওয়া হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">keywords</span><span class="o">.</span><span class="n">local_attr</span><span class="p">)</span>   <span class="c1"># User.user_keywords</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-remote-attr"><code>AssociationProxyInstance.remote_attr</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>লক্ষ্য ক্লাসের যে অ্যাট্রিবিউট দেখানো হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_name</span><span class="o">.</span><span class="n">remote_attr</span><span class="p">)</span>   <span class="c1"># User.name</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-scalar"><code>AssociationProxyInstance.scalar</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>একক (many-to-one) রিলেশনশিপের proxy কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_name</span><span class="o">.</span><span class="n">scalar</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">keywords</span><span class="o">.</span><span class="n">scalar</span><span class="p">)</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="associationproxyinstance-set"><code>AssociationProxyInstance.set()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssociationProxyInstance</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অবজেক্টে proxy-র মান বসানোর ভেতরের মেথড (<code>obj.proxy = value</code>)।</p>
+<h2 id="columnassociationproxyinstance"><code>ColumnAssociationProxyInstance</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">ColumnAssociationProxyInstance</span>
+</code></pre></div>
+<p>লক্ষ্য একটি <strong>কলাম</strong> হলে (<code>Address.user_name</code> → <code>User.name</code>)। তুলনা (<code>==</code>, <code>like()</code>, <code>in_()</code>) <code>EXISTS</code> বা JOIN-এর মাধ্যমে কাজ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_name</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>                                    <span class="c1"># ColumnAssociationProxyInstance</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_name</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"র%"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['ঢাকা']</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#associationproxyinstance-summary"><code>AssociationProxyInstance</code></a>-এর মতো।</p>
+<h2 id="objectassociationproxyinstance"><code>ObjectAssociationProxyInstance</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectAssociationProxyInstance</span>
+</code></pre></div>
+<p>লক্ষ্য একটি <strong>অবজেক্ট</strong> (রিলেশনশিপ) হলে। <code>contains(obj)</code> ও <code>==</code> অবজেক্ট দিয়ে তুলনা করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">User</span><span class="o">.</span><span class="n">kw_objs</span> <span class="o">=</span> <span class="n">association_proxy</span><span class="p">(</span><span class="s2">"user_keywords"</span><span class="p">,</span> <span class="s2">"keyword"</span><span class="p">)</span>
+<span class="n">py</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Keyword</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Keyword</span><span class="o">.</span><span class="n">word</span> <span class="o">==</span> <span class="s2">"python"</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">kw_objs</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>                                          <span class="c1"># ObjectAssociationProxyInstance</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">kw_objs</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">py</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="objectassociationproxyinstance-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#objectassociationproxyinstance-adapt-to-entity"><code>adapt_to_entity()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;"><code>aliased()</code> এন্টিটির জন্য proxy মানিয়ে নেয়।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ObjectAssociationProxyInstance</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-contains"><code>contains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>AssociationProxyInstance</code> থেকে:</strong> <a href="#associationproxyinstance-any"><code>any()</code></a> · <a href="#associationproxyinstance-attr"><code>attr</code></a> · <a href="#associationproxyinstance-delete"><code>delete()</code></a> · <a href="#associationproxyinstance-for-proxy"><code>for_proxy()</code></a> · <a href="#associationproxyinstance-get"><code>get()</code></a> · <a href="#associationproxyinstance-has"><code>has()</code></a> · <a href="#associationproxyinstance-info"><code>info</code></a> · <a href="#associationproxyinstance-local-attr"><code>local_attr</code></a> · <a href="#associationproxyinstance-remote-attr"><code>remote_attr</code></a> · <a href="#associationproxyinstance-scalar"><code>scalar</code></a> · <a href="#associationproxyinstance-set"><code>set()</code></a></p>
+</details>
+<h3 id="objectassociationproxyinstance-adapt-to-entity"><code>ObjectAssociationProxyInstance.adapt_to_entity()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ObjectAssociationProxyInstance</span><span class="o">.</span><span class="n">adapt_to_entity</span><span class="p">(</span><span class="n">aliased_insp</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>aliased()</code> এন্টিটির জন্য proxy মানিয়ে নেয়।</p>
+<h2 id="ambiguousassociationproxyinstance"><code>AmbiguousAssociationProxyInstance</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">AmbiguousAssociationProxyInstance</span>
+</code></pre></div>
+<p>লক্ষ্য অ্যাট্রিবিউট inheritance-এর কারণে সাবক্লাস-ভেদে ভিন্ন হলে (কোনটা বোঝানো হচ্ছে নিশ্চিত নয়)। এমন proxy দিয়ে কুয়েরি করলে এরর দেয়; অবজেক্ট-স্তরে কাজ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">AmbiguousAssociationProxyInstance</span><span class="p">,</span> <span class="n">AssociationProxyInstance</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#associationproxyinstance-summary"><code>AssociationProxyInstance</code></a>-এর মতো।</p>
+<h2 id="aliasedassociationproxyinstance"><code>AliasedAssociationProxyInstance</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">AliasedAssociationProxyInstance</span>
+</code></pre></div>
+<p><code>aliased(User).keywords</code>-এর মতো alias করা ক্লাসের proxy।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ua</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">ua</span><span class="o">.</span><span class="n">keywords</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># AliasedAssociationProxyInstance</span>
+</code></pre></div>
+<h3 id="aliasedassociationproxyinstance-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#aliasedassociationproxyinstance-adapt-to-entity"><code>adapt_to_entity()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">alias এন্টিটির জন্য মানিয়ে নেয়।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>AliasedAssociationProxyInstance</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-contains"><code>contains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>AssociationProxyInstance</code> থেকে:</strong> <a href="#associationproxyinstance-any"><code>any()</code></a> · <a href="#associationproxyinstance-attr"><code>attr</code></a> · <a href="#associationproxyinstance-delete"><code>delete()</code></a> · <a href="#associationproxyinstance-for-proxy"><code>for_proxy()</code></a> · <a href="#associationproxyinstance-get"><code>get()</code></a> · <a href="#associationproxyinstance-has"><code>has()</code></a> · <a href="#associationproxyinstance-info"><code>info</code></a> · <a href="#associationproxyinstance-local-attr"><code>local_attr</code></a> · <a href="#associationproxyinstance-remote-attr"><code>remote_attr</code></a> · <a href="#associationproxyinstance-scalar"><code>scalar</code></a> · <a href="#associationproxyinstance-set"><code>set()</code></a></p>
+</details>
+<h3 id="aliasedassociationproxyinstance-adapt-to-entity"><code>AliasedAssociationProxyInstance.adapt_to_entity()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AliasedAssociationProxyInstance</span><span class="o">.</span><span class="n">adapt_to_entity</span><span class="p">(</span><span class="n">aliased_insp</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>alias এন্টিটির জন্য মানিয়ে নেয়।</p>
+<h2 id="associationproxyextensiontype"><code>AssociationProxyExtensionType</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">AssociationProxyExtensionType</span>
+</code></pre></div>
+<p>inspection-এ association proxy চেনার enum।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">kinds</span> <span class="o">=</span> <span class="p">[</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+         <span class="k">if</span> <span class="n">d</span><span class="o">.</span><span class="n">extension_type</span> <span class="ow">is</span> <span class="n">AssociationProxyExtensionType</span><span class="o">.</span><span class="n">ASSOCIATION_PROXY</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">kinds</span><span class="p">)</span>   <span class="c1"># ['keywords']</span>
+</code></pre></div>
+<h3 id="associationproxyextensiontype-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#associationproxyextensiontype-ASSOCIATION-PROXY"><code>ASSOCIATION_PROXY</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">association proxy অ্যাট্রিবিউট।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="associationproxyextensiontype-ASSOCIATION-PROXY"><code>AssociationProxyExtensionType.ASSOCIATION_PROXY</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>association proxy অ্যাট্রিবিউট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">AssociationProxyExtensionType</span><span class="o">.</span><span class="n">ASSOCIATION_PROXY</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># ASSOCIATION_PROXY</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>মাঝের association অবজেক্ট লুকিয়ে সরাসরি মান: <code>association_proxy("রিলেশনশিপ", "অ্যাট্রিবিউট")</code>।</li>
+<li>নতুন মান যোগ করলে মাঝের অবজেক্ট বানাতে <code>creator=</code> দিন।</li>
+<li>কুয়েরি: <code>User.keywords.any(...)</code>, <code>.contains("x")</code>, <code>Address.user_name == "..."</code>।</li>
+<li>টাইপ হিন্ট: <code>AssociationProxy[list[str]]</code>।</li>
+</ul>
+</div>

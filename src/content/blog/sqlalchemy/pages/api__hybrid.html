@@ -1,0 +1,863 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><code>hybrid_property</code>: Python-এ আর SQL-এ দুই জায়গাতেই কাজ করা প্রপার্টি; <strong>সব</strong> সদস্য (<code>expression</code>, <code>setter</code>, <code>update_expression</code>, ২.১-এর <code>bulk_dml</code>, <code>inplace</code>, <code>overrides</code> …) আর প্রতিটি প্যারামিটার।</li>
+<li><code>hybrid_method</code>, <code>Comparator</code>, <code>ExprComparator</code>, <code>HybridExtensionType</code>।</li>
+<li><code>index_property</code> (<code>sqlalchemy.ext.indexable</code>): JSON/ARRAY কলামের একটি key-কে আলাদা অ্যাট্রিবিউটের মতো ব্যবহার।</li>
+</ul>
+</div>
+<p>সাধারণ Python <code>@property</code> শুধু অবজেক্টে কাজ করে (<code>user.full_name</code>)। <strong>hybrid</strong> একই নামে ক্লাস-স্তরেও কাজ করে: <code>User.full_name</code> একটি SQL এক্সপ্রেশন হয়ে যায়, তাই <code>where(User.full_name == "...")</code> বা <code>order_by(User.full_name)</code> লেখা যায়। একই যুক্তি দুবার লিখতে হয় না। বিস্তারিত উদাহরণ: <a href="/blog/sqlalchemy/advanced-mapping">ম্যাপিং ও Event অধ্যায়</a>।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">first</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">last</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">balance</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">prefs</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">JSONB</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">full_name</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">first</span> <span class="o">+</span> <span class="s2">" "</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">last</span>
+</code></pre></div>
+<p>ডেটা: রহিম উদ্দিন (balance ৫০০), করিম মিয়া (balance ০), সুমি আক্তার (balance ১২০০)। <code>names(শর্ত)</code> শর্তে মেলা প্রথম নামগুলো দেয় (id ক্রমে)। PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="hybrid-property"><code>hybrid_property</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">hybrid_property</span>
+</code></pre></div>
+<p>ডেকোরেটর: একটি মেথডকে এমন প্রপার্টি বানায় যা অবজেক্টে Python হিসেবে আর ক্লাসে SQL এক্সপ্রেশন হিসেবে চলে। ভেতরের যুক্তি যদি SQL-এ সরাসরি অনুবাদযোগ্য না হয় (যেমন Python-এর <code>if</code>, <code>len()</code>), তাহলে আলাদা SQL রূপ <code>@x.inplace.expression</code> দিয়ে দিন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">full_name</span><span class="p">)</span>                                        <span class="c1"># রহিম উদ্দিন   (Python)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">full_name</span> <span class="o">==</span> <span class="s2">"করিম মিয়া"</span><span class="p">)</span>                      <span class="c1"># (users.first || :first_1 || users.last) = :param_1   (SQL)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">full_name</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"%আক্তার"</span><span class="p">)))</span>              <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<p><strong>Python যুক্তি SQL-এ সরাসরি চলে না: আলাদা expression</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Account</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"accounts"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">balance</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">tier</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">"gold"</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">balance</span> <span class="o">&gt;=</span> <span class="mi">1000</span> <span class="k">else</span> <span class="s2">"basic"</span>      <span class="c1"># Python-এর if</span>
+    <span class="nd">@tier</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">expression</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_tier_expr</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">case</span><span class="p">((</span><span class="bp">cls</span><span class="o">.</span><span class="n">balance</span> <span class="o">&gt;=</span> <span class="mi">1000</span><span class="p">,</span> <span class="s2">"gold"</span><span class="p">),</span> <span class="n">else_</span><span class="o">=</span><span class="s2">"basic"</span><span class="p">)</span>   <span class="c1"># SQL-এর CASE</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Account</span><span class="p">(</span><span class="n">balance</span><span class="o">=</span><span class="mi">1500</span><span class="p">)</span><span class="o">.</span><span class="n">tier</span><span class="p">,</span> <span class="n">select</span><span class="p">(</span><span class="n">Account</span><span class="o">.</span><span class="n">tier</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">()</span><span class="o">.</span><span class="n">string</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>
+<span class="c1"># gold SELECT CASE WHEN (accounts.balance &gt;= :balance_1) THEN :param_1 ELSE :param_2 END AS tier</span>
+</code></pre></div>
+<h3 id="hybrid-property-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_property</span><span class="p">(</span><span class="n">fget</span><span class="p">,</span> <span class="n">fset</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fdel</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expr</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">custom_comparator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">update_expr</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bulk_dml_setter</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>fget</code></td>
+<td style="text-align: left;">অবজেক্টে মান পড়ার ফাংশন (ডেকোরেটর হিসেবে দেওয়া মেথড)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fset</code></td>
+<td style="text-align: left;">মান সেট করার ফাংশন (<code>@x.setter</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fdel</code></td>
+<td style="text-align: left;">মান মোছার ফাংশন (<code>@x.deleter</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">ক্লাস-স্তরের SQL এক্সপ্রেশন বানানোর ফাংশন (<code>@x.expression</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>custom_comparator</code></td>
+<td style="text-align: left;">নিজের <code>Comparator</code> (<code>@x.comparator</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>update_expr</code></td>
+<td style="text-align: left;">UPDATE/INSERT-এর <code>values()</code>-এ hybrid দিলে কোন কলামে কী বসবে তা বানানোর ফাংশন (<code>@x.update_expression</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>bulk_dml_setter</code></td>
+<td style="text-align: left;">(২.১) বাল্ক INSERT/UPDATE-এর প্রতিটি প্যারামিটার-dict-এ hybrid-এর মান কলামে ভাঙার ফাংশন (<code>@x.bulk_dml</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hybrid-property-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-bulk-dml"><code>bulk_dml()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) ডেকোরেটর: <code>session.execute(insert(User), [{...}, ...])</code>-এর মতো <strong>বাল্ক</strong> INSERT/UPDATE-এ প্রতিটি প্যারামিটার-dict ধরে hybrid-এর মান আসল কলামে বসায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-comparator"><code>comparator()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেকোরেটর: hybrid-এর জন্য নিজের <code>Comparator</code> দেয়, যাতে <code>==</code>, <code>&lt;</code> ইত্যাদি অপারেটর নিজের মতো কাজ করে (যেমন case-insensitive তুলনা)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-deleter"><code>deleter()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেকোরেটর: <code>del obj.x</code>-এর আচরণ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-expression"><code>expression()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেকোরেটর: ক্লাস-স্তরের SQL রূপ আলাদা করে দেয় (যখন Python যুক্তি সরাসরি SQL হয় না)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-extension-type"><code>extension_type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">inspection-এ এই অ্যাট্রিবিউটের ধরন: <code>HybridExtensionType.HYBRID_PROPERTY</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-getter"><code>getter()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেকোরেটর: getter বদলে দেয় (সাবক্লাসে override করতে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">hybrid-এর সাথে নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-inplace"><code>inplace</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">(২.০.৪) "জায়গাতেই বদলানো" রূপ: <code>@x.inplace.setter</code>, <code>@x.inplace.expression</code> লিখলে নতুন hybrid কপি না বানিয়ে একই অবজেক্ট বদলায়, ফলে মেথডের নাম ভিন্ন রাখা যায় আর টাইপ-চেকার (mypy) ঠিকঠাক বোঝে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-is-aliased-class"><code>is_aliased_class</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-is-attribute"><code>is_attribute</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">inspection-এ এটি একটি অ্যাট্রিবিউট (<code>True</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-is-bundle"><code>is_bundle</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-is-clause-element"><code>is_clause_element</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-is-instance"><code>is_instance</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-is-mapper"><code>is_mapper</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-is-property"><code>is_property</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-is-selectable"><code>is_selectable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-overrides"><code>overrides</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">সাবক্লাসে প্যারেন্টের hybrid override করার সময় ব্যবহার: <code>@Parent.x.overrides.expression</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-setter"><code>setter()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেকোরেটর: <code>obj.x = মান</code> লিখলে কী হবে (যেমন পুরো নাম ভেঙে দুটি কলামে বসানো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-property-update-expression"><code>update_expression()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেকোরেটর: <code>update(User).values({User.full_name: "..."})</code>-এ hybrid দিলে কোন কলামে কী বসবে তা বানায়; <code>[(কলাম, মান), ...]</code> ফেরত দিন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hybrid-property-bulk-dml"><code>hybrid_property.bulk_dml()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_property</span><span class="o">.</span><span class="n">bulk_dml</span><span class="p">(</span><span class="n">meth</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.১-এ নতুন) ডেকোরেটর: <code>session.execute(insert(User), [{...}, ...])</code>-এর মতো <strong>বাল্ক</strong> INSERT/UPDATE-এ প্রতিটি প্যারামিটার-dict ধরে hybrid-এর মান আসল কলামে বসায়। মেথডটি <code>(cls, mapping, value)</code> নেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Person</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"people"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">first</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">last</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">name</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">last</span><span class="si">}</span><span class="s2">"</span>
+    <span class="nd">@name</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">bulk_dml</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_name_bulk</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">mapping</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
+        <span class="n">mapping</span><span class="p">[</span><span class="s2">"first"</span><span class="p">],</span> <span class="n">mapping</span><span class="p">[</span><span class="s2">"last"</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">Person</span><span class="p">),</span> <span class="p">[{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"আলিফ হাসান"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"বৃষ্টি রায়"</span><span class="p">}])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Person</span><span class="o">.</span><span class="n">last</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Person</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['হাসান', 'রায়']</span>
+</code></pre></div>
+<h3 id="hybrid-property-comparator"><code>hybrid_property.comparator()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_property</span><span class="o">.</span><span class="n">comparator</span><span class="p">(</span><span class="n">comparator</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেকোরেটর: hybrid-এর জন্য নিজের <code>Comparator</code> দেয়, যাতে <code>==</code>, <code>&lt;</code> ইত্যাদি অপারেটর নিজের মতো কাজ করে (যেমন case-insensitive তুলনা)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">CaseInsensitive</span><span class="p">(</span><span class="n">Comparator</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">func</span><span class="o">.</span><span class="n">lower</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__clause_element__</span><span class="p">())</span> <span class="o">==</span> <span class="n">func</span><span class="o">.</span><span class="n">lower</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Tag</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"tags_ci"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">word</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">word_ci</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">word</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+    <span class="nd">@word_ci</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">comparator</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_word_ci_cmp</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">CaseInsensitive</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">word</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Tag</span><span class="o">.</span><span class="n">word_ci</span> <span class="o">==</span> <span class="s2">"PYTHON"</span><span class="p">)</span>   <span class="c1"># lower(tags_ci.word) = lower(:lower_1)</span>
+</code></pre></div>
+<h3 id="hybrid-property-deleter"><code>hybrid_property.deleter()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_property</span><span class="o">.</span><span class="n">deleter</span><span class="p">(</span><span class="n">fdel</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেকোরেটর: <code>del obj.x</code>-এর আচরণ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Note</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"notes_d"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">body</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">text</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">body</span>
+    <span class="nd">@text</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">deleter</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_text_del</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">body</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="n">n</span> <span class="o">=</span> <span class="n">Note</span><span class="p">(</span><span class="n">body</span><span class="o">=</span><span class="s2">"x"</span><span class="p">);</span> <span class="k">del</span> <span class="n">n</span><span class="o">.</span><span class="n">text</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">n</span><span class="o">.</span><span class="n">body</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="hybrid-property-expression"><code>hybrid_property.expression()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_property</span><span class="o">.</span><span class="n">expression</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেকোরেটর: ক্লাস-স্তরের SQL রূপ আলাদা করে দেয় (যখন Python যুক্তি সরাসরি SQL হয় না)। মেথডটি <code>@classmethod</code> হিসেবে <code>inplace</code>-এর সাথে লেখা সুপারিশকৃত।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">U2</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"u2_expr"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">name_length</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+    <span class="nd">@name_length</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">expression</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_name_length_expr</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">func</span><span class="o">.</span><span class="n">char_length</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">U2</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ঢাকা"</span><span class="p">)</span><span class="o">.</span><span class="n">name_length</span><span class="p">,</span> <span class="n">U2</span><span class="o">.</span><span class="n">name_length</span> <span class="o">&gt;</span> <span class="mi">3</span><span class="p">)</span>   <span class="c1"># 4 char_length(u2_expr.name) &gt; :char_length_1</span>
+</code></pre></div>
+<h3 id="hybrid-property-extension-type"><code>hybrid_property.extension_type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>inspection-এ এই অ্যাট্রিবিউটের ধরন: <code>HybridExtensionType.HYBRID_PROPERTY</code>। ORM অ্যাট্রিবিউট ঘুরে দেখে hybrid আলাদা করতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">desc</span> <span class="o">=</span> <span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="p">[</span><span class="s2">"full_name"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">desc</span><span class="o">.</span><span class="n">extension_type</span> <span class="ow">is</span> <span class="n">HybridExtensionType</span><span class="o">.</span><span class="n">HYBRID_PROPERTY</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="hybrid-property-getter"><code>hybrid_property.getter()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_property</span><span class="o">.</span><span class="n">getter</span><span class="p">(</span><span class="n">fget</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেকোরেটর: getter বদলে দেয় (সাবক্লাসে override করতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">h</span> <span class="o">=</span> <span class="n">hybrid_property</span><span class="p">(</span><span class="k">lambda</span> <span class="bp">self</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">v</span> <span class="o">*</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">h3</span> <span class="o">=</span> <span class="n">h</span><span class="o">.</span><span class="n">getter</span><span class="p">(</span><span class="k">lambda</span> <span class="bp">self</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">v</span> <span class="o">*</span> <span class="mi">3</span><span class="p">)</span>          <span class="c1"># নতুন getter-সহ কপি</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Obj</span><span class="p">:</span>
+    <span class="n">v</span> <span class="o">=</span> <span class="mi">2</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">h</span><span class="o">.</span><span class="n">fget</span><span class="p">(</span><span class="n">Obj</span><span class="p">()),</span> <span class="n">h3</span><span class="o">.</span><span class="n">fget</span><span class="p">(</span><span class="n">Obj</span><span class="p">()))</span>   <span class="c1"># 4 6</span>
+</code></pre></div>
+<h3 id="hybrid-property-info"><code>hybrid_property.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>hybrid-এর সাথে নিজের মেটাডেটার dict।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">User</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"full_name"</span><span class="p">]</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"label"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"পুরো নাম"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="p">[</span><span class="s2">"full_name"</span><span class="p">]</span><span class="o">.</span><span class="n">info</span><span class="p">)</span>   <span class="c1"># {'label': 'পুরো নাম'}</span>
+</code></pre></div>
+<h3 id="hybrid-property-inplace"><code>hybrid_property.inplace</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>(২.০.৪) "জায়গাতেই বদলানো" রূপ: <code>@x.inplace.setter</code>, <code>@x.inplace.expression</code> লিখলে নতুন hybrid কপি না বানিয়ে একই অবজেক্ট বদলায়, ফলে মেথডের নাম ভিন্ন রাখা যায় আর টাইপ-চেকার (mypy) ঠিকঠাক বোঝে। নতুন কোডে এটাই সুপারিশকৃত।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"full_name"</span><span class="p">]</span><span class="o">.</span><span class="n">inplace</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># _InPlace</span>
+</code></pre></div>
+<h3 id="hybrid-property-is-aliased-class"><code>hybrid_property.is_aliased_class</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="hybrid-property-is-attribute"><code>hybrid_property.is_attribute</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>inspection-এ এটি একটি অ্যাট্রিবিউট (<code>True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"full_name"</span><span class="p">]</span><span class="o">.</span><span class="n">is_attribute</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="hybrid-property-is-bundle"><code>hybrid_property.is_bundle</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="hybrid-property-is-clause-element"><code>hybrid_property.is_clause_element</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="hybrid-property-is-instance"><code>hybrid_property.is_instance</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="hybrid-property-is-mapper"><code>hybrid_property.is_mapper</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="hybrid-property-is-property"><code>hybrid_property.is_property</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="hybrid-property-is-selectable"><code>hybrid_property.is_selectable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="hybrid-property-overrides"><code>hybrid_property.overrides</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>সাবক্লাসে প্যারেন্টের hybrid override করার সময় ব্যবহার: <code>@Parent.x.overrides.expression</code>। না দিলে ক্লাস-স্তরে <code>Parent.x</code> আগে থেকেই SQL অ্যাট্রিবিউট হয়ে যাওয়ায় decorator কাজ করে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"full_name"</span><span class="p">]</span><span class="o">.</span><span class="n">overrides</span> <span class="ow">is</span> <span class="n">User</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"full_name"</span><span class="p">])</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="hybrid-property-setter"><code>hybrid_property.setter()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_property</span><span class="o">.</span><span class="n">setter</span><span class="p">(</span><span class="n">fset</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেকোরেটর: <code>obj.x = মান</code> লিখলে কী হবে (যেমন পুরো নাম ভেঙে দুটি কলামে বসানো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">P2</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"p2_set"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">first</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">last</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">name</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">last</span><span class="si">}</span><span class="s2">"</span>
+    <span class="nd">@name</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">setter</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_name_set</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">first</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">last</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">p</span> <span class="o">=</span> <span class="n">P2</span><span class="p">();</span> <span class="n">p</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"নাজমুল হক"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">first</span><span class="p">,</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">last</span><span class="p">)</span>   <span class="c1"># নাজমুল | হক</span>
+</code></pre></div>
+<h3 id="hybrid-property-update-expression"><code>hybrid_property.update_expression()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_property</span><span class="o">.</span><span class="n">update_expression</span><span class="p">(</span><span class="n">meth</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেকোরেটর: <code>update(User).values({User.full_name: "..."})</code>-এ hybrid দিলে কোন কলামে কী বসবে তা বানায়; <code>[(কলাম, মান), ...]</code> ফেরত দিন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">P3</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"p3_upd"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">first</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">last</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">name</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">first</span> <span class="o">+</span> <span class="s2">" "</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">last</span>      <span class="c1"># f-string নয়: ক্লাস-স্তরে এটি SQL হতে হবে</span>
+    <span class="nd">@name</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">update_expression</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_name_upd</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
+        <span class="n">f</span><span class="p">,</span> <span class="n">l</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">[(</span><span class="bp">cls</span><span class="o">.</span><span class="n">first</span><span class="p">,</span> <span class="n">f</span><span class="p">),</span> <span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">last</span><span class="p">,</span> <span class="n">l</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">update</span><span class="p">(</span><span class="n">P3</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">({</span><span class="n">P3</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="s2">"নাজমুল হক"</span><span class="p">}))</span>   <span class="c1"># UPDATE p3_upd SET first=:first, last=:last</span>
+</code></pre></div>
+<h2 id="hybrid-method"><code>hybrid_method</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">hybrid_method</span>
+</code></pre></div>
+<p><code>hybrid_property</code>-এর মেথড রূপ: আর্গুমেন্ট নেয়। অবজেক্টে Python, ক্লাসে SQL।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Acc</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"acc_hm"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">balance</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+    <span class="nd">@hybrid_method</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">has_at_least</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">amount</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">balance</span> <span class="o">&gt;=</span> <span class="n">amount</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Acc</span><span class="p">(</span><span class="n">balance</span><span class="o">=</span><span class="mi">700</span><span class="p">)</span><span class="o">.</span><span class="n">has_at_least</span><span class="p">(</span><span class="mi">500</span><span class="p">),</span> <span class="n">Acc</span><span class="o">.</span><span class="n">has_at_least</span><span class="p">(</span><span class="mi">500</span><span class="p">))</span>   <span class="c1"># True acc_hm.balance &gt;= :balance_1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">balance</span> <span class="o">&gt;=</span> <span class="mi">1000</span><span class="p">))</span>                                  <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="hybrid-method-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_method</span><span class="p">(</span><span class="n">func</span><span class="p">,</span> <span class="n">expr</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>func</code></td>
+<td style="text-align: left;">অবজেক্ট-স্তরের মেথড।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">ক্লাস-স্তরের SQL রূপের মেথড (<code>@x.expression</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hybrid-method-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-expression"><code>expression()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেকোরেটর: আলাদা SQL রূপ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-extension-type"><code>extension_type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>HybridExtensionType.HYBRID_METHOD</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-inplace"><code>inplace</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">(২.০.৪) জায়গাতেই বদলানোর রূপ (<code>@x.inplace.expression</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-is-aliased-class"><code>is_aliased_class</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-is-attribute"><code>is_attribute</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">inspection-এ অ্যাট্রিবিউট (<code>True</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-is-bundle"><code>is_bundle</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-is-clause-element"><code>is_clause_element</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-is-instance"><code>is_instance</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-is-mapper"><code>is_mapper</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-is-property"><code>is_property</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybrid-method-is-selectable"><code>is_selectable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hybrid-method-expression"><code>hybrid_method.expression()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">hybrid_method</span><span class="o">.</span><span class="n">expression</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেকোরেটর: আলাদা SQL রূপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Acc2</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"acc_hm2"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="nd">@hybrid_method</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">starts</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">prefix</span><span class="p">)</span>
+    <span class="nd">@starts</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">expression</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_starts_expr</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">prefix</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Acc2</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ঢাকা"</span><span class="p">)</span><span class="o">.</span><span class="n">starts</span><span class="p">(</span><span class="s2">"ঢা"</span><span class="p">),</span> <span class="n">Acc2</span><span class="o">.</span><span class="n">starts</span><span class="p">(</span><span class="s2">"ঢা"</span><span class="p">))</span>   <span class="c1"># True acc_hm2.name LIKE :name_1 || '%'</span>
+</code></pre></div>
+<h3 id="hybrid-method-extension-type"><code>hybrid_method.extension_type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>HybridExtensionType.HYBRID_METHOD</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Acc3</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"acc_hm3"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="nd">@hybrid_method</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">f</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">x</span><span class="p">):</span> <span class="k">return</span> <span class="n">x</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Acc3</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"f"</span><span class="p">]</span><span class="o">.</span><span class="n">extension_type</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># HYBRID_METHOD</span>
+</code></pre></div>
+<h3 id="hybrid-method-info"><code>hybrid_method.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>নিজের মেটাডেটার dict।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">hybrid_method</span><span class="p">(</span><span class="k">lambda</span> <span class="bp">self</span><span class="p">:</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">info</span><span class="p">)</span>   <span class="c1"># {}</span>
+</code></pre></div>
+<h3 id="hybrid-method-inplace"><code>hybrid_method.inplace</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>(২.০.৪) জায়গাতেই বদলানোর রূপ (<code>@x.inplace.expression</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">hm</span> <span class="o">=</span> <span class="n">hybrid_method</span><span class="p">(</span><span class="k">lambda</span> <span class="bp">self</span><span class="p">:</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">hm</span><span class="o">.</span><span class="n">inplace</span> <span class="ow">is</span> <span class="n">hm</span><span class="p">)</span>   <span class="c1"># True  (hybrid_method-এ inplace নিজেকেই দেয়)</span>
+</code></pre></div>
+<h3 id="hybrid-method-is-aliased-class"><code>hybrid_method.is_aliased_class</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="hybrid-method-is-attribute"><code>hybrid_method.is_attribute</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>inspection-এ অ্যাট্রিবিউট (<code>True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">hybrid_method</span><span class="p">(</span><span class="k">lambda</span> <span class="bp">self</span><span class="p">:</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">is_attribute</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="hybrid-method-is-bundle"><code>hybrid_method.is_bundle</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="hybrid-method-is-clause-element"><code>hybrid_method.is_clause_element</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="hybrid-method-is-instance"><code>hybrid_method.is_instance</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="hybrid-method-is-mapper"><code>hybrid_method.is_mapper</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="hybrid-method-is-property"><code>hybrid_method.is_property</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h3 id="hybrid-method-is-selectable"><code>hybrid_method.is_selectable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ।</p>
+<h2 id="hybrid-comparator"><code>Comparator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">Comparator</span>
+</code></pre></div>
+<p>hybrid-এর জন্য নিজের অপারেটর-আচরণ বানানোর মূল ক্লাস (<code>@x.inplace.comparator</code>-এ ফেরত দিন)। কনস্ট্রাক্টরে মূল এক্সপ্রেশন দিন; <code>__clause_element__()</code> সেটি দেয়। ORM অ্যাট্রিবিউটের সব অপারেটর (<code>any()</code>, <code>has()</code>, <code>of_type()</code> …) আর কলামের সব অপারেটর আছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">Comparator</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">balance</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">__clause_element__</span><span class="p">())</span>   <span class="c1"># users.balance</span>
+</code></pre></div>
+<h3 id="hybrid-comparator-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Comparator</span><span class="p">(</span><span class="n">expression</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expression</code></td>
+<td style="text-align: left;">মূল SQL এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hybrid-comparator-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫৯টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Comparator</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>QueryableAttribute</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#queryableattribute-adapt-to-entity"><code>adapt_to_entity()</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-adapter"><code>adapter</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-and-"><code>and_()</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-any"><code>any()</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-any-op"><code>any_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-has"><code>has()</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-has-op"><code>has_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-of-type"><code>of_type()</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-of-type-op"><code>of_type_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-prop"><code>prop</code></a> · <a href="/blog/sqlalchemy/api/operators#queryableattribute-property"><code>property</code></a></p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-contains"><code>contains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+</details>
+<h2 id="exprcomparator"><code>ExprComparator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExprComparator</span>
+</code></pre></div>
+<p>ভেতরের: <code>@x.expression</code> দিয়ে বানানো SQL রূপকে মুড়িয়ে রাখার comparator (hybrid-এর নাম ও <code>info</code> বজায় রাখতে)। নিজে বানাতে হয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">full_name</span><span class="o">.</span><span class="n">comparator</span><span class="p">,</span> <span class="n">ExprComparator</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="exprcomparator-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">ExprComparator</span><span class="p">(</span><span class="n">expression</span><span class="p">,</span> <span class="n">hybrid</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>cls</code></td>
+<td style="text-align: left;">মালিক ক্লাস।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expression</code></td>
+<td style="text-align: left;">SQL এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>hybrid</code></td>
+<td style="text-align: left;">যে hybrid_property।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#hybrid-comparator-summary"><code>Comparator</code></a>-এর মতো।</p>
+<h2 id="hybridextensiontype"><code>HybridExtensionType</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">HybridExtensionType</span>
+</code></pre></div>
+<p>inspection-এ hybrid চেনার enum (<code>all_orm_descriptors</code>-এর <code>extension_type</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">kinds</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">d</span><span class="o">.</span><span class="n">extension_type</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all_orm_descriptors</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="o">==</span> <span class="s2">"full_name"</span><span class="p">}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">kinds</span><span class="p">[</span><span class="s2">"full_name"</span><span class="p">]</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># HYBRID_PROPERTY</span>
+</code></pre></div>
+<h3 id="hybridextensiontype-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#hybridextensiontype-HYBRID-METHOD"><code>HYBRID_METHOD</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>hybrid_method</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hybridextensiontype-HYBRID-PROPERTY"><code>HYBRID_PROPERTY</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>hybrid_property</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hybridextensiontype-HYBRID-METHOD"><code>HybridExtensionType.HYBRID_METHOD</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>hybrid_method</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">HybridExtensionType</span><span class="o">.</span><span class="n">HYBRID_METHOD</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># HYBRID_METHOD</span>
+</code></pre></div>
+<h3 id="hybridextensiontype-HYBRID-PROPERTY"><code>HybridExtensionType.HYBRID_PROPERTY</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>hybrid_property</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">HybridExtensionType</span><span class="o">.</span><span class="n">HYBRID_PROPERTY</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># HYBRID_PROPERTY</span>
+</code></pre></div>
+<h2 id="index-property-group">Indexable</h2>
+<h2 id="index-property"><code>index_property</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.indexable</span><span class="w"> </span><span class="kn">import</span> <span class="n">index_property</span>
+</code></pre></div>
+<p>একটি JSON/ARRAY কলামের <strong>একটি key বা index</strong>-কে আলাদা অ্যাট্রিবিউটের মতো দেখায়: <code>user.theme</code> পড়লে <code>user.prefs["theme"]</code>, লিখলে সেখানে বসায় (আর ORM বদল ধরে)। ক্লাস-স্তরে SQL-এ <code>prefs['theme']</code>। এটি একটি <code>hybrid_property</code>-এর সাবক্লাস।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Profile</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"profiles"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">data</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">JSONB</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span>
+    <span class="n">theme</span> <span class="o">=</span> <span class="n">index_property</span><span class="p">(</span><span class="s2">"data"</span><span class="p">,</span> <span class="s2">"theme"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"light"</span><span class="p">)</span>
+<span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">p</span> <span class="o">=</span> <span class="n">Profile</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="p">{});</span> <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">theme</span><span class="p">)</span>                       <span class="c1"># light   (key নেই, তাই default)</span>
+<span class="n">p</span><span class="o">.</span><span class="n">theme</span> <span class="o">=</span> <span class="s2">"dark"</span><span class="p">;</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Profile</span><span class="o">.</span><span class="n">data</span><span class="p">)))</span>   <span class="c1"># {'theme': 'dark'}</span>
+</code></pre></div>
+<h3 id="index-property-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">index_property</span><span class="p">(</span><span class="n">attr_name</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="nb">object</span><span class="p">(),</span> <span class="n">datatype</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">mutable</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">onebased</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>attr_name</code></td>
+<td style="text-align: left;">যে JSON/ARRAY কলামের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>index</code></td>
+<td style="text-align: left;">key (স্ট্রিং) বা index (সংখ্যা)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>default</code></td>
+<td style="text-align: left;">key না থাকলে যে মান (না দিলে <code>AttributeError</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>datatype</code></td>
+<td style="text-align: left;">কলাম খালি (<code>None</code>) থাকলে নতুন কী বানাবে (<code>dict</code> বা <code>list</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>mutable</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট) হলে সেট করার সময় নতুন dict কপি বানিয়ে বসায়, যাতে ORM বদল ধরতে পারে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>onebased</code></td>
+<td style="text-align: left;">ARRAY-তে SQL index ১ থেকে ধরবে কি না (ডিফল্ট <code>True</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="index-property-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#index-property-expr"><code>expr()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">ক্লাস-স্তরের SQL রূপ বানানোর মেথড (<code>কলাম[index]</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#index-property-fdel"><code>fdel()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;"><code>del obj.x</code>-এ key মুছে দেওয়ার ভেতরের মেথড।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#index-property-fget"><code>fget()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">অবজেক্টে মান পড়ার ভেতরের মেথড।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#index-property-fset"><code>fset()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">অবজেক্টে মান বসানোর ভেতরের মেথড।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৯টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>index_property</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>hybrid_property</code> থেকে:</strong> <a href="#hybrid-property-bulk-dml"><code>bulk_dml()</code></a> · <a href="#hybrid-property-comparator"><code>comparator()</code></a> · <a href="#hybrid-property-deleter"><code>deleter()</code></a> · <a href="#hybrid-property-expression"><code>expression()</code></a> · <a href="#hybrid-property-extension-type"><code>extension_type</code></a> · <a href="#hybrid-property-getter"><code>getter()</code></a> · <a href="#hybrid-property-info"><code>info</code></a> · <a href="#hybrid-property-inplace"><code>inplace</code></a> · <a href="#hybrid-property-is-aliased-class"><code>is_aliased_class</code></a> · <a href="#hybrid-property-is-attribute"><code>is_attribute</code></a> · <a href="#hybrid-property-is-bundle"><code>is_bundle</code></a> · <a href="#hybrid-property-is-clause-element"><code>is_clause_element</code></a> · <a href="#hybrid-property-is-instance"><code>is_instance</code></a> · <a href="#hybrid-property-is-mapper"><code>is_mapper</code></a> · <a href="#hybrid-property-is-property"><code>is_property</code></a> · <a href="#hybrid-property-is-selectable"><code>is_selectable</code></a> · <a href="#hybrid-property-overrides"><code>overrides</code></a> · <a href="#hybrid-property-setter"><code>setter()</code></a> · <a href="#hybrid-property-update-expression"><code>update_expression()</code></a></p>
+</details>
+<h3 id="index-property-expr"><code>index_property.expr()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">index_property</span><span class="o">.</span><span class="n">expr</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ক্লাস-স্তরের SQL রূপ বানানোর মেথড (<code>কলাম[index]</code>)।</p>
+<h3 id="index-property-fdel"><code>index_property.fdel()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">index_property</span><span class="o">.</span><span class="n">fdel</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>del obj.x</code>-এ key মুছে দেওয়ার ভেতরের মেথড।</p>
+<h3 id="index-property-fget"><code>index_property.fget()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">index_property</span><span class="o">.</span><span class="n">fget</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="o">/</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অবজেক্টে মান পড়ার ভেতরের মেথড।</p>
+<h3 id="index-property-fset"><code>index_property.fset()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">index_property</span><span class="o">.</span><span class="n">fset</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অবজেক্টে মান বসানোর ভেতরের মেথড।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>Python আর SQL দুই জায়গায় একই নাম: <code>@hybrid_property</code>।</li>
+<li>Python যুক্তি SQL-এ অনুবাদ না হলে: <code>@x.inplace.expression</code> + <code>@classmethod</code>।</li>
+<li>মান সেট: <code>@x.inplace.setter</code>; <code>update().values()</code>-এ: <code>update_expression</code>; বাল্ক dict-এ: <code>bulk_dml</code> (২.১)।</li>
+<li>আর্গুমেন্টসহ: <code>@hybrid_method</code>।</li>
+<li>JSON-এর একটি key আলাদা অ্যাট্রিবিউট হিসেবে: <code>index_property("data", "key")</code>।</li>
+</ul>
+</div>

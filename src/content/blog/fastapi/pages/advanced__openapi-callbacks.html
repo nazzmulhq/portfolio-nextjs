@@ -1,0 +1,324 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>"কলব্যাক" কী: আপনার API যখন উল্টো দিকে অন্যের API-তে রিকোয়েস্ট পাঠায়।</li>
+<li>কীভাবে ডকুমেন্টেশনে দেখাবেন যে ওই বাইরের API দেখতে কেমন হওয়া উচিত।</li>
+<li><code>APIRouter</code> দিয়ে কলব্যাক পাথ অপারেশন লেখা আর <code>callbacks=</code> দিয়ে যুক্ত করা।</li>
+</ul>
+</div>
+<p>আপনি এমন একটি API তৈরি করতে পারেন যার একটি <em>পাথ অপারেশন</em> অন্য কারো তৈরি একটি <em>বাইরের API</em>-তে (সম্ভবত সেই ডেভেলপারেরই, যিনি আপনার API <em>ব্যবহার</em> করবেন) একটি রিকোয়েস্ট পাঠাতে পারে।</p>
+<p>আপনার API অ্যাপ যখন <em>বাইরের API</em>-কে কল করে, সেই প্রক্রিয়াকে বলে "কলব্যাক" (callback)। কারণ বাইরের ডেভেলপারের লেখা সফটওয়্যার আপনার API-তে একটি রিকোয়েস্ট পাঠায়, তারপর আপনার API <em>ফিরতি কল করে</em> (<em>calls back</em>), একটি <em>বাইরের API</em>-তে (সম্ভবত একই ডেভেলপারের তৈরি) রিকোয়েস্ট পাঠিয়ে।</p>
+<p>এই ক্ষেত্রে, আপনি হয়তো ডকুমেন্ট করতে চাইবেন যে ওই বাইরের API দেখতে কেমন <em>হওয়া উচিত</em>। এর কোন <em>পাথ অপারেশন</em> থাকা উচিত, কোন বডি আশা করা উচিত, কোন রেসপন্স ফেরত দেওয়া উচিত, ইত্যাদি।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>আপনি দর্জির দোকানে জামা বানাতে দিলেন আর বললেন, "তৈরি হলে এই নম্বরে ফোন দেবেন।" এখানে দর্জি (আপনার API) কাজ শেষে আপনাকে (বাইরের API) ফোন দেবে, এটাই কলব্যাক। দর্জির রসিদে যদি লেখা থাকে "আমরা ফোন করে অর্ডার নম্বর বলব, আপনি শুধু 'ঠিক আছে' বলবেন", সেটা হলো কলব্যাকের ডকুমেন্টেশন। এই পেজ সেই রসিদ লেখা শেখায়।</p>
+</div>
+<h2 id="an-app-with-callbacks">কলব্যাকসহ একটি অ্যাপ</h2>
+<p>চলুন একটি উদাহরণ দিয়ে এগুলো দেখি।</p>
+<p>ধরুন আপনি একটি অ্যাপ বানাচ্ছেন যা দিয়ে ইনভয়েস (বিল) তৈরি করা যায়।</p>
+<p>এই ইনভয়েসগুলোর থাকবে একটি <code>id</code>, <code>title</code> (ঐচ্ছিক), <code>customer</code> আর <code>total</code>।</p>
+<p>আপনার API-র ব্যবহারকারী (একজন বাইরের ডেভেলপার) একটি POST রিকোয়েস্ট দিয়ে আপনার API-তে একটি ইনভয়েস তৈরি করবেন।</p>
+<p>তারপর আপনার API (ধরে নিই):</p>
+<ul>
+<li>বাইরের ডেভেলপারের কোনো গ্রাহকের কাছে ইনভয়েসটি পাঠাবে।</li>
+<li>টাকা সংগ্রহ করবে।</li>
+<li>API ব্যবহারকারীকে (বাইরের ডেভেলপার) একটি নোটিফিকেশন ফেরত পাঠাবে।<ul>
+<li>এটি করা হবে ওই বাইরের ডেভেলপারের দেওয়া কোনো <em>বাইরের API</em>-তে (<em>আপনার API</em> থেকে) একটি POST রিকোয়েস্ট পাঠিয়ে (এটাই "কলব্যাক")।</li>
+</ul>
+</li>
+</ul>
+<h2 id="the-normal-fastapi-app">সাধারণ <strong>FastAPI</strong> অ্যাপ</h2>
+<p>প্রথমে দেখি কলব্যাক যোগ করার আগে সাধারণ API অ্যাপটি দেখতে কেমন হবে।</p>
+<p>এর একটি <em>পাথ অপারেশন</em> থাকবে যা একটি <code>Invoice</code> বডি নেবে, আর একটি কোয়েরি প্যারামিটার <code>callback_url</code> নেবে, যাতে কলব্যাকের URL থাকবে।</p>
+<p>এই অংশটি বেশ সাধারণ, বেশিরভাগ কোড সম্ভবত আপনার পরিচিত:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRouter</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">HttpUrl</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span class="hll">    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span>
+</span><span class="hll">    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span class="hll">    <span class="n">customer</span><span class="p">:</span> <span class="nb">str</span>
+</span><span class="hll">    <span class="n">total</span><span class="p">:</span> <span class="nb">float</span>
+</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceEvent</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">paid</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceEventReceived</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="n">invoices_callback_router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">()</span>
+<span class="nd">@invoices_callback_router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+    <span class="s2">"{$callback_url}/invoices/{$request.body.id}"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">InvoiceEventReceived</span>
+<span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">invoice_notification</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">InvoiceEvent</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/invoices/"</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="n">invoices_callback_router</span><span class="o">.</span><span class="n">routes</span><span class="p">)</span>
+<span class="hll"><span class="k">def</span><span class="w"> </span><span class="nf">create_invoice</span><span class="p">(</span><span class="n">invoice</span><span class="p">:</span> <span class="n">Invoice</span><span class="p">,</span> <span class="n">callback_url</span><span class="p">:</span> <span class="n">HttpUrl</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+</span><span class="hll"><span class="w">    </span><span class="sd">"""</span>
+</span><span class="hll"><span class="sd">    Create an invoice.</span>
+</span><span class="hll">
+</span><span class="hll"><span class="sd">    This will (let's imagine) let the API user (some external developer) create an</span>
+</span><span class="hll"><span class="sd">    invoice.</span>
+</span><span class="hll">
+</span><span class="hll"><span class="sd">    And this path operation will:</span>
+</span><span class="hll">
+</span><span class="hll"><span class="sd">    * Send the invoice to the client.</span>
+</span><span class="hll"><span class="sd">    * Collect the money from the client.</span>
+</span><span class="hll"><span class="sd">    * Send a notification back to the API user (the external developer), as a callback.</span>
+</span><span class="hll"><span class="sd">        * At this point is that the API will somehow send a POST request to the</span>
+</span><span class="hll"><span class="sd">            external API with the notification of the invoice event</span>
+</span><span class="hll"><span class="sd">            (e.g. "payment successful").</span>
+</span><span class="hll"><span class="sd">    """</span>
+</span><span class="hll">    <span class="c1"># Send the invoice, collect the money, send the notification (the callback)</span>
+</span><span class="hll">    <span class="k">return</span> <span class="p">{</span><span class="s2">"msg"</span><span class="p">:</span> <span class="s2">"Invoice received"</span><span class="p">}</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৭–১১: <code>Invoice</code> মডেল, যা ক্লায়েন্ট রিকোয়েস্ট বডিতে পাঠাবে।</li>
+<li>লাইন ৩৪: <code>create_invoice</code> একটি <code>invoice</code> বডি আর ঐচ্ছিক <code>callback_url</code> কোয়েরি প্যারামিটার নেয়। <code>HttpUrl</code> টাইপ নিশ্চিত করে যে এটি একটি বৈধ URL।</li>
+<li>লাইন ৩৫–৪৯: docstring, যা ডকুমেন্টেশনে বর্ণনা হিসেবে দেখাবে।</li>
+<li>লাইন ৫১: আসল অ্যাপে এখানে ইনভয়েস পাঠানো, টাকা নেওয়া আর কলব্যাক পাঠানোর কোড থাকত। উদাহরণে শুধু একটি বার্তা ফেরত দেওয়া হয়েছে।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p><code>callback_url</code> কোয়েরি প্যারামিটারটি একটি Pydantic <a href="https://pydantic.dev/docs/validation/latest/api/pydantic/networks/" rel="noopener noreferrer" target="_blank">Url</a> টাইপ ব্যবহার করে।</p>
+</div>
+<p>একমাত্র নতুন জিনিস হলো <em>পাথ অপারেশন ডেকোরেটরে</em> আর্গুমেন্ট হিসেবে <code>callbacks=invoices_callback_router.routes</code>। এটি কী, তা এরপর দেখব।</p>
+<h2 id="documenting-the-callback">কলব্যাক ডকুমেন্ট করা</h2>
+<p>আসল কলব্যাক কোড অনেকটাই আপনার নিজের API অ্যাপের ওপর নির্ভর করবে।</p>
+<p>আর এটি সম্ভবত এক অ্যাপ থেকে আরেক অ্যাপে অনেক আলাদা হবে।</p>
+<p>এটি হতে পারে মাত্র এক বা দুই লাইনের কোড, যেমন:</p>
+<div class="highlight"><pre><span></span><code><span class="n">callback_url</span> <span class="o">=</span> <span class="s2">"https://example.com/api/v1/invoices/events/"</span>
+<span class="n">httpx</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="n">callback_url</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">"description"</span><span class="p">:</span> <span class="s2">"Invoice paid"</span><span class="p">,</span> <span class="s2">"paid"</span><span class="p">:</span> <span class="kc">True</span><span class="p">})</span>
+</code></pre></div>
+<p>কিন্তু সম্ভবত কলব্যাকের সবচেয়ে গুরুত্বপূর্ণ অংশ হলো নিশ্চিত করা যে আপনার API ব্যবহারকারী (বাইরের ডেভেলপার) <em>বাইরের API</em>-টি সঠিকভাবে তৈরি করেছেন, <em>আপনার API</em> কলব্যাকের রিকোয়েস্ট বডিতে যে ডেটা পাঠাবে সেই অনুযায়ী, ইত্যাদি।</p>
+<p>তাই এরপর আমরা কোড যোগ করব যা ডকুমেন্ট করবে, <em>আপনার API</em> থেকে কলব্যাক গ্রহণ করতে ওই <em>বাইরের API</em> দেখতে কেমন হওয়া উচিত।</p>
+<p>সেই ডকুমেন্টেশন আপনার API-র <code>/docs</code>-এ Swagger UI-তে দেখাবে, আর বাইরের ডেভেলপাররা জানতে পারবেন কীভাবে <em>বাইরের API</em> তৈরি করতে হবে।</p>
+<p>এই উদাহরণে কলব্যাক নিজে বাস্তবায়ন করা হয়নি (সেটি হয়তো মাত্র এক লাইনের কোড), শুধু ডকুমেন্টেশনের অংশটি।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>আসল কলব্যাক শুধুই একটি HTTP রিকোয়েস্ট।</p>
+<p>নিজে কলব্যাক বাস্তবায়ন করার সময় <a href="https://www.python-httpx.org" rel="noopener noreferrer" target="_blank">HTTPX</a> বা <a href="https://requests.readthedocs.io/" rel="noopener noreferrer" target="_blank">Requests</a>-এর মতো কিছু ব্যবহার করতে পারেন।</p>
+</div>
+<h2 id="write-the-callback-documentation-code">কলব্যাক ডকুমেন্টেশনের কোড লিখুন</h2>
+<p>এই কোড আপনার অ্যাপে চালানো হবে না, ওই <em>বাইরের API</em> দেখতে কেমন হওয়া উচিত তা শুধু <em>ডকুমেন্ট</em> করতে আমাদের এটি দরকার।</p>
+<p>কিন্তু আপনি তো ইতিমধ্যে জানেন <strong>FastAPI</strong> দিয়ে কীভাবে সহজে একটি API-র স্বয়ংক্রিয় ডকুমেন্টেশন তৈরি করতে হয়।</p>
+<p>তাই <em>বাইরের API</em> দেখতে কেমন হওয়া উচিত তা ডকুমেন্ট করতে আমরা সেই একই জ্ঞান ব্যবহার করব... বাইরের API-র যে <em>পাথ অপারেশন(গুলো)</em> বাস্তবায়ন করা উচিত (যেগুলো আপনার API কল করবে), সেগুলো তৈরি করে।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>কলব্যাক ডকুমেন্ট করার কোড লেখার সময় কল্পনা করা কাজে লাগতে পারে যে আপনিই সেই <em>বাইরের ডেভেলপার</em>। আর আপনি এখন <em>আপনার API</em> নয়, <em>বাইরের API</em> বাস্তবায়ন করছেন।</p>
+<p>সাময়িকভাবে এই দৃষ্টিভঙ্গি (<em>বাইরের ডেভেলপারের</em>) গ্রহণ করলে আরও স্পষ্ট মনে হতে পারে যে ওই <em>বাইরের API</em>-র জন্য প্যারামিটার, বডির Pydantic মডেল, রেসপন্সের মডেল ইত্যাদি কোথায় বসাতে হবে।</p>
+</div>
+<h3 id="create-a-callback-apirouter">একটি কলব্যাক <code>APIRouter</code> তৈরি করুন</h3>
+<p>প্রথমে একটি নতুন <code>APIRouter</code> তৈরি করুন যাতে এক বা একাধিক কলব্যাক থাকবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRouter</span><span class="p">,</span> <span class="n">FastAPI</span>
+</span><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">HttpUrl</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">customer</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">total</span><span class="p">:</span> <span class="nb">float</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceEvent</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">paid</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceEventReceived</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="hll"><span class="n">invoices_callback_router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">()</span>
+</span>
+<span class="nd">@invoices_callback_router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+    <span class="s2">"{$callback_url}/invoices/{$request.body.id}"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">InvoiceEventReceived</span>
+<span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">invoice_notification</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">InvoiceEvent</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/invoices/"</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="n">invoices_callback_router</span><span class="o">.</span><span class="n">routes</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">create_invoice</span><span class="p">(</span><span class="n">invoice</span><span class="p">:</span> <span class="n">Invoice</span><span class="p">,</span> <span class="n">callback_url</span><span class="p">:</span> <span class="n">HttpUrl</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Create an invoice.</span>
+<span class="sd">    This will (let's imagine) let the API user (some external developer) create an</span>
+<span class="sd">    invoice.</span>
+<span class="sd">    And this path operation will:</span>
+<span class="sd">    * Send the invoice to the client.</span>
+<span class="sd">    * Collect the money from the client.</span>
+<span class="sd">    * Send a notification back to the API user (the external developer), as a callback.</span>
+<span class="sd">        * At this point is that the API will somehow send a POST request to the</span>
+<span class="sd">            external API with the notification of the invoice event</span>
+<span class="sd">            (e.g. "payment successful").</span>
+<span class="sd">    """</span>
+    <span class="c1"># Send the invoice, collect the money, send the notification (the callback)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"msg"</span><span class="p">:</span> <span class="s2">"Invoice received"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h3 id="create-the-callback-path-operation">কলব্যাক <em>পাথ অপারেশন</em> তৈরি করুন</h3>
+<p>কলব্যাক <em>পাথ অপারেশন</em> তৈরি করতে ওপরে তৈরি করা একই <code>APIRouter</code> ব্যবহার করুন।</p>
+<p>এটি দেখতে হুবহু একটি সাধারণ FastAPI <em>পাথ অপারেশনের</em> মতো হবে:</p>
+<ul>
+<li>এটি সম্ভবত যে বডি গ্রহণ করা উচিত তার একটি ঘোষণা রাখবে, যেমন <code>body: InvoiceEvent</code>।</li>
+<li>আর যে রেসপন্স ফেরত দেওয়া উচিত তার ঘোষণাও রাখতে পারে, যেমন <code>response_model=InvoiceEventReceived</code>।</li>
+</ul>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRouter</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">HttpUrl</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">customer</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">total</span><span class="p">:</span> <span class="nb">float</span>
+<span class="hll"><span class="k">class</span><span class="w"> </span><span class="nc">InvoiceEvent</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span class="hll">    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+</span><span class="hll">    <span class="n">paid</span><span class="p">:</span> <span class="nb">bool</span>
+</span>
+<span class="hll"><span class="k">class</span><span class="w"> </span><span class="nc">InvoiceEventReceived</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span class="hll">    <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>
+</span>
+<span class="n">invoices_callback_router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">()</span>
+<span class="hll"><span class="nd">@invoices_callback_router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+</span><span class="hll">    <span class="s2">"{$callback_url}/invoices/{$request.body.id}"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">InvoiceEventReceived</span>
+</span><span class="hll"><span class="p">)</span>
+</span><span class="hll"><span class="k">def</span><span class="w"> </span><span class="nf">invoice_notification</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">InvoiceEvent</span><span class="p">):</span>
+</span><span class="hll">    <span class="k">pass</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/invoices/"</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="n">invoices_callback_router</span><span class="o">.</span><span class="n">routes</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">create_invoice</span><span class="p">(</span><span class="n">invoice</span><span class="p">:</span> <span class="n">Invoice</span><span class="p">,</span> <span class="n">callback_url</span><span class="p">:</span> <span class="n">HttpUrl</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Create an invoice.</span>
+<span class="sd">    This will (let's imagine) let the API user (some external developer) create an</span>
+<span class="sd">    invoice.</span>
+<span class="sd">    And this path operation will:</span>
+<span class="sd">    * Send the invoice to the client.</span>
+<span class="sd">    * Collect the money from the client.</span>
+<span class="sd">    * Send a notification back to the API user (the external developer), as a callback.</span>
+<span class="sd">        * At this point is that the API will somehow send a POST request to the</span>
+<span class="sd">            external API with the notification of the invoice event</span>
+<span class="sd">            (e.g. "payment successful").</span>
+<span class="sd">    """</span>
+    <span class="c1"># Send the invoice, collect the money, send the notification (the callback)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"msg"</span><span class="p">:</span> <span class="s2">"Invoice received"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ১৪–১৬: <code>InvoiceEvent</code> হলো সেই ডেটা যা আপনার API কলব্যাকে পাঠাবে (বর্ণনা আর টাকা পরিশোধ হয়েছে কিনা)।</li>
+<li>লাইন ১৯–২০: <code>InvoiceEventReceived</code> হলো সেই উত্তর যা বাইরের API-র ফেরত দেওয়া উচিত (<code>ok: true</code>)।</li>
+<li>লাইন ২৬–২৮: কলব্যাক রাউটারে একটি POST পাথ অপারেশন। পাথে <code>{$callback_url}</code> আর <code>{$request.body.id}</code> আছে, যা আসল রিকোয়েস্ট থেকে মান নেবে।</li>
+<li>লাইন ২৯–৩০: ফাংশনে শুধু <code>pass</code>, কারণ এই কোড কখনো চলবে না, শুধু ডকুমেন্টেশনের জন্য।</li>
+</ul>
+</div>
+<p>সাধারণ একটি <em>পাথ অপারেশন</em> থেকে এর ২টি মূল পার্থক্য আছে:</p>
+<ul>
+<li>এতে কোনো আসল কোড থাকার দরকার নেই, কারণ আপনার অ্যাপ কখনো এই কোড কল করবে না। এটি শুধু <em>বাইরের API</em> ডকুমেন্ট করতে ব্যবহার হয়। তাই ফাংশনে শুধু <code>pass</code> থাকতে পারে।</li>
+<li><em>পাথে</em> একটি <a href="https://github.com/OAI/OpenAPI-Specification/blob/main/versions/3.1.0.md#key-expression" rel="noopener noreferrer" target="_blank">OpenAPI 3 এক্সপ্রেশন</a> থাকতে পারে (নিচে আরও দেখুন), যেখানে <em>আপনার API</em>-তে পাঠানো মূল রিকোয়েস্টের প্যারামিটার আর অংশগুলো ভেরিয়েবল হিসেবে ব্যবহার করা যায়।</li>
+</ul>
+<h3 id="the-callback-path-expression">কলব্যাক পাথ এক্সপ্রেশন</h3>
+<p>কলব্যাক <em>পাথে</em> একটি <a href="https://github.com/OAI/OpenAPI-Specification/blob/main/versions/3.1.0.md#key-expression" rel="noopener noreferrer" target="_blank">OpenAPI 3 এক্সপ্রেশন</a> থাকতে পারে, যাতে <em>আপনার API</em>-তে পাঠানো মূল রিকোয়েস্টের অংশ থাকতে পারে।</p>
+<p>এই ক্ষেত্রে, এটি এই <code>str</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="s2">"{$callback_url}/invoices/{$request.body.id}"</span>
+</code></pre></div>
+<p>তাই, যদি আপনার API ব্যবহারকারী (বাইরের ডেভেলপার) <em>আপনার API</em>-তে এখানে একটি রিকোয়েস্ট পাঠান:</p>
+<div class="highlight"><pre><span></span><code>https://yourapi.com/invoices/?callback_url=https://www.external.org/events
+</code></pre></div>
+<p>এই JSON বডিসহ:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">    </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2expen51ve"</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"customer"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Mr. Richie Rich"</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"total"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9999"</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>তাহলে <em>আপনার API</em> ইনভয়েসটি প্রসেস করবে, আর পরে কোনো এক সময়ে <code>callback_url</code>-এ (<em>বাইরের API</em>) একটি কলব্যাক রিকোয়েস্ট পাঠাবে:</p>
+<div class="highlight"><pre><span></span><code>https://www.external.org/events/invoices/2expen51ve
+</code></pre></div>
+<p>এমন কিছু থাকা একটি JSON বডিসহ:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">    </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Payment celebration"</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"paid"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>আর এটি ওই <em>বাইরের API</em> থেকে এমন একটি JSON বডিসহ রেসপন্স আশা করবে:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">    </span><span class="nt">"ok"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
+<span class="p">}</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>লক্ষ্য করুন, ব্যবহৃত কলব্যাক URL-এ আছে <code>callback_url</code> কোয়েরি প্যারামিটারে পাওয়া URL (<code>https://www.external.org/events</code>) আর JSON বডির ভেতরের ইনভয়েস <code>id</code> (<code>2expen51ve</code>)।</p>
+</div>
+<h3 id="add-the-callback-router">কলব্যাক রাউটার যোগ করুন</h3>
+<p>এই পর্যায়ে ওপরে তৈরি করা কলব্যাক রাউটারে আপনার দরকারি <em>কলব্যাক পাথ অপারেশন(গুলো)</em> আছে (যেগুলো <em>বাইরের ডেভেলপারের</em> <em>বাইরের API</em>-তে বাস্তবায়ন করা উচিত)।</p>
+<p>এখন <em>আপনার API-র পাথ অপারেশন ডেকোরেটরে</em> <code>callbacks</code> প্যারামিটার ব্যবহার করে ওই কলব্যাক রাউটারের <code>.routes</code> অ্যাট্রিবিউটটি দিন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:1"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRouter</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">HttpUrl</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">customer</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">total</span><span class="p">:</span> <span class="nb">float</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceEvent</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">paid</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceEventReceived</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="n">invoices_callback_router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">()</span>
+<span class="nd">@invoices_callback_router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+    <span class="s2">"{$callback_url}/invoices/{$request.body.id}"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">InvoiceEventReceived</span>
+<span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">invoice_notification</span><span class="p">(</span><span class="n">body</span><span class="p">:</span> <span class="n">InvoiceEvent</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/invoices/"</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="n">invoices_callback_router</span><span class="o">.</span><span class="n">routes</span><span class="p">)</span>
+</span><span class="k">def</span><span class="w"> </span><span class="nf">create_invoice</span><span class="p">(</span><span class="n">invoice</span><span class="p">:</span> <span class="n">Invoice</span><span class="p">,</span> <span class="n">callback_url</span><span class="p">:</span> <span class="n">HttpUrl</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Create an invoice.</span>
+<span class="sd">    This will (let's imagine) let the API user (some external developer) create an</span>
+<span class="sd">    invoice.</span>
+<span class="sd">    And this path operation will:</span>
+<span class="sd">    * Send the invoice to the client.</span>
+<span class="sd">    * Collect the money from the client.</span>
+<span class="sd">    * Send a notification back to the API user (the external developer), as a callback.</span>
+<span class="sd">        * At this point is that the API will somehow send a POST request to the</span>
+<span class="sd">            external API with the notification of the invoice event</span>
+<span class="sd">            (e.g. "payment successful").</span>
+<span class="sd">    """</span>
+    <span class="c1"># Send the invoice, collect the money, send the notification (the callback)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"msg"</span><span class="p">:</span> <span class="s2">"Invoice received"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>লক্ষ্য করুন, আপনি <code>callbacks=</code>-এ রাউটারটি নিজে (<code>invoices_callback_router</code>) দিচ্ছেন না, দিচ্ছেন এর <code>.routes</code>, যেমন <code>invoices_callback_router.routes</code>। FastAPI ওই রাউটগুলো ব্যবহার করে কলব্যাকের OpenAPI ডকুমেন্টেশন তৈরি করবে।</p>
+</div>
+<h3 id="check-the-docs">ডকস দেখুন</h3>
+<p>এখন অ্যাপ চালু করে <a href="http://127.0.0.1:8000/docs" rel="noopener noreferrer" target="_blank">http://127.0.0.1:8000/docs</a>-এ যান।</p>
+<p>আপনার ডকসে আপনার <em>পাথ অপারেশনের</em> জন্য একটি "Callbacks" অংশ দেখবেন, যা দেখায় <em>বাইরের API</em> দেখতে কেমন হওয়া উচিত:</p>
+<p><img decoding="async" loading="lazy" src="/blog-assets/fastapi/img--tutorial--openapi-callbacks--image01.png"/></p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>কলব্যাক = আপনার API যখন কাজ শেষে ক্লায়েন্টের দেওয়া URL-এ রিকোয়েস্ট পাঠায়।</li>
+<li>একটি আলাদা <code>APIRouter</code>-এ "বাইরের API দেখতে কেমন হবে" তা পাথ অপারেশন হিসেবে লিখুন (বডিতে শুধু <code>pass</code>)।</li>
+<li>পাথে <code>{$callback_url}</code>, <code>{$request.body.id}</code> এর মতো এক্সপ্রেশন দিয়ে মূল রিকোয়েস্টের মান ব্যবহার করা যায়।</li>
+<li><code>callbacks=router.routes</code> দিয়ে যুক্ত করলে <code>/docs</code>-এ "Callbacks" অংশ দেখা যায়।</li>
+</ul>
+</div>

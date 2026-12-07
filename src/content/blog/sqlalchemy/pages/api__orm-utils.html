@@ -1,0 +1,905 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p><code>sqlalchemy.orm.attributes</code> আর <code>sqlalchemy.orm.util</code>-এর সহায়ক ফাংশন:</p>
+<ul>
+<li><strong>বদল জানানো/পড়া:</strong> <code>flag_modified()</code> (JSON/ARRAY কলামের ভেতরের বদল ধরাতে, <strong>খুব দরকারি</strong>), <code>flag_dirty()</code>, <code>get_history()</code> আর <code>History</code>।</li>
+<li><strong>ইভেন্ট ছাড়া/সহ মান বসানো:</strong> <code>set_committed_value()</code>, <code>set_attribute()</code>, <code>get_attribute()</code>, <code>del_attribute()</code>, <code>init_collection()</code>।</li>
+<li><strong>অবস্থা:</strong> <code>instance_state()</code>, <code>object_state()</code>, <code>is_instrumented()</code>, <code>identity_key()</code>।</li>
+<li><code>aliased()</code> যা বানায়: <code>AliasedClass</code> আর তার inspect রূপ <code>AliasedInsp</code>।</li>
+</ul>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">prefs</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">JSON</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span>    <span class="c1"># সাধারণ JSON (Mutable নয়)</span>
+    <span class="n">addresses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"Address"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+</code></pre></div>
+<p>ডেটা: User ১ "রহিম" (<code>prefs={"theme": "dark"}</code>, দুটি ঠিকানা)। <code>session</code> খোলা। SQLite মেমোরিতে চালানো।</p>
+</div>
+<h2 id="flag-modified-group">বদল জানানো ও পড়া</h2>
+<h2 id="flag-modified"><code>flag_modified()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">flag_modified</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">flag_modified</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি অ্যাট্রিবিউটকে জোর করে "বদলেছে" চিহ্নিত করে, যাতে পরের flush-এ UPDATE হয়। <strong>কেন লাগে:</strong> সাধারণ <code>JSON</code>/<code>ARRAY</code> কলামের <strong>ভেতরের</strong> বদল (<code>user.prefs["theme"] = "light"</code>) SQLAlchemy ধরতে পারে না, কারণ অ্যাট্রিবিউটটি নিজে নতুন অবজেক্ট পায়নি। তখন হয় <code>flag_modified(user, "prefs")</code> ডাকুন, নয়তো নতুন dict বসান (<code>user.prefs = {**user.prefs, "theme": "light"}</code>), নয়তো <a href="/blog/sqlalchemy/api/mutable#mutabledict"><code>MutableDict</code></a> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span><span class="o">.</span><span class="n">prefs</span><span class="p">[</span><span class="s2">"theme"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"light"</span>            <span class="c1"># ভেতরের বদল</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">prefs</span><span class="p">)</span>   <span class="c1"># {'theme': 'dark'}  (হারিয়ে গেল! UPDATE হয়নি)</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">u</span><span class="o">.</span><span class="n">prefs</span><span class="p">[</span><span class="s2">"theme"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"light"</span>
+<span class="n">flag_modified</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"prefs"</span><span class="p">)</span>             <span class="c1"># SQLAlchemy-কে জানালাম</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">prefs</span><span class="p">)</span>   <span class="c1"># {'theme': 'light'}</span>
+</code></pre></div>
+<h3 id="flag-modified-params"><code>flag_modified()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">অ্যাট্রিবিউটের নাম।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="flag-dirty"><code>flag_dirty()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">flag_dirty</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">flag_dirty</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>অবজেক্টটিকে "dirty" (বদলানো) চিহ্নিত করে, কোনো নির্দিষ্ট অ্যাট্রিবিউট ছাড়া। ফলে flush-এ <code>before_update</code> ইত্যাদি ইভেন্ট চলে, যদিও কোনো কলাম বদলায়নি বলে আসল UPDATE SQL না-ও যেতে পারে। নিজের ইভেন্ট-লজিক চালাতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">flag_dirty</span><span class="p">(</span><span class="n">u</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">dirty</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">is_modified</span><span class="p">(</span><span class="n">u</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="flag-dirty-params"><code>flag_dirty()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="get-history"><code>get_history()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_history</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">get_history</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">passive</span><span class="o">=</span><span class="n">symbol</span><span class="p">(</span><span class="s1">'PASSIVE_OFF'</span><span class="p">))</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি অ্যাট্রিবিউটের বদলের হিসাব (<a href="#history"><code>History</code></a>): কী যোগ হলো, কী আগের মতো, কী সরলো। অডিট লগে "কোন ফিল্ড কী থেকে কী হলো" লিখতে, বিশেষত <code>before_flush</code> ইভেন্টে। <code>inspect(obj).attrs.&lt;নাম&gt;.history</code>-এর ফাংশন রূপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"রহিম উদ্দিন"</span>
+<span class="n">h</span> <span class="o">=</span> <span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">h</span><span class="o">.</span><span class="n">deleted</span><span class="p">,</span> <span class="s2">"→"</span><span class="p">,</span> <span class="n">h</span><span class="o">.</span><span class="n">added</span><span class="p">)</span>   <span class="c1"># ['রহিম'] → ['রহিম উদ্দিন']</span>
+</code></pre></div>
+<h3 id="get-history-params"><code>get_history()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>obj</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">অ্যাট্রিবিউটের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>passive</code></td>
+<td style="text-align: left;">অ্যাট্রিবিউট লোড না থাকলে লোড করবে কি না (<a href="/blog/sqlalchemy/api/orm-state#passiveflag"><code>PassiveFlag</code></a>); ডিফল্ট <code>PASSIVE_OFF</code> (দরকারে লোড করে)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="history"><code>History</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">History</span>
+</code></pre></div>
+<p>একটি অ্যাট্রিবিউটের বদলের তিনটি তালিকা (named tuple): <code>added</code> (নতুন মান/যোগ হওয়া সদস্য), <code>unchanged</code> (আগের মতো), <code>deleted</code> (পুরোনো মান/সরানো সদস্য)। সাধারণ কলামে প্রতিটিতে সর্বোচ্চ একটি মান; collection-এ অনেক।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">h</span> <span class="o">=</span> <span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"addresses"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">h</span><span class="o">.</span><span class="n">unchanged</span><span class="p">),</span> <span class="n">h</span><span class="o">.</span><span class="n">added</span><span class="p">,</span> <span class="n">h</span><span class="o">.</span><span class="n">deleted</span><span class="p">)</span>   <span class="c1"># 2 () ()</span>
+<span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">Address</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="s2">"c@x.com"</span><span class="p">))</span>
+<span class="n">h</span> <span class="o">=</span> <span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"addresses"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">h</span><span class="o">.</span><span class="n">unchanged</span><span class="p">),</span> <span class="p">[</span><span class="n">a</span><span class="o">.</span><span class="n">email</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">h</span><span class="o">.</span><span class="n">added</span><span class="p">])</span>   <span class="c1"># 2 ['c@x.com']</span>
+</code></pre></div>
+<p><strong>Python <code>tuple</code>-এর সব মেথড</strong> (<code>count()</code>, <code>index()</code>) সাধারণ <code>tuple</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="history-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#history-added"><code>added</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">নতুন মান বা যোগ হওয়া সদস্যগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-as-state"><code>as_state()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">অবজেক্টের বদলে তাদের <code>InstanceState</code> দিয়ে একই History।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-deleted"><code>deleted</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">পুরোনো মান বা সরানো সদস্যগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-empty"><code>empty()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কোনো মানই নেই (বদলও নেই, আগের মানও নেই) কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-from-collection"><code>from_collection()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">(ক্লাস মেথড) collection অ্যাট্রিবিউটের অবস্থা থেকে History বানায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-from-object-attribute"><code>from_object_attribute()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">(ক্লাস মেথড) many-to-one অ্যাট্রিবিউটের অবস্থা থেকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-from-scalar-attribute"><code>from_scalar_attribute()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">(ক্লাস মেথড) সাধারণ কলামের অবস্থা থেকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-has-changes"><code>has_changes()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কোনো বদল (<code>added</code> বা <code>deleted</code>) আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-non-added"><code>non_added()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>unchanged + deleted</code>: বদলের <strong>আগের</strong> অবস্থা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-non-deleted"><code>non_deleted()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>added + unchanged</code>: বদলের <strong>পরের</strong> অবস্থা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-sum"><code>sum()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>added + unchanged + deleted</code>: সব।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#history-unchanged"><code>unchanged</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">বদলায়নি এমন মান/সদস্য।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="history-added"><code>History.added</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>নতুন মান বা যোগ হওয়া সদস্যগুলো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"নতুন"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">added</span><span class="p">)</span>   <span class="c1"># ['নতুন']</span>
+</code></pre></div>
+<h3 id="history-as-state"><code>History.as_state()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">as_state</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অবজেক্টের বদলে তাদের <code>InstanceState</code> দিয়ে একই History।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"addresses"</span><span class="p">)</span><span class="o">.</span><span class="n">as_state</span><span class="p">()</span><span class="o">.</span><span class="n">unchanged</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># InstanceState</span>
+</code></pre></div>
+<h3 id="history-deleted"><code>History.deleted</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>পুরোনো মান বা সরানো সদস্যগুলো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"নতুন"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">deleted</span><span class="p">)</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="history-empty"><code>History.empty()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">empty</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কোনো মানই নেই (বদলও নেই, আগের মানও নেই) কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">empty</span><span class="p">(),</span> <span class="n">get_history</span><span class="p">(</span><span class="n">User</span><span class="p">(),</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">empty</span><span class="p">())</span>   <span class="c1"># False True</span>
+</code></pre></div>
+<h3 id="history-from-collection"><code>History.from_collection()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">from_collection</span><span class="p">(</span><span class="n">attribute</span><span class="p">,</span> <span class="n">state</span><span class="p">,</span> <span class="n">current</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>(ক্লাস মেথড) collection অ্যাট্রিবিউটের অবস্থা থেকে History বানায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">History</span><span class="o">.</span><span class="n">from_collection</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="history-from-object-attribute"><code>History.from_object_attribute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">from_object_attribute</span><span class="p">(</span><span class="n">attribute</span><span class="p">,</span> <span class="n">state</span><span class="p">,</span> <span class="n">current</span><span class="p">,</span> <span class="n">original</span><span class="o">=</span><span class="n">symbol</span><span class="p">(</span><span class="s1">'NO_HISTORY'</span><span class="p">))</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>(ক্লাস মেথড) many-to-one অ্যাট্রিবিউটের অবস্থা থেকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">History</span><span class="o">.</span><span class="n">from_object_attribute</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="history-from-scalar-attribute"><code>History.from_scalar_attribute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">from_scalar_attribute</span><span class="p">(</span><span class="n">attribute</span><span class="p">,</span> <span class="n">state</span><span class="p">,</span> <span class="n">current</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>(ক্লাস মেথড) সাধারণ কলামের অবস্থা থেকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">History</span><span class="o">.</span><span class="n">from_scalar_attribute</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="history-has-changes"><code>History.has_changes()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">has_changes</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কোনো বদল (<code>added</code> বা <code>deleted</code>) আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">has_changes</span><span class="p">(),</span> <span class="n">end</span><span class="o">=</span><span class="s2">" "</span><span class="p">);</span> <span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"x"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">has_changes</span><span class="p">())</span>   <span class="c1"># False True</span>
+</code></pre></div>
+<h3 id="history-non-added"><code>History.non_added()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">non_added</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>unchanged + deleted</code>: বদলের <strong>আগের</strong> অবস্থা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"নতুন"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">non_added</span><span class="p">())</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="history-non-deleted"><code>History.non_deleted()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">non_deleted</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>added + unchanged</code>: বদলের <strong>পরের</strong> অবস্থা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"নতুন"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">non_deleted</span><span class="p">())</span>   <span class="c1"># ['নতুন']</span>
+</code></pre></div>
+<h3 id="history-sum"><code>History.sum()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">History</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>added + unchanged + deleted</code>: সব।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"নতুন"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>   <span class="c1"># ['নতুন', 'রহিম']</span>
+</code></pre></div>
+<h3 id="history-unchanged"><code>History.unchanged</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>বদলায়নি এমন মান/সদস্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">unchanged</span><span class="p">)</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h2 id="set-committed-value-group">অ্যাট্রিবিউটে মান বসানো ও পড়া</h2>
+<h2 id="set-committed-value"><code>set_committed_value()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">set_committed_value</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">set_committed_value</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>অ্যাট্রিবিউটে এমনভাবে মান বসায় যেন <strong>ডেটাবেস থেকেই লোড হয়েছে</strong>: কোনো history নেই, ইভেন্ট নেই, flush-এ UPDATE হবে না। নিজের লোডিং কৌশলে (যেমন নিজে কুয়েরি করে একটি relationship ভরে দেওয়া, যাতে আবার lazy load না হয়) কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">extra</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="n">u2</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">expire</span><span class="p">(</span><span class="n">u2</span><span class="p">,</span> <span class="p">[</span><span class="s2">"addresses"</span><span class="p">])</span>
+<span class="n">set_committed_value</span><span class="p">(</span><span class="n">u2</span><span class="p">,</span> <span class="s2">"addresses"</span><span class="p">,</span> <span class="n">extra</span><span class="p">[:</span><span class="mi">1</span><span class="p">])</span>      <span class="c1"># নিজে ভরে দিলাম</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">u2</span><span class="o">.</span><span class="n">addresses</span><span class="p">),</span> <span class="n">session</span><span class="o">.</span><span class="n">is_modified</span><span class="p">(</span><span class="n">u2</span><span class="p">))</span>   <span class="c1"># 1 False</span>
+</code></pre></div>
+<h3 id="set-committed-value-params"><code>set_committed_value()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">অ্যাট্রিবিউটের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>value</code></td>
+<td style="text-align: left;">মান (collection হলে তালিকা)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="set-attribute"><code>set_attribute()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">set_attribute</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">set_attribute</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>setattr(obj, key, value)</code>-এর মতো (ইভেন্ট আর history সহ), কিন্তু নিজের <code>__setattr__</code>/property থাকলেও সরাসরি ORM-এর অ্যাট্রিবিউট ব্যবস্থায় যায়। নিজের instrumentation বা <code>__init__</code> লিখলে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">set_attribute</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">,</span> <span class="s2">"করিম"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">deleted</span><span class="p">)</span>   <span class="c1"># করিম ['রহিম']</span>
+</code></pre></div>
+<h3 id="set-attribute-params"><code>set_attribute()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">অ্যাট্রিবিউটের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>value</code></td>
+<td style="text-align: left;">নতুন মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initiator</code></td>
+<td style="text-align: left;">ইভেন্টের উৎস (<a href="/blog/sqlalchemy/api/orm-state#attributeeventtoken"><code>AttributeEventToken</code></a>), সাধারণত দরকার নেই।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="get-attribute"><code>get_attribute()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_attribute</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">get_attribute</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>getattr(obj, key)</code>-এর মতো (দরকার হলে লোড করে), কিন্তু সরাসরি ORM-এর অ্যাট্রিবিউট ব্যবস্থা থেকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">get_attribute</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">get_attribute</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"addresses"</span><span class="p">)))</span>   <span class="c1"># রহিম 2</span>
+</code></pre></div>
+<h3 id="get-attribute-params"><code>get_attribute()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">অ্যাট্রিবিউটের নাম।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="del-attribute"><code>del_attribute()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">del_attribute</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">del_attribute</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>delattr(obj, key)</code>-এর মতো (ইভেন্টসহ): অবজেক্ট থেকে মানটি মুছে দেয়, history-তে নতুন মান <code>None</code> হিসেবে আসে।</p>
+<p><strong>সাবধান (২.১.৯-এ যাচাই করা):</strong> ডেটাবেসে থাকা (persistent) অবজেক্টের একটি <strong>কলাম</strong> এভাবে মুছে flush করলে SQLAlchemy-র ভেতরে <code>KeyError</code> আসে। কলাম <code>NULL</code> করতে লিখুন <code>obj.col = None</code>; <code>del</code> দিয়ে নয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">nu</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"x"</span><span class="p">)</span>
+<span class="n">del_attribute</span><span class="p">(</span><span class="n">nu</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"name"</span> <span class="ow">in</span> <span class="n">nu</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">,</span> <span class="n">get_history</span><span class="p">(</span><span class="n">nu</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span><span class="o">.</span><span class="n">added</span><span class="p">)</span>   <span class="c1"># False [None]</span>
+</code></pre></div>
+<h3 id="del-attribute-params"><code>del_attribute()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">অ্যাট্রিবিউটের নাম।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="init-collection"><code>init_collection()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">init_collection</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">init_collection</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি collection অ্যাট্রিবিউটকে খালি collection দিয়ে শুরু করে তার <a href="/blog/sqlalchemy/api/collections#collectionadapter"><code>CollectionAdapter</code></a> দেয় (ডেটাবেস থেকে লোড না করে)। সাধারণত <code>set_committed_value()</code>-এর সাথে নিজের লোডারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">nu</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"নতুন"</span><span class="p">)</span>
+<span class="n">adapter</span> <span class="o">=</span> <span class="n">init_collection</span><span class="p">(</span><span class="n">nu</span><span class="p">,</span> <span class="s2">"addresses"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">adapter</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">nu</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span>   <span class="c1"># CollectionAdapter []</span>
+</code></pre></div>
+<h3 id="init-collection-params"><code>init_collection()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>obj</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">collection অ্যাট্রিবিউটের নাম।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="instance-state-group">অবস্থা ও পরিচয়</h2>
+<h2 id="instance-state"><code>instance_state(obj)</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.attributes</span><span class="w"> </span><span class="kn">import</span> <span class="n">instance_state</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>অবজেক্টের <a href="/blog/sqlalchemy/api/orm-state#instancestate"><code>InstanceState</code></a> দ্রুততম উপায়ে দেয় (আসলে <code>operator.attrgetter("_sa_instance_state")</code>)। ম্যাপ না করা অবজেক্টে <code>AttributeError</code>; নিরাপদ রূপ <code>inspect(obj)</code> বা <code>object_state(obj)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">instance_state</span><span class="p">(</span><span class="n">u</span><span class="p">)</span> <span class="ow">is</span> <span class="n">inspect</span><span class="p">(</span><span class="n">u</span><span class="p">),</span> <span class="n">instance_state</span><span class="p">(</span><span class="n">u</span><span class="p">)</span><span class="o">.</span><span class="n">persistent</span><span class="p">)</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h2 id="object-state"><code>object_state()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">object_state</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">object_state</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>অবজেক্টের <code>InstanceState</code>; ম্যাপ না করা অবজেক্টে স্পষ্ট এরর (<code>UnmappedInstanceError</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">object_state</span><span class="p">(</span><span class="n">u</span><span class="p">)</span><span class="o">.</span><span class="n">identity</span><span class="p">)</span>   <span class="c1"># (1,)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">object_state</span><span class="p">(</span><span class="nb">object</span><span class="p">())</span>
+<span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># UnmappedInstanceError</span>
+</code></pre></div>
+<h3 id="object-state-params"><code>object_state()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="is-instrumented"><code>is_instrumented()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.instrumentation</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_instrumented</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">is_instrumented</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>অবজেক্টের একটি অ্যাট্রিবিউট ORM-এর পর্যবেক্ষণে (instrumented) আছে কি না: ম্যাপ করা কলাম/relationship হলে <code>True</code>, সাধারণ Python অ্যাট্রিবিউট হলে <code>False</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">is_instrumented</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">),</span> <span class="n">is_instrumented</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"__class__"</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="is-instrumented-params"><code>is_instrumented()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">অ্যাট্রিবিউটের নাম।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="identity-key"><code>identity_key()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">identity_key</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">identity_key</span><span class="p">(</span><span class="n">class_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">ident</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">instance</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">row</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">identity_token</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>identity map-এর key বানায়: <code>(ক্লাস, primary key tuple, identity_token)</code>। তিনভাবে: ক্লাস + primary key (<code>identity_key(User, 1)</code>), একটি অবজেক্ট (<code>instance=u</code>), বা একটি ফলের রো (<code>row=...</code>)। <code>session.identity_map.get(key)</code> দিয়ে "এটা কি সেশনে আছে?" দেখতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">k</span> <span class="o">=</span> <span class="n">identity_key</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">k</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">k</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">session</span><span class="o">.</span><span class="n">identity_map</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">k</span><span class="p">)</span> <span class="ow">is</span> <span class="n">u</span><span class="p">,</span> <span class="n">identity_key</span><span class="p">(</span><span class="n">instance</span><span class="o">=</span><span class="n">u</span><span class="p">)</span> <span class="o">==</span> <span class="n">k</span><span class="p">)</span>   <span class="c1"># User (1,) True True</span>
+</code></pre></div>
+<h3 id="identity-key-params"><code>identity_key()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>class_</code></td>
+<td style="text-align: left;">মডেল ক্লাস।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ident</code></td>
+<td style="text-align: left;">primary key-এর মান (একটি, বা composite হলে tuple)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">অবজেক্ট (তার key বের করতে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>row</code></td>
+<td style="text-align: left;">ফলের রো (primary key কলামসহ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>identity_token</code></td>
+<td style="text-align: left;">sharding-এর identity token।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="aliasedclass-group">aliased() যা বানায়</h2>
+<h2 id="aliasedclass"><code>AliasedClass</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">AliasedClass</span>
+</code></pre></div>
+<p><a href="/blog/sqlalchemy/api/loading#aliased"><code>aliased(User)</code></a>-এর ফল: মডেলের একটি "দ্বিতীয় রূপ", যার অ্যাট্রিবিউট (<code>ua.name</code>) আলাদা alias-এর কলাম দেখায়। একই টেবিল একটি কুয়েরিতে দুবার লাগলে (self-join, তুলনা)। ফলে আসে আসল <code>User</code> অবজেক্টই। এর নিজের সদস্য খুব কম; মডেলের সব অ্যাট্রিবিউট এতে proxy হিসেবে পাওয়া যায়, আর তথ্য পেতে <code>inspect(ua)</code> → <a href="#aliasedinsp"><code>AliasedInsp</code></a>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ua</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"u2"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">ua</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">ua</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">expression</span><span class="p">)</span>   <span class="c1"># AliasedClass u2.name</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">ua</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">ua</span><span class="p">,</span> <span class="n">ua</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># [('রহিম', 'রহিম')]</span>
+</code></pre></div>
+<h3 id="aliasedclass-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">AliasedClass</span><span class="p">(</span><span class="n">mapped_class_or_ac</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">flat</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">adapt_on_names</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">with_polymorphic_mappers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_polymorphic_discriminator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">base_alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">use_mapper_path</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">represents_outer_join</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>mapped_class_or_ac</code></td>
+<td style="text-align: left;">মডেল ক্লাস (বা আরেকটি aliased)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alias</code></td>
+<td style="text-align: left;">নির্দিষ্ট <code>Alias</code>/সাবকুয়েরি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">SQL-এ alias-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>flat</code></td>
+<td style="text-align: left;">join-ভিত্তিক মডেলে বাইরের alias ছাড়া।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>adapt_on_names</code></td>
+<td style="text-align: left;">সাবকুয়েরির কলাম নাম ধরে মেলাবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>with_polymorphic_mappers</code></td>
+<td style="text-align: left;">(অভ্যন্তরীণ) polymorphic mapper-গুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>with_polymorphic_discriminator</code></td>
+<td style="text-align: left;">(অভ্যন্তরীণ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>base_alias</code></td>
+<td style="text-align: left;">(অভ্যন্তরীণ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>use_mapper_path</code></td>
+<td style="text-align: left;">(অভ্যন্তরীণ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>represents_outer_join</code></td>
+<td style="text-align: left;">(অভ্যন্তরীণ)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="aliasedclass-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#aliasedclass-allows-lambda"><code>allows_lambda</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">lambda স্টেটমেন্টে ব্যবহার করা যায় কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedclass-uses-inspection"><code>uses_inspection</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;"><code>inspect()</code> দিয়ে পরীক্ষা করা যায় কি না।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="aliasedclass-allows-lambda"><code>AliasedClass.allows_lambda</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>lambda স্টেটমেন্টে ব্যবহার করা যায় কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">AliasedClass</span><span class="o">.</span><span class="n">allows_lambda</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="aliasedclass-uses-inspection"><code>AliasedClass.uses_inspection</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>inspect()</code> দিয়ে পরীক্ষা করা যায় কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">AliasedClass</span><span class="o">.</span><span class="n">uses_inspection</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="aliasedinsp"><code>AliasedInsp</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">AliasedInsp</span>
+</code></pre></div>
+<p><code>inspect(aliased(User))</code>-এর ফল: alias-টির তথ্য: কোন মডেল, কোন mapper, কোন selectable (alias টেবিল), নাম কী।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ai</span> <span class="o">=</span> <span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"u2"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">ai</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">ai</span><span class="o">.</span><span class="n">class_</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">ai</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">ai</span><span class="o">.</span><span class="n">is_aliased_class</span><span class="p">)</span>   <span class="c1"># AliasedInsp User u2 True</span>
+</code></pre></div>
+<h3 id="aliasedinsp-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">AliasedInsp</span><span class="p">(</span><span class="n">entity</span><span class="p">,</span> <span class="n">inspected</span><span class="p">,</span> <span class="n">selectable</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">with_polymorphic_mappers</span><span class="p">,</span> <span class="n">polymorphic_on</span><span class="p">,</span> <span class="n">adapt_on_names</span><span class="p">,</span> <span class="n">represents_outer_join</span><span class="p">,</span> <span class="n">nest_adapters</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>entity</code></td>
+<td style="text-align: left;"><code>AliasedClass</code> অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>inspected</code></td>
+<td style="text-align: left;">মূল মডেলের Mapper (বা আরেকটি AliasedInsp)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>selectable</code></td>
+<td style="text-align: left;">alias টেবিল/সাবকুয়েরি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>with_polymorphic_mappers</code></td>
+<td style="text-align: left;">(অভ্যন্তরীণ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>polymorphic_on</code></td>
+<td style="text-align: left;">(অভ্যন্তরীণ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>adapt_on_names</code></td>
+<td style="text-align: left;">সাবকুয়েরির কলাম নাম ধরে মেলাবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>represents_outer_join</code></td>
+<td style="text-align: left;">outer join-এর ফল কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>nest_adapters</code></td>
+<td style="text-align: left;">(অভ্যন্তরীণ)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="aliasedinsp-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-class-"><code>class_</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">মূল মডেল ক্লাস।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-entity"><code>entity</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>AliasedClass</code> অবজেক্টটি নিজে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-local-table"><code>local_table</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">মূল মডেলের টেবিল (alias নয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-mapper"><code>mapper</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">মূল মডেলের Mapper।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">alias-এর নাম (না দিলে স্বয়ংক্রিয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-persist-selectable"><code>persist_selectable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">লেখার জন্য টেবিল (aliased-এ alias-টি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-polymorphic-on"><code>polymorphic_on</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inheritance-এর discriminator কলাম (না থাকলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-represents-outer-join"><code>represents_outer_join</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">outer join থেকে এসেছে কি না (<code>with_polymorphic(..., aliased=True, flat=True)</code> ইত্যাদি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-selectable"><code>selectable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">SQL-এ যে alias বসে (<code>users AS u2</code>): একটি <code>Alias</code>, যার <code>element</code> মূল টেবিল।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasedinsp-with-polymorphic-mappers"><code>with_polymorphic_mappers</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;"><code>with_polymorphic()</code> হলে অন্তর্ভুক্ত subclass-এর mapper-গুলো।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>AliasedInsp</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Mapper</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/registry#mapper-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/registry#mapper-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/registry#mapper-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/registry#mapper-path-string"><code>path_string()</code></a> · <a href="/blog/sqlalchemy/api/registry#mapper-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>InspectionAttr</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-extension-type"><code>extension_type</code></a> · <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-is-aliased-class"><code>is_aliased_class</code></a> · <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-is-attribute"><code>is_attribute</code></a> · <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-is-bundle"><code>is_bundle</code></a> · <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-is-instance"><code>is_instance</code></a> · <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-is-mapper"><code>is_mapper</code></a> · <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-is-property"><code>is_property</code></a> · <a href="/blog/sqlalchemy/api/orm-properties#inspectionattr-is-selectable"><code>is_selectable</code></a></p>
+</details>
+<h3 id="aliasedinsp-class-"><code>AliasedInsp.class_</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>মূল মডেল ক্লাস।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">class_</span> <span class="ow">is</span> <span class="n">User</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="aliasedinsp-entity"><code>AliasedInsp.entity</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>AliasedClass</code> অবজেক্টটি নিজে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ua</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">ua</span><span class="p">)</span><span class="o">.</span><span class="n">entity</span> <span class="ow">is</span> <span class="n">ua</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="aliasedinsp-local-table"><code>AliasedInsp.local_table</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>মূল মডেলের টেবিল (alias নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">local_table</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h3 id="aliasedinsp-mapper"><code>AliasedInsp.mapper</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>মূল মডেলের Mapper।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">mapper</span><span class="p">)</span>   <span class="c1"># Mapper[User(users)]</span>
+</code></pre></div>
+<h3 id="aliasedinsp-name"><code>AliasedInsp.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>alias-এর নাম (না দিলে স্বয়ংক্রিয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"boss"</span><span class="p">))</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># boss</span>
+</code></pre></div>
+<h3 id="aliasedinsp-persist-selectable"><code>AliasedInsp.persist_selectable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>লেখার জন্য টেবিল (aliased-এ alias-টি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">persist_selectable</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># Alias</span>
+</code></pre></div>
+<h3 id="aliasedinsp-polymorphic-on"><code>AliasedInsp.polymorphic_on</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inheritance-এর discriminator কলাম (না থাকলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">polymorphic_on</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="aliasedinsp-represents-outer-join"><code>AliasedInsp.represents_outer_join</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>outer join থেকে এসেছে কি না (<code>with_polymorphic(..., aliased=True, flat=True)</code> ইত্যাদি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">represents_outer_join</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="aliasedinsp-selectable"><code>AliasedInsp.selectable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>SQL-এ যে alias বসে (<code>users AS u2</code>): একটি <code>Alias</code>, যার <code>element</code> মূল টেবিল।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">sel</span> <span class="o">=</span> <span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"u2"</span><span class="p">))</span><span class="o">.</span><span class="n">selectable</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sel</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">sel</span><span class="o">.</span><span class="n">element</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># u2 users</span>
+</code></pre></div>
+<h3 id="aliasedinsp-with-polymorphic-mappers"><code>AliasedInsp.with_polymorphic_mappers</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>with_polymorphic()</code> হলে অন্তর্ভুক্ত subclass-এর mapper-গুলো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">with_polymorphic_mappers</span><span class="p">])</span>   <span class="c1"># ['Mapper[User(users)]']</span>
+</code></pre></div>
