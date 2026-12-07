@@ -1,0 +1,351 @@
+<!-- {"title": "iterator আর generator: for লুপের ভেতরের ইঞ্জিন", "description": "iteration protocol (__iter__, __next__, StopIteration), for লুপ bytecode-এ কীভাবে চলে, iterable বনাম iterator, generator ফাংশনের ফ্রেম থামা-চলা, generator expression আর মেমোরি, send/throw/close, yield from, অলস pipeline, itertools-এর প্রতিটা টুল আর 3.15-এর thread-safe iterator সাহায্যকারী।", "group": "Built-in টাইপ: গভীরে", "order": 39, "eyebrow": "টাইপ · ১০"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/library/stdtypes.html#iterator-types" target="_blank" rel="noopener noreferrer">Iterator Types</a> আর <a href="https://docs.python.org/3.15/library/stdtypes.html#generator-types" target="_blank" rel="noopener noreferrer">Generator Types</a>, Language Reference-এর <a href="https://docs.python.org/3.15/reference/expressions.html#yield-expressions" target="_blank" rel="noopener noreferrer">Yield expressions</a>, <a href="https://docs.python.org/3.15/library/itertools.html" target="_blank" rel="noopener noreferrer">itertools</a>, Functional Programming HOWTO আর 3.15-এর threading সংযোজন।</p>
+</div>
+
+<h2 id="protocol">১. iteration protocol: দুটো মেথড, একটা exception</h2>
+<p>Python-এ "লুপ চালানো যায়" এমন সবকিছু একটা ছোট্ট চুক্তি মানে:</p>
+<ul>
+<li><strong>iterable</strong>: যার <code>__iter__()</code> আছে, যেটা একটা iterator ফেরত দেয়। list, str, dict, set, file, range… সবাই iterable।</li>
+<li><strong>iterator</strong>: যার <code>__next__()</code> আছে, যেটা প্রতিবার পরের মান দেয়, আর শেষ হলে <code>StopIteration</code> তোলে। iterator-এর নিজেরও <code>__iter__()</code> থাকে, যেটা নিজেকেই ফেরত দেয়।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; nums = [1, 2]                  # iterable
+&gt;&gt;&gt; it = iter(nums)                # nums.__iter__() → নতুন iterator
+&gt;&gt;&gt; next(it), next(it)             # it.__next__()
+(1, 2)
+&gt;&gt;&gt; next(it)
+Traceback (most recent call last):
+  ...
+StopIteration
+&gt;&gt;&gt; next(it, "শেষ")                # ডিফল্ট দিলে exception-এর বদলে সেটা
+'শেষ'
+&gt;&gt;&gt; iter(it) is it                 # iterator-এর iter() = নিজেই
+True</code></pre></div>
+
+<h3 id="for-loop">১.১ for লুপ আসলে কী করে</h3>
+<p><code>for x in items: body</code> লিখলে Python মোটামুটি এটা চালায়:</p>
+<div class="highlight"><pre><code class="language-python">_it = iter(items)
+while True:
+    try:
+        x = next(_it)
+    except StopIteration:
+        break
+    body</code></pre></div>
+<p>bytecode-এ এটা আরও সরাসরি: <code>GET_ITER</code> একবার <code>iter()</code> ডাকে, তারপর <code>FOR_ITER</code> প্রতি ধাপে <code>next()</code> ডাকে আর শেষ হলে লুপের বাইরে লাফ দেয়। (C স্তরে StopIteration সত্যিই তোলা হয় না; "আর কিছু নেই" সংকেতটা সস্তায় পাঠানো হয়।)</p>
+<div class="highlight"><pre><code class="language-text">&gt;&gt;&gt; dis.dis("for x in items:\n    print(x)")
+  1           LOAD_NAME                0 (items)
+              GET_ITER                 0            # _it = iter(items)
+      L1:     FOR_ITER                11 (to L2)    # x = next(_it), শেষ হলে L2
+              STORE_NAME               1 (x)
+  2           LOAD_NAME                2 (print)
+              PUSH_NULL
+              LOAD_NAME                1 (x)
+              CALL                     1
+              POP_TOP
+              JUMP_BACKWARD           13 (to L1)    # আবার উপরে
+  1   L2:     END_FOR
+              POP_ITER</code></pre></div>
+<p>একই protocol চালায় আরও অনেককে: <code>list(x)</code>, <code>sum</code>, <code>max</code>, <code>sorted</code>, <code>"".join</code>, unpacking (<code>a, b = x</code>), <code>in</code> (যদি <code>__contains__</code> না থাকে), <code>dict(x)</code>, <code>zip</code>, comprehension। একটা ক্লাসে <code>__iter__</code> লিখলেই এদের সবার সাথে কাজ করে: এটাই Python-এর "duck typing"।</p>
+
+<h3 id="iterable-vs-iterator">১.২ iterable বনাম iterator: কেন আলাদা</h3>
+<p>iterator একবারই চলে, তারপর ফুরিয়ে যায়। iterable প্রতিবার <code>iter()</code>-এ নতুন iterator দেয়, তাই বারবার লুপ চলে। এই পার্থক্য না বুঝলে চুপচাপ বাগ হয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; squares = (x * x for x in range(3))     # generator = iterator
+&gt;&gt;&gt; list(squares), list(squares)            # দ্বিতীয়বার খালি!
+([0, 1, 4], [])
+&gt;&gt;&gt; data = iter([1, 2, 3, 4])
+&gt;&gt;&gt; 2 in data, list(data)                   # in খুঁজতে গিয়ে 1, 2 খেয়ে ফেলল
+(True, [3, 4])
+&gt;&gt;&gt; r = range(3)                            # iterable (iterator নয়)
+&gt;&gt;&gt; list(r), list(r)
+([0, 1, 2], [0, 1, 2])</code></pre></div>
+<p>নিয়ম: একটা ফাংশন যদি আর্গুমেন্টে দুবার লুপ চালায়, তাহলে iterator দিলে ভাঙবে। প্রয়োজনে শুরুতেই <code>items = list(items)</code>।</p>
+
+<h2 id="custom">২. নিজের iterable বানানো</h2>
+<p>উপায় ১, পুরো protocol হাতে (দেখতে লম্বা, কিন্তু ভেতরটা পরিষ্কার):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class CountdownIter:
+...     def __init__(self, n):
+...         self.n = n
+...     def __iter__(self):
+...         return self
+...     def __next__(self):
+...         if self.n &lt;= 0:
+...             raise StopIteration
+...         self.n -= 1
+...         return self.n + 1
+&gt;&gt;&gt; list(CountdownIter(3))
+[3, 2, 1]</code></pre></div>
+<p>উপায় ২, <code>__iter__</code>-কে generator বানিয়ে (Pythonic, আর প্রতিবার নতুন iterator, তাই বারবার লুপ চলে):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Countdown:
+...     def __init__(self, n):
+...         self.n = n
+...     def __iter__(self):
+...         n = self.n
+...         while n &gt; 0:
+...             yield n
+...             n -= 1
+&gt;&gt;&gt; c = Countdown(2)
+&gt;&gt;&gt; list(c), list(c)
+([2, 1], [2, 1])</code></pre></div>
+<p>উপায় ৩, পুরোনো sequence protocol: শুধু <code>__getitem__(i)</code> লিখলেও <code>iter()</code> 0, 1, 2… index দিয়ে চেষ্টা করে যতক্ষণ না <code>IndexError</code>। নতুন কোডে <code>__iter__</code> লিখুন।</p>
+
+<h2 id="generators">৩. generator: থামতে জানে এমন ফাংশন</h2>
+<p>যে ফাংশনের ভেতরে কোথাও <code>yield</code> আছে, সেটা ডাকলে শরীর <em>চলে না</em>; বরং একটা generator object ফেরত আসে। প্রতিটা <code>next()</code>-এ ফাংশন চলে পরের <code>yield</code> পর্যন্ত, মান দিয়ে <strong>থেমে যায়</strong> (local ভেরিয়েবল আর কোথায় ছিল সব মনে রেখে), আর পরের <code>next()</code>-এ ঠিক সেখান থেকে আবার চলে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def gen():
+...     print("শুরু")
+...     received = yield 1
+...     print("পেলাম", received)
+...     yield 2
+...     return "শেষ"
+&gt;&gt;&gt; g = gen()                       # কিছুই ছাপা হলো না!
+&gt;&gt;&gt; import inspect
+&gt;&gt;&gt; type(g).__name__, inspect.getgeneratorstate(g)
+('generator', 'GEN_CREATED')
+&gt;&gt;&gt; next(g)                         # প্রথম yield পর্যন্ত চলল
+শুরু
+1
+&gt;&gt;&gt; inspect.getgeneratorstate(g)
+'GEN_SUSPENDED'
+&gt;&gt;&gt; g.send("হ্যালো")                # থেমে থাকা yield-এর মান হয় "হ্যালো"
+পেলাম হ্যালো
+2
+&gt;&gt;&gt; next(g)                         # return = StopIteration(value)
+Traceback (most recent call last):
+  ...
+StopIteration: শেষ
+&gt;&gt;&gt; inspect.getgeneratorstate(g)
+'GEN_CLOSED'</code></pre></div>
+
+<h3 id="frame">৩.১ ভেতরে কী ঘটে: স্থগিত ফ্রেম</h3>
+<p>সাধারণ ফাংশন ডাকলে CPython একটা "ফ্রেম" বানায় (local ভেরিয়েবল, stack, কোন নির্দেশে আছে), আর return-এ ফ্রেম মুছে যায়। generator ফাংশনের শুরুতেই compiler একটা <code>RETURN_GENERATOR</code> নির্দেশ বসায়: ফ্রেমটা একটা generator object-এর ভেতরে প্যাক করে ফেরত দেয়। <code>YIELD_VALUE</code> মান বাইরে পাঠায় কিন্তু ফ্রেম মুছে না, শুধু থামায়; পরের <code>next()</code>/<code>send()</code> ফ্রেমটা আবার চালু করে (<code>RESUME</code>)।</p>
+<div class="highlight"><pre><code class="language-text">&gt;&gt;&gt; dis.dis(gen)
+   1           RETURN_GENERATOR              # ফ্রেম প্যাক করে generator ফেরত
+               POP_TOP
+       L1:     RESUME                   0
+   2           LOAD_GLOBAL              1 (print + NULL)
+               ...
+   3           LOAD_SMALL_INT           1
+               YIELD_VALUE              0    # 1 পাঠাও, এখানে থামো
+               RESUME                   9    # send() এর মান নিয়ে আবার শুরু
+               STORE_FAST               0 (received)
+               ...
+   6           LOAD_CONST               2 ('শেষ')
+               RETURN_VALUE                  # StopIteration("শেষ")</code></pre></div>
+<p>এই থামা-চলার ক্ষমতাই পরে async/await-এর ভিত্তি হয়েছে (coroutine-ও আসলে একই রকম স্থগিত ফ্রেম; <a href="/blog/python/howto/asyncio">asyncio গাইড</a>)।</p>
+
+<h3 id="lazy">৩.২ কেন generator: অলসতা আর মেমোরি</h3>
+<p>generator মান বানায় <em>চাওয়ার মুহূর্তে</em>, একটা একটা করে। পুরো তালিকা কখনো মেমোরিতে থাকে না। তাই অসীম ধারা, বিশাল ফাইল, বা স্ট্রিমিং ডেটা সহজে সামলানো যায়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; sys.getsizeof([x for x in range(100_000)]) &gt; 100_000      # পুরো list: শত KB
+True
+&gt;&gt;&gt; sys.getsizeof((x for x in range(100_000))) &lt; 300           # generator: কয়েকশো বাইট
+True
+&gt;&gt;&gt; sum(x * x for x in range(10))          # ফাংশনের একমাত্র আর্গুমেন্ট হলে বাড়তি বন্ধনী লাগে না
+285
+&gt;&gt;&gt; def naturals():
+...     n = 0
+...     while True:                         # অসীম! কিন্তু অলস, তাই সমস্যা নেই
+...         yield n
+...         n += 1
+&gt;&gt;&gt; import itertools
+&gt;&gt;&gt; list(itertools.islice(naturals(), 5))
+[0, 1, 2, 3, 4]</code></pre></div>
+
+<h3 id="pipeline">৩.৩ অলস pipeline: Unix pipe-এর মতো</h3>
+<p>কয়েকটা generator জুড়ে দিলে ডেটা এক এক করে পুরো শিকল দিয়ে বয়ে যায়; মাঝখানে কোনো বড় list তৈরি হয় না। ১০ GB লগ ফাইলও এভাবে কয়েক MB মেমোরিতে প্রসেস করা যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; log = ["INFO start", "ERROR disk full", "INFO ok", "ERROR timeout"]   # ফাইলের লাইন ধরুন
+&gt;&gt;&gt; lines = (line.strip() for line in log)
+&gt;&gt;&gt; errors = (line for line in lines if line.startswith("ERROR"))
+&gt;&gt;&gt; messages = (line.split(" ", 1)[1] for line in errors)
+&gt;&gt;&gt; list(messages)                          # এই মুহূর্তে পুরো শিকল চলল
+['disk full', 'timeout']</code></pre></div>
+<p>আসল কোডে প্রথম লাইনটা হবে <code>lines = (l.strip() for l in open("app.log", encoding="utf-8"))</code>: ফাইল object নিজেই লাইনের iterator।</p>
+
+<h2 id="send-throw-close">৪. send, throw, close</h2>
+<table>
+<thead><tr><th>মেথড</th><th>কাজ</th></tr></thead>
+<tbody>
+<tr><td><code>next(g)</code></td><td>চালাও; থেমে থাকা <code>yield</code> এক্সপ্রেশনের মান হয় <code>None</code></td></tr>
+<tr><td><code>g.send(v)</code></td><td>চালাও; থেমে থাকা <code>yield</code>-এর মান হয় <code>v</code> (প্রথমবার শুধু <code>send(None)</code>)</td></tr>
+<tr><td><code>g.throw(exc)</code></td><td>থেমে থাকা জায়গায় exception তোলো; generator ধরলে পরের yield-এর মান ফেরত</td></tr>
+<tr><td><code>g.close()</code></td><td>থেমে থাকা জায়গায় <code>GeneratorExit</code> তোলো: <code>finally</code> চলে, generator শেষ</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def running_average():
+...     total = count = 0
+...     average = None
+...     while True:
+...         value = yield average          # মান নাও, গড় ফেরত দাও
+...         total += value
+...         count += 1
+...         average = total / count
+&gt;&gt;&gt; avg = running_average()
+&gt;&gt;&gt; next(avg)                             # "prime" করা: প্রথম yield পর্যন্ত নেওয়া
+&gt;&gt;&gt; avg.send(10), avg.send(20), avg.send(60)
+(10.0, 15.0, 30.0)
+&gt;&gt;&gt; def resource():
+...     try:
+...         yield "data"
+...     finally:
+...         print("পরিষ্কার করা হলো")      # close() বা garbage collection-এ চলে
+&gt;&gt;&gt; r = resource()
+&gt;&gt;&gt; next(r)
+'data'
+&gt;&gt;&gt; r.close()
+পরিষ্কার করা হলো</code></pre></div>
+
+<h2 id="yield-from">৫. <code>yield from</code>: কাজ অন্য generator-কে দেওয়া</h2>
+<p><code>yield from sub</code> মানে "sub যা যা দেয়, সব আমার হয়ে দাও, আর send/throw-ও সরাসরি sub-এর কাছে যাক"। শেষে sub-এর <code>return</code> মান হয় এক্সপ্রেশনের মান।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def chain(*iterables):
+...     for it in iterables:
+...         yield from it                  # "for x in it: yield x"-এর ছোট আর দ্রুত রূপ
+&gt;&gt;&gt; list(chain("ab", [1, 2]))
+['a', 'b', 1, 2]
+&gt;&gt;&gt; def inner():
+...     yield 1
+...     return "ভেতরের ফল"
+&gt;&gt;&gt; def outer():
+...     result = yield from inner()
+...     yield result
+&gt;&gt;&gt; list(outer())
+[1, 'ভেতরের ফল']
+&gt;&gt;&gt; def walk(tree):                         # গাছ পার হওয়া: recursive generator
+...     for node in tree:
+...         if isinstance(node, list):
+...             yield from walk(node)
+...         else:
+...             yield node
+&gt;&gt;&gt; list(walk([1, [2, [3, 4]], 5]))
+[1, 2, 3, 4, 5]</code></pre></div>
+
+<h2 id="genexp">৬. generator expression আর comprehension</h2>
+<p><code>(expr for x in it if cond)</code> হলো এক লাইনের generator। <code>[...]</code> দিলে list comprehension (সব একবারে বানায়)। কোনটা কখন: ফল একবার লুপ করবেন বা কোনো aggregate (<code>sum</code>, <code>any</code>, <code>max</code>, <code>join</code>) এ দেবেন, তাহলে generator; বারবার ব্যবহার, index বা <code>len</code> লাগলে list। পুরো ব্যাকরণ আর 3.15-এর unpacking (<code>(*L for L in lists)</code>): <a href="/blog/python/pythonic/comprehensions">comprehension পোস্ট</a>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; words = ["আম", "কাঁঠাল", "লিচু"]
+&gt;&gt;&gt; any(len(w) &gt; 5 for w in words), all(w for w in words)   # প্রথম উত্তরেই থামে
+(True, True)
+&gt;&gt;&gt; lists = [[1, 2], [3]]
+&gt;&gt;&gt; list(*L for L in lists)                 # 3.15
+[1, 2, 3]</code></pre></div>
+
+<h2 id="builtins">৭. iterator দেয় এমন built-in</h2>
+<p><code>map</code>, <code>filter</code>, <code>zip</code>, <code>enumerate</code>, <code>reversed</code>, <code>iter</code>, ফাইল object, <code>dict.items()</code>-এর iterator: সবাই অলস। Python 2-তে <code>map</code> list দিত; Python 3-এ iterator, তাই ফল দেখতে <code>list()</code> লাগে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; m = map(str.upper, "ab")
+&gt;&gt;&gt; m                                       # এখনো কিছু হিসাব হয়নি
+&lt;map object at 0x...&gt;
+&gt;&gt;&gt; list(m), list(filter(None, [0, 1, "", "x"])), list(enumerate("ab", start=1))
+(['A', 'B'], [1, 'x'], [(1, 'a'), (2, 'b')])
+&gt;&gt;&gt; list(zip("abc", [1, 2]))                # ছোটটা ফুরালেই থামে
+[('a', 1), ('b', 2)]
+&gt;&gt;&gt; list(zip("abc", [1, 2], strict=True))   # দৈর্ঘ্য না মিললে এরর (3.10+)
+Traceback (most recent call last):
+  ...
+ValueError: zip() argument 2 is shorter than argument 1
+&gt;&gt;&gt; queue = [5, 6, "STOP", 7]
+&gt;&gt;&gt; list(iter(lambda: queue.pop(0), "STOP"))   # iter(callable, sentinel): sentinel না আসা পর্যন্ত ডাকো
+[5, 6]</code></pre></div>
+<p>শেষ রূপটা বাস্তবে বেশি কাজে লাগে ফাইল টুকরা টুকরা পড়তে: <code>for chunk in iter(lambda: f.read(4096), b""):</code>।</p>
+
+<h2 id="itertools">৮. itertools: iterator-এর টুলবক্স</h2>
+<p>সব টুল C-তে লেখা, অলস, আর একে অন্যের সাথে জোড়া লাগে।</p>
+<table>
+<thead><tr><th>দল</th><th>টুল</th><th>কাজ</th></tr></thead>
+<tbody>
+<tr><td rowspan="3">অসীম</td><td><code>count(start, step)</code></td><td>start, start+step, …</td></tr>
+<tr><td><code>cycle(it)</code></td><td>বারবার ঘুরিয়ে</td></tr>
+<tr><td><code>repeat(x[, n])</code></td><td>একই মান</td></tr>
+<tr><td rowspan="12">ছোট ইনপুট থেকে</td><td><code>accumulate(it[, func])</code></td><td>চলমান যোগফল (বা অন্য ফাংশন)</td></tr>
+<tr><td><code>batched(it, n, *, strict=False)</code></td><td>n-এর টুকরা</td></tr>
+<tr><td><code>chain(*its)</code>, <code>chain.from_iterable(its)</code></td><td>পরপর জোড়া</td></tr>
+<tr><td><code>compress(data, selectors)</code></td><td>selector সত্য যেখানে</td></tr>
+<tr><td><code>dropwhile(pred, it)</code></td><td>শর্ত মিথ্যা হওয়া থেকে বাকিটা</td></tr>
+<tr><td><code>takewhile(pred, it)</code></td><td>শর্ত সত্য যতক্ষণ</td></tr>
+<tr><td><code>filterfalse(pred, it)</code></td><td><code>filter</code>-এর উল্টো</td></tr>
+<tr><td><code>groupby(it, key)</code></td><td>পাশাপাশি একই key-এর দল</td></tr>
+<tr><td><code>islice(it, start, stop, step)</code></td><td>iterator-এর slice</td></tr>
+<tr><td><code>pairwise(it)</code></td><td>পাশাপাশি জোড়া</td></tr>
+<tr><td><code>starmap(func, it)</code></td><td><code>func(*args)</code></td></tr>
+<tr><td><code>tee(it, n)</code>, <code>zip_longest(*its, fillvalue)</code></td><td>কপি; লম্বাটা পর্যন্ত zip</td></tr>
+<tr><td rowspan="4">সমাবেশ</td><td><code>product(*its, repeat)</code></td><td>কার্টেসিয়ান গুণফল (নেস্টেড লুপ)</td></tr>
+<tr><td><code>permutations(it, r)</code></td><td>বিন্যাস</td></tr>
+<tr><td><code>combinations(it, r)</code></td><td>সমাবেশ</td></tr>
+<tr><td><code>combinations_with_replacement(it, r)</code></td><td>পুনরাবৃত্তিসহ সমাবেশ</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from itertools import *
+&gt;&gt;&gt; list(islice(count(10, 5), 3)), list(islice(cycle("ab"), 5)), list(repeat(0, 3))
+([10, 15, 20], ['a', 'b', 'a', 'b', 'a'], [0, 0, 0])
+&gt;&gt;&gt; list(accumulate([1, 2, 3, 4])), list(accumulate([3, 1, 4, 1], max))
+([1, 3, 6, 10], [3, 3, 4, 4])
+&gt;&gt;&gt; list(chain("ab", "cd")), list(compress("abcd", [1, 0, 1, 0]))
+(['a', 'b', 'c', 'd'], ['a', 'c'])
+&gt;&gt;&gt; list(takewhile(lambda x: x &lt; 3, [1, 2, 5, 1])), list(dropwhile(lambda x: x &lt; 3, [1, 2, 5, 1]))
+([1, 2], [5, 1])
+&gt;&gt;&gt; [(k, len(list(g))) for k, g in groupby("aabbbca")]      # শুধু পাশাপাশি দল!
+[('a', 2), ('b', 3), ('c', 1), ('a', 1)]
+&gt;&gt;&gt; list(starmap(pow, [(2, 3), (3, 2)])), list(zip_longest("ab", [1], fillvalue="-"))
+([8, 9], [('a', 1), ('b', '-')])
+&gt;&gt;&gt; list(pairwise("abcd")), list(batched("abcdefg", 3))
+([('a', 'b'), ('b', 'c'), ('c', 'd')], [('a', 'b', 'c'), ('d', 'e', 'f'), ('g',)])
+&gt;&gt;&gt; list(product("ab", repeat=2))
+[('a', 'a'), ('a', 'b'), ('b', 'a'), ('b', 'b')]
+&gt;&gt;&gt; list(combinations("abc", 2)), len(list(permutations("abc", 2)))
+([('a', 'b'), ('a', 'c'), ('b', 'c')], 6)
+&gt;&gt;&gt; a, b = tee([1, 2, 3])
+&gt;&gt;&gt; list(a), list(b)
+([1, 2, 3], [1, 2, 3])</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">groupby-র ফাঁদ</p>
+<p><code>groupby</code> শুধু <em>পাশাপাশি</em> একই key-কে এক দলে রাখে (উপরে শেষের 'a' আলাদা দল)। পুরো ডেটায় দল চাইলে আগে একই key দিয়ে <code>sorted</code>, অথবা <code>defaultdict(list)</code>। আর প্রতিটা দলের iterator পরের দলে যাওয়ার আগেই ব্যবহার করুন; পরে তা খালি হয়ে যায়।</p>
+</div>
+
+<h2 id="threads">৯. 3.15: thread থেকে একই iterator</h2>
+<p>একটা generator একসাথে দুই thread থেকে <code>next()</code> করলে <code>ValueError: generator already executing</code> হতে পারে, আর অনেক iterator (যেমন <code>itertools.count</code>) free-threaded বিল্ডে নিরাপদ নয়। 3.15-এ <code>threading</code> মডিউলে তিনটা সাহায্যকারী এসেছে:</p>
+<ul>
+<li><code>threading.serialize_iterator(it)</code>: একটা iterator-কে lock দিয়ে মুড়ে দেয়, যাতে <code>__next__</code> (আর send/throw/close) একবারে একটা thread-ই চালায়।</li>
+<li><code>threading.synchronized_iterator(func)</code>: যে callable iterator বানায় (যেমন <code>itertools.count</code> বা আপনার generator ফাংশন), তাকে মুড়ে দেয়; decorator হিসেবেও চলে।</li>
+<li><code>threading.concurrent_tee(it, n)</code>: <code>tee</code>-র thread-নিরাপদ সংস্করণ, প্রতিটা thread নিজের কপি পায়।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import threading
+&gt;&gt;&gt; ticket = threading.synchronized_iterator(itertools.count)(1)   # thread-নিরাপদ টিকিট নম্বর
+&gt;&gt;&gt; results = []
+&gt;&gt;&gt; def worker():
+...     for _ in range(1000):
+...         results.append(next(ticket))
+&gt;&gt;&gt; threads = [threading.Thread(target=worker) for _ in range(4)]
+&gt;&gt;&gt; for t in threads: t.start()
+&gt;&gt;&gt; for t in threads: t.join()
+&gt;&gt;&gt; sorted(results) == list(range(1, 4001))          # কোনো নম্বর দুবার নয়, কোনোটা হারায়নি
+True</code></pre></div>
+
+<h2 id="many-ways">১০. একই কাজ, অনেক উপায়</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th><th>Pythonic</th></tr></thead>
+<tbody>
+<tr><td>প্রথম মিল</td><td>লুপ + break, <code>[x for x in xs if p(x)][0]</code> (সব হিসাব করে!), <code>next((x for x in xs if p(x)), None)</code></td><td>শেষেরটা: প্রথম মিলেই থামে</td></tr>
+<tr><td>প্রথম n টা</td><td><code>list(it)[:n]</code> (সব বানায়), <code>islice(it, n)</code></td><td><code>islice</code></td></tr>
+<tr><td>কোনোটা শর্ত মানে কিনা</td><td>লুপ + flag, <code>len([...]) &gt; 0</code>, <code>any(...)</code></td><td><code>any</code></td></tr>
+<tr><td>সংখ্যা গোনা</td><td><code>len(list(it))</code>, <code>sum(1 for _ in it)</code></td><td>দ্বিতীয়টা মেমোরি বাঁচায়</td></tr>
+<tr><td>শেষ মান</td><td><code>list(it)[-1]</code>, <code>collections.deque(it, maxlen=1)[0]</code></td><td>বড় ধারায় deque</td></tr>
+<tr><td>নেস্টেড লুপ</td><td>দুই <code>for</code>, <code>itertools.product</code></td><td>গভীর নেস্টিং হলে product</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; nums = [3, 8, 12, 5]
+&gt;&gt;&gt; next((n for n in nums if n &gt; 10), None), next((n for n in nums if n &gt; 100), None)
+(12, None)
+&gt;&gt;&gt; sum(1 for n in nums if n % 2 == 0)
+2
+&gt;&gt;&gt; from collections import deque
+&gt;&gt;&gt; deque((x * x for x in range(1000)), maxlen=1)[0]
+998001</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>iterable = <code>__iter__</code>; iterator = <code>__next__</code> + StopIteration; for লুপ = <code>iter()</code> একবার, <code>next()</code> বারবার।</li>
+<li>iterator একবারই চলে; দুবার লাগলে list বানান বা iterable ক্লাস লিখুন।</li>
+<li><code>yield</code> থাকলেই ফাংশন generator: ডাকলে শুধু object আসে, শরীর চলে <code>next()</code>-এ।</li>
+<li>বড় বা অসীম ডেটা: generator pipeline; মেমোরি স্থির থাকে।</li>
+<li>লুপ লেখার আগে itertools দেখুন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/other-types">বাকি built-in টাইপ: None, function, module, type, context manager…</a></p>
