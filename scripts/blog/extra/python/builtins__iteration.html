@@ -1,0 +1,202 @@
+<!-- {"title": "iteration-এর built-in: len, enumerate, zip, map, filter, sorted, min, max, sum, any, all", "description": "লুপের সঙ্গী built-in ফাংশনগুলো গভীরে: len কীভাবে __len__ ডাকে, enumerate, zip আর strict ও unzip কৌশল, map (3.14-এর strict সহ), filter, reversed কখন চলে না, sorted, min/max-এর key আর default, sum-এর start আর নির্ভুলতা, any/all-এর short-circuit, aiter/anext, আর প্রতিটার সমতুল্য লুপ।", "group": "Built-in ফাংশন ও এক্সেপশন", "order": 51, "eyebrow": "built-in · ২"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p><a href="https://docs.python.org/3.15/library/functions.html" target="_blank" rel="noopener noreferrer">Built-in Functions</a> থেকে iteration-এর ফাংশনগুলো। <code>iter</code>, <code>next</code> আর iteration protocol বিস্তারিত আছে <a href="/blog/python/types/iterators-generators">iterator পোস্টে</a>। এখানে প্রতিটা ফাংশনের পাশে তার "হাতে লেখা" সমতুল্য লুপ দেখাব, যাতে বোঝা যায় ভেতরে কী হচ্ছে।</p>
+</div>
+
+<h2 id="len">১. <code>len(s)</code></h2>
+<p><code>len(x)</code> ডাকে <code>type(x).__len__(x)</code>। built-in container-গুলো দৈর্ঘ্য হেডারে জমা রাখে, তাই O(1): গোনা হয় না। ফল অবশ্যই ০ বা তার বেশি int হতে হবে। generator-এর দৈর্ঘ্য নেই (না চালিয়ে জানার উপায় নেই)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; len("বাংলা"), len({"a": 1}), len(range(0, 10, 3))
+(5, 1, 4)
+&gt;&gt;&gt; len(x for x in [])
+Traceback (most recent call last):
+  ...
+TypeError: object of type 'generator' has no len()
+&gt;&gt;&gt; class Playlist:
+...     def __init__(self, songs):
+...         self.songs = songs
+...     def __len__(self):
+...         return len(self.songs)
+&gt;&gt;&gt; p = Playlist(["a", "b"])
+&gt;&gt;&gt; len(p), bool(p), bool(Playlist([]))     # __bool__ না থাকলে truth-ও __len__ দেখে
+(2, True, False)</code></pre></div>
+
+<h2 id="enumerate">২. <code>enumerate(iterable, start=0)</code></h2>
+<p>প্রতিটা উপাদানের সাথে একটা গণনা জুড়ে <code>(i, x)</code> tuple দেয়। অলস iterator।</p>
+<div class="highlight"><pre><code class="language-python"># enumerate(xs, start) মোটামুটি এই generator:
+def enumerate(iterable, start=0):
+    n = start
+    for x in iterable:
+        yield n, x
+        n += 1</code></pre></div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; for rank, name in enumerate(["রহিম", "করিম"], start=1):
+...     print(f"{rank}. {name}")
+1. রহিম
+2. করিম
+&gt;&gt;&gt; dict(enumerate("ab")), list(enumerate("ab", 10))
+({0: 'a', 1: 'b'}, [(10, 'a'), (11, 'b')])
+&gt;&gt;&gt; lines = ["ok", "", "ok", ""]
+&gt;&gt;&gt; [i for i, line in enumerate(lines, 1) if not line]    # কোন লাইন নম্বরগুলো খালি
+[2, 4]</code></pre></div>
+
+<h2 id="zip">৩. <code>zip(*iterables, strict=False)</code></h2>
+<p>কয়েকটা iterable পাশাপাশি হাঁটে, প্রতি ধাপে প্রত্যেকটা থেকে একটা করে নিয়ে tuple বানায়। সবচেয়ে ছোটটা ফুরালেই থামে, চুপচাপ। <code>strict=True</code> দিলে দৈর্ঘ্য না মিললে <code>ValueError</code>: ডেটা মেলানোর সময় এটাই নিরাপদ।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; names, scores = ["রহিম", "করিম", "সীমা"], [85, 92]
+&gt;&gt;&gt; list(zip(names, scores))                  # সীমা নিঃশব্দে হারিয়ে গেল!
+[('রহিম', 85), ('করিম', 92)]
+&gt;&gt;&gt; list(zip(names, scores, strict=True))
+Traceback (most recent call last):
+  ...
+ValueError: zip() argument 2 is shorter than argument 1
+&gt;&gt;&gt; dict(zip(["a", "b"], [1, 2]))             # দুই list থেকে dict
+{'a': 1, 'b': 2}
+&gt;&gt;&gt; pairs = [("a", 1), ("b", 2)]
+&gt;&gt;&gt; letters, nums = zip(*pairs)               # "unzip": * দিয়ে ছড়িয়ে আবার zip
+&gt;&gt;&gt; letters, nums
+(('a', 'b'), (1, 2))
+&gt;&gt;&gt; matrix = [[1, 2, 3], [4, 5, 6]]
+&gt;&gt;&gt; list(zip(*matrix))                        # transpose একই কৌশলে
+[(1, 4), (2, 5), (3, 6)]
+&gt;&gt;&gt; list(zip(*[iter("abcdef")] * 2))          # একই iterator দুবার: জোড়ায় জোড়ায়
+[('a', 'b'), ('c', 'd'), ('e', 'f')]</code></pre></div>
+<p>শেষ কৌশলটা কেন কাজ করে: <code>[iter(...)] * 2</code> list-এ <em>একই</em> iterator দুবার রাখে; zip প্রতি ধাপে দুজনের কাছ থেকে নেয়, কিন্তু আসলে একজনের কাছ থেকে পরপর দুটো। (এখন একই কাজ <code>itertools.batched</code> পরিষ্কারভাবে করে।) লম্বাটা পর্যন্ত চাইলে <code>itertools.zip_longest</code>।</p>
+
+<h2 id="map">৪. <code>map(function, iterable, *iterables, strict=False)</code></h2>
+<p>প্রতিটা উপাদানে ফাংশন প্রয়োগ করে, অলসভাবে। একাধিক iterable দিলে ফাংশন ততগুলো আর্গুমেন্ট পায় (zip-এর মতো, ছোটটায় থামে)। 3.14 থেকে <code>strict=True</code> আছে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list(map(int, ["1", "2", "3"])), list(map(str.upper, "ab"))
+([1, 2, 3], ['A', 'B'])
+&gt;&gt;&gt; list(map(pow, [2, 3], [3, 2])), list(map(lambda a, b: a + b, "ab", "xyz"))
+([8, 9], ['ax', 'by'])
+&gt;&gt;&gt; list(map(pow, [1, 2], [1], strict=True))
+Traceback (most recent call last):
+  ...
+ValueError: map() argument 2 is shorter than argument 1
+&gt;&gt;&gt; a, b = map(int, "3 4".split())            # ইনপুট পার্সের প্রচলিত one-liner
+&gt;&gt;&gt; a + b
+7</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">map নাকি comprehension?</p>
+<p>ফাংশনটা আগে থেকেই আছে (<code>int</code>, <code>str.strip</code>) হলে <code>map(int, xs)</code> ছোট আর একটু দ্রুত। নতুন এক্সপ্রেশন লাগলে (<code>lambda</code> লিখতে হলে) comprehension বেশি পড়ার যোগ্য: <code>[x * 2 + 1 for x in xs]</code> বনাম <code>map(lambda x: x * 2 + 1, xs)</code>।</p>
+</div>
+
+<h2 id="filter">৫. <code>filter(function, iterable)</code></h2>
+<p>যাদের জন্য ফাংশন সত্য, শুধু তাদের রাখে। ফাংশনের জায়গায় <code>None</code> দিলে উপাদানের নিজের truth দেখে (মিথ্যা মান বাদ)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list(filter(str.isdigit, "a1b2")), list(filter(None, [0, 1, "", "x", [], [2]]))
+(['1', '2'], [1, 'x', [2]])
+&gt;&gt;&gt; [x for x in [0, 1, "", "x"] if x]         # comprehension সমতুল্য
+[1, 'x']
+&gt;&gt;&gt; from itertools import filterfalse
+&gt;&gt;&gt; list(filterfalse(str.isdigit, "a1b2"))     # উল্টোটা
+['a', 'b']</code></pre></div>
+
+<h2 id="reversed">৬. <code>reversed(seq)</code></h2>
+<p>উল্টো ক্রমের iterator। কাজ করে যদি object-এর <code>__reversed__</code> থাকে (list, dict, range করে), অথবা sequence protocol (<code>__len__</code> + <code>__getitem__</code>) থাকে। set আর generator-এর "শেষ" জানার উপায় নেই, তাই চলে না।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list(reversed([1, 2, 3])), list(reversed(range(3))), list(reversed({"a": 1, "b": 2})), "".join(reversed("abc"))
+([3, 2, 1], [2, 1, 0], ['b', 'a'], 'cba')
+&gt;&gt;&gt; reversed({1, 2})
+Traceback (most recent call last):
+  ...
+TypeError: 'set' object is not reversible</code></pre></div>
+<p><code>reversed(lst)</code> কপি বানায় না (O(1) জায়গা); <code>lst[::-1]</code> নতুন list বানায়; <code>lst.reverse()</code> জায়গায় উল্টায়।</p>
+
+<h2 id="sorted">৭. <code>sorted(iterable, *, key=None, reverse=False)</code></h2>
+<p>যেকোনো iterable থেকে নতুন সাজানো <em>list</em>। <code>key</code> প্রতিটা উপাদানে একবারই ডাকা হয় (ফল cache থাকে), তারপর শুধু key দিয়ে তুলনা। stable। (list-এর <code>sort()</code> আর গভীর ব্যাখ্যা: <a href="/blog/python/types/list#sorting">list পোস্ট</a>, <a href="/blog/python/howto/sorting">sorting গাইড</a>।)</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sorted("bAc"), sorted("bAc", key=str.lower), sorted({3: "x", 1: "y"}), sorted([3, 1, 2], reverse=True)
+(['A', 'b', 'c'], ['A', 'b', 'c'], [1, 3], [3, 2, 1])
+&gt;&gt;&gt; from operator import itemgetter, attrgetter
+&gt;&gt;&gt; rows = [{"n": "b", "age": 2}, {"n": "a", "age": 2}, {"n": "c", "age": 1}]
+&gt;&gt;&gt; [r["n"] for r in sorted(rows, key=itemgetter("age", "n"))]   # বয়স, তারপর নাম
+['c', 'a', 'b']</code></pre></div>
+
+<h2 id="min-max">৮. <code>min</code> আর <code>max</code></h2>
+<p>দুই রূপ: একটা iterable (<code>max(xs)</code>), অথবা কয়েকটা আর্গুমেন্ট (<code>max(a, b, c)</code>)। <code>key</code> দিয়ে কোন মাপকাঠিতে তুলনা; <code>default</code> দিয়ে খালি iterable-এর ফল (না দিলে <code>ValueError</code>)। সমান হলে প্রথমটা ফেরত দেয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; min(3, 1, 2), max("apple", "fig", key=len), max([("a", 2), ("b", 2)], key=lambda p: p[1])
+(1, 'apple', ('a', 2))
+&gt;&gt;&gt; min([])
+Traceback (most recent call last):
+  ...
+ValueError: min() iterable argument is empty
+&gt;&gt;&gt; min([], default=None), max([], key=len, default="খালি")
+(None, 'খালি')
+&gt;&gt;&gt; scores = {"রহিম": 85, "করিম": 92}
+&gt;&gt;&gt; max(scores, key=scores.get), max(scores.items(), key=itemgetter(1))
+('করিম', ('করিম', 92))</code></pre></div>
+<p>সবচেয়ে বড় <em>k</em>টা লাগলে বারবার max নয়: <code>heapq.nlargest(k, xs, key=...)</code>। min আর max দুটোই লাগলে একবার লুপে, বা ছোট ডেটায় <code>sorted</code>।</p>
+
+<h2 id="sum">৯. <code>sum(iterable, /, start=0)</code></h2>
+<p>বাম থেকে ডানে যোগ, শুরু <code>start</code> থেকে। float যোগে 3.12 থেকে compensated summation (ছোট ছোট গোলের ভুল জমতে দেয় না), 3.14 থেকে complex-এও।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sum([1, 2, 3]), sum([1, 2, 3], 10), sum([0.1] * 10), sum(x * x for x in range(4))
+(6, 16, 1.0, 14)
+&gt;&gt;&gt; sum([[1], [2]], [])                         # list জোড়া যায়, কিন্তু O(n²)
+[1, 2]
+&gt;&gt;&gt; sum(["a", "b"], "")
+Traceback (most recent call last):
+  ...
+TypeError: sum() can't sum strings [use ''.join(seq) instead]
+&gt;&gt;&gt; sum(score &gt;= 40 for score in [35, 60, 80])  # True = 1: কতজন পাস
+2</code></pre></div>
+<p>list-এর list জোড়াতে <code>sum</code> নয়: প্রতিটা <code>+</code> নতুন list বানায়। <code>itertools.chain.from_iterable</code> বা 3.15-এর <code>[*l for l in lists]</code>।</p>
+
+<h2 id="any-all">১০. <code>any</code> আর <code>all</code>: short-circuit</h2>
+<p><code>any</code>: কোনো একটা সত্য হলেই True, আর সেখানেই থামে। <code>all</code>: সব সত্য হলে True, প্রথম মিথ্যাতেই থামে। খালি iterable-এ <code>any</code> মিথ্যা, <code>all</code> সত্য (গণিতের "শূন্য সেটের সবাই" নিয়ম)।</p>
+<div class="highlight"><pre><code class="language-text">def any(iterable):              def all(iterable):
+    for x in iterable:              for x in iterable:
+        if x:                           if not x:
+            return True                     return False
+    return False                    return True</code></pre></div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; any([]), all([]), any([0, "", None]), all([1, "x"])
+(False, True, False, True)
+&gt;&gt;&gt; def check(x):
+...     print("দেখছি", x)
+...     return x &gt; 1
+&gt;&gt;&gt; any(check(x) for x in [1, 2, 3])            # 3 আর দেখতেই হলো না
+দেখছি 1
+দেখছি 2
+True
+&gt;&gt;&gt; any([check(x) for x in [1, 2, 3]])          # list দিলে আগেই সব হিসাব হয়ে যায়!
+দেখছি 1
+দেখছি 2
+দেখছি 3
+True</code></pre></div>
+<p>শেষ দুটো উদাহরণের পার্থক্যই শিক্ষা: <code>any</code>/<code>all</code>-এ generator দিন, list নয়।</p>
+
+<h2 id="async">১১. <code>aiter</code> আর <code>anext</code></h2>
+<p><code>iter</code>/<code>next</code>-এর async সংস্করণ: async iterator থেকে <code>await anext(it)</code> দিয়ে একটা মান নেওয়া। সাধারণত সরাসরি না ডেকে <code>async for</code> লেখা হয় (<a href="/blog/python/howto/asyncio">asyncio গাইড</a>)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import asyncio
+&gt;&gt;&gt; async def ticks():
+...     for i in range(3):
+...         await asyncio.sleep(0)
+...         yield i
+&gt;&gt;&gt; async def main():
+...     it = aiter(ticks())
+...     first = await anext(it)
+...     rest = [x async for x in it]
+...     return first, rest, await anext(it, "শেষ")
+&gt;&gt;&gt; asyncio.run(main())
+(0, [1, 2], 'শেষ')</code></pre></div>
+
+<h2 id="combos">১২. জোড়া লাগিয়ে one-liner</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; prices, qty = [120, 40, 75], [2, 5, 1]
+&gt;&gt;&gt; sum(p * q for p, q in zip(prices, qty, strict=True))          # মোট দাম
+515
+&gt;&gt;&gt; max(zip(qty, prices))                                          # সবচেয়ে বেশি পরিমাণের জোড়া
+(5, 40)
+&gt;&gt;&gt; words = ["আম", "জাম", "কাঁঠাল"]
+&gt;&gt;&gt; max(enumerate(words), key=lambda iw: len(iw[1]))               # সবচেয়ে লম্বা শব্দ আর তার index
+(2, 'কাঁঠাল')
+&gt;&gt;&gt; all(a &lt;= b for a, b in zip(qty, qty[1:]))                      # সাজানো কিনা
+False
+&gt;&gt;&gt; sorted(zip(words, prices), key=lambda wp: -wp[1])[0][0]       # সবচেয়ে দামি
+'আম'</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li><code>map</code>, <code>filter</code>, <code>zip</code>, <code>enumerate</code>, <code>reversed</code> অলস iterator দেয়; <code>sorted</code> list দেয়।</li>
+<li>ডেটা মেলাতে <code>zip(..., strict=True)</code>।</li>
+<li><code>min</code>/<code>max</code>-এ খালি হতে পারলে <code>default=</code>।</li>
+<li>স্ট্রিং জোড়া <code>"".join</code>, list জোড়া <code>chain</code>; float-এর নির্ভুল যোগ <code>sum</code> বা <code>math.fsum</code>।</li>
+<li><code>any</code>/<code>all</code>-এ generator দিন যাতে প্রথম উত্তরেই থামে।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/builtins/objects">object আর ক্লাসের built-in: type, isinstance, getattr, super, property…</a></p>
