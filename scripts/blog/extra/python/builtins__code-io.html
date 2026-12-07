@@ -1,0 +1,194 @@
+<!-- {"title": "কোড চালানো আর I/O: print, input, open, eval, exec, compile, globals, locals", "description": "print-এর sep/end/file/flush, input আর ইনপুট পার্সের কৌশল, open-এর প্রতিটা mode আর 3.15-এর UTF-8 ডিফল্ট, eval/exec/compile কীভাবে স্ট্রিং থেকে কোড চালায় আর কেন বিপজ্জনক, ast.literal_eval, globals আর locals (PEP 667-এর নতুন নিয়ম), __import__ বনাম importlib, breakpoint আর help।", "group": "Built-in ফাংশন ও এক্সেপশন", "order": 53, "eyebrow": "built-in · ৪"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p><a href="https://docs.python.org/3.15/library/functions.html" target="_blank" rel="noopener noreferrer">Built-in Functions</a> থেকে I/O আর কোড চালানোর ফাংশনগুলো। ফাইল নিয়ে আরও (pathlib, csv, json) আছে <a href="/blog/python/tutorial/input-output">টিউটোরিয়াল ৫</a> আর <a href="/blog/python/stdlib/files">ফাইল ও ডিরেক্টরি পোস্টে</a>।</p>
+</div>
+
+<h2 id="print">১. <code>print(*objects, sep=" ", end="\n", file=None, flush=False)</code></h2>
+<p>প্রতিটা আর্গুমেন্টকে <code>str()</code> করে, মাঝে <code>sep</code> বসিয়ে, শেষে <code>end</code> লাগিয়ে <code>file</code>-এ (ডিফল্ট <code>sys.stdout</code>) লেখে। ফেরত দেয় <code>None</code>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; print("a", "b", 3)
+a b 3
+&gt;&gt;&gt; print("a", "b", sep="-", end="|\n")
+a-b|
+&gt;&gt;&gt; nums = [1, 2, 3]
+&gt;&gt;&gt; print(*nums, sep=", ")                 # unpack করে ছাপা: join-এর মতো, কিন্তু যেকোনো টাইপ
+1, 2, 3
+&gt;&gt;&gt; for i in range(3):
+...     print(i, end=" ")                  # এক লাইনে
+0 1 2
+&gt;&gt;&gt; import io
+&gt;&gt;&gt; buf = io.StringIO()
+&gt;&gt;&gt; print("লগ বার্তা", file=buf)            # write() আছে এমন যেকোনো জিনিসে
+&gt;&gt;&gt; buf.getvalue()
+'লগ বার্তা\n'</code></pre></div>
+<ul>
+<li><strong>এরর বার্তা</strong> <code>print(..., file=sys.stderr)</code>-এ দিন: stdout পাইপ করা থাকলেও (<code>python app.py &gt; out.txt</code>) এরর পর্দায় আসে।</li>
+<li><strong><code>flush=True</code></strong>: stdout সাধারণত বাফার করা থাকে (বিশেষ করে টার্মিনাল না হলে, যেমন Docker লগ)। লাইভ অগ্রগতি দেখাতে flush লাগে।</li>
+<li><strong>একই লাইনে আপডেট</strong>: <code>print(f"\r{pct}%", end="", flush=True)</code>; <code>\r</code> কার্সরকে লাইনের শুরুতে নেয়।</li>
+<li>আসল প্রোগ্রামে ডিবাগ <code>print</code>-এর বদলে <code>logging</code> (<a href="/blog/python/howto/logging">logging গাইড</a>)।</li>
+</ul>
+
+<h2 id="input">২. <code>input(prompt="")</code></h2>
+<p>prompt ছাপে, একটা লাইন পড়ে, শেষের newline বাদ দিয়ে <strong>সবসময় str</strong> ফেরত দেয়। সংখ্যা চাইলে নিজে রূপান্তর করতে হয়। ইনপুট শেষ (Ctrl-D, বা পাইপের শেষ) হলে <code>EOFError</code>।</p>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; name = input("নাম লিখুন: ")
+নাম লিখুন: রহিম
+&gt;&gt;&gt; age = input("বয়স: ")
+বয়স: 30
+&gt;&gt;&gt; age + 1
+Traceback (most recent call last):
+  File "&lt;python-input-2&gt;", line 1, in &lt;module&gt;
+    age + 1
+    ~~~~^~~
+TypeError: can only concatenate str (not "int") to str
+&gt;&gt;&gt; int(age) + 1
+31</code></pre></div>
+<div class="highlight"><pre><code class="language-python"># ইনপুট পার্সের প্রচলিত one-liner (প্রতিযোগিতামূলক প্রোগ্রামিং-এ খুব দেখবেন)
+a, b = map(int, input().split())          # "3 4"  → a=3, b=4
+nums = list(map(int, input().split()))    # "1 2 3" → [1, 2, 3]
+n, *rest = map(int, input().split())      # প্রথমটা আলাদা
+
+# বড় ইনপুটে input() ধীর; sys.stdin সরাসরি
+import sys
+data = sys.stdin.read().split()
+
+# ঠিক ইনপুট না পাওয়া পর্যন্ত জিজ্ঞেস করা
+while True:
+    try:
+        age = int(input("বয়স: "))
+        break
+    except ValueError:
+        print("একটা সংখ্যা লিখুন")</code></pre></div>
+
+<h2 id="open">৩. <code>open(file, mode="r", buffering=-1, encoding=None, errors=None, newline=None, ...)</code></h2>
+<table>
+<thead><tr><th>mode</th><th>মানে</th><th>ফাইল না থাকলে</th><th>থাকলে</th></tr></thead>
+<tbody>
+<tr><td><code>"r"</code></td><td>পড়া (ডিফল্ট)</td><td><code>FileNotFoundError</code></td><td>শুরু থেকে পড়ে</td></tr>
+<tr><td><code>"w"</code></td><td>লেখা</td><td>তৈরি করে</td><td><strong>খালি করে দেয়!</strong></td></tr>
+<tr><td><code>"a"</code></td><td>শেষে যোগ</td><td>তৈরি করে</td><td>শেষে লেখে</td></tr>
+<tr><td><code>"x"</code></td><td>শুধু নতুন তৈরি</td><td>তৈরি করে</td><td><code>FileExistsError</code> (দুর্ঘটনায় মুছে ফেলা আটকায়)</td></tr>
+<tr><td><code>"+"</code> যোগ</td><td>পড়া আর লেখা দুটোই (<code>"r+"</code>, <code>"w+"</code>)</td><td></td><td></td></tr>
+<tr><td><code>"b"</code> যোগ</td><td>binary: bytes পড়া/লেখা, encoding নেই (<code>"rb"</code>, <code>"wb"</code>)</td><td></td><td></td></tr>
+<tr><td><code>"t"</code></td><td>text (ডিফল্ট): str, encoding আর newline রূপান্তর</td><td></td><td></td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import tempfile, os
+&gt;&gt;&gt; path = os.path.join(tempfile.mkdtemp(), "notes.txt")
+&gt;&gt;&gt; with open(path, "w", encoding="utf-8") as f:     # with: শেষে নিশ্চিতভাবে বন্ধ
+...     _ = f.write("প্রথম লাইন\n")
+...     print("দ্বিতীয় লাইন", file=f)
+&gt;&gt;&gt; with open(path, encoding="utf-8") as f:
+...     for line in f:                              # ফাইল নিজেই লাইনের iterator
+...         print(line.rstrip("\n"))
+প্রথম লাইন
+দ্বিতীয় লাইন
+&gt;&gt;&gt; with open(path, "rb") as f:                      # binary: কাঁচা বাইট
+...     f.read(6)
+b'\xe0\xa6\xaa\xe0\xa7\x8d'
+&gt;&gt;&gt; open(path, "x")
+Traceback (most recent call last):
+  ...
+FileExistsError: [Errno 17] File exists: '...notes.txt'</code></pre></div>
+<ul>
+<li><strong>encoding</strong>: 3.15 থেকে না দিলে UTF-8 (আগে Windows-এ locale-এর encoding ছিল, বাংলা ভাঙত)। তবু লিখে দিন: পুরোনো Python-এও একই আচরণ পাবেন।</li>
+<li><strong>newline</strong>: text mode পড়ার সময় <code>\r\n</code> আর <code>\r</code>-কে <code>\n</code> বানায়; লেখার সময় <code>\n</code>-কে প্ল্যাটফর্মের নিয়মে। CSV লিখতে <code>newline=""</code> দিন (csv মডিউল নিজে সামলায়)।</li>
+<li><strong>errors</strong>: ভাঙা বাইট এলে কী হবে (<code>"strict"</code>, <code>"replace"</code>, <code>"ignore"</code>…), encode/decode-এর মতোই।</li>
+<li>পথ নিয়ে কাজ করতে <code>pathlib.Path</code>: <code>Path("notes.txt").read_text(encoding="utf-8")</code>।</li>
+</ul>
+
+<h2 id="eval-exec">৪. <code>eval</code>, <code>exec</code>, <code>compile</code>: স্ট্রিং থেকে কোড</h2>
+<table>
+<thead><tr><th>ফাংশন</th><th>কী নেয়</th><th>ফেরত</th></tr></thead>
+<tbody>
+<tr><td><code>eval(expr, globals=None, locals=None)</code></td><td>একটা <em>এক্সপ্রেশন</em> (মান আছে এমন)</td><td>এক্সপ্রেশনের মান</td></tr>
+<tr><td><code>exec(code, globals=None, locals=None)</code></td><td>যেকোনো স্টেটমেন্ট (def, class, লুপ, import…)</td><td><code>None</code>; ফল namespace-এ</td></tr>
+<tr><td><code>compile(src, filename, mode)</code></td><td>স্ট্রিং বা AST; mode <code>"eval"</code>/<code>"exec"</code>/<code>"single"</code></td><td>code object (বারবার চালানো যায়)</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; eval("2 + 3 * 4"), eval("x + 1", {"x": 10})
+(14, 11)
+&gt;&gt;&gt; ns = {}
+&gt;&gt;&gt; exec("a = 5\ndef f():\n    return a * 2", ns)   # ns হয় কোডের global namespace
+&gt;&gt;&gt; ns["a"], ns["f"]()
+(5, 10)
+&gt;&gt;&gt; eval("import os")                                  # eval-এ স্টেটমেন্ট নয়
+Traceback (most recent call last):
+  ...
+SyntaxError: invalid syntax
+&gt;&gt;&gt; code = compile("x * 2", "&lt;calc&gt;", "eval")           # একবার compile, বারবার চালানো
+&gt;&gt;&gt; [eval(code, {"x": n}) for n in range(3)]
+[0, 2, 4]</code></pre></div>
+<p>ভেতরে: স্ট্রিং প্রথমে tokenize → parse (AST) → compile (bytecode-এর code object) হয়, তারপর interpreter সেই code object চালায়: সাধারণ <code>.py</code> ফাইলের সাথে যা হয় ঠিক তাই, শুধু রানটাইমে (<a href="/blog/python/how-python-runs">Python কীভাবে চলে</a>)। 3.15-এ <code>compile()</code>-এ <code>module=</code> প্যারামিটার এসেছে, যাতে compile-এর সময়ের SyntaxWarning সঠিক মডিউলের নামে ফিল্টার করা যায়।</p>
+
+<div class="admonition warning">
+<p class="admonition-title">ইউজারের দেওয়া স্ট্রিং কখনো eval/exec নয়</p>
+<p><code>eval(input())</code> মানে যে কেউ আপনার মেশিনে যেকোনো কোড চালাতে পারে: <code>__import__('os').system('rm -rf ~')</code>। <code>globals</code>-এ <code>{"__builtins__": {}}</code> দিয়ে "নিরাপদ" করার চেষ্টাও ভাঙা যায় (object-এর <code>__class__.__subclasses__()</code> ধরে ফাঁক খুঁজে)। নিরাপদ বিকল্প:</p>
+<ul>
+<li>Python লিটারাল (list, dict, সংখ্যা, স্ট্রিং) পার্স করতে <code>ast.literal_eval</code>।</li>
+<li>ডেটা আদান-প্রদানে <code>json</code>।</li>
+<li>গণিতের এক্সপ্রেশন ইউজার দিলে নিজের ছোট parser বা <code>ast</code> দিয়ে অনুমোদিত node যাচাই।</li>
+</ul>
+</div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import ast
+&gt;&gt;&gt; ast.literal_eval("[1, 2, {'a': (3, 4)}]")
+[1, 2, {'a': (3, 4)}]
+&gt;&gt;&gt; ast.literal_eval("__import__('os')")
+Traceback (most recent call last):
+  ...
+ValueError: malformed node or string on line 1: Call(func=Name(id='__import__', ctx=Load()), ...)</code></pre></div>
+
+<h2 id="globals-locals">৫. <code>globals()</code> আর <code>locals()</code></h2>
+<p><code>globals()</code> মডিউলের namespace dict (জীবন্ত: এতে লিখলে সত্যিই global ভেরিয়েবল তৈরি হয়)। <code>locals()</code>-এর আচরণ 3.13-এ PEP 667 দিয়ে পরিষ্কার করা হয়েছে:</p>
+<ul>
+<li>মডিউল স্তরে: <code>globals()</code>-এর মতোই একই dict।</li>
+<li>ক্লাসের শরীরে: যে namespace পরে ক্লাস হবে।</li>
+<li><strong>ফাংশনের ভেতরে</strong>: প্রতিবার local ভেরিয়েবলগুলোর একটা <em>নতুন কপি</em>। কপিতে লিখলে আসল ভেরিয়েবল বদলায় না।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def f():
+...     x = 1
+...     snapshot = locals()
+...     snapshot["x"] = 99                 # শুধু কপি বদলাল
+...     return x, snapshot["x"]
+&gt;&gt;&gt; f()
+(1, 99)
+&gt;&gt;&gt; def g():
+...     y = 2
+...     exec("y = 5")                      # ফাংশনের local বদলাতে পারে না
+...     return y
+&gt;&gt;&gt; g()
+2
+&gt;&gt;&gt; def h():
+...     ns = {}
+...     exec("y = 5", globals(), ns)       # ফল চাইলে নিজের namespace দিন
+...     return ns["y"]
+&gt;&gt;&gt; h()
+5</code></pre></div>
+<p>কেন? ফাংশনের local ভেরিয়েবল dict-এ থাকে না; compiler আগেই প্রতিটার জন্য একটা নির্দিষ্ট ঘর (slot) ঠিক করে, আর bytecode <code>LOAD_FAST</code>/<code>STORE_FAST</code> দিয়ে সরাসরি ঘর ধরে পড়ে-লেখে। এজন্য local ভেরিয়েবল global-এর চেয়ে দ্রুত, আর রানটাইমে dict দিয়ে নতুন local বানানো যায় না।</p>
+
+<h2 id="import">৬. <code>__import__</code> বনাম <code>importlib.import_module</code></h2>
+<p><code>import json</code> স্টেটমেন্ট ভেতরে <code>__import__("json", ...)</code> ডাকে। কিন্তু সরাসরি <code>__import__</code> ডাকা অস্বস্তিকর (<code>__import__("os.path")</code> ফেরত দেয় <code>os</code>, <code>os.path</code> নয়)। রানটাইমে নাম থেকে মডিউল লোড করতে (প্লাগইন সিস্টেম) <code>importlib.import_module</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; __import__("os.path").__name__, __import__("json").dumps([1])
+('os', '[1]')
+&gt;&gt;&gt; import importlib
+&gt;&gt;&gt; importlib.import_module("os.path").__name__
+'posixpath'</code></pre></div>
+<p>(<code>os.path</code> Linux-এ আসলে <code>posixpath</code> মডিউল, Windows-এ <code>ntpath</code>।) পুরো import প্রক্রিয়া: <a href="/blog/python/reference/import-system">import system</a>।</p>
+
+<h2 id="breakpoint-help">৭. <code>breakpoint()</code> আর <code>help()</code></h2>
+<p><code>breakpoint()</code> কোডের যেকোনো জায়গায় বসালে প্রোগ্রাম সেখানে থেমে ডিবাগার (ডিফল্ট <code>pdb</code>) খোলে: ভেরিয়েবল দেখা, এক লাইন করে চালানো (<code>n</code>), ফাংশনের ভেতরে ঢোকা (<code>s</code>), চালিয়ে যাওয়া (<code>c</code>)। ভেতরে আসলে <code>sys.breakpointhook()</code> ডাকে, তাই পরিবেশ চলক দিয়ে বদলানো যায়:</p>
+<div class="highlight"><pre><code class="language-bash">PYTHONBREAKPOINT=0 python app.py                  # সব breakpoint() বন্ধ (প্রোডাকশনে নিরাপদ)
+PYTHONBREAKPOINT=ipdb.set_trace python app.py     # অন্য ডিবাগার
+python -m pdb app.py                              # শুরু থেকেই ডিবাগারে</code></pre></div>
+<p><code>help(x)</code> REPL-এ x-এর docstring আর signature দেখায় (<code>help(str.split)</code>, <code>help("modules")</code>, <code>help("keywords")</code>)। আর্গুমেন্ট ছাড়া ডাকলে ইন্টারঅ্যাকটিভ সাহায্য চালু হয়। এটা আসলে <code>pydoc</code> মডিউল; <code>python -m pydoc -b</code> ব্রাউজারে পুরো ডকুমেন্টেশন খোলে।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li><code>print</code>: <code>sep</code>, <code>end</code>, <code>file=sys.stderr</code>, <code>flush=True</code>।</li>
+<li><code>input</code> সবসময় str দেয়; রূপান্তর আর যাচাই আপনার কাজ।</li>
+<li><code>open</code> সবসময় <code>with</code> আর <code>encoding="utf-8"</code> দিয়ে; <code>"w"</code> ফাইল খালি করে, <code>"x"</code> করে না।</li>
+<li>অবিশ্বস্ত স্ট্রিং-এ eval/exec কখনো নয়; <code>ast.literal_eval</code> বা <code>json</code>।</li>
+<li>ফাংশনের <code>locals()</code> একটা কপি।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/builtins/constants-exceptions">built-in constant আর সব exception</a>।</p>
