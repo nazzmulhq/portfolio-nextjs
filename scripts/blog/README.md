@@ -1,15 +1,16 @@
 # Blog content pipeline
 
-The blog at `/blog` has four series: **FastAPI**, **Pydantic**, **SQLAlchemy**
-and **Machine Learning**, all in easy Bangla. The posts are not written in
-this repo's components: they are generated HTML fragments in
+The blog at `/blog` has five series: **Python**, **FastAPI**, **Pydantic**,
+**SQLAlchemy** and **Machine Learning**, all in easy Bangla. The posts are not
+written in this repo's components: they are generated HTML fragments in
 `src/content/blog/<series>/`, made by the scripts here from two sibling
-repositories, plus a few hand-written posts in `extra/`.
+repositories and from hand-written posts in `extra/`.
 
 | Series | Source | Importer |
 | --- | --- | --- |
 | `fastapi`, `pydantic`, `sqlalchemy` | `../fastapi-bd` (the built MkDocs site: code includes, tabs and admonitions already resolved) | `import_fastapi_bd.py` |
 | `ml` | `../ml` (the single-page Bangla Machine Learning Crash Course book) | `import_ml.py` |
+| `python` | hand-written posts in `extra/python/` (Python 3.15 docs, paraphrased) | `build_extra_series.py python` |
 
 The source repos are only read; nothing is written back to them.
 
@@ -19,11 +20,13 @@ The source repos are only read; nothing is written back to them.
 pip install beautifulsoup4 lxml pygments
 python3 scripts/blog/import_fastapi_bd.py [path/to/fastapi-bd]   # ~2 min
 python3 scripts/blog/import_ml.py [path/to/ml]
+python3 scripts/blog/build_extra_series.py python
 npx tsx --test tests/blog.test.ts
 ```
 
-Both default to the sibling folder (`../fastapi-bd`, `../ml`). Each run
-replaces the series' output completely:
+The importers default to the sibling folder (`../fastapi-bd`, `../ml`).
+`build_extra_series.py <series>` builds a series made only of hand-written
+posts (see below). Each run replaces the series' output completely:
 
 - `src/content/blog/<series>/meta.json`: `nav` (the sidebar tree),
   `order` (every slug, in reading order; `""` is the series home) and
@@ -96,6 +99,35 @@ is an HTML fragment whose **first line** is a JSON comment:
 
 Write extras as original explanations with original examples. They
 paraphrase and link to the upstream docs; they do not copy them.
+
+### A series of only hand-written posts (`python`)
+
+`build_extra_series.py <series>` turns `extra/<series>/` into a whole series.
+`index.html` is required and becomes the series home (slug `""`, first in the
+sidebar; its header needs only `title`, `description` and `eyebrow`). Every
+other post needs a `"group"` and an `"order"`: groups appear in the sidebar in
+the order of their lowest-`order` post. The Python series uses these groups
+and order ranges:
+
+| Group | Files | Order |
+| --- | --- | --- |
+| শুরু: Python কী আর কীভাবে চলে | `whats-new-315`, `setup`, `how-python-runs` | 1–3 |
+| টিউটোরিয়াল | `tutorial__*` | 10–19 |
+| Built-in টাইপ: গভীরে | `types__*` | 30–40 |
+| Built-in ফাংশন ও এক্সেপশন | `builtins__*` | 50–54 |
+| ল্যাঙ্গুয়েজ রেফারেন্স | `reference__*` | 60–67 |
+| Pythonic ভাবে চিন্তা | `pythonic__*` | 70–76 |
+| HOWTO গাইড | `howto__*` | 80–90 |
+| স্ট্যান্ডার্ড লাইব্রেরি | `stdlib__*` | 91–99 |
+| গাইড ও রেফারেন্স | `guide__*` | 110–112 |
+
+Each Python post opens with an "উৎস" note linking the docs.python.org/3.15
+page it explains and ends with a "মনে রাখার তালিকা" tip and a "পরের পোস্ট"
+link. Examples are written as REPL sessions (`>>>` lines with their real
+output from Python 3.15) inside plain `<code>` blocks, so they can be checked
+with `doctest`; code meant for a file uses `class="language-python"` and
+shell commands `class="language-bash"`. When you add a post, add it to the
+roadmap in `index.html` too.
 
 ## Tests
 

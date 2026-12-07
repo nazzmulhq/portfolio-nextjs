@@ -1,0 +1,406 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/logging.html" target="_blank" rel="noopener noreferrer">Logging HOWTO</a>, <a href="https://docs.python.org/3.15/howto/logging-cookbook.html" target="_blank" rel="noopener noreferrer">Logging Cookbook</a>-এর দরকারি অংশ (প্রসঙ্গ যোগ করা, JSON লগ, এড়িয়ে চলার প্যাটার্ন), আর <a href="https://docs.python.org/3.15/library/logging.html" target="_blank" rel="noopener noreferrer">logging</a> মডিউল। ছোট স্ক্রিপ্টে <code>print</code> দিয়েই কাজ চলে। কিন্তু সার্ভারে রাত তিনটায় কিছু ভাঙলে জানতে হয় কখন, কোথায়, কোন ইউজারের অনুরোধে, আর কতটা গুরুতর। সেই কাজের যন্ত্র হলো logging।</p>
+</div>
+
+<h2 id="why">print, logging, নাকি exception</h2>
+<p>ডকুমেন্টেশন একটা সহজ নিয়ম দেয়, যা নিজের ভাষায় বলা যায় এভাবে:</p>
+<table>
+<thead><tr><th>আপনি যা করতে চান</th><th>সঠিক হাতিয়ার</th></tr></thead>
+<tbody>
+<tr><td>কমান্ড-লাইন প্রোগ্রামের সাধারণ আউটপুট দেখানো</td><td><code>print()</code></td></tr>
+<tr><td>প্রোগ্রাম স্বাভাবিকভাবে চলার সময়ের ঘটনা লিখে রাখা (পর্যবেক্ষণ, পরে তদন্ত)</td><td><code>logger.info()</code>, খুঁটিনাটির জন্য <code>logger.debug()</code></td></tr>
+<tr><td>এমন সতর্কতা, যেটা ব্যবহারকারী কোড বদলে ঠিক করতে পারে (যেমন deprecated API)</td><td><code>warnings.warn()</code></td></tr>
+<tr><td>এমন সতর্কতা, যেখানে কারো কিছু করার নেই কিন্তু জানা দরকার</td><td><code>logger.warning()</code></td></tr>
+<tr><td>ভুল হয়েছে, আর কলারকে জানাতে হবে</td><td>exception তুলুন (<code>raise</code>)</td></tr>
+<tr><td>ভুল হয়েছে, সামলে নিয়েছি, কিন্তু রেকর্ড রাখা দরকার (যেমন সার্ভারের ভুল-হ্যান্ডলার)</td><td><code>logger.error()</code>, <code>logger.exception()</code>, <code>logger.critical()</code></td></tr>
+</tbody>
+</table>
+<p>print-এর তুলনায় logging-এর সুবিধা: কোড না বদলে আউটপুট চালু-বন্ধ করা যায়, প্রতিটা বার্তার সাথে সময়, মডিউল, লাইন নম্বর আপনা থেকে আসে, একই বার্তা একসাথে কনসোল, ফাইল আর মনিটরিং সার্ভিসে পাঠানো যায়, আর বাইরের লাইব্রেরির লগও একই জায়গায় জড়ো করা যায়।</p>
+
+<h2 id="levels">পাঁচটা লেভেল</h2>
+<p>প্রতিটা লগ বার্তার একটা গুরুত্বের মাত্রা থাকে। প্রতিটা লেভেল আসলে একটা সংখ্যা, আর সংখ্যা যত বড়, বার্তা তত গুরুতর:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span><span class="o">,</span><span class="w"> </span><span class="nn">sys</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">logging</span><span class="o">.</span><span class="n">DEBUG</span><span class="p">,</span> <span class="n">logging</span><span class="o">.</span><span class="n">INFO</span><span class="p">,</span> <span class="n">logging</span><span class="o">.</span><span class="n">WARNING</span><span class="p">,</span> <span class="n">logging</span><span class="o">.</span><span class="n">ERROR</span><span class="p">,</span> <span class="n">logging</span><span class="o">.</span><span class="n">CRITICAL</span>
+<span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">50</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLevelName</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span>
+<span class="s1">'WARNING'</span>
+</code></pre></div>
+<ul>
+<li><strong>DEBUG</strong>: সমস্যা খোঁজার সময়ের খুঁটিনাটি ("কার্টে ৩টা পণ্য, মোট ৪৫০")।</li>
+<li><strong>INFO</strong>: সব ঠিকঠাক চলছে তার নিশ্চয়তা ("সার্ভার চালু হলো", "অর্ডার A-17 সম্পন্ন")।</li>
+<li><strong>WARNING</strong>: অপ্রত্যাশিত কিছু ঘটেছে বা শিগগির সমস্যা হতে পারে, কিন্তু প্রোগ্রাম চলছে ("ডিস্ক ৯০% ভরা")।</li>
+<li><strong>ERROR</strong>: গুরুতর সমস্যা, কোনো একটা কাজ করা যায়নি ("পেমেন্ট গেটওয়েতে সংযোগ হলো না")।</li>
+<li><strong>CRITICAL</strong>: প্রোগ্রাম নিজেই হয়তো আর চলতে পারবে না ("ডেটাবেস নেই")।</li>
+</ul>
+<p>লগারের লেভেল একটা ছাঁকনি: লেভেল WARNING হলে শুধু WARNING আর তার ওপরের বার্তা যায়, DEBUG আর INFO বাদ পড়ে। <strong>কিছু না বললে ডিফল্ট লেভেল WARNING</strong>, আর নতুনরা ঠিক এখানেই অবাক হন: <code>logger.info(...)</code> লিখলেন অথচ কিছুই দেখা গেল না।</p>
+
+<h2 id="no-config">কনফিগারেশন ছাড়া কী হয়</h2>
+<p>কোনো কনফিগারেশন ছাড়া এই ফাইলটা চালান:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+
+<span class="n">log</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"app"</span><span class="p">)</span>
+<span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"ডিস্ক প্রায় ভরা"</span><span class="p">)</span>
+<span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"এটা দেখা যাবে না"</span><span class="p">)</span>
+<span class="n">logging</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"মডিউল-স্তরের ফাংশন"</span><span class="p">)</span>
+<span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"এবার ফরম্যাট সহ"</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>ডিস্ক প্রায় ভরা
+WARNING:root:মডিউল-স্তরের ফাংশন
+WARNING:app:এবার ফরম্যাট সহ
+</code></pre></div>
+<p>তিনটা লাইন, তিন রকম চেহারা। কারণগুলো এমন:</p>
+<ol>
+<li>প্রথম লাইনের সময় কোনো হ্যান্ডলার ছিল না। তখন logging একটা জরুরি হ্যান্ডলার ব্যবহার করে (<code>logging.lastResort</code>), যেটা কোনো ফরম্যাট ছাড়া শুধু বার্তাটা stderr-এ লেখে, আর শুধু WARNING বা তার ওপরের বার্তা।</li>
+<li>INFO বার্তা বাদ পড়েছে, কারণ ডিফল্ট লেভেল WARNING।</li>
+<li><code>logging.warning()</code>, <code>logging.info()</code> ইত্যাদি মডিউল-স্তরের ফাংশনগুলো একটা লুকানো কাজ করে: root লগারে কোনো হ্যান্ডলার না থাকলে নিজে থেকেই <code>basicConfig()</code> ডাকে। ফলে root-এ একটা হ্যান্ডলার বসে গেল, ফরম্যাট <code>LEVEL:name:message</code>।</li>
+<li>তাই শেষ লাইনটা, একই <code>log</code> থেকে হলেও, এখন ফরম্যাট সহ এসেছে।</li>
+</ol>
+<p>শিক্ষা হলো: লাইব্রেরি বা মডিউলের ভেতরে <code>logging.info()</code> ধরনের মডিউল-স্তরের ফাংশন ব্যবহার করবেন না। এগুলো চুপচাপ গোটা প্রোগ্রামের কনফিগারেশন বদলে দিতে পারে। সবসময় নিজের নামের লগার নিন।</p>
+
+<h2 id="basic-config">basicConfig: এক লাইনে শুরু</h2>
+<p>অ্যাপ্লিকেশনের শুরুতে (মডিউলে নয়, <code>main</code>-এ) একবার <code>basicConfig</code> ডাকলেই সাধারণ কাজ চলে যায়: root লগারে একটা হ্যান্ডলার, একটা ফরম্যাট আর একটা লেভেল বসে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">logging</span><span class="o">.</span><span class="n">basicConfig</span><span class="p">(</span><span class="n">stream</span><span class="o">=</span><span class="n">sys</span><span class="o">.</span><span class="n">stdout</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="n">logging</span><span class="o">.</span><span class="n">INFO</span><span class="p">,</span>
+<span class="o">...</span>                     <span class="nb">format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(levelname)s</span><span class="s2"> </span><span class="si">%(name)s</span><span class="s2">: </span><span class="si">%(message)s</span><span class="s2">"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"app"</span><span class="p">)</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"সার্ভার চালু হলো"</span><span class="p">)</span>
+<span class="n">INFO</span> <span class="n">app</span><span class="p">:</span> <span class="n">সার্ভার</span> <span class="n">চালু</span> <span class="n">হলো</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">logging</span><span class="o">.</span><span class="n">basicConfig</span><span class="p">(</span><span class="n">level</span><span class="o">=</span><span class="n">logging</span><span class="o">.</span><span class="n">DEBUG</span><span class="p">)</span>      <span class="c1"># দ্বিতীয়বার: কিছুই হয় না</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"app"</span><span class="p">)</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"দেখা যাবে না"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">logging</span><span class="o">.</span><span class="n">root</span><span class="o">.</span><span class="n">level</span> <span class="o">==</span> <span class="n">logging</span><span class="o">.</span><span class="n">INFO</span>
+<span class="kc">True</span>
+</code></pre></div>
+<p><code>basicConfig</code> শুধু তখনই কাজ করে যখন root-এ কোনো হ্যান্ডলার নেই। দ্বিতীয় ডাক চুপচাপ উপেক্ষিত হয়, কোনো ভুলও দেখায় না। আবার কনফিগার করতে চাইলে <code>force=True</code> দিতে হয়, যেটা পুরোনো হ্যান্ডলার সরিয়ে নতুন করে বসায়। ফাইলে লিখতে <code>filename="app.log"</code>, সাথে <code>encoding="utf-8"</code> (বাংলা বার্তার জন্য জরুরি), আর সময়ের ফরম্যাট বদলাতে <code>datefmt="%Y-%m-%d %H:%M:%S"</code>।</p>
+<div class="highlight"><pre><span></span><code><span class="n">logging</span><span class="o">.</span><span class="n">basicConfig</span><span class="p">(</span>
+    <span class="n">filename</span><span class="o">=</span><span class="s2">"app.log"</span><span class="p">,</span>
+    <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">,</span>
+    <span class="n">level</span><span class="o">=</span><span class="n">logging</span><span class="o">.</span><span class="n">DEBUG</span><span class="p">,</span>
+    <span class="nb">format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(asctime)s</span><span class="s2"> </span><span class="si">%(levelname)-8s</span><span class="s2"> </span><span class="si">%(name)s</span><span class="s2">: </span><span class="si">%(message)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="n">datefmt</span><span class="o">=</span><span class="s2">"%Y-%m-</span><span class="si">%d</span><span class="s2"> %H:%M:%S"</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>2026-12-07 10:15:42 INFO     shop.cart: অর্ডার A-17 সম্পন্ন
+2026-12-07 10:15:43 WARNING  shop.stock: স্টক কম: চাল (২ কেজি)
+</code></pre></div>
+
+<h2 id="named-loggers">getLogger(__name__) আর লগারের গাছ</h2>
+<p>প্রতিটা মডিউলের শুরুতে একটা লাইন, এটাই প্রচলিত নিয়ম:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>    <span class="c1"># যেমন "shop.cart"</span>
+</code></pre></div>
+<p>লগারের নাম ডট দিয়ে ভাগ করা, আর নামগুলো একটা গাছ বানায়: <code>shop.cart</code>-এর বাবা <code>shop</code>, তার বাবা root। <code>__name__</code> ব্যবহার করলে গাছটা আপনার প্যাকেজের কাঠামোর সাথে হুবহু মিলে যায়, আর লগে দেখা যায় বার্তাটা কোন মডিউল থেকে এসেছে। একই নামে <code>getLogger</code> সবসময় একই অবজেক্ট ফেরত দেয়, তাই লগার কোথাও পাস করার বা জমিয়ে রাখার দরকার নেই।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">shop</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"shop"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">cart</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"shop.cart"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">cart</span><span class="o">.</span><span class="n">parent</span> <span class="ow">is</span> <span class="n">shop</span><span class="p">,</span> <span class="n">shop</span><span class="o">.</span><span class="n">parent</span> <span class="ow">is</span> <span class="n">logging</span><span class="o">.</span><span class="n">root</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"shop.cart"</span><span class="p">)</span> <span class="ow">is</span> <span class="n">cart</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">cart</span><span class="o">.</span><span class="n">level</span><span class="p">,</span> <span class="n">cart</span><span class="o">.</span><span class="n">getEffectiveLevel</span><span class="p">()</span>
+<span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">20</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">shop</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">DEBUG</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">cart</span><span class="o">.</span><span class="n">getEffectiveLevel</span><span class="p">()</span>
+<span class="mi">10</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">cart</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"কার্টে </span><span class="si">%d</span><span class="s2"> টা পণ্য"</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+<span class="n">DEBUG</span> <span class="n">shop</span><span class="o">.</span><span class="n">cart</span><span class="p">:</span> <span class="n">কার্টে</span> <span class="mi">3</span> <span class="n">টা</span> <span class="n">পণ্য</span>
+</code></pre></div>
+<p>এখানে কয়েকটা জিনিস একসাথে ঘটছে:</p>
+<ul>
+<li><code>cart.level</code> ০ (NOTSET), মানে "আমার নিজের কোনো লেভেল নেই, ওপরে জিজ্ঞেস করো।" <strong>কার্যকর লেভেল</strong> হলো গাছ বেয়ে ওপরে উঠে প্রথম যে লগারের লেভেল সেট করা আছে, তারটা। প্রথমে সেটা ছিল root-এর INFO (২০), আর <code>shop</code>-এ DEBUG বসানোর পর হলো ১০।</li>
+<li><code>cart</code>-এর নিজের কোনো হ্যান্ডলার নেই, তবু বার্তা ছাপা হলো। কারণ বার্তা গাছ বেয়ে ওপরে ওঠে (<strong>propagation</strong>), আর root-এর হ্যান্ডলার সেটা লিখেছে।</li>
+<li>খেয়াল করুন, root লগারের নিজের লেভেল INFO, তবু DEBUG বার্তা root-এর হ্যান্ডলার দিয়ে বেরিয়েছে। লেভেলের পরীক্ষা হয় শুধু একবার, যে লগারে বার্তা তৈরি হয় সেখানে। ওপরে ওঠার সময় শুধু হ্যান্ডলারের নিজস্ব লেভেল দেখা হয়, পূর্বপুরুষ লগারের লেভেল নয়।</li>
+</ul>
+<p>এই গাছের সুবিধা হলো এক জায়গা থেকে পুরো অংশ নিয়ন্ত্রণ করা যায়: <code>logging.getLogger("shop").setLevel(logging.DEBUG)</code> দিলে shop-এর সব মডিউলে DEBUG চালু হয়। আবার কোনো বকবক করা লাইব্রেরিকে চুপ করাতে <code>logging.getLogger("urllib3").setLevel(logging.WARNING)</code>।</p>
+
+<h2 id="flow">একটা লগ বার্তার যাত্রা</h2>
+<p>লগিং সিস্টেমের চারটা অংশ: <strong>Logger</strong> (যার মেথড আপনার কোড ডাকে), <strong>Handler</strong> (বার্তা কোথায় যাবে: কনসোল, ফাইল, নেটওয়ার্ক), <strong>Filter</strong> (আরও সূক্ষ্ম বাছাই বা তথ্য যোগ), আর <strong>Formatter</strong> (চূড়ান্ত টেক্সটের চেহারা)। <code>logger.info("অর্ডার %s", oid)</code> ডাকলে যা ঘটে:</p>
+<ol>
+<li>লগার দেখে, INFO কি তার কার্যকর লেভেলের সমান বা বেশি? না হলে সাথে সাথে ফিরে যায়। খরচ প্রায় শূন্য।</li>
+<li>একটা <code>LogRecord</code> অবজেক্ট তৈরি হয়: বার্তা, আর্গুমেন্ট, লেভেল, সময়, ফাইল, লাইন, ফাংশন, থ্রেড, প্রসেস, asyncio টাস্কের নাম ইত্যাদি সহ।</li>
+<li>লগারের ফিল্টারগুলো চলে; কোনোটা False দিলে বার্তা বাদ।</li>
+<li>লগারের প্রতিটা হ্যান্ডলার পায় রেকর্ডটা। প্রতিটা হ্যান্ডলার নিজের লেভেল আর ফিল্টার পরীক্ষা করে, তারপর ফরম্যাটার দিয়ে টেক্সট বানিয়ে লেখে।</li>
+<li><code>propagate</code> True থাকলে (ডিফল্ট) বাবা লগারের হ্যান্ডলারগুলোর কাছেও যায়, এভাবে root পর্যন্ত।</li>
+<li>পুরো পথে কোনো হ্যান্ডলারই না পেলে <code>lastResort</code>।</li>
+</ol>
+<p>লগার আর হ্যান্ডলার দুই জায়গাতেই লেভেল থাকায় একটা দারুণ জিনিস করা যায়: লগার DEBUG-এ রেখে কনসোল হ্যান্ডলার INFO-তে আর ফাইল হ্যান্ডলার DEBUG-এ বসান। তাহলে পর্দায় শুধু দরকারি বার্তা আসে, কিন্তু ফাইলে সব খুঁটিনাটি থাকে।</p>
+
+<h2 id="handlers">হ্যান্ডলার: লগ কোথায় যাবে</h2>
+<table>
+<thead><tr><th>হ্যান্ডলার</th><th>কাজ</th></tr></thead>
+<tbody>
+<tr><td><code>StreamHandler</code></td><td>stderr (ডিফল্ট) বা যেকোনো stream-এ</td></tr>
+<tr><td><code>FileHandler</code></td><td>একটা ফাইলে</td></tr>
+<tr><td><code>handlers.RotatingFileHandler</code></td><td>নির্দিষ্ট আকারে পৌঁছালে নতুন ফাইল (app.log, app.log.1, …)</td></tr>
+<tr><td><code>handlers.TimedRotatingFileHandler</code></td><td>নির্দিষ্ট সময় পরপর নতুন ফাইল (যেমন প্রতি মাঝরাতে)</td></tr>
+<tr><td><code>handlers.WatchedFileHandler</code></td><td>বাইরের টুল (logrotate) ফাইল সরালে আবার খোলে</td></tr>
+<tr><td><code>handlers.QueueHandler</code></td><td>রেকর্ডটা একটা queue-তে রেখে দ্রুত ফিরে আসে</td></tr>
+<tr><td><code>handlers.SysLogHandler</code>, <code>SMTPHandler</code>, <code>HTTPHandler</code>, <code>SocketHandler</code></td><td>syslog, ইমেইল, ওয়েব সার্ভার, নেটওয়ার্ক</td></tr>
+<tr><td><code>handlers.MemoryHandler</code></td><td>জমিয়ে রাখে, কোনো বড় ভুল এলে একসাথে পাঠায়</td></tr>
+<tr><td><code>NullHandler</code></td><td>কিছুই করে না (লাইব্রেরির জন্য; নিচে দেখুন)</td></tr>
+</tbody>
+</table>
+<p>লগ ফাইল চিরকাল বাড়তে দিলে একসময় ডিস্ক ভরে যায়। রোটেশন এর সহজ সমাধান:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">logging.handlers</span><span class="w"> </span><span class="kn">import</span> <span class="n">RotatingFileHandler</span><span class="p">,</span> <span class="n">TimedRotatingFileHandler</span>
+
+<span class="c1"># ৫ MB হলে নতুন ফাইল, সর্বোচ্চ ৩টা পুরোনো রাখো</span>
+<span class="n">size_handler</span> <span class="o">=</span> <span class="n">RotatingFileHandler</span><span class="p">(</span>
+    <span class="s2">"app.log"</span><span class="p">,</span> <span class="n">maxBytes</span><span class="o">=</span><span class="mi">5_000_000</span><span class="p">,</span> <span class="n">backupCount</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span>
+<span class="p">)</span>
+
+<span class="c1"># প্রতি মাঝরাতে নতুন ফাইল, ৭ দিনের রাখো</span>
+<span class="n">daily_handler</span> <span class="o">=</span> <span class="n">TimedRotatingFileHandler</span><span class="p">(</span>
+    <span class="s2">"app.log"</span><span class="p">,</span> <span class="n">when</span><span class="o">=</span><span class="s2">"midnight"</span><span class="p">,</span> <span class="n">backupCount</span><span class="o">=</span><span class="mi">7</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span>
+<span class="p">)</span>
+</code></pre></div>
+
+<h2 id="formatters">ফরম্যাটার: চেহারা ঠিক করা</h2>
+<p>ফরম্যাট স্ট্রিংয়ে <code>LogRecord</code>-এর অ্যাট্রিবিউটগুলো নাম ধরে বসানো যায়। সবচেয়ে কাজের কয়েকটা:</p>
+<ul>
+<li><code>%(asctime)s</code> সময়, <code>%(levelname)s</code> লেভেলের নাম, <code>%(name)s</code> লগারের নাম, <code>%(message)s</code> চূড়ান্ত বার্তা।</li>
+<li><code>%(filename)s</code>, <code>%(lineno)d</code>, <code>%(funcName)s</code>: কোডের কোথা থেকে এল।</li>
+<li><code>%(process)d</code>, <code>%(threadName)s</code>, <code>%(taskName)s</code> (৩.১২ থেকে, asyncio টাস্কের নাম)।</li>
+</ul>
+<p>ডিফল্ট শৈলী পুরোনো <code>%</code>; চাইলে <code>style="{"</code> দিয়ে str.format শৈলী, যেখানে প্রস্থ আর সারিবদ্ধতাও দেওয়া যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">fmt</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">Formatter</span><span class="p">(</span><span class="s2">"</span><span class="si">{levelname:&lt;8}</span><span class="s2">| </span><span class="si">{name}</span><span class="s2">: </span><span class="si">{message}</span><span class="s2">"</span><span class="p">,</span> <span class="n">style</span><span class="o">=</span><span class="s2">"{"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">demo_handler</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">StreamHandler</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">stdout</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">demo_handler</span><span class="o">.</span><span class="n">setFormatter</span><span class="p">(</span><span class="n">fmt</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">demo</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"demo"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">demo</span><span class="o">.</span><span class="n">propagate</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">demo</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">demo_handler</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">demo</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"স্টক কম"</span><span class="p">)</span>
+<span class="n">WARNING</span> <span class="o">|</span> <span class="n">demo</span><span class="p">:</span> <span class="n">স্টক</span> <span class="n">কম</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">demo</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">"পেমেন্ট ব্যর্থ"</span><span class="p">)</span>
+<span class="n">ERROR</span>   <span class="o">|</span> <span class="n">demo</span><span class="p">:</span> <span class="n">পেমেন্ট</span> <span class="n">ব্যর্থ</span>
+</code></pre></div>
+<p>এই শৈলী শুধু ফরম্যাট স্ট্রিংয়ের জন্য; বার্তার আর্গুমেন্ট (<code>logger.info("x=%s", x)</code>) সবসময় <code>%</code> শৈলীতেই বসে। সার্ভারে সময় UTC-তে রাখতে চাইলে <code>formatter.converter = time.gmtime</code>।</p>
+
+<h2 id="lazy">অলস ফরম্যাটিং: কেন f-string নয়</h2>
+<p>লগ কলে f-string লেখা খুব স্বাভাবিক মনে হয়, কিন্তু logging-এর নিজস্ব উপায় হলো বার্তায় <code>%s</code> রেখে মানগুলো আলাদা আর্গুমেন্ট হিসেবে দেওয়া। পার্থক্যটা দেখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Costly</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"str() ডাকা হলো!"</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="s2">"costly"</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">quiet</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"quiet"</span><span class="p">)</span>       <span class="c1"># কার্যকর লেভেল INFO</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">quiet</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"মান: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">Costly</span><span class="p">())</span>          <span class="c1"># DEBUG বন্ধ: str() ডাকা হয়নি</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">quiet</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"মান: </span><span class="si">{</span><span class="n">Costly</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>           <span class="c1"># f-string আগেই তৈরি হয়ে গেছে</span>
+<span class="nb">str</span><span class="p">()</span> <span class="n">ডাকা</span> <span class="n">হলো</span><span class="err">!</span>
+</code></pre></div>
+<p>f-string পাইথন ফাংশন ডাকার <em>আগেই</em> মূল্যায়ন করে, তাই বার্তা বাদ পড়লেও স্ট্রিং বানানোর খরচ লেগে যায়। <code>%s</code> সংস্করণে ফরম্যাটিং হয় শুধু তখন, যখন কোনো হ্যান্ডলার সত্যিই বার্তাটা লিখবে। আরও দুটো সুবিধা আছে: Sentry-র মতো টুল একই টেমপ্লেটের (<code>"মান: %s"</code>) সব বার্তা এক জায়গায় জড়ো করতে পারে, আর ফরম্যাটিংয়ে ভুল হলে logging সেটা সামলে নেয়, আপনার প্রোগ্রাম ভাঙে না।</p>
+<p>তবে আর্গুমেন্ট নিজেই ব্যয়বহুল হলে (<code>expensive_report()</code>), সেটা তো ডাকা হবেই। তখন আগে জিজ্ঞেস করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">if</span> <span class="n">logger</span><span class="o">.</span><span class="n">isEnabledFor</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">DEBUG</span><span class="p">):</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"পুরো রিপোর্ট: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">expensive_report</span><span class="p">())</span>
+</code></pre></div>
+
+<h2 id="exceptions">exception লগ করা</h2>
+<p><code>except</code> ব্লকের ভেতরে <code>logger.exception()</code> ERROR লেভেলে বার্তা লেখে, সাথে পুরো traceback:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>     <span class="mi">1</span> <span class="o">/</span> <span class="mi">0</span>
+<span class="o">...</span> <span class="k">except</span> <span class="ne">ZeroDivisionError</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">cart</span><span class="o">.</span><span class="n">exception</span><span class="p">(</span><span class="s2">"মোট হিসাব করা গেল না"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="n">ERROR</span> <span class="n">shop</span><span class="o">.</span><span class="n">cart</span><span class="p">:</span> <span class="n">মোট</span> <span class="n">হিসাব</span> <span class="n">করা</span> <span class="n">গেল</span> <span class="n">না</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">ZeroDivisionError</span><span class="p">:</span> <span class="n">division</span> <span class="n">by</span> <span class="n">zero</span>
+</code></pre></div>
+<ul>
+<li>অন্য লেভেলে traceback চাইলে <code>exc_info=True</code>: <code>logger.warning("আবার চেষ্টা করছি", exc_info=True)</code>।</li>
+<li>exception ছাড়াই "এখানে কীভাবে পৌঁছালাম" দেখতে <code>stack_info=True</code>।</li>
+<li><code>logger.error(str(e))</code> লিখবেন না: traceback হারিয়ে যায়, আর সেটাই তদন্তে সবচেয়ে দরকারি।</li>
+<li>লগ করে আবার <code>raise</code> করলে একই ভুল দুই জায়গায় লগ হয়। হয় সামলান আর লগ করুন, নয়তো তুলে দিন; সাধারণত সবচেয়ে বাইরের স্তরে একবার লগ করাই যথেষ্ট।</li>
+</ul>
+
+<h2 id="context">প্রসঙ্গ যোগ করা: কোন ইউজার, কোন অনুরোধ</h2>
+<p>সার্ভারে একসাথে শত অনুরোধ চলে, আর তাদের লগ মিশে যায়। প্রতিটা লাইনে অনুরোধের আইডি থাকলে এক অনুরোধের পুরো গল্প আলাদা করা যায়। এর তিনটা উপায়:</p>
+<p><strong>১. <code>extra=</code></strong>: একটা কলে বাড়তি অ্যাট্রিবিউট দেওয়া, যেটা রেকর্ডে যোগ হয় আর ফরম্যাটারে নাম ধরে ব্যবহার করা যায় (<code>logger.info("লগইন", extra={"user": "rina"})</code>)। সমস্যা হলো, ফরম্যাটে <code>%(user)s</code> থাকলে প্রতিটা কলে extra দিতে হয়, নইলে ফরম্যাটিংয়ে ভুল হয়।</p>
+<p><strong>২. <code>LoggerAdapter</code></strong>: একটা লগারকে মুড়ে প্রতিটা কলে নির্দিষ্ট extra যোগ করে। একটা অবজেক্ট বা সংযোগের জীবনকালের জন্য ভালো।</p>
+<p><strong>৩. Filter আর contextvars</strong>: আধুনিক আর সবচেয়ে পরিষ্কার উপায়। অনুরোধ শুরুর সময় একটা <code>ContextVar</code>-এ আইডি বসান, আর একটা ফিল্টার প্রতিটা রেকর্ডে সেটা যোগ করে। contextvars থ্রেড আর asyncio টাস্ক দুই জায়গাতেই আলাদা আলাদা মান রাখে, তাই একসাথে চলা অনুরোধগুলো একে অপরের আইডি দেখে না।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">contextvars</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">request_id</span> <span class="o">=</span> <span class="n">contextvars</span><span class="o">.</span><span class="n">ContextVar</span><span class="p">(</span><span class="s2">"request_id"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"-"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">RequestIdFilter</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">Filter</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">filter</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">record</span><span class="p">):</span>
+<span class="o">...</span>         <span class="n">record</span><span class="o">.</span><span class="n">request_id</span> <span class="o">=</span> <span class="n">request_id</span><span class="o">.</span><span class="n">get</span><span class="p">()</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="kc">True</span>                 <span class="c1"># বাদ দিচ্ছি না, শুধু তথ্য যোগ</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">api_handler</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">StreamHandler</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">stdout</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">api_handler</span><span class="o">.</span><span class="n">setFormatter</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">Formatter</span><span class="p">(</span><span class="s2">"[</span><span class="si">%(request_id)s</span><span class="s2">] </span><span class="si">%(levelname)s</span><span class="s2"> </span><span class="si">%(message)s</span><span class="s2">"</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">api_handler</span><span class="o">.</span><span class="n">addFilter</span><span class="p">(</span><span class="n">RequestIdFilter</span><span class="p">())</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">api</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"api"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">api</span><span class="o">.</span><span class="n">propagate</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">api</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">api_handler</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">api</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"অনুরোধের বাইরে"</span><span class="p">)</span>
+<span class="p">[</span><span class="o">-</span><span class="p">]</span> <span class="n">WARNING</span> <span class="n">অনুরোধের</span> <span class="n">বাইরে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">token</span> <span class="o">=</span> <span class="n">request_id</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="s2">"r-42"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">api</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"ইউজার লগইন"</span><span class="p">)</span>
+<span class="p">[</span><span class="n">r</span><span class="o">-</span><span class="mi">42</span><span class="p">]</span> <span class="n">WARNING</span> <span class="n">ইউজার</span> <span class="n">লগইন</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">request_id</span><span class="o">.</span><span class="n">reset</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+</code></pre></div>
+<p>ওয়েব ফ্রেমওয়ার্কে এটা একটা middleware-এ বসে: অনুরোধ এলে আইডি বসাও, শেষ হলে reset করো। তারপর পুরো কোডবেসে কোথাও আলাদা করে আইডি পাস করতে হয় না।</p>
+
+<h2 id="structured">কাঠামোবদ্ধ (JSON) লগ</h2>
+<p>মানুষ পড়ার জন্য টেক্সট লগ ভালো, কিন্তু লগ যখন Elasticsearch, Loki বা CloudWatch-এর মতো সিস্টেমে যায়, তখন প্রতিটা লাইন একটা JSON অবজেক্ট হলে খোঁজা আর ছাঁকা অনেক সহজ হয়। এর জন্য নিজের ফরম্যাটার বানাতে কয়েক লাইনই লাগে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">JsonFormatter</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">Formatter</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">format</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">record</span><span class="p">):</span>
+<span class="o">...</span>         <span class="n">data</span> <span class="o">=</span> <span class="p">{</span>
+<span class="o">...</span>             <span class="s2">"level"</span><span class="p">:</span> <span class="n">record</span><span class="o">.</span><span class="n">levelname</span><span class="p">,</span>
+<span class="o">...</span>             <span class="s2">"logger"</span><span class="p">:</span> <span class="n">record</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+<span class="o">...</span>             <span class="s2">"msg"</span><span class="p">:</span> <span class="n">record</span><span class="o">.</span><span class="n">getMessage</span><span class="p">(),</span>     <span class="c1"># %s বসানো চূড়ান্ত বার্তা</span>
+<span class="o">...</span>         <span class="p">}</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">exc_info</span><span class="p">:</span>
+<span class="o">...</span>             <span class="n">data</span><span class="p">[</span><span class="s2">"exc"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">formatException</span><span class="p">(</span><span class="n">record</span><span class="o">.</span><span class="n">exc_info</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">json_handler</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">StreamHandler</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">stdout</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">json_handler</span><span class="o">.</span><span class="n">setFormatter</span><span class="p">(</span><span class="n">JsonFormatter</span><span class="p">())</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">stock</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"stock"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">stock</span><span class="o">.</span><span class="n">propagate</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">stock</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">json_handler</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">stock</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"স্টক কম: </span><span class="si">%d</span><span class="s2"> কেজি"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="p">{</span><span class="s2">"level"</span><span class="p">:</span> <span class="s2">"WARNING"</span><span class="p">,</span> <span class="s2">"logger"</span><span class="p">:</span> <span class="s2">"stock"</span><span class="p">,</span> <span class="s2">"msg"</span><span class="p">:</span> <span class="s2">"স্টক কম: 2 কেজি"</span><span class="p">}</span>
+</code></pre></div>
+<p><code>ensure_ascii=False</code> না দিলে বাংলা অক্ষর <code>স</code> ধরনের escape হয়ে যেত। বাস্তবে সময়, অনুরোধের আইডি আর <code>extra</code>-র মানগুলোও যোগ করুন। আরও সাজানো সমাধান চাইলে structlog বা python-json-logger-এর মতো লাইব্রেরি আছে।</p>
+
+<h2 id="dictconfig">dictConfig: পুরো কনফিগারেশন এক জায়গায়</h2>
+<p>বড় অ্যাপে কোডে একটা একটা হ্যান্ডলার যোগ করার বদলে পুরো কনফিগারেশন একটা dict-এ লেখা হয় (চাইলে YAML বা JSON ফাইল থেকে পড়ে)। এতে গঠনটা এক নজরে দেখা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logging.config</span>
+
+<span class="n">LOGGING</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+    <span class="s2">"disable_existing_loggers"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>   <span class="c1"># আগে তৈরি লগার বন্ধ কোরো না!</span>
+    <span class="s2">"formatters"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"plain"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"format"</span><span class="p">:</span> <span class="s2">"</span><span class="si">%(asctime)s</span><span class="s2"> </span><span class="si">%(levelname)-8s</span><span class="s2"> </span><span class="si">%(name)s</span><span class="s2">: </span><span class="si">%(message)s</span><span class="s2">"</span><span class="p">},</span>
+    <span class="p">},</span>
+    <span class="s2">"handlers"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"console"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s2">"class"</span><span class="p">:</span> <span class="s2">"logging.StreamHandler"</span><span class="p">,</span>
+            <span class="s2">"stream"</span><span class="p">:</span> <span class="s2">"ext://sys.stdout"</span><span class="p">,</span>
+            <span class="s2">"formatter"</span><span class="p">:</span> <span class="s2">"plain"</span><span class="p">,</span>
+            <span class="s2">"level"</span><span class="p">:</span> <span class="s2">"INFO"</span><span class="p">,</span>
+        <span class="p">},</span>
+        <span class="s2">"file"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s2">"class"</span><span class="p">:</span> <span class="s2">"logging.handlers.RotatingFileHandler"</span><span class="p">,</span>
+            <span class="s2">"filename"</span><span class="p">:</span> <span class="s2">"app.log"</span><span class="p">,</span>
+            <span class="s2">"maxBytes"</span><span class="p">:</span> <span class="mi">5_000_000</span><span class="p">,</span>
+            <span class="s2">"backupCount"</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span>
+            <span class="s2">"encoding"</span><span class="p">:</span> <span class="s2">"utf-8"</span><span class="p">,</span>
+            <span class="s2">"formatter"</span><span class="p">:</span> <span class="s2">"plain"</span><span class="p">,</span>
+            <span class="s2">"level"</span><span class="p">:</span> <span class="s2">"DEBUG"</span><span class="p">,</span>
+        <span class="p">},</span>
+    <span class="p">},</span>
+    <span class="s2">"loggers"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"shop"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"level"</span><span class="p">:</span> <span class="s2">"DEBUG"</span><span class="p">},</span>
+        <span class="s2">"urllib3"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"level"</span><span class="p">:</span> <span class="s2">"WARNING"</span><span class="p">},</span>
+    <span class="p">},</span>
+    <span class="s2">"root"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"handlers"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"console"</span><span class="p">,</span> <span class="s2">"file"</span><span class="p">],</span> <span class="s2">"level"</span><span class="p">:</span> <span class="s2">"INFO"</span><span class="p">},</span>
+<span class="p">}</span>
+
+<span class="n">logging</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">dictConfig</span><span class="p">(</span><span class="n">LOGGING</span><span class="p">)</span>
+</code></pre></div>
+<p>সবচেয়ে বড় ফাঁদ হলো <code>disable_existing_loggers</code>। এর ডিফল্ট মান True, মানে dictConfig চলার আগে যেসব লগার তৈরি হয়ে গেছে (যেমন import হওয়া মডিউলের <code>logger = getLogger(__name__)</code>), সেগুলো নিষ্ক্রিয় হয়ে যায়, আর তাদের লগ রহস্যজনকভাবে হারিয়ে যায়। প্রায় সবসময় False দিন। হ্যান্ডলার মূলত root-এ বসান, আর নির্দিষ্ট লগারে শুধু লেভেল দিন; propagation বাকিটা সামলে নেয়।</p>
+
+<h2 id="library">লাইব্রেরি লিখলে: NullHandler আর সংযম</h2>
+<p>লাইব্রেরি আর অ্যাপ্লিকেশনের নিয়ম আলাদা। লগ কোথায় যাবে আর কতটা দেখা যাবে, সেই সিদ্ধান্ত অ্যাপ্লিকেশন ডেভেলপারের, লাইব্রেরির নয়। তাই লাইব্রেরিতে:</p>
+<ul>
+<li>শুধু <code>logging.getLogger(__name__)</code> দিয়ে লগ করুন; root লগারে বা <code>logging.info()</code> দিয়ে কখনো নয়।</li>
+<li><code>NullHandler</code> ছাড়া কোনো হ্যান্ডলার যোগ করবেন না, আর <code>basicConfig</code> কখনো ডাকবেন না।</li>
+<li>কোন নামে লগ করেন, সেটা ডকুমেন্টেশনে লিখুন, যাতে ব্যবহারকারী লেভেল বদলাতে পারে।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="c1"># mylib/__init__.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+
+<span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">NullHandler</span><span class="p">())</span>
+</code></pre></div>
+<p>NullHandler কিছুই লেখে না, কিন্তু একটা হ্যান্ডলার থাকায় অ্যাপ কনফিগারেশন না করলে <code>lastResort</code> চলে না, অর্থাৎ লাইব্রেরির WARNING বার্তা stderr-এ ছাপা হয় না। অ্যাপ নিজে কনফিগার করলে বার্তাগুলো propagation দিয়ে তার হ্যান্ডলারে ঠিকই পৌঁছায়। তবে খেয়াল রাখুন, ডকুমেন্টেশন বলে কনফিগারেশন না থাকলে WARNING-এর ওপরের বার্তা stderr-এ যাওয়াই সাধারণত সেরা আচরণ; NullHandler দিন শুধু যদি সত্যিই সেটা থামাতে চান।</p>
+
+<h2 id="queue">ধীর হ্যান্ডলার আর QueueHandler</h2>
+<p>ইমেইল বা নেটওয়ার্কে লগ পাঠাতে সময় লাগে। ওয়েব সার্ভারের অনুরোধ-হ্যান্ডলারের ভেতরে সেই অপেক্ষা মানে ইউজারের জন্য দেরি, আর asyncio-তে পুরো ইভেন্ট লুপ আটকে যাওয়া। সমাধান হলো দুই ভাগে ভাগ করা: <code>QueueHandler</code> রেকর্ডটা শুধু একটা queue-তে রেখে সাথে সাথে ফিরে আসে, আর একটা আলাদা থ্রেডে <code>QueueListener</code> queue থেকে নিয়ে আসল (ধীর) হ্যান্ডলারে দেয়। ৩.১৪ থেকে QueueListener <code>with</code> দিয়ে চালানো যায়, যেটা শুরু আর বন্ধ দুটোই সামলায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span><span class="o">,</span><span class="w"> </span><span class="nn">queue</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">logging.handlers</span><span class="w"> </span><span class="kn">import</span> <span class="n">QueueHandler</span><span class="p">,</span> <span class="n">QueueListener</span><span class="p">,</span> <span class="n">SMTPHandler</span>
+
+<span class="n">log_queue</span> <span class="o">=</span> <span class="n">queue</span><span class="o">.</span><span class="n">Queue</span><span class="p">()</span>
+<span class="n">slow</span> <span class="o">=</span> <span class="n">SMTPHandler</span><span class="p">(</span><span class="s2">"smtp.example.com"</span><span class="p">,</span> <span class="s2">"app@example.com"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"ops@example.com"</span><span class="p">],</span> <span class="s2">"অ্যাপে সমস্যা"</span><span class="p">)</span>
+<span class="n">slow</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">ERROR</span><span class="p">)</span>
+
+<span class="n">root</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">()</span>
+<span class="n">root</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">QueueHandler</span><span class="p">(</span><span class="n">log_queue</span><span class="p">))</span>      <span class="c1"># দ্রুত: শুধু queue-তে রাখে</span>
+
+<span class="k">with</span> <span class="n">QueueListener</span><span class="p">(</span><span class="n">log_queue</span><span class="p">,</span> <span class="n">slow</span><span class="p">,</span> <span class="n">respect_handler_level</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="n">run_app</span><span class="p">()</span>                                  <span class="c1"># লগ পাঠানো চলে আলাদা থ্রেডে</span>
+</code></pre></div>
+<p>একটা সূক্ষ্ম কথা: contextvars দিয়ে প্রসঙ্গ যোগ করার ফিল্টারটা QueueHandler-এর সাথে লাগান, আসল হ্যান্ডলারে নয়। কারণ listener অন্য থ্রেডে চলে, সেখানে অনুরোধের ContextVar-এর মান দেখা যায় না, তাই আইডির জায়গায় ডিফল্ট <code>-</code> আসবে।</p>
+
+<h2 id="pitfalls">প্রচলিত ভুল</h2>
+<p><strong>১. একই বার্তা দুবার ছাপা।</strong> সবচেয়ে প্রচলিত অভিযোগ। লগারে নিজের হ্যান্ডলার আছে, আবার propagation-এর কারণে root-এর হ্যান্ডলারেও যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">pay</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"pay"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">pay_handler</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">StreamHandler</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">stdout</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">pay_handler</span><span class="o">.</span><span class="n">setFormatter</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">Formatter</span><span class="p">(</span><span class="s2">"pay-হ্যান্ডলার: </span><span class="si">%(message)s</span><span class="s2">"</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">pay</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">pay_handler</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">pay</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"দুবার ছাপা হবে"</span><span class="p">)</span>
+<span class="n">pay</span><span class="o">-</span><span class="n">হ্যান্ডলার</span><span class="p">:</span> <span class="n">দুবার</span> <span class="n">ছাপা</span> <span class="n">হবে</span>
+<span class="n">WARNING</span> <span class="n">pay</span><span class="p">:</span> <span class="n">দুবার</span> <span class="n">ছাপা</span> <span class="n">হবে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">pay</span><span class="o">.</span><span class="n">propagate</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">pay</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"এবার একবার"</span><span class="p">)</span>
+<span class="n">pay</span><span class="o">-</span><span class="n">হ্যান্ডলার</span><span class="p">:</span> <span class="n">এবার</span> <span class="n">একবার</span>
+</code></pre></div>
+<p>আরেক কারণ হলো এমন ফাংশনের ভেতরে <code>addHandler</code>, যেটা বারবার ডাকা হয়: প্রতিবার একটা করে হ্যান্ডলার জমে, আর প্রতিটা বার্তা ২, ৩, ৪ বার ছাপা হয়। হ্যান্ডলার যোগ করুন শুধু একবার, প্রোগ্রামের শুরুতে, মূলত root-এ।</p>
+<p><strong>২. একই লগ ফাইল একাধিকবার খোলা।</strong> দুটো হ্যান্ডলার বা দুটো প্রসেস একই ফাইলে লিখলে লাইন এলোমেলো হয়, আর রোটেশন চুপচাপ ব্যর্থ হয়। একাধিক প্রসেস থেকে এক ফাইলে লিখতে হলে Cookbook-এর পরামর্শ: সব প্রসেস একটা queue বা সকেটে পাঠাক, আর একটা প্রসেসই ফাইলে লিখুক।</p>
+<p><strong>৩. লগার ক্লাসের অ্যাট্রিবিউট বা প্যারামিটার বানানো।</strong> লগার singleton, নাম দিয়েই পাওয়া যায়। পাইথনে একক হলো মডিউল, ক্লাস নয়; মডিউলের শুরুতে একটা <code>logger</code>-ই যথেষ্ট।</p>
+<p><strong>৪. প্রতিটা অবজেক্ট বা সংযোগের জন্য আলাদা লগার।</strong> লগার কখনো মুছে ফেলা হয় না, তাই <code>getLogger(f"conn.{id}")</code> প্রতিটা সংযোগে মেমরি খায়, যা আর ফেরত আসে না। প্রসঙ্গ দিতে extra বা contextvars ব্যবহার করুন।</p>
+<p><strong>৫. <code>logger.warn()</code>।</strong> এটা ৩.৩ থেকেই deprecated, <code>warning()</code> লিখুন। ৩.১৫-এ ঘোষণা আছে যে এটা ভবিষ্যতে সরানো হবে।</p>
+<p><strong>৬. গোপন তথ্য লগ করা।</strong> পাসওয়ার্ড, টোকেন, কার্ড নম্বর, পুরো অনুরোধের body। লগ ফাইল প্রায়ই অনেকে পড়তে পারে, আর বহুদিন জমা থাকে। একটা Filter দিয়ে সংবেদনশীল ফিল্ড মুছে দেওয়া ভালো অভ্যাস।</p>
+
+<h2 id="warnings">warnings আর logging একসাথে</h2>
+<p><code>warnings.warn()</code> সাধারণত সরাসরি stderr-এ যায়। <code>logging.captureWarnings(True)</code> দিলে সেগুলো <code>py.warnings</code> নামের লগারে WARNING লেভেলে চলে আসে, ফলে আপনার লগ ফাইলেই deprecation সতর্কতাও জমা হয়:</p>
+<div class="highlight"><pre><span></span><code>WARNING py.warnings: /app/main.py:14: UserWarning: পুরোনো API
+  warnings.warn("পুরোনো API")
+</code></pre></div>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>লগিং কনফিগার করা</strong>, সবচেয়ে সহজ থেকে সবচেয়ে নমনীয়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span><span class="o">,</span><span class="w"> </span><span class="nn">logging.config</span><span class="o">,</span><span class="w"> </span><span class="nn">sys</span>
+
+<span class="c1"># ১. basicConfig: স্ক্রিপ্ট আর ছোট অ্যাপের জন্য যথেষ্ট</span>
+<span class="n">logging</span><span class="o">.</span><span class="n">basicConfig</span><span class="p">(</span><span class="n">level</span><span class="o">=</span><span class="n">logging</span><span class="o">.</span><span class="n">INFO</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(levelname)s</span><span class="s2"> </span><span class="si">%(name)s</span><span class="s2">: </span><span class="si">%(message)s</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="c1"># ২. হাতে হাতে: হ্যান্ডলার, ফরম্যাটার, লেভেল আলাদা করে</span>
+<span class="n">handler</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">StreamHandler</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">stdout</span><span class="p">)</span>
+<span class="n">handler</span><span class="o">.</span><span class="n">setFormatter</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">Formatter</span><span class="p">(</span><span class="s2">"</span><span class="si">%(asctime)s</span><span class="s2"> </span><span class="si">%(message)s</span><span class="s2">"</span><span class="p">))</span>
+<span class="n">root</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">()</span>
+<span class="n">root</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">handler</span><span class="p">)</span>
+<span class="n">root</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">INFO</span><span class="p">)</span>
+
+<span class="c1"># ৩. dictConfig: বড় অ্যাপ, কনফিগ ফাইল থেকে পড়া যায়</span>
+<span class="n">logging</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">dictConfig</span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"disable_existing_loggers"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+                           <span class="s2">"root"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"level"</span><span class="p">:</span> <span class="s2">"INFO"</span><span class="p">}})</span>
+
+<span class="c1"># ৪. fileConfig: পুরোনো INI ফরম্যাট (নতুন কোডে dictConfig ভালো)</span>
+<span class="c1"># logging.config.fileConfig("logging.ini", disable_existing_loggers=False)</span>
+</code></pre></div>
+<p><strong>বার্তায় মান বসানো</strong>:</p>
+<div class="highlight"><pre><span></span><code><span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+<span class="n">user</span><span class="p">,</span> <span class="n">total</span> <span class="o">=</span> <span class="s2">"rina"</span><span class="p">,</span> <span class="mi">450</span>
+
+<span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2">-এর মোট </span><span class="si">%d</span><span class="s2"> টাকা"</span><span class="p">,</span> <span class="n">user</span><span class="p">,</span> <span class="n">total</span><span class="p">)</span>        <span class="c1"># সেরা: অলস, টেমপ্লেট এক</span>
+<span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"</span><span class="si">%(u)s</span><span class="s2">-এর মোট </span><span class="si">%(t)d</span><span class="s2">"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"u"</span><span class="p">:</span> <span class="n">user</span><span class="p">,</span> <span class="s2">"t"</span><span class="p">:</span> <span class="n">total</span><span class="p">})</span>   <span class="c1"># নামসহ, একটা dict</span>
+<span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">user</span><span class="si">}</span><span class="s2">-এর মোট </span><span class="si">{</span><span class="n">total</span><span class="si">}</span><span class="s2"> টাকা"</span><span class="p">)</span>           <span class="c1"># চলে, কিন্তু সবসময় তৈরি হয়</span>
+<span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"মোট"</span><span class="p">,</span> <span class="n">extra</span><span class="o">=</span><span class="p">{</span><span class="s2">"user"</span><span class="p">:</span> <span class="n">user</span><span class="p">,</span> <span class="s2">"total"</span><span class="p">:</span> <span class="n">total</span><span class="p">})</span>    <span class="c1"># কাঠামোবদ্ধ লগের জন্য</span>
+</code></pre></div>
+<p><strong>exception রেকর্ড করা</strong>: <code>logger.exception("...")</code> (except-এর ভেতরে, ERROR), <code>logger.error("...", exc_info=True)</code> (একই), <code>logger.warning("...", exc_info=True)</code> (অন্য লেভেলে), <code>logger.critical("...", exc_info=e)</code> (একটা নির্দিষ্ট exception অবজেক্ট)।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>প্রতি মডিউলে <code>logger = logging.getLogger(__name__)</code>; মডিউল-স্তরের <code>logging.info()</code> নয়।</li>
+<li>কনফিগারেশন একবার, অ্যাপের শুরুতে: basicConfig বা dictConfig।</li>
+<li>ডিফল্ট লেভেল WARNING; লেভেল পরীক্ষা হয় শুধু উৎস লগারে।</li>
+<li>বার্তা গাছ বেয়ে root পর্যন্ত যায়; নিজের হ্যান্ডলার থাকলে propagate ভেবে দেখুন।</li>
+<li>f-string নয়, <code>logger.info("x=%s", x)</code>।</li>
+<li>except-এ <code>logger.exception()</code>, traceback রাখতে।</li>
+<li>প্রসঙ্গ: contextvars + Filter; লগারের সংখ্যা বাড়াবেন না।</li>
+<li>dictConfig-এ <code>disable_existing_loggers: False</code>।</li>
+<li>লাইব্রেরিতে কোনো কনফিগারেশন নয়, দরকার হলে শুধু NullHandler।</li>
+<li>ধীর হ্যান্ডলার → QueueHandler + QueueListener।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/argparse">argparse: কমান্ড-লাইন প্রোগ্রাম বানানো</a>।</p>

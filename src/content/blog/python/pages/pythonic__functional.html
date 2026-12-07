@@ -1,0 +1,219 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/functional.html" target="_blank" rel="noopener noreferrer">Functional Programming HOWTO</a>, সাথে <a href="https://docs.python.org/3.15/library/operator.html" target="_blank" rel="noopener noreferrer">operator</a> আর <a href="https://docs.python.org/3.15/library/itertools.html#itertools-recipes" target="_blank" rel="noopener noreferrer">itertools-এর রেসিপি</a>। iterator আর generator-এর ভেতরের কাজ আর itertools-এর প্রতিটা ফাংশনের সারণি আছে <a href="/blog/python/types/iterators-generators#itertools">generator পোস্টে</a>; এখানে সেগুলো দিয়ে <em>কীভাবে চিন্তা</em> করতে হয়।</p>
+</div>
+
+<h2 id="what">১. functional প্রোগ্রামিং কী, আর Python-এ কতটুকু</h2>
+<p>প্রোগ্রাম লেখার কয়েকটা ধাঁচ আছে:</p>
+<ul>
+<li><strong>procedural</strong>: ধাপে ধাপে নির্দেশ, ভেরিয়েবল বদলাতে বদলাতে (C)।</li>
+<li><strong>object-oriented</strong>: অবস্থা আর আচরণ একসাথে অবজেক্টে (Java)।</li>
+<li><strong>declarative</strong>: "কী চাই" বলা, "কীভাবে" নয় (SQL)।</li>
+<li><strong>functional</strong>: সমস্যাকে ছোট ছোট ফাংশনে ভাঙা, যারা ইনপুট নিয়ে আউটপুট দেয়, কিছু বদলায় না (Haskell)।</li>
+</ul>
+<p>Python বহু-ধাঁচের ভাষা: চারটাই মেশানো যায়, আর ভালো Python কোড সাধারণত মেশায়। বাইরের কাঠামো অবজেক্টে, ভেতরের ডেটা-রূপান্তর functional ধাঁচে, এমনটা খুব প্রচলিত। HOWTO functional ধাঁচের চারটা সুবিধা বলে:</p>
+<ol>
+<li><strong>প্রমাণযোগ্যতা</strong>: তাত্ত্বিক; বাস্তব Python কোডে প্রায় অপ্রাসঙ্গিক।</li>
+<li><strong>modularity</strong>: ছোট, এক কাজের ফাংশন লিখতে বাধ্য করে।</li>
+<li><strong>ডিবাগ আর টেস্ট সহজ</strong>: প্রতিটা ফাংশনের ইনপুট-আউটপুট আলাদা করে পরীক্ষা করা যায়, কোনো লুকানো অবস্থা সেট করতে হয় না।</li>
+<li><strong>composability</strong>: ছোট ফাংশন জুড়ে নতুন প্রোগ্রাম বানানো যায়।</li>
+</ol>
+<p>কিন্তু Python পুরোপুরি functional ভাষা নয়: tail-call optimization নেই, ভেরিয়েবল বদলানো যায়, লুপ স্বাভাবিক। তাই লক্ষ্য "Python-এ Haskell লেখা" নয়, বরং functional ধারণাগুলো যেখানে কোডকে পরিষ্কার করে সেখানে ব্যবহার করা।</p>
+
+<h2 id="pure">২. pure ফাংশন আর পার্শ্বপ্রতিক্রিয়া</h2>
+<p>pure ফাংশন: (ক) একই ইনপুটে সবসময় একই আউটপুট, (খ) বাইরের কিছু বদলায় না (global, আর্গুমেন্টে পাওয়া list, ফাইল, স্ক্রিন)।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">total</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">add_impure</span><span class="p">(</span><span class="n">x</span><span class="p">):</span>                 <span class="c1"># global বদলায়: একই ইনপুটে আলাদা আউটপুট</span>
+<span class="o">...</span>     <span class="k">global</span> <span class="n">total</span>
+<span class="o">...</span>     <span class="n">total</span> <span class="o">+=</span> <span class="n">x</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">total</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">add_impure</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">add_impure</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">append_impure</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">bucket</span><span class="p">):</span>   <span class="c1"># আর্গুমেন্ট বদলায়: ডাকার লোক অবাক হতে পারে</span>
+<span class="o">...</span>     <span class="n">bucket</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">bucket</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">append_pure</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">bucket</span><span class="p">):</span>     <span class="c1"># নতুন list ফেরত, মূলটা অক্ষত</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="p">[</span><span class="o">*</span><span class="n">bucket</span><span class="p">,</span> <span class="n">item</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">original</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">append_pure</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">original</span><span class="p">),</span> <span class="n">original</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">])</span>
+</code></pre></div>
+<p>বাস্তব প্রোগ্রামে পার্শ্বপ্রতিক্রিয়া লাগবেই (ফাইলে লেখা, ডাটাবেস, নেটওয়ার্ক)। কৌশল হলো একে <strong>কিনারায়</strong> রাখা: মাঝখানের হিসাব-নিকাশ pure ফাংশনে, আর পড়া/লেখা শুরু আর শেষে কয়েকটা জায়গায়। তখন মূল যুক্তি টেস্ট করতে কোনো mock লাগে না। Python-এর নিজের নিয়মেও এর ছাপ: যে মেথড জায়গাতেই বদলায় (<code>list.sort</code>, <code>list.append</code>) সে ইচ্ছা করে <code>None</code> ফেরত দেয়, যাতে কেউ ভুলে ধরে না নেয় যে নতুন অবজেক্ট এসেছে।</p>
+
+<h2 id="immutability">৩. immutable ডেটা</h2>
+<table>
+<thead><tr><th>mutable</th><th>immutable জোড়া</th></tr></thead>
+<tbody>
+<tr><td><code>list</code></td><td><code>tuple</code></td></tr>
+<tr><td><code>set</code></td><td><code>frozenset</code></td></tr>
+<tr><td><code>dict</code></td><td><code>frozendict</code> (3.15, built-in), বা শুধু-পড়ার দৃশ্য <code>types.MappingProxyType</code></td></tr>
+<tr><td><code>bytearray</code></td><td><code>bytes</code></td></tr>
+<tr><td>সাধারণ class</td><td><code>@dataclass(frozen=True)</code>, <code>NamedTuple</code></td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">fd</span> <span class="o">=</span> <span class="nb">frozendict</span><span class="p">({</span><span class="s2">"a"</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span>               <span class="c1"># 3.15-এ নতুন built-in</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">fd</span><span class="p">[</span><span class="s2">"b"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">2</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="s1">'frozendict'</span> <span class="nb">object</span> <span class="n">does</span> <span class="ow">not</span> <span class="n">support</span> <span class="n">item</span> <span class="n">assignment</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">fd</span> <span class="o">|</span> <span class="p">{</span><span class="s2">"b"</span><span class="p">:</span> <span class="mi">2</span><span class="p">}</span>                           <span class="c1"># "বদলানো" = নতুন অবজেক্ট বানানো</span>
+<span class="nb">frozendict</span><span class="p">({</span><span class="s1">'a'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">:</span> <span class="mi">2</span><span class="p">})</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">hash</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span> <span class="o">==</span> <span class="nb">hash</span><span class="p">(</span><span class="nb">frozendict</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>       <span class="c1"># hashable: set-এ রাখা, dict-এর key, cache-এর আর্গুমেন্ট</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">hash</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="p">[</span><span class="mi">2</span><span class="p">]))</span>                          <span class="c1"># tuple তখনই hashable যখন ভেতরের সবাই hashable</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="n">unhashable</span> <span class="nb">type</span><span class="p">:</span> <span class="s1">'list'</span>
+</code></pre></div>
+<p>immutable ডেটার সুবিধা: কেউ পেছন থেকে বদলাতে পারে না (aliasing বাগ নেই), thread-এর মধ্যে নির্ভয়ে শেয়ার করা যায়, আর hashable বলে <code>lru_cache</code>-এ পাঠানো যায়। মনে রাখুন: immutable "অগভীর"; tuple-এর ভেতরের list বদলানো যায়। বিস্তারিত <a href="/blog/python/types/dict#frozendict">frozendict অংশে</a>।</p>
+
+<h2 id="map-filter">৪. <code>map</code> আর <code>filter</code> বনাম comprehension</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">words</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"  আম "</span><span class="p">,</span> <span class="s2">"জাম"</span><span class="p">,</span> <span class="s2">" কলা"</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">str</span><span class="o">.</span><span class="n">strip</span><span class="p">,</span> <span class="n">words</span><span class="p">))</span>                       <span class="c1"># আগে থেকে থাকা ফাংশন: map পরিষ্কার</span>
+<span class="p">[</span><span class="s1">'আম'</span><span class="p">,</span> <span class="s1">'জাম'</span><span class="p">,</span> <span class="s1">'কলা'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">w</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">words</span><span class="p">]</span>                        <span class="c1"># একই কাজ comprehension-এ</span>
+<span class="p">[</span><span class="s1">'আম'</span><span class="p">,</span> <span class="s1">'জাম'</span><span class="p">,</span> <span class="s1">'কলা'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="k">lambda</span> <span class="n">w</span><span class="p">:</span> <span class="n">w</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="o">+</span> <span class="s2">"!"</span><span class="p">,</span> <span class="n">words</span><span class="p">))</span>       <span class="c1"># lambda লাগলে comprehension-ই ভালো</span>
+<span class="p">[</span><span class="s1">'আম!'</span><span class="p">,</span> <span class="s1">'জাম!'</span><span class="p">,</span> <span class="s1">'কলা!'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">operator</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="n">operator</span><span class="o">.</span><span class="n">add</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">]))</span>         <span class="c1"># map একাধিক iterable নেয়, জোড়ায় জোড়ায়</span>
+<span class="p">[</span><span class="mi">11</span><span class="p">,</span> <span class="mi">22</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">filter</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="p">[]]))</span>     <span class="c1"># None = "truthy-গুলো রাখো"</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'x'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="p">[</span><span class="s2">"ab"</span><span class="p">,</span> <span class="s2">"cde"</span><span class="p">]))</span>                       <span class="c1"># lazy: মাঝে কোনো list তৈরি হয় না</span>
+<span class="mi">5</span>
+</code></pre></div>
+<p>নিয়ম: ফাংশন আগে থেকেই থাকলে (<code>str.strip</code>, <code>int</code>, <code>len</code>) <code>map</code>/<code>filter</code> ছোট আর দ্রুত। নতুন lambda লিখতে হলে comprehension বা generator expression পড়তে সহজ আর দ্রুতও (<a href="/blog/python/pythonic/comprehensions#speed">মাপ দেখুন</a>)। দুটোই Python 3-এ lazy iterator ফেরত দেয়।</p>
+
+<h2 id="reduce">৫. <code>reduce</code>: শক্তিশালী, কিন্তু প্রায়ই অপ্রয়োজনীয়</h2>
+<p><code>functools.reduce(f, [a, b, c, d])</code> হিসাব করে <code>f(f(f(a, b), c), d)</code>: একটা জমা-মান বাম থেকে ডানে বয়ে নিয়ে যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">functools</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">functools</span><span class="o">.</span><span class="n">reduce</span><span class="p">(</span><span class="n">operator</span><span class="o">.</span><span class="n">mul</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">])</span>
+<span class="mi">24</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">functools</span><span class="o">.</span><span class="n">reduce</span><span class="p">(</span><span class="n">operator</span><span class="o">.</span><span class="n">mul</span><span class="p">,</span> <span class="p">[],</span> <span class="mi">1</span><span class="p">)</span>             <span class="c1"># খালি হলে শুরুর মান ফেরত</span>
+<span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">functools</span><span class="o">.</span><span class="n">reduce</span><span class="p">(</span><span class="n">operator</span><span class="o">.</span><span class="n">mul</span><span class="p">,</span> <span class="p">[])</span>                <span class="c1"># শুরুর মান ছাড়া খালি: এরর</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="n">reduce</span><span class="p">()</span> <span class="n">of</span> <span class="n">empty</span> <span class="n">iterable</span> <span class="k">with</span> <span class="n">no</span> <span class="n">initial</span> <span class="n">value</span>
+</code></pre></div>
+<p>Python 3-এ <code>reduce</code> built-in থেকে সরিয়ে functools-এ পাঠানো হয়েছিল, কারণ বেশিরভাগ ব্যবহারের জন্য আরও স্পষ্ট বিকল্প আছে: যোগে <code>sum</code>, গুণে <code>math.prod</code>, সব/কোনো সত্য কি না <code>all</code>/<code>any</code>, বড়-ছোট <code>max</code>/<code>min</code>, স্ট্রিং জোড়ায় <code>str.join</code>, ধাপের মানগুলো চাইলে <code>itertools.accumulate</code>। HOWTO-র উদাহরণ:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">items</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"a"</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="p">(</span><span class="s2">"b"</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span> <span class="p">(</span><span class="s2">"c"</span><span class="p">,</span> <span class="mi">5</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">functools</span><span class="o">.</span><span class="n">reduce</span><span class="p">(</span><span class="k">lambda</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">a</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">b</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span> <span class="n">items</span><span class="p">)[</span><span class="mi">1</span><span class="p">]</span>    <span class="c1"># কী করছে? ভাবতে হয়</span>
+<span class="mi">12</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sum</span><span class="p">(</span><span class="n">n</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">items</span><span class="p">)</span>                                    <span class="c1"># এক নজরে বোঝা যায়</span>
+<span class="mi">12</span>
+</code></pre></div>
+<p>reduce তখনই, যখন জমানোর নিয়মটা কোনো built-in-এ নেই আর একটা নামযুক্ত ফাংশন হিসেবে স্পষ্ট লেখা যায় (যেমন অনেক dict-কে একটা নির্দিষ্ট নিয়মে গভীরভাবে মেশানো)।</p>
+
+<h2 id="operator">৬. <code>operator</code>: lambda ছাড়াই ছোট ফাংশন</h2>
+<p>প্রতিটা অপারেটরের একটা ফাংশন রূপ আছে: <code>add</code>, <code>mul</code>, <code>truediv</code>, <code>neg</code>, <code>eq</code>, <code>lt</code>, <code>not_</code>, <code>and_</code>, <code>is_</code>, <code>contains</code>, <code>getitem</code>… এরা C-তে লেখা, তাই lambda-র চেয়ে দ্রুত। সবচেয়ে কাজের তিনটা "ফাংশন বানানোর ফাংশন":</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">operator</span><span class="w"> </span><span class="kn">import</span> <span class="n">itemgetter</span><span class="p">,</span> <span class="n">attrgetter</span><span class="p">,</span> <span class="n">methodcaller</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">rows</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"রহিম"</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="s2">"ঢাকা"</span><span class="p">),</span> <span class="p">(</span><span class="s2">"করিম"</span><span class="p">,</span> <span class="mi">25</span><span class="p">,</span> <span class="s2">"খুলনা"</span><span class="p">),</span> <span class="p">(</span><span class="s2">"সালমা"</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="s2">"সিলেট"</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">itemgetter</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span>            <span class="c1"># = lambda r: (r[1], r[0])</span>
+<span class="p">[(</span><span class="s1">'করিম'</span><span class="p">,</span> <span class="mi">25</span><span class="p">,</span> <span class="s1">'খুলনা'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'রহিম'</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="s1">'ঢাকা'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'সালমা'</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="s1">'সিলেট'</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="n">itemgetter</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">rows</span><span class="p">))</span>                <span class="c1"># প্রতিটা সারির প্রথম কলাম</span>
+<span class="p">[</span><span class="s1">'রহিম'</span><span class="p">,</span> <span class="s1">'করিম'</span><span class="p">,</span> <span class="s1">'সালমা'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nd">@dataclass</span>
+<span class="o">...</span> <span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="o">...</span>     <span class="n">city</span><span class="p">:</span> <span class="nb">str</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">([</span><span class="n">User</span><span class="p">(</span><span class="s2">"b"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">),</span> <span class="n">User</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">)],</span> <span class="n">key</span><span class="o">=</span><span class="n">attrgetter</span><span class="p">(</span><span class="s2">"name"</span><span class="p">))</span>   <span class="c1"># = lambda u: u.name</span>
+<span class="p">[</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'a'</span><span class="p">,</span> <span class="n">city</span><span class="o">=</span><span class="s1">'y'</span><span class="p">),</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'b'</span><span class="p">,</span> <span class="n">city</span><span class="o">=</span><span class="s1">'x'</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="n">methodcaller</span><span class="p">(</span><span class="s2">"strip"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">),</span> <span class="p">[</span><span class="s2">"-a-"</span><span class="p">,</span> <span class="s2">"--b"</span><span class="p">]))</span>              <span class="c1"># = lambda s: s.strip("-")</span>
+<span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">]</span>
+</code></pre></div>
+<p><code>attrgetter("address.city")</code> ডট দিয়ে নেস্টেড অ্যাট্রিবিউটও পড়ে। এগুলো pickle করা যায়, lambda যায় না।</p>
+
+<h2 id="composition">৭. ফাংশন জোড়া লাগানো (composition)</h2>
+<p>Python-এ <code>compose</code> built-in নেই, কিন্তু reduce দিয়ে এক লাইনে বানানো যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">compose</span><span class="p">(</span><span class="o">*</span><span class="n">fns</span><span class="p">):</span>
+<span class="o">...</span>     <span class="s2">"বাম থেকে ডানে: compose(f, g, h)(x) = h(g(f(x)))"</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">functools</span><span class="o">.</span><span class="n">reduce</span><span class="p">(</span><span class="k">lambda</span> <span class="n">f</span><span class="p">,</span> <span class="n">g</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">g</span><span class="p">(</span><span class="n">f</span><span class="p">(</span><span class="n">x</span><span class="p">)),</span> <span class="n">fns</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">slugify</span> <span class="o">=</span> <span class="n">compose</span><span class="p">(</span><span class="nb">str</span><span class="o">.</span><span class="n">strip</span><span class="p">,</span> <span class="nb">str</span><span class="o">.</span><span class="n">lower</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="n">s</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">slugify</span><span class="p">(</span><span class="s2">"  Hello World  "</span><span class="p">)</span>
+<span class="s1">'hello-world'</span>
+</code></pre></div>
+<p>বাস্তবে Python-ভাষীরা সাধারণত একটা নামযুক্ত ফাংশনে ধাপগুলো পরপর লেখেন, বা generator pipeline বানান (<a href="/blog/python/types/iterators-generators#pipeline">pipeline</a>): প্রতিটা ধাপ আগেরটার আউটপুট iterator নেয়। এতে মাঝখানের ধাপ পরীক্ষা করা আর ডিবাগ করা সহজ।</p>
+
+<h2 id="lambda">৮. lambda: কখন, আর Fredrik Lundh-এর পাঁচ ধাপ</h2>
+<p>lambda একটা এক্সপ্রেশন দিয়ে নামহীন ফাংশন বানায়। ভেতরে statement (if/elif, try, assignment) চলে না। ছোট key ফাংশন বা কলব্যাকে ঠিক আছে; একটু জটিল হলেই পড়া কঠিন। HOWTO-তে উদ্ধৃত Fredrik Lundh-এর রসিক নিয়ম, lambda-কে পুনর্গঠন করার:</p>
+<ol>
+<li>একটা lambda লিখুন।</li>
+<li>পাশে একটা মন্তব্য লিখুন, lambda-টা আসলে কী করে।</li>
+<li>মন্তব্যটা কিছুক্ষণ দেখুন, আর এমন একটা নাম ভাবুন যা তার সারকথা ধরে।</li>
+<li>lambda-কে সেই নামে একটা <code>def</code> বানান।</li>
+<li>মন্তব্য মুছে দিন।</li>
+</ol>
+<p>মানে: যে lambda-র ব্যাখ্যা লাগে, তার একটা নাম প্রাপ্য। আর নাম দিলে traceback-এ <code>&lt;lambda&gt;</code>-এর বদলে আসল নাম দেখায়।</p>
+
+<h2 id="recipes">৯. itertools দিয়ে বাস্তব রেসিপি</h2>
+<p>itertools-এর ডকুমেন্টেশনে "recipes" অংশে ছোট ছোট ফাংশন আছে যা সরাসরি কপি করে ব্যবহারের জন্য। এগুলো functional চিন্তার চমৎকার উদাহরণ: ছোট lazy টুকরো জুড়ে নতুন টুল।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">itertools</span><span class="o">,</span><span class="w"> </span><span class="nn">collections</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">take</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">iterable</span><span class="p">):</span>                            <span class="c1"># প্রথম n-টা</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">islice</span><span class="p">(</span><span class="n">iterable</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">take</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="n">itertools</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>                   <span class="c1"># অসীম থেকেও নিরাপদে</span>
+<span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">15</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">25</span><span class="p">,</span> <span class="mi">30</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">sliding_window</span><span class="p">(</span><span class="n">iterable</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>                  <span class="c1"># চলমান জানালা</span>
+<span class="o">...</span>     <span class="n">it</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">(</span><span class="n">iterable</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">window</span> <span class="o">=</span> <span class="n">collections</span><span class="o">.</span><span class="n">deque</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">islice</span><span class="p">(</span><span class="n">it</span><span class="p">,</span> <span class="n">n</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="n">maxlen</span><span class="o">=</span><span class="n">n</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">it</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">window</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>                          <span class="c1"># maxlen: পুরোনোটা নিজেই বাদ পড়ে</span>
+<span class="o">...</span>         <span class="k">yield</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">window</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">sliding_window</span><span class="p">(</span><span class="s2">"abcde"</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+<span class="p">[(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">,</span> <span class="s1">'d'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'c'</span><span class="p">,</span> <span class="s1">'d'</span><span class="p">,</span> <span class="s1">'e'</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">partition</span><span class="p">(</span><span class="n">pred</span><span class="p">,</span> <span class="n">iterable</span><span class="p">):</span>                    <span class="c1"># শর্ত অনুযায়ী দুই ভাগ, একবার পড়েই</span>
+<span class="o">...</span>     <span class="n">t1</span><span class="p">,</span> <span class="n">t2</span> <span class="o">=</span> <span class="n">itertools</span><span class="o">.</span><span class="n">tee</span><span class="p">(</span><span class="n">iterable</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">itertools</span><span class="o">.</span><span class="n">filterfalse</span><span class="p">(</span><span class="n">pred</span><span class="p">,</span> <span class="n">t1</span><span class="p">),</span> <span class="nb">filter</span><span class="p">(</span><span class="n">pred</span><span class="p">,</span> <span class="n">t2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">evens</span><span class="p">,</span> <span class="n">odds</span> <span class="o">=</span> <span class="n">partition</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span> <span class="o">%</span> <span class="mi">2</span><span class="p">,</span> <span class="nb">range</span><span class="p">(</span><span class="mi">10</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">evens</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">odds</span><span class="p">)</span>
+<span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">8</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">9</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">unique_everseen</span><span class="p">(</span><span class="n">iterable</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>          <span class="c1"># ক্রম রেখে অনন্য, key দিয়েও</span>
+<span class="o">...</span>     <span class="n">seen</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">for</span> <span class="n">el</span> <span class="ow">in</span> <span class="n">iterable</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">k</span> <span class="o">=</span> <span class="n">el</span> <span class="k">if</span> <span class="n">key</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">key</span><span class="p">(</span><span class="n">el</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="n">k</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">seen</span><span class="p">:</span>
+<span class="o">...</span>             <span class="n">seen</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
+<span class="o">...</span>             <span class="k">yield</span> <span class="n">el</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">unique_everseen</span><span class="p">(</span><span class="s2">"AaBbCcAa"</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">str</span><span class="o">.</span><span class="n">lower</span><span class="p">))</span>
+<span class="p">[</span><span class="s1">'A'</span><span class="p">,</span> <span class="s1">'B'</span><span class="p">,</span> <span class="s1">'C'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">accumulate</span><span class="p">([</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">],</span> <span class="nb">max</span><span class="p">))</span>  <span class="c1"># চলমান সর্বোচ্চ</span>
+<span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">starmap</span><span class="p">(</span><span class="nb">pow</span><span class="p">,</span> <span class="p">[(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">)]))</span>    <span class="c1"># tuple খুলে ফাংশনে</span>
+<span class="p">[</span><span class="mi">8</span><span class="p">,</span> <span class="mi">9</span><span class="p">]</span>
+</code></pre></div>
+<p>3.12 থেকে <code>batched</code> আর 3.10 থেকে <code>pairwise</code> রেসিপি থেকে আসল ফাংশন হয়েছে। বাকি রেসিপির বড় সংগ্রহ তৃতীয় পক্ষের <code>more-itertools</code> প্যাকেজে।</p>
+
+<h2 id="many-ways">১০. একই কাজ, তিন ধাঁচে: অর্ডারের মোট বিক্রি</h2>
+<p>লক্ষ্য: বাতিল হয়নি এমন অর্ডারগুলোর মোট দাম।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">orders</span> <span class="o">=</span> <span class="p">[{</span><span class="s2">"price"</span><span class="p">:</span> <span class="mi">100</span><span class="p">,</span> <span class="s2">"qty"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"cancelled"</span><span class="p">:</span> <span class="kc">False</span><span class="p">},</span>
+<span class="o">...</span>           <span class="p">{</span><span class="s2">"price"</span><span class="p">:</span> <span class="mi">50</span><span class="p">,</span> <span class="s2">"qty"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"cancelled"</span><span class="p">:</span> <span class="kc">True</span><span class="p">},</span>
+<span class="o">...</span>           <span class="p">{</span><span class="s2">"price"</span><span class="p">:</span> <span class="mi">30</span><span class="p">,</span> <span class="s2">"qty"</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">"cancelled"</span><span class="p">:</span> <span class="kc">False</span><span class="p">}]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">total</span> <span class="o">=</span> <span class="mi">0</span>                                                    <span class="c1"># ১. procedural</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">o</span> <span class="ow">in</span> <span class="n">orders</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">if</span> <span class="ow">not</span> <span class="n">o</span><span class="p">[</span><span class="s2">"cancelled"</span><span class="p">]:</span>
+<span class="o">...</span>         <span class="n">total</span> <span class="o">+=</span> <span class="n">o</span><span class="p">[</span><span class="s2">"price"</span><span class="p">]</span> <span class="o">*</span> <span class="n">o</span><span class="p">[</span><span class="s2">"qty"</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">t2</span> <span class="o">=</span> <span class="n">functools</span><span class="o">.</span><span class="n">reduce</span><span class="p">(</span><span class="n">operator</span><span class="o">.</span><span class="n">add</span><span class="p">,</span>                          <span class="c1"># ২. "খাঁটি" functional</span>
+<span class="o">...</span>         <span class="nb">map</span><span class="p">(</span><span class="k">lambda</span> <span class="n">o</span><span class="p">:</span> <span class="n">o</span><span class="p">[</span><span class="s2">"price"</span><span class="p">]</span> <span class="o">*</span> <span class="n">o</span><span class="p">[</span><span class="s2">"qty"</span><span class="p">],</span>
+<span class="o">...</span>             <span class="nb">filter</span><span class="p">(</span><span class="k">lambda</span> <span class="n">o</span><span class="p">:</span> <span class="ow">not</span> <span class="n">o</span><span class="p">[</span><span class="s2">"cancelled"</span><span class="p">],</span> <span class="n">orders</span><span class="p">)),</span> <span class="mi">0</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">t3</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">o</span><span class="p">[</span><span class="s2">"price"</span><span class="p">]</span> <span class="o">*</span> <span class="n">o</span><span class="p">[</span><span class="s2">"qty"</span><span class="p">]</span> <span class="k">for</span> <span class="n">o</span> <span class="ow">in</span> <span class="n">orders</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">o</span><span class="p">[</span><span class="s2">"cancelled"</span><span class="p">])</span>   <span class="c1"># ৩. Pythonic</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">total</span> <span class="o">==</span> <span class="n">t2</span> <span class="o">==</span> <span class="n">t3</span> <span class="o">==</span> <span class="mi">290</span>
+<span class="kc">True</span>
+</code></pre></div>
+<p>তিনটাই সঠিক। ২ Python-এ সবচেয়ে কঠিন পড়া: ভেতর থেকে বাইরে পড়তে হয়। ৩ functional ধারণাই (কিছু বদলায় না, ছাঁকা → রূপান্তর → জমা), কিন্তু Python-এর নিজের ভাষায়: generator expression আর <code>sum</code>। একেই বলে Pythonic functional।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>Python বহু-ধাঁচের; functional ধারণা ব্যবহার করুন যেখানে কোড পরিষ্কার হয়।</li>
+<li>হিসাব pure ফাংশনে, পড়া/লেখা কিনারায়।</li>
+<li>immutable: tuple, frozenset, frozendict (3.15), frozen dataclass।</li>
+<li>থাকা ফাংশনে <code>map</code>/<code>filter</code>; lambda লাগলে comprehension।</li>
+<li>reduce-এর আগে <code>sum</code>, <code>prod</code>, <code>any</code>, <code>all</code>, <code>max</code>, <code>join</code>, <code>accumulate</code> ভাবুন।</li>
+<li><code>itemgetter</code>/<code>attrgetter</code>/<code>methodcaller</code> lambda-র চেয়ে দ্রুত আর pickle-যোগ্য।</li>
+<li>যে lambda-র ব্যাখ্যা লাগে, তাকে নাম দিন।</li>
+<li>itertools রেসিপি: take, sliding_window, partition, unique_everseen।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/pythonic/oop">Pythonic OOP: composition, protocol, property, dataclass</a>।</p>

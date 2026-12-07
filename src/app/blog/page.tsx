@@ -7,7 +7,7 @@ import { BLOG_BASE, SERIES, SERIES_KEYS, postHref, seriesHref } from "@src/lib/b
 export const dynamic = "force-static";
 
 const description =
-    "Long-form guides in easy Bangla: the complete FastAPI, Pydantic and SQLAlchemy documentation, and Google's Machine Learning Crash Course.";
+    "Long-form guides in easy Bangla: Python 3.15 from A to Z, the complete FastAPI, Pydantic and SQLAlchemy documentation, and Google's Machine Learning Crash Course.";
 
 export const metadata: Metadata = {
     title: "Blog",
@@ -62,9 +62,9 @@ export default function BlogIndex() {
                         শেখার জন্য লেখা, <span className="text-gradient">সহজ বাংলায়</span>
                     </h1>
                     <p className="bl-hero-lead">
-                        Python দিয়ে API বানানো থেকে মেশিন লার্নিং পর্যন্ত: প্রতিটি
-                        টপিক, প্রতিটি ফাংশন আর প্রতিটি ধারণা উদাহরণসহ ব্যাখ্যা করা।
-                        চারটি সিরিজ, মোট {toBn(total)}টি পোস্ট।
+                        Python-এর গোড়া থেকে API বানানো আর মেশিন লার্নিং পর্যন্ত:
+                        প্রতিটি টপিক, প্রতিটি ফাংশন আর প্রতিটি ধারণা উদাহরণসহ ব্যাখ্যা
+                        করা। {toBn(series.length)}টি সিরিজ, মোট {toBn(total)}টি পোস্ট।
                     </p>
                     <p className="bl-hero-en" lang="en">
                         {description}
@@ -118,6 +118,8 @@ export default function BlogIndex() {
 
                 <footer className="bl-footer bl-index-footer">
                     <p>
+                        Python সিরিজ docs.python.org-এর Python 3.15 ডকুমেন্টেশন (PSF
+                        License) পড়ে নিজের ভাষায় লেখা।{" "}
                         FastAPI, Pydantic ও SQLAlchemy-এর লেখাগুলো তাদের অফিসিয়াল
                         ডকুমেন্টেশনের (MIT লাইসেন্স) ভিত্তিতে; মেশিন লার্নিং সিরিজ Google
                         Machine Learning Crash Course-এর (CC BY 4.0) বাংলা সংস্করণ।

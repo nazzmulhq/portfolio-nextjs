@@ -1,0 +1,268 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>দুটো HOWTO একসাথে: <a href="https://docs.python.org/3.15/howto/descriptor.html" target="_blank" rel="noopener noreferrer">Descriptor Guide</a> (Raymond Hettinger) আর <a href="https://docs.python.org/3.15/howto/mro.html" target="_blank" rel="noopener noreferrer">The Python 2.3 Method Resolution Order</a> (Michele Simionato)। দুটো মিলে উত্তর দেয় একটা প্রশ্নের: <code>obj.x</code> লিখলে Python আসলে কোথায়, কোন ক্রমে খোঁজে? property, মেথড, classmethod, <code>super()</code>, <code>__slots__</code>, ORM-এর ফিল্ড, সবই এই একই যন্ত্রের ওপর দাঁড়ানো।</p>
+</div>
+
+<h2 id="what">১. descriptor কী</h2>
+<p>descriptor হলো এমন কোনো অবজেক্ট যার ক্লাসে <code>__get__</code>, <code>__set__</code> বা <code>__delete__</code>-এর অন্তত একটা আছে, আর যাকে <strong>অন্য একটা ক্লাসের ক্লাস ভেরিয়েবল</strong> হিসেবে রাখা হয়েছে। তখন সেই অ্যাট্রিবিউট পড়া/লেখা সাধারণ dict-খোঁজা না হয়ে descriptor-এর মেথড ডাকে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Ten</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__get__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">objtype</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>     <span class="c1"># obj: যে instance দিয়ে পড়া হলো (ক্লাস দিয়ে হলে None)</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="mi">10</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">A</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">x</span> <span class="o">=</span> <span class="mi">5</span>            <span class="c1"># সাধারণ ক্লাস ভেরিয়েবল</span>
+<span class="o">...</span>     <span class="n">y</span> <span class="o">=</span> <span class="n">Ten</span><span class="p">()</span>        <span class="c1"># descriptor</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span> <span class="o">=</span> <span class="n">A</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="o">.</span><span class="n">x</span><span class="p">,</span> <span class="n">a</span><span class="o">.</span><span class="n">y</span><span class="p">,</span> <span class="n">A</span><span class="o">.</span><span class="n">y</span>        <span class="c1"># a.y-তে মান জমা নেই: প্রতিবার __get__ হিসাব করে দেয়</span>
+<span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">10</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead><tr><th>মেথড</th><th>কখন</th></tr></thead>
+<tbody>
+<tr><td><code>__get__(self, obj, objtype)</code></td><td><code>obj.attr</code> বা <code>Cls.attr</code> পড়া</td></tr>
+<tr><td><code>__set__(self, obj, value)</code></td><td><code>obj.attr = value</code></td></tr>
+<tr><td><code>__delete__(self, obj)</code></td><td><code>del obj.attr</code></td></tr>
+<tr><td><code>__set_name__(self, owner, name)</code></td><td>ক্লাস তৈরির সময় একবার: "তোমাকে <code>owner</code> ক্লাসে <code>name</code> নামে রাখা হয়েছে"</td></tr>
+</tbody>
+</table>
+
+<h2 id="data-vs-nondata">২. data বনাম non-data descriptor: কে জেতে</h2>
+<ul>
+<li><strong>data descriptor</strong>: <code>__set__</code> বা <code>__delete__</code> আছে (property, <code>__slots__</code>-এর ঘর)। instance-এর <code>__dict__</code>-এর চেয়েও শক্তিশালী।</li>
+<li><strong>non-data descriptor</strong>: শুধু <code>__get__</code> (ফাংশন, classmethod, staticmethod, cached_property)। instance-এর <code>__dict__</code>-এ একই নাম থাকলে সেটা জেতে।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"y"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">99</span>      <span class="c1"># Ten শুধু __get__: non-data</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="o">.</span><span class="n">y</span>                        <span class="c1"># instance-এর dict জিতল</span>
+<span class="mi">99</span>
+</code></pre></div>
+<p>এই পার্থক্যের জন্যই <code>cached_property</code> কাজ করে (প্রথমবার হিসাব করে instance dict-এ লেখে, তারপর সেটাই জেতে), আর মেথডকে instance-এ ওভাররাইড করা যায়। কিন্তু property-কে instance dict দিয়ে "লুকানো" যায় না।</p>
+
+<h2 id="lookup">৩. <code>obj.x</code> লিখলে ঠিক কী হয়</h2>
+<p>ডট দিয়ে পড়ার যুক্তি থাকে <code>object.__getattribute__</code>-এ (C-তে)। Descriptor Guide-এর Python রূপটা সরল করে:</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">find_name_in_mro</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">default</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">base</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">:</span>                  <span class="c1"># ক্লাস আর তার পূর্বপুরুষ, MRO-র ক্রমে</span>
+        <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="nb">vars</span><span class="p">(</span><span class="n">base</span><span class="p">):</span>
+            <span class="k">return</span> <span class="nb">vars</span><span class="p">(</span><span class="n">base</span><span class="p">)[</span><span class="n">name</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">default</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">object_getattribute</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>
+    <span class="n">null</span> <span class="o">=</span> <span class="nb">object</span><span class="p">()</span>
+    <span class="n">objtype</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+    <span class="n">cls_var</span> <span class="o">=</span> <span class="n">find_name_in_mro</span><span class="p">(</span><span class="n">objtype</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">null</span><span class="p">)</span>          <span class="c1"># ১. আগে ক্লাসে খোঁজো</span>
+    <span class="n">descr_get</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">cls_var</span><span class="p">),</span> <span class="s2">"__get__"</span><span class="p">,</span> <span class="n">null</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">descr_get</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">null</span> <span class="ow">and</span> <span class="p">(</span><span class="nb">hasattr</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">cls_var</span><span class="p">),</span> <span class="s2">"__set__"</span><span class="p">)</span>
+                                  <span class="ow">or</span> <span class="nb">hasattr</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">cls_var</span><span class="p">),</span> <span class="s2">"__delete__"</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="n">descr_get</span><span class="p">(</span><span class="n">cls_var</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">objtype</span><span class="p">)</span>              <span class="c1"># ২. data descriptor: সবার আগে</span>
+    <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="s2">"__dict__"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">name</span> <span class="ow">in</span> <span class="nb">vars</span><span class="p">(</span><span class="n">obj</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">vars</span><span class="p">(</span><span class="n">obj</span><span class="p">)[</span><span class="n">name</span><span class="p">]</span>                               <span class="c1"># ৩. instance-এর নিজের মান</span>
+    <span class="k">if</span> <span class="n">descr_get</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">null</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">descr_get</span><span class="p">(</span><span class="n">cls_var</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">objtype</span><span class="p">)</span>              <span class="c1"># ৪. non-data descriptor (মেথড!)</span>
+    <span class="k">if</span> <span class="n">cls_var</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">null</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">cls_var</span>                                       <span class="c1"># ৫. সাধারণ ক্লাস ভেরিয়েবল</span>
+    <span class="k">raise</span> <span class="ne">AttributeError</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>                               <span class="c1"># ৬. তারপর __getattr__ (থাকলে)</span>
+</code></pre></div>
+<p>লক্ষ করুন:</p>
+<ul>
+<li>descriptor খোঁজা হয় <code>type(cls_var)</code>-এ, মানে descriptor-এর <em>ক্লাসে</em>; instance-এ <code>__get__</code> বসালে কাজ করবে না।</li>
+<li>ক্লাসে খোঁজা (MRO ধরে) <em>সবসময়</em> আগে হয়, এমনকি instance-এ মান থাকলেও, কারণ data descriptor আছে কি না জানতে হবে। CPython এই খোঁজা cache করে বলে খরচ কম।</li>
+<li><code>__getattr__</code> <code>__getattribute__</code>-এর অংশ নয়: ডট অপারেটর <code>__getattribute__</code>-এ AttributeError পেলে তবেই <code>__getattr__</code> ডাকে। তাই <code>__getattr__</code> শুধু "না পাওয়া" নামের জন্য।</li>
+<li>ক্লাস দিয়ে পড়লে (<code>A.y</code>) <code>type.__getattribute__</code> চলে: instance dict-এর বদলে MRO, আর <code>__get__(None, A)</code>।</li>
+<li>লেখার (<code>obj.x = v</code>) নিয়ম সরল: ক্লাসে data descriptor থাকলে তার <code>__set__</code>, নইলে instance dict-এ।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">G</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">a</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__getattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>            <span class="c1"># শুধু না পেলে</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="sa">f</span><span class="s2">"ডিফল্ট-</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g</span> <span class="o">=</span> <span class="n">G</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g</span><span class="o">.</span><span class="n">a</span><span class="p">,</span> <span class="n">g</span><span class="o">.</span><span class="n">missing</span>
+<span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'ডিফল্ট-missing'</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="validator">৪. কাজের উদাহরণ: যাচাইকারী descriptor</h2>
+<p>একই যাচাই অনেক অ্যাট্রিবিউটে লাগলে প্রতিটার জন্য property না লিখে একটা descriptor ক্লাস:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Positive</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">__set_name__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">owner</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>    <span class="c1"># ক্লাস তৈরির সময়: নিজের নাম জেনে নেয়</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">public</span> <span class="o">=</span> <span class="n">name</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">private</span> <span class="o">=</span> <span class="s2">"_"</span> <span class="o">+</span> <span class="n">name</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__get__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">objtype</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="n">obj</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>                     <span class="c1"># ক্লাস দিয়ে পড়লে descriptor নিজেকেই দেয়</span>
+<span class="o">...</span>             <span class="k">return</span> <span class="bp">self</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">private</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__set__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="n">value</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">public</span><span class="si">}</span><span class="s2"> অবশ্যই ধনাত্মক, পাওয়া গেল </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+<span class="o">...</span>         <span class="nb">setattr</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">private</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Product</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">price</span> <span class="o">=</span> <span class="n">Positive</span><span class="p">()</span>
+<span class="o">...</span>     <span class="n">qty</span> <span class="o">=</span> <span class="n">Positive</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">price</span><span class="p">,</span> <span class="n">qty</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">price</span> <span class="o">=</span> <span class="n">price</span>                  <span class="c1"># __set__ দিয়ে যায়: যাচাই এখানেও</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">qty</span> <span class="o">=</span> <span class="n">qty</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">p</span> <span class="o">=</span> <span class="n">Product</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">p</span><span class="o">.</span><span class="n">price</span><span class="p">,</span> <span class="nb">vars</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>                           <span class="c1"># আসল মান "_price" নামে instance-এ</span>
+<span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="p">{</span><span class="s1">'_price'</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span> <span class="s1">'_qty'</span><span class="p">:</span> <span class="mi">2</span><span class="p">})</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">p</span><span class="o">.</span><span class="n">qty</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">ValueError</span><span class="p">:</span> <span class="n">qty</span> <span class="n">অবশ্যই</span> <span class="n">ধনাত্মক</span><span class="p">,</span> <span class="n">পাওয়া</span> <span class="n">গেল</span> <span class="o">-</span><span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">p</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"price"</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="mi">5</span>                   <span class="c1"># data descriptor: instance dict উপেক্ষিত</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">p</span><span class="o">.</span><span class="n">price</span>
+<span class="mi">10</span>
+</code></pre></div>
+<p>descriptor-এর একটাই instance সব Product শেয়ার করে, তাই মান descriptor-এ নয়, প্রতিটা <code>obj</code>-এ রাখতে হয়। <code>__set_name__</code> আসার আগে (3.6) নাম দুবার লিখতে হতো (<code>price = Positive("price")</code>)। Django/SQLAlchemy-র মডেল ফিল্ড, dataclass-এর মতো লাইব্রেরি, Pydantic, সবাই এই যন্ত্রের ওপর তৈরি (SQLAlchemy-র <code>Mapped</code> কলাম আসলে instrumented descriptor)।</p>
+
+<h2 id="functions-methods">৫. ফাংশন একটা descriptor: bound method কোথা থেকে আসে</h2>
+<p>ক্লাসে সংজ্ঞায়িত মেথড আসলে একটা সাধারণ ফাংশন, ক্লাসের dict-এ রাখা। ফাংশন অবজেক্টের ক্লাসে <code>__get__</code> আছে, তাই এটা non-data descriptor। <code>c.f</code> পড়লে <code>__get__</code> একটা <strong>bound method</strong> বানায়: ফাংশন আর instance-কে জোড়া লাগানো একটা ছোট অবজেক্ট, যাকে ডাকলে instance প্রথম আর্গুমেন্ট (<code>self</code>) হয়ে যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">C</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">f</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="s2">"f"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="o">=</span> <span class="n">C</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">C</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"f"</span><span class="p">]</span>                              <span class="c1"># কাঁচা ফাংশন</span>
+<span class="o">&lt;</span><span class="n">function</span> <span class="n">C</span><span class="o">.</span><span class="n">f</span> <span class="n">at</span> <span class="mi">0</span><span class="n">x</span><span class="o">...&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">C</span><span class="o">.</span><span class="n">f</span> <span class="ow">is</span> <span class="n">C</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"f"</span><span class="p">]</span>                       <span class="c1"># ক্লাস দিয়ে পড়লে: ফাংশনই (Python 3-এ "unbound method" নেই)</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span><span class="o">.</span><span class="n">f</span>                                          <span class="c1"># instance দিয়ে: __get__ থেকে bound method</span>
+<span class="o">&lt;</span><span class="n">bound</span> <span class="n">method</span> <span class="n">C</span><span class="o">.</span><span class="n">f</span> <span class="n">of</span> <span class="o">&lt;</span><span class="n">__main__</span><span class="o">.</span><span class="n">C</span> <span class="nb">object</span> <span class="n">at</span> <span class="mi">0</span><span class="n">x</span><span class="o">...&gt;&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span><span class="o">.</span><span class="n">f</span><span class="o">.</span><span class="vm">__self__</span> <span class="ow">is</span> <span class="n">c</span><span class="p">,</span> <span class="n">c</span><span class="o">.</span><span class="n">f</span><span class="o">.</span><span class="vm">__func__</span> <span class="ow">is</span> <span class="n">C</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"f"</span><span class="p">]</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span><span class="o">.</span><span class="n">f</span> <span class="ow">is</span> <span class="n">c</span><span class="o">.</span><span class="n">f</span><span class="p">,</span> <span class="n">c</span><span class="o">.</span><span class="n">f</span> <span class="o">==</span> <span class="n">c</span><span class="o">.</span><span class="n">f</span>                       <span class="c1"># প্রতিবার নতুন bound method অবজেক্ট</span>
+<span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">hasattr</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">C</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"f"</span><span class="p">]),</span> <span class="s2">"__set__"</span><span class="p">)</span>    <span class="c1"># non-data: instance-এ ওভাররাইড করা যায়</span>
+<span class="kc">False</span>
+</code></pre></div>
+<p>প্রতিটা মেথড কলে একটা অবজেক্ট তৈরি ব্যয়বহুল শোনায়; তাই CPython-এর কম্পাইলার <code>c.f()</code>-কে বিশেষ নির্দেশে (<code>LOAD_ATTR</code>-এর method রূপ) বদলায়, যা bound method না বানিয়েই ফাংশন আর <code>self</code> স্ট্যাকে রেখে সরাসরি ডাকে। <code>self</code> কেন স্পষ্ট লিখতে হয়, তার উত্তরও এখানে: মেথড "জাদু" নয়, সাধারণ ফাংশন, যাকে descriptor প্রথম আর্গুমেন্ট দিয়ে দেয়।</p>
+
+<h2 id="pure-python">৬. property, classmethod, staticmethod নিজে বানানো</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Property</span><span class="p">:</span>                                  <span class="c1"># property-র সরল Python রূপ</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">fget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fset</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">fget</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">fset</span> <span class="o">=</span> <span class="n">fget</span><span class="p">,</span> <span class="n">fset</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">__set_name__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">owner</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__get__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">objtype</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="n">obj</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">return</span> <span class="bp">self</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fget</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__set__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>                <span class="c1"># __set__ সবসময় আছে, তাই data descriptor</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">fset</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">raise</span> <span class="ne">AttributeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"property </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> has no setter"</span><span class="p">)</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">fset</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">setter</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">fset</span><span class="p">):</span>                       <span class="c1"># @x.setter: নতুন Property, দুটো ফাংশনসহ</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)(</span><span class="bp">self</span><span class="o">.</span><span class="n">fget</span><span class="p">,</span> <span class="n">fset</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Thermo</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">_c</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="o">...</span>     <span class="nd">@Property</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">celsius</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_c</span>
+<span class="o">...</span>     <span class="nd">@celsius</span><span class="o">.</span><span class="n">setter</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">celsius</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">_c</span> <span class="o">=</span> <span class="n">v</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">t</span> <span class="o">=</span> <span class="n">Thermo</span><span class="p">();</span> <span class="n">t</span><span class="o">.</span><span class="n">celsius</span> <span class="o">=</span> <span class="mi">25</span><span class="p">;</span> <span class="n">t</span><span class="o">.</span><span class="n">celsius</span>
+<span class="mi">25</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">ClassMethod</span><span class="p">:</span>                               <span class="c1"># classmethod: obj নয়, তার ক্লাস বাঁধে</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">f</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">f</span> <span class="o">=</span> <span class="n">f</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__get__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">obj</span><span class="p">,</span> <span class="bp">cls</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="bp">cls</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<span class="o">...</span>             <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="k">lambda</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">:</span>
+<span class="o">...</span>     <span class="nd">@ClassMethod</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">make</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">v</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Child</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Base</span><span class="o">.</span><span class="n">make</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">Child</span><span class="p">()</span><span class="o">.</span><span class="n">make</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+<span class="p">((</span><span class="s1">'Base'</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="s1">'Child'</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+</code></pre></div>
+<p>staticmethod আরও সরল: <code>__get__</code> কিছু না বেঁধে মূল ফাংশনটাই ফেরত দেয়। আর <code>__slots__</code>: ক্লাস তৈরির সময় প্রতিটা slot নামের জন্য একটা <code>member_descriptor</code> (data descriptor) বসে, যা instance-এর মেমরিতে একটা নির্দিষ্ট ঘরে পড়ে/লেখে; dict-এর দরকারই পড়ে না।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">S</span><span class="p">:</span>
+<span class="o">...</span>     <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"a"</span><span class="p">,)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span><span class="p">(</span><span class="n">S</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"a"</span><span class="p">])</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">S</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"a"</span><span class="p">],</span> <span class="s2">"__set__"</span><span class="p">)</span>
+<span class="p">(</span><span class="s1">'member_descriptor'</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="mro">৭. MRO: ক্লাসগুলো কোন ক্রমে খোঁজা হয়</h2>
+<p>ওপরের <code>find_name_in_mro</code> ক্লাসের <code>__mro__</code> ধরে খোঁজে। একক উত্তরাধিকারে এটা সরল সরলরেখা। multiple inheritance-এ, বিশেষ করে "হীরা" আকৃতিতে (দুই বাবার একই দাদা), প্রশ্ন ওঠে কে আগে। Python 2.3 থেকে উত্তর <strong>C3 linearization</strong>, যা তিনটা নিয়ম মানে:</p>
+<ol>
+<li>সন্তান সবসময় তার বাবাদের আগে।</li>
+<li>বাবারা যে ক্রমে লেখা (<code>class C(B1, B2)</code>), সেই ক্রম রক্ষিত।</li>
+<li><strong>একঘেয়েমি (monotonicity)</strong>: কোনো বাবার MRO-তে X যদি Y-এর আগে থাকে, সন্তানের MRO-তেও X আগে থাকবে।</li>
+</ol>
+<h3 id="c3">C3-এর হিসাব</h3>
+<p>সূত্র: <code>L[C] = C + merge(L[B1], L[B2], …, [B1, B2, …])</code>। merge-এর নিয়ম: তালিকাগুলোর প্রথম উপাদানগুলো (head) একটা একটা করে দেখো; যে head অন্য কোনো তালিকার <em>লেজে</em> (প্রথম বাদে বাকি অংশে) নেই, সেটা "ভালো": ফলে যোগ করো, সব তালিকা থেকে সরাও, আবার শুরু থেকে। কোনো ভালো head না পেলে MRO অসম্ভব।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">c3_mro</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">if</span> <span class="bp">cls</span> <span class="ow">is</span> <span class="nb">object</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="p">[</span><span class="nb">object</span><span class="p">]</span>
+<span class="o">...</span>     <span class="n">seqs</span> <span class="o">=</span> <span class="p">[</span><span class="n">c3_mro</span><span class="p">(</span><span class="n">b</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__bases__</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__bases__</span><span class="p">)]</span>
+<span class="o">...</span>     <span class="n">result</span> <span class="o">=</span> <span class="p">[</span><span class="bp">cls</span><span class="p">]</span>
+<span class="o">...</span>     <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">seqs</span> <span class="o">=</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">seqs</span> <span class="k">if</span> <span class="n">s</span><span class="p">]</span>                    <span class="c1"># খালি তালিকা বাদ</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="ow">not</span> <span class="n">seqs</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">return</span> <span class="n">result</span>
+<span class="o">...</span>         <span class="k">for</span> <span class="n">seq</span> <span class="ow">in</span> <span class="n">seqs</span><span class="p">:</span>
+<span class="o">...</span>             <span class="n">head</span> <span class="o">=</span> <span class="n">seq</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="o">...</span>             <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">head</span> <span class="ow">in</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">seqs</span><span class="p">):</span>     <span class="c1"># কারও লেজে নেই = ভালো head</span>
+<span class="o">...</span>                 <span class="k">break</span>
+<span class="o">...</span>         <span class="k">else</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"সামঞ্জস্যপূর্ণ MRO নেই"</span><span class="p">)</span>
+<span class="o">...</span>         <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">head</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">seqs</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">is</span> <span class="n">head</span><span class="p">:</span>
+<span class="o">...</span>                 <span class="k">del</span> <span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">F</span><span class="p">:</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">E</span><span class="p">:</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">D</span><span class="p">:</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Cc</span><span class="p">(</span><span class="n">D</span><span class="p">,</span> <span class="n">F</span><span class="p">):</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">B</span><span class="p">(</span><span class="n">D</span><span class="p">,</span> <span class="n">E</span><span class="p">):</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">A</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="n">Cc</span><span class="p">):</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">k</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">c3_mro</span><span class="p">(</span><span class="n">A</span><span class="p">)]</span>
+<span class="p">[</span><span class="s1">'A'</span><span class="p">,</span> <span class="s1">'B'</span><span class="p">,</span> <span class="s1">'Cc'</span><span class="p">,</span> <span class="s1">'D'</span><span class="p">,</span> <span class="s1">'E'</span><span class="p">,</span> <span class="s1">'F'</span><span class="p">,</span> <span class="s1">'object'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c3_mro</span><span class="p">(</span><span class="n">A</span><span class="p">)</span> <span class="o">==</span> <span class="nb">list</span><span class="p">(</span><span class="n">A</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">)</span>                             <span class="c1"># Python-এর নিজের ফলের সাথে মিলল</span>
+<span class="kc">True</span>
+</code></pre></div>
+<p>হাতে হিসাব (MRO প্রবন্ধের প্রথম উদাহরণ, O = object): <code>L[B] = B D E O</code>, <code>L[Cc] = Cc D F O</code>, তাই <code>L[A] = A + merge(B D E O, Cc D F O, B Cc)</code>।</p>
+<ol>
+<li>head B: কোনো তালিকার লেজে নেই → নাও। বাকি: <code>D E O</code>, <code>Cc D F O</code>, <code>Cc</code>।</li>
+<li>head D: <code>Cc D F O</code>-এর লেজে আছে → এখন নয়। পরের head Cc: কারও লেজে নেই → নাও। বাকি: <code>D E O</code>, <code>D F O</code>।</li>
+<li>D এখন কারও লেজে নেই → নাও। তারপর E → নাও।</li>
+<li>O: <code>F O</code>-এর লেজে আছে → এখন নয়; F → নাও; শেষে O।</li>
+</ol>
+<p>ফল <code>A B Cc D E F O</code>: ঠিক যা Python দিল।</p>
+<h3 id="bad-mro">যখন MRO অসম্ভব</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">X</span><span class="p">:</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Y</span><span class="p">:</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">XY</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">Y</span><span class="p">):</span> <span class="k">pass</span>                     <span class="c1"># এখানে X আগে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">YX</span><span class="p">(</span><span class="n">Y</span><span class="p">,</span> <span class="n">X</span><span class="p">):</span> <span class="k">pass</span>                     <span class="c1"># এখানে Y আগে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Z</span><span class="p">(</span><span class="n">XY</span><span class="p">,</span> <span class="n">YX</span><span class="p">):</span> <span class="k">pass</span>                    <span class="c1"># দুই বাবা দুই রকম দাবি করছে</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="n">Cannot</span> <span class="n">create</span> <span class="n">a</span> <span class="n">consistent</span> <span class="n">method</span> <span class="n">resolution</span> <span class="n">order</span> <span class="p">(</span><span class="n">MRO</span><span class="p">)</span> <span class="k">for</span> <span class="n">bases</span> <span class="n">X</span><span class="p">,</span> <span class="n">Y</span>
+</code></pre></div>
+<p>পুরোনো (Python 2-এর classic class) depth-first নিয়মে এমন দ্বন্দ্ব নিঃশব্দে একটা "যা হোক" ক্রম দিত, যা একঘেয়েমি ভাঙত: সন্তানে মেথড খোঁজার ক্রম বাবার চেয়ে উল্টে যেতে পারত। C3 সেই অস্পষ্টতায় অনুমান না করে এরর দেয় ("refuse the temptation to guess")।</p>
+<h3 id="super-mro"><code>super()</code> আর MRO</h3>
+<p><code>super().m</code> খোঁজে <em>instance-এর</em> ক্লাসের MRO-তে, বর্তমান ক্লাসের ঠিক পরে থেকে। তাই একই <code>super()</code> কল কোন ক্লাস থেকে instance তৈরি হয়েছে তার ওপর নির্ভর করে ভিন্ন ক্লাসে যায়: এটাই cooperative multiple inheritance-এর ভিত্তি (উদাহরণ <a href="/blog/python/pythonic/oop#super">OOP পোস্টে</a>)। শূন্য-আর্গুমেন্টের <code>super()</code> কম্পাইলারের দেওয়া একটা লুকানো <code>__class__</code> cell থেকে বর্তমান ক্লাস জানে।</p>
+
+<h2 id="when">৮. নিজে descriptor কখন লিখবেন</h2>
+<ul>
+<li>একটা-দুটো অ্যাট্রিবিউটে যাচাই/হিসাব: <strong>property</strong>-ই যথেষ্ট।</li>
+<li>একই আচরণ অনেক অ্যাট্রিবিউটে বা অনেক ক্লাসে (টাইপ যাচাই, একক রূপান্তর, লগিং): <strong>descriptor ক্লাস</strong>।</li>
+<li>লাইব্রেরি/ফ্রেমওয়ার্ক (ORM ফিল্ড, সেটিং ক্লাস): descriptor + <code>__set_name__</code>।</li>
+<li>একবার হিসাব করে রাখা: <code>functools.cached_property</code>।</li>
+<li>সব অ্যাট্রিবিউট ধরতে (proxy, lazy অবজেক্ট): <code>__getattr__</code>। <code>__getattribute__</code> ওভাররাইড প্রায় কখনো নয়: পুরো descriptor যন্ত্র তার ভেতরে, ভুল হলে সব ভাঙে আর প্রতিটা অ্যাক্সেস ধীর হয়।</li>
+</ul>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>descriptor = ক্লাস ভেরিয়েবল, যার ক্লাসে <code>__get__</code>/<code>__set__</code>/<code>__delete__</code>।</li>
+<li>অগ্রাধিকার: data descriptor → instance dict → non-data descriptor → ক্লাস ভেরিয়েবল → <code>__getattr__</code>।</li>
+<li><code>__set_name__</code> descriptor-কে তার নাম জানায়।</li>
+<li>মান descriptor-এ নয়, instance-এ রাখুন।</li>
+<li>ফাংশন non-data descriptor; bound method = ফাংশন + self।</li>
+<li>property data descriptor; cached_property non-data।</li>
+<li>MRO = C3: সন্তান আগে, বাবার ক্রম রক্ষিত, একঘেয়েমি।</li>
+<li>দ্বন্দ্বময় বাবা-ক্রমে Python অনুমান না করে TypeError দেয়।</li>
+<li><code>super()</code> = instance-এর MRO-তে পরেরটা।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/enum">Enum HOWTO</a>।</p>
