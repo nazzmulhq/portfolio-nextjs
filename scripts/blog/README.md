@@ -21,6 +21,7 @@ pip install beautifulsoup4 lxml pygments
 python3 scripts/blog/import_fastapi_bd.py [path/to/fastapi-bd]   # ~2 min
 python3 scripts/blog/import_ml.py [path/to/ml]
 python3 scripts/blog/build_extra_series.py python
+python3 scripts/blog/make_covers.py    # series covers, only when they change
 npx tsx --test tests/blog.test.ts
 ```
 
@@ -38,6 +39,12 @@ posts (see below). Each run replaces the series' output completely:
   `widgets.js` (the book's interactive widgets and quizzes, rebuilt from its
   script). `ProseEnhancer.tsx` loads it on ML posts and calls
   `window.mlWidgets.init(root)`.
+
+`make_covers.py` draws one cover per series,
+`public/blog-assets/covers/<series>.svg` (1280×720): a code window with that
+series' kind of code, a side card and the series' accent colour, ASCII text in
+system fonts. The /blog index cards and the portfolio home page's "From the
+blog" section show them. Edit and rerun the script rather than the SVGs.
 
 The importers drop the source sites' themes, scripts and chrome. Only the
 article bodies are kept, and `src/app/blog/blog.css` (portfolio tokens, under
@@ -147,8 +154,10 @@ roadmap in `index.html` too.
 1. Generate `src/content/blog/<key>/` (a new importer, or an existing one with
    a new entry).
 2. Add the key to `SERIES_KEYS` and its entry to `SERIES` in
-   `src/lib/blog/series.ts` (names, descriptions, source and licence).
-3. If its posts load images from a new host, add the host to `BLOG_IMG` in
+   `src/lib/blog/series.ts` (names, English title, descriptions, source and
+   licence).
+3. Add a cover for it to `make_covers.py` and run the script.
+4. If its posts load images from a new host, add the host to `BLOG_IMG` in
    `security-headers.mjs`.
 
 The routes, sitemap and search pick the new series up from there.

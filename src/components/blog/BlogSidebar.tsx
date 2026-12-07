@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import BlogDrawer, { type DrawerSeriesLink } from "./BlogDrawer";
 
 export interface SideNode {
     title: string;
@@ -42,7 +43,8 @@ function Tree({
                         <span>{n.title}</span>
                     );
                 if (!n.children?.length) return <li key={key}>{link}</li>;
-                const open = contains(n, current) || (depth === 0 && current === "");
+                const open =
+                    contains(n, current) || (depth === 0 && current === "");
                 return (
                     <li key={key} className="bl-nav-group">
                         <details open={open}>
@@ -78,26 +80,28 @@ function Tree({
 /**
  * The series sidebar. It sits in the series layout, so it stays mounted (and
  * keeps its scroll) between posts; the current post comes from the URL. The
- * groups on the path to the current post are open. Narrow screens get it
- * behind a disclosure button.
+ * groups on the path to the current post are open. Narrow screens get the
+ * same tree in the ☰ drawer instead (BlogDrawer).
  */
 export default function BlogSidebar({
+    seriesKey,
     base,
     homeTitle,
     nodes,
+    seriesLinks,
 }: {
+    seriesKey: string;
     base: string;
     homeTitle: string;
     nodes: SideNode[];
+    seriesLinks: DrawerSeriesLink[];
 }) {
     const pathname = usePathname();
     const current =
         pathname === base ? "" : decodeURI(pathname.slice(base.length + 1));
     const columnRef = useRef<HTMLDivElement>(null);
-    const mobileRef = useRef<HTMLDetailsElement>(null);
 
     useEffect(() => {
-        if (mobileRef.current) mobileRef.current.open = false;
         const column = columnRef.current;
         if (!column) return;
         const link = column.querySelector<HTMLElement>('[aria-current="page"]');
@@ -109,27 +113,28 @@ export default function BlogSidebar({
         }
     }, [pathname]);
 
-    const tree = (
-        <nav aria-label="পোস্টের তালিকা" className="bl-nav">
-            <Link
-                href={base}
-                className={`bl-nav-home${current === "" ? " is-current" : ""}`}
-                aria-current={current === "" ? "page" : undefined}
-            >
-                {homeTitle}
-            </Link>
-            <Tree nodes={nodes} base={base} current={current} depth={0} />
-        </nav>
-    );
-
     return (
         <aside className="bl-side">
-            <details className="bl-side-mobile" ref={mobileRef}>
-                <summary>সূচিপত্র</summary>
-                {tree}
-            </details>
+            <BlogDrawer
+                series={{ key: seriesKey, base, homeTitle, nodes }}
+                seriesLinks={seriesLinks}
+            />
             <div className="bl-side-desktop" ref={columnRef}>
-                {tree}
+                <nav aria-label="পোস্টের তালিকা" className="bl-nav">
+                    <Link
+                        href={base}
+                        className={`bl-nav-home${current === "" ? " is-current" : ""}`}
+                        aria-current={current === "" ? "page" : undefined}
+                    >
+                        {homeTitle}
+                    </Link>
+                    <Tree
+                        nodes={nodes}
+                        base={base}
+                        current={current}
+                        depth={0}
+                    />
+                </nav>
             </div>
         </aside>
     );

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 /** [slug, title, [[headingId, headingText], ...]] — see searchIndex(). */
 export interface SearchEntry {
@@ -20,9 +21,30 @@ interface Hit {
 
 const norm = (s: string) => s.toLowerCase().normalize("NFC");
 
+const SearchIcon = () => (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle
+            cx="10.5"
+            cy="10.5"
+            r="6.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+        />
+        <path
+            d="m15.5 15.5 5 5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+        />
+    </svg>
+);
+
 /**
  * Search inside one series: post titles and their section headings. The index
- * comes with the series layout, so it loads once per series.
+ * comes with the series layout, so it loads once per series. On narrow
+ * screens it is an icon that opens the field over the whole header.
  */
 export default function BlogSearch({
     base,
@@ -36,7 +58,9 @@ export default function BlogSearch({
     const [q, setQ] = useState("");
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(0);
+    const [expanded, setExpanded] = useState(false);
     const boxRef = useRef<HTMLDivElement>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
     const listId = useId();
     const pathname = usePathname();
 
@@ -46,8 +70,21 @@ export default function BlogSearch({
     if (pathname !== lastPath) {
         setLastPath(pathname);
         setOpen(false);
+        setExpanded(false);
         setQ("");
     }
+
+    // Render the field first, then focus it in the same tap, so phones show
+    // the keyboard.
+    const expand = () => {
+        flushSync(() => setExpanded(true));
+        inputRef.current?.focus();
+    };
+    const collapse = () => {
+        setExpanded(false);
+        setOpen(false);
+        setQ("");
+    };
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -59,11 +96,14 @@ export default function BlogSearch({
                     t.isContentEditable);
             if (e.key === "/" && !typing) {
                 e.preventDefault();
-                boxRef.current?.querySelector("input")?.focus();
+                flushSync(() => setExpanded(true));
+                inputRef.current?.focus();
             }
         };
         const onClick = (e: MouseEvent) => {
-            if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
+            if (boxRef.current?.contains(e.target as Node)) return;
+            setOpen(false);
+            setExpanded(false);
         };
         window.addEventListener("keydown", onKey);
         window.addEventListener("mousedown", onClick);
@@ -105,8 +145,37 @@ export default function BlogSearch({
     }, [q, index, base]);
 
     return (
-        <div className="bl-search" ref={boxRef}>
+        <div
+            className={`bl-search${expanded ? " is-expanded" : ""}`}
+            ref={boxRef}
+        >
+            <button
+                type="button"
+                className="bl-search-open"
+                aria-label={label}
+                onClick={expand}
+            >
+                <SearchIcon />
+            </button>
+            <button
+                type="button"
+                className="bl-search-close"
+                aria-label="খোঁজা বন্ধ করুন"
+                onClick={collapse}
+            >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                        d="M20 12H5m0 0 6-6m-6 6 6 6"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </svg>
+            </button>
             <input
+                ref={inputRef}
                 type="search"
                 value={q}
                 placeholder={label}
@@ -136,7 +205,8 @@ export default function BlogSearch({
                             )
                             ?.click();
                     } else if (e.key === "Escape") {
-                        setOpen(false);
+                        if (open && q) setOpen(false);
+                        else collapse();
                     }
                 }}
             />
@@ -157,7 +227,9 @@ export default function BlogSearch({
                             <Link
                                 href={h.href}
                                 data-hit={i}
-                                className={i === active ? "is-active" : undefined}
+                                className={
+                                    i === active ? "is-active" : undefined
+                                }
                                 onMouseEnter={() => setActive(i)}
                                 onClick={() => setOpen(false)}
                             >

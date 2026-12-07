@@ -20,6 +20,8 @@ export interface SeriesInfo {
     name: string;
     /** Title of the series home page. */
     title: string;
+    /** The title in English, for the portfolio home page. */
+    titleEn: string;
     /** One line for cards and meta descriptions (Bangla). */
     description: string;
     /** Same, in English, for search engines and the blog index. */
@@ -36,6 +38,7 @@ export const SERIES: Record<SeriesKey, SeriesInfo> = {
         key: "python",
         name: "Python",
         title: "Python 3.15 — A থেকে Z, সহজ বাংলায়",
+        titleEn: "Python 3.15 from A to Z",
         description:
             "Python 3.15-এর অফিসিয়াল ডকুমেন্টেশন ধরে A থেকে Z সহজ বাংলায়: প্রতিটি built-in টাইপ ও মেথড, string, list, dict, ফাংশন, comprehension, one-liner, ভেতরে কোড কীভাবে চলে আর Pythonic ভাবে চিন্তা করা।",
         descriptionEn:
@@ -52,6 +55,7 @@ export const SERIES: Record<SeriesKey, SeriesInfo> = {
         key: "fastapi",
         name: "FastAPI",
         title: "FastAPI — সহজ বাংলায়",
+        titleEn: "FastAPI, the complete docs",
         description:
             "FastAPI-এর পুরো ডকুমেন্টেশন সহজ বাংলায়: টিউটোরিয়াল, অ্যাডভান্সড গাইড, ডিপ্লয়মেন্ট, রেসিপি আর প্রতিটি ক্লাস ও ফাংশনের রেফারেন্স।",
         descriptionEn:
@@ -68,6 +72,7 @@ export const SERIES: Record<SeriesKey, SeriesInfo> = {
         key: "pydantic",
         name: "Pydantic",
         title: "Pydantic — সহজ বাংলায়",
+        titleEn: "Pydantic v2, the complete docs",
         description:
             "Pydantic v2 সহজ বাংলায়: মডেল, ফিল্ড, টাইপ, ভ্যালিডেটর, সিরিয়ালাইজেশন, JSON Schema, সেটিংস, ইন্টিগ্রেশন আর পূর্ণ API রেফারেন্স।",
         descriptionEn:
@@ -84,6 +89,7 @@ export const SERIES: Record<SeriesKey, SeriesInfo> = {
         key: "sqlalchemy",
         name: "SQLAlchemy",
         title: "SQLAlchemy 2.x — সম্পূর্ণ গাইড",
+        titleEn: "SQLAlchemy 2.x, the complete guide",
         description:
             "SQLAlchemy 2.0/2.1 ORM ও Core সহজ বাংলায়: মডেল, রিলেশনশিপ, Session, কুয়েরি, CRUD, Alembic, টেস্টিং, পারফরম্যান্স আর পূর্ণ API রেফারেন্স।",
         descriptionEn:
@@ -100,6 +106,7 @@ export const SERIES: Record<SeriesKey, SeriesInfo> = {
         key: "ml",
         name: "Machine Learning",
         title: "মেশিন লার্নিং ক্র্যাশ কোর্স — সহজ বাংলায়",
+        titleEn: "Machine Learning Crash Course",
         description:
             "Google Machine Learning Crash Course পুরোটা সহজ বাংলায়: প্রতিটি পাঠ, সূত্র, চিত্র, interactive অনুশীলনী আর উত্তরসহ প্রশ্ন।",
         descriptionEn:
