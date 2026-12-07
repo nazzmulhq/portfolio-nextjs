@@ -1,0 +1,408 @@
+<!-- {"title": "ডেটা কাঠামোর মডিউল: collections, heapq, bisect, array, copy, weakref, graphlib", "description": "list, dict, set-এর বাইরে স্ট্যান্ডার্ড লাইব্রেরির তৈরি কাঠামো: deque দিয়ে দুই দিকেই O(1), Counter দিয়ে গোনা (৩.১৫-এর ^ সহ), defaultdict, namedtuple, OrderedDict, ChainMap, UserDict কেন dict-এর উপশ্রেণির চেয়ে নিরাপদ, collections.abc দিয়ে নিজের কন্টেইনার, heapq দিয়ে প্রায়োরিটি কিউ (৩.১৪-এর max-heap), bisect দিয়ে সাজানো লিস্টে খোঁজা, array দিয়ে মেমরি বাঁচানো, shallow বনাম deep copy আর copy.replace, SimpleNamespace, weakref আর graphlib দিয়ে নির্ভরতার ক্রম।", "group": "স্ট্যান্ডার্ড লাইব্রেরি", "order": 92, "eyebrow": "স্ট্যান্ডার্ড লাইব্রেরি · ২"} -->
+<div class="admonition note">
+<p class="admonition-title">কখন এই পোস্ট</p>
+<p>list, tuple, dict, set আর frozendict নিয়ে আলাদা পোস্ট আছে (<a href="/blog/python/types/list">list</a>, <a href="/blog/python/types/dict">dict</a>, <a href="/blog/python/types/set">set</a>)। কিন্তু প্রায়ই দেখা যায় কেউ list দিয়ে কিউ বানাচ্ছে (ধীর), dict-এ হাতে গুনছে (লম্বা), বা লিস্ট সাজিয়ে সবচেয়ে বড় তিনটা নিচ্ছে (অপ্রয়োজনীয় কাজ)। স্ট্যান্ডার্ড লাইব্রেরিতে এসবের জন্য পরীক্ষিত, C-তে লেখা দ্রুত কাঠামো আছে। মূল প্রশ্ন সবসময় একটাই: <strong>আমি কোন কাজটা সবচেয়ে বেশিবার করব?</strong> সেই কাজ যে কাঠামোয় সস্তা, সেটাই বেছে নিন।</p>
+</div>
+
+<h2 id="deque">deque: দুই মাথাতেই দ্রুত</h2>
+<p>list-এর শেষে যোগ বা শেষ থেকে সরানো O(1), কিন্তু <code>list.pop(0)</code> বা <code>list.insert(0, x)</code> O(n): শুরু থেকে সরালে পেছনের সব উপাদানকে এক ঘর করে সরাতে হয় (<a href="/blog/python/types/list#what">list-এর ভেতরে</a> পয়েন্টারের একটানা অ্যারে)। <code>collections.deque</code> ("double-ended queue", উচ্চারণ "ডেক") ভেতরে ছোট ছোট ব্লকের যুক্ত শিকল, তাই দুই মাথাতেই যোগ-বিয়োগ O(1)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import deque
+&gt;&gt;&gt; q = deque(["রহিম", "করিম"])
+&gt;&gt;&gt; q.append("সালমা")          # পেছনে দাঁড়াল
+&gt;&gt;&gt; q.popleft()                # সামনের জন বেরোল: FIFO কিউ
+'রহিম'
+&gt;&gt;&gt; q.appendleft("জরুরি রোগী")
+&gt;&gt;&gt; q
+deque(['জরুরি রোগী', 'করিম', 'সালমা'])
+&gt;&gt;&gt; q.rotate(1)                # সবাই এক ঘর ডানে, শেষের জন সামনে
+&gt;&gt;&gt; q
+deque(['সালমা', 'জরুরি রোগী', 'করিম'])</code></pre></div>
+<p><code>maxlen</code> দিলে deque একটা নির্দিষ্ট আকারের "জানালা" হয়ে যায়: পূর্ণ অবস্থায় এক মাথায় যোগ করলে অন্য মাথা থেকে পুরোনোটা আপনা থেকে পড়ে যায়। শেষের N লাইন রাখা (<code>tail</code> কমান্ডের মতো) বা চলমান গড়ের জন্য এটা নিখুঁত:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; last3 = deque(maxlen=3)
+&gt;&gt;&gt; for line in ["a", "b", "c", "d", "e"]:
+...     last3.append(line)
+...
+&gt;&gt;&gt; last3
+deque(['c', 'd', 'e'], maxlen=3)
+&gt;&gt;&gt; def tail(path, n=10):
+...     with open(path, encoding="utf-8") as f:
+...         return deque(f, maxlen=n)    # পুরো ফাইল মেমরিতে না এনেই শেষ n লাইন</code></pre></div>
+<p>দাম কোথায়: মাঝখানের উপাদান index দিয়ে পড়া (<code>q[500]</code>) deque-এ O(n), কারণ ব্লক ধরে হাঁটতে হয়; আর slicing নেই। তাই "শুরু আর শেষে কাজ" হলে deque, "যেকোনো জায়গায় index" হলে list। থ্রেডের মধ্যে কাজ ভাগাভাগির কিউ চাইলে deque নয়, <code>queue.Queue</code> (<a href="/blog/python/stdlib/concurrency">concurrency পোস্টে</a>), কারণ সেটা অপেক্ষা করা আর লক দুটোই সামলায়; asyncio-তে <code>asyncio.Queue</code>।</p>
+
+<h2 id="counter">Counter: গোনার জন্য তৈরি dict</h2>
+<p>"কোনটা কতবার আছে" প্রশ্নটা প্রোগ্রামিংয়ে সবচেয়ে বেশি আসা প্রশ্নগুলোর একটা। <code>Counter</code> হলো dict-এর উপশ্রেণি, যার মান হলো গণনা, আর যেটা অনুপস্থিত key-র জন্য KeyError না দিয়ে ০ দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import Counter
+&gt;&gt;&gt; words = "the cat and the hat and the bat".split()
+&gt;&gt;&gt; wc = Counter(words)
+&gt;&gt;&gt; wc.most_common(2)
+[('the', 3), ('and', 2)]
+&gt;&gt;&gt; wc["dog"]                     # নেই, তবু ভুল নয়
+0
+&gt;&gt;&gt; wc.total()                    # মোট কতগুলো
+8
+&gt;&gt;&gt; wc.update(["cat", "cat"])     # যোগ করে, বদলে দেয় না
+&gt;&gt;&gt; wc["cat"]
+3
+&gt;&gt;&gt; Counter("মিসিসিপি")
+Counter({'ি': 4, 'স': 2, 'ম': 1, 'প': 1})</code></pre></div>
+<p>শেষ উদাহরণটা একটা শিক্ষা: Counter স্ট্রিংয়ের প্রতিটা <em>code point</em> গোনে, তাই বাংলায় ই-কার (ি) আলাদা "অক্ষর" হিসেবে গোনা হলো (<a href="/blog/python/howto/unicode#graphemes">ইউনিকোড পোস্টে</a> কারণ)। দৃশ্যমান অক্ষর গুনতে চাইলে <code>Counter(s.text for s in unicodedata.iter_graphemes(word))</code>।</p>
+<p>Counter-এর সবচেয়ে কাজের দিক হলো গণিতের মতো এদের যোগ-বিয়োগ করা যায়। এগুলো আসলে <em>multiset</em> (যে সেটে একই জিনিস একাধিকবার থাকতে পারে) এর ক্রিয়া:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; a = Counter(a=3, b=1)
+&gt;&gt;&gt; b = Counter(a=1, b=2, c=1)
+&gt;&gt;&gt; a + b                 # যোগফল
+Counter({'a': 4, 'b': 3, 'c': 1})
+&gt;&gt;&gt; a - b                 # বিয়োগ, ঋণাত্মক বা শূন্য বাদ
+Counter({'a': 2})
+&gt;&gt;&gt; a &amp; b                 # প্রতিটার কম সংখ্যাটা (ছেদ)
+Counter({'a': 1, 'b': 1})
+&gt;&gt;&gt; a | b                 # প্রতিটার বেশি সংখ্যাটা (সংযোগ)
+Counter({'a': 3, 'b': 2, 'c': 1})
+&gt;&gt;&gt; a ^ b                 # ৩.১৫: পার্থক্যের পরিমাণ, |a - b|
+Counter({'a': 2, 'b': 1, 'c': 1})
+&gt;&gt;&gt; sorted(Counter("abracadabra").elements())
+['a', 'a', 'a', 'a', 'a', 'b', 'b', 'c', 'd', 'r', 'r']</code></pre></div>
+<p>বাস্তব প্রয়োগ: দুটো শব্দ anagram কিনা (<code>Counter(w1) == Counter(w2)</code>), রেসিপির উপকরণ ঘরে আছে কিনা (<code>need - have</code> খালি হলে সব আছে; ৩.১০ থেকে <code>need &lt;= have</code> দিয়েও), দুই সপ্তাহের বিক্রির পার্থক্য (<code>^</code>)। মনে রাখুন <code>-</code>, <code>&amp;</code>, <code>|</code> ফলাফল থেকে শূন্য আর ঋণাত্মক বাদ দেয়, কিন্তু <code>subtract()</code> মেথড ঋণাত্মক রেখে দেয়।</p>
+
+<h2 id="defaultdict">defaultdict: অনুপস্থিত key-র জন্য তৈরি মান</h2>
+<p>কোনো কিছু দলে ভাগ করার সময় "key না থাকলে খালি লিস্ট বসাও, তারপর যোগ করো" কাজটা বারবার লিখতে হয়। <code>defaultdict</code>-কে একটা ফ্যাক্টরি (যেকোনো আর্গুমেন্টহীন callable) দিলে সে অনুপস্থিত key পড়ার মুহূর্তে সেটা ডেকে মান বসিয়ে দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import defaultdict
+&gt;&gt;&gt; by_dept = defaultdict(list)
+&gt;&gt;&gt; for name, dept in [("রহিম", "IT"), ("করিম", "HR"), ("সালমা", "IT")]:
+...     by_dept[dept].append(name)
+...
+&gt;&gt;&gt; by_dept
+defaultdict(&lt;class 'list'&gt;, {'IT': ['রহিম', 'সালমা'], 'HR': ['করিম']})
+&gt;&gt;&gt; dict(by_dept)
+{'IT': ['রহিম', 'সালমা'], 'HR': ['করিম']}</code></pre></div>
+<p>ভেতরে কী হয়: <code>by_dept["IT"]</code> পড়লে dict key খুঁজে পায় না, তখন <code>__missing__</code> মেথড ডাকে (<a href="/blog/python/types/dict#missing">dict পোস্টে</a> এই হুক), আর defaultdict-এর <code>__missing__</code> ফ্যাক্টরি ডেকে মানটা dict-এ বসিয়ে ফেরত দেয়। এর একটা পার্শ্বপ্রতিক্রিয়া আছে, যেটা অনেক বাগের উৎস:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; by_dept["Sales"]            # শুধু পড়লাম...
+[]
+&gt;&gt;&gt; "Sales" in by_dept          # ...কিন্তু key তৈরি হয়ে গেল!
+True
+&gt;&gt;&gt; counts = defaultdict(int)
+&gt;&gt;&gt; counts.get("x"), "x" in counts   # get() আর in ফ্যাক্টরি ডাকে না
+(None, False)</code></pre></div>
+<p>তাই শুধু পরীক্ষা করার সময় <code>in</code> বা <code>.get()</code> ব্যবহার করুন, <code>[]</code> নয়। আর কাজ শেষে অন্য কোডে পাঠানোর আগে <code>dict(dd)</code> বানিয়ে দিন, যাতে তারা ভুল করে নতুন key না বানায়। ফ্যাক্টরি হিসেবে <code>int</code> (গোনা, যদিও তখন Counter ভালো), <code>list</code> (দল), <code>set</code> (অনন্য দল), বা <code>lambda: "অজানা"</code> চলে। নেস্টেড গাছ বানানোর একটা চতুর এক-লাইন: <code>tree = lambda: defaultdict(tree)</code>।</p>
+
+<h2 id="namedtuple">namedtuple: নাম-সহ tuple</h2>
+<p><code>p[0]</code>, <code>p[1]</code> পড়ে বোঝা যায় না কোনটা কী। namedtuple হলো tuple-এর উপশ্রেণি, যার প্রতিটা ঘরের নাম আছে। tuple-এর সব গুণ (অপরিবর্তনীয়, hashable, unpacking, কম মেমরি) থাকে, সাথে পড়ার সুবিধা:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import namedtuple
+&gt;&gt;&gt; Point = namedtuple("Point", "x y")
+&gt;&gt;&gt; p = Point(3, 4)
+&gt;&gt;&gt; p, p.x, p[1]
+(Point(x=3, y=4), 3, 4)
+&gt;&gt;&gt; x, y = p                      # tuple-এর মতোই unpack
+&gt;&gt;&gt; p._asdict()
+{'x': 3, 'y': 4}
+&gt;&gt;&gt; p._replace(x=10)              # নতুন অবজেক্ট; p বদলায় না
+Point(x=10, y=4)
+&gt;&gt;&gt; Emp = namedtuple("Emp", ["name", "salary"], defaults=[0])
+&gt;&gt;&gt; Emp("রহিম")
+Emp(name='রহিম', salary=0)</code></pre></div>
+<p>মেথডগুলোর নামের শুরুতে আন্ডারস্কোর আছে যাতে আপনার ঘরের নামের সাথে সংঘর্ষ না হয়; এগুলো "প্রাইভেট" নয়। টাইপ হিন্ট-সহ লেখার আধুনিক রূপ <code>typing.NamedTuple</code>:</p>
+<div class="highlight"><pre><code class="language-python">from typing import NamedTuple
+
+class Point(NamedTuple):
+    x: float
+    y: float = 0.0
+
+    def dist(self) -&gt; float:
+        return (self.x ** 2 + self.y ** 2) ** 0.5</code></pre></div>
+<p>কখন namedtuple, কখন dataclass? যখন ডেটাটা প্রকৃতিগতভাবে একটা tuple (একটা ফাংশন কয়েকটা মান ফেরত দিচ্ছে, CSV-এর সারি, স্থানাঙ্ক) আর অপরিবর্তনীয় থাকা উচিত, তখন namedtuple। যখন এটা একটা "জিনিস" যার মেথড আছে, মান বদলায়, বা index দিয়ে পড়ার অর্থ নেই, তখন <a href="/blog/python/stdlib/dataclasses-contextlib">dataclass</a>। namedtuple-এর একটা অপ্রত্যাশিত দিক: <code>Point(1, 2) == (1, 2)</code> হলো True, কারণ এটা আসলে tuple।</p>
+
+<h2 id="ordereddict-chainmap">OrderedDict আর ChainMap</h2>
+<p>৩.৭ থেকে সাধারণ dict-ও যোগ করার ক্রম মনে রাখে, তাই OrderedDict-এর দরকার অনেক কমে গেছে। তবু দুটো জায়গায় এটা আলাদা: ক্রম বদলানোর মেথড, আর তুলনায় ক্রম গোনা:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import OrderedDict
+&gt;&gt;&gt; od = OrderedDict.fromkeys("abcde")
+&gt;&gt;&gt; od.move_to_end("b")
+&gt;&gt;&gt; list(od)
+['a', 'c', 'd', 'e', 'b']
+&gt;&gt;&gt; od.move_to_end("e", last=False)
+&gt;&gt;&gt; list(od)
+['e', 'a', 'c', 'd', 'b']
+&gt;&gt;&gt; od.popitem(last=False)          # সবচেয়ে পুরোনোটা বের করো
+('e', None)
+&gt;&gt;&gt; OrderedDict(a=1, b=2) == OrderedDict(b=2, a=1), dict(a=1, b=2) == dict(b=2, a=1)
+(False, True)</code></pre></div>
+<p><code>move_to_end</code> আর <code>popitem(last=False)</code> মিলে একটা LRU ক্যাশ বানানো সহজ: পড়লেই key শেষে সরাও, জায়গা ফুরালে শুরু থেকে বের করো। (তৈরি সমাধান <code>functools.lru_cache</code>, <a href="/blog/python/pythonic/functional">ফাংশনাল পোস্টে</a>।)</p>
+<p><code>ChainMap</code> কয়েকটা dict-কে কপি না করে একসাথে দেখায়: key খোঁজে প্রথমটা থেকে শুরু করে, যেখানে পায় সেখানেই থামে। কনফিগারেশনের স্তর (কমান্ড লাইন &gt; এনভায়রনমেন্ট &gt; ডিফল্ট) ঠিক এভাবেই কাজ করে, আর পাইথনের নিজের নাম খোঁজাও (লোকাল &gt; গ্লোবাল &gt; বিল্টইন):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import ChainMap
+&gt;&gt;&gt; defaults = {"theme": "dark", "lang": "en", "debug": False}
+&gt;&gt;&gt; env = {"lang": "bn"}
+&gt;&gt;&gt; cli = {"debug": True}
+&gt;&gt;&gt; cfg = ChainMap(cli, env, defaults)
+&gt;&gt;&gt; cfg["lang"], cfg["theme"], cfg["debug"]
+('bn', 'dark', True)
+&gt;&gt;&gt; cfg["theme"] = "light"          # লেখা সবসময় প্রথম dict-এ যায়
+&gt;&gt;&gt; cli
+{'debug': True, 'theme': 'light'}
+&gt;&gt;&gt; defaults["theme"]               # ডিফল্ট অক্ষত
+'dark'</code></pre></div>
+<p>যেহেতু কপি হয় না, নিচের কোনো dict পরে বদলালে ChainMap-ও সাথে সাথে বদলানো মান দেখায়। একবারের জন্য মিশিয়ে নিতে চাইলে সহজ পথ <code>defaults | env | cli</code> (ডানেরটা জেতে, ক্রম উল্টো খেয়াল করুন)।</p>
+
+<h2 id="userdict">UserDict আর collections.abc: নিজের কন্টেইনার</h2>
+<p>ধরুন এমন dict চান যেটা সব key ছোট হাতের করে রাখে। স্বাভাবিক চিন্তা: dict-এর উপশ্রেণি বানিয়ে <code>__setitem__</code> বদলাও। কিন্তু:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class LowerDict(dict):
+...     def __setitem__(self, key, value):
+...         super().__setitem__(key.lower(), value)
+...
+&gt;&gt;&gt; d = LowerDict(Name="x")
+&gt;&gt;&gt; d["Age"] = 3
+&gt;&gt;&gt; d.update(City="y")
+&gt;&gt;&gt; d
+{'Name': 'x', 'age': 3, 'City': 'y'}</code></pre></div>
+<p>শুধু <code>d["Age"]</code> নিয়ম মানল! কারণ dict C-তে লেখা, আর তার constructor, <code>update</code>, <code>setdefault</code> ভেতরে সরাসরি C ফাংশন ডাকে, পাইথনে লেখা আপনার <code>__setitem__</code> নয় (গতির জন্য ইচ্ছাকৃত)। <code>collections.UserDict</code> পাইথনে লেখা একটা মোড়ক, যার সব মেথড আপনার <code>__setitem__</code> হয়ে যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import UserDict
+&gt;&gt;&gt; class LowerDict(UserDict):
+...     def __setitem__(self, key, value):
+...         super().__setitem__(key.lower(), value)
+...
+&gt;&gt;&gt; d = LowerDict(Name="x")
+&gt;&gt;&gt; d["Age"] = 3
+&gt;&gt;&gt; d.update(City="y")
+&gt;&gt;&gt; d
+{'name': 'x', 'age': 3, 'city': 'y'}</code></pre></div>
+<p>একই কারণে <code>UserList</code> আর <code>UserString</code> আছে। নিয়ম: বিল্টইনের আচরণ বদলাতে চাইলে User* থেকে, শুধু মেথড যোগ করতে চাইলে বিল্টইন থেকে।</p>
+<p>আরও পরিষ্কার পথ হলো <code>collections.abc</code>-এর বিমূর্ত ক্লাস। এরা বলে দেয় একটা "Mapping" বা "Sequence" হতে ন্যূনতম কোন মেথডগুলো লাগে, আর বাকিগুলো (mixin মেথড) সেগুলো থেকে বিনামূল্যে বানিয়ে দেয়। <code>Mapping</code>-এর জন্য মাত্র তিনটা:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections.abc import Mapping, MutableMapping, Sequence
+&gt;&gt;&gt; class Settings(Mapping):
+...     def __init__(self, **kw): self._d = dict(kw)
+...     def __getitem__(self, k): return self._d[k]
+...     def __iter__(self): return iter(self._d)
+...     def __len__(self): return len(self._d)
+...
+&gt;&gt;&gt; s = Settings(a=1, b=2)
+&gt;&gt;&gt; s.get("z", 0), "a" in s, list(s.items()), s == {"a": 1, "b": 2}
+(0, True, [('a', 1), ('b', 2)], True)
+&gt;&gt;&gt; class Bad(Mapping):
+...     def __getitem__(self, k): return 1
+...
+&gt;&gt;&gt; Bad()
+Traceback (most recent call last):
+  ...
+TypeError: Can't instantiate abstract class Bad without an implementation for abstract methods '__iter__', '__len__'</code></pre></div>
+<p><code>get</code>, <code>in</code>, <code>keys/items/values</code>, <code>==</code> আমরা লিখিনি, Mapping দিয়েছে। কোনোটা ভুলে গেলে অবজেক্ট বানানোর সময়েই স্পষ্ট ভুল আসে। এই ক্লাসগুলো <code>isinstance</code> পরীক্ষাতেও কাজের, নির্দিষ্ট টাইপের বদলে "আচরণ" যাচাই করতে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; isinstance(s, Mapping), isinstance(s, MutableMapping), isinstance({}, MutableMapping)
+(True, False, True)
+&gt;&gt;&gt; isinstance("x", Sequence), isinstance(range(3), Sequence), isinstance({1}, Sequence)
+(True, True, False)</code></pre></div>
+<p>টাইপ হিন্টে ফাংশনের প্যারামিটার হিসেবেও <code>dict</code>-এর বদলে <code>Mapping</code>, <code>list</code>-এর বদলে <code>Sequence</code> বা <code>Iterable</code> লেখা ভালো অভ্যাস: "আমি যতটুকু ব্যবহার করব ততটুকুই চাই" (<a href="/blog/python/howto/typing#protocol">টাইপিং পোস্টে</a>)।</p>
+
+<h2 id="heapq">heapq: সবচেয়ে ছোটটা সবসময় হাতের কাছে</h2>
+<p>heap হলো এমন একটা সাজানো-না-থাকা লিস্ট, যার একটাই নিশ্চয়তা: <code>h[0]</code> সবসময় সবচেয়ে ছোট। প্রতিটা উপাদান <code>h[k]</code> তার দুই "সন্তান" <code>h[2k+1]</code> আর <code>h[2k+2]</code>-এর চেয়ে ছোট বা সমান। পুরো লিস্ট সাজানোর (O(n log n)) চেয়ে এটা বজায় রাখা অনেক সস্তা: যোগ আর সবচেয়ে ছোটটা বের করা দুটোই O(log n)। <code>heapq</code> আলাদা কোনো ক্লাস দেয় না, সাধারণ list-এর ওপর ফাংশন চালায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import heapq
+&gt;&gt;&gt; h = [5, 1, 8, 3, 2]
+&gt;&gt;&gt; heapq.heapify(h)            # জায়গাতেই heap বানায়, O(n)
+&gt;&gt;&gt; h                           # সাজানো নয়, কিন্তু h[0] সবচেয়ে ছোট
+[1, 2, 8, 3, 5]
+&gt;&gt;&gt; heapq.heappush(h, 0)
+&gt;&gt;&gt; heapq.heappop(h), heapq.heappop(h)
+(0, 1)
+&gt;&gt;&gt; heapq.nsmallest(2, [5, 1, 8, 3, 2]), heapq.nlargest(2, [5, 1, 8, 3, 2])
+([1, 2], [8, 5])</code></pre></div>
+<p>সবচেয়ে প্রচলিত ব্যবহার প্রায়োরিটি কিউ: <code>(অগ্রাধিকার, কাজ)</code> tuple ঢোকান, tuple-এর তুলনা প্রথম ঘর দিয়ে হয়, তাই সবসময় সবচেয়ে জরুরিটা বেরোয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; tasks = []
+&gt;&gt;&gt; heapq.heappush(tasks, (2, "ইমেইলের উত্তর"))
+&gt;&gt;&gt; heapq.heappush(tasks, (1, "সার্ভার ঠিক করা"))
+&gt;&gt;&gt; heapq.heappush(tasks, (3, "মিটিং"))
+&gt;&gt;&gt; while tasks:
+...     print(heapq.heappop(tasks))
+...
+(1, 'সার্ভার ঠিক করা')
+(2, 'ইমেইলের উত্তর')
+(3, 'মিটিং')</code></pre></div>
+<p>একটা ফাঁদ: দুটো কাজের অগ্রাধিকার সমান হলে পাইথন দ্বিতীয় ঘর তুলনা করে; সেটা যদি তুলনা-অযোগ্য অবজেক্ট হয় (dict, নিজের ক্লাস), <code>TypeError</code>। সমাধান মাঝে একটা ক্রমিক সংখ্যা: <code>(priority, next(counter), task)</code>, যেখানে <code>counter = itertools.count()</code>। এতে সমান অগ্রাধিকারে আগে আসা আগে যায়।</p>
+<p>৩.১৪-এর আগে সবচেয়ে <em>বড়</em>টা বের করতে মান ঋণাত্মক করে ঢোকানোর কৌশল লাগত। এখন max-heap-এর নিজস্ব ফাংশন আছে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; m = [5, 1, 8, 3, 2]
+&gt;&gt;&gt; heapq.heapify_max(m)
+&gt;&gt;&gt; m[0]
+8
+&gt;&gt;&gt; heapq.heappush_max(m, 10)
+&gt;&gt;&gt; heapq.heappop_max(m), heapq.heappop_max(m)
+(10, 8)</code></pre></div>
+<p>সাথে <code>heapreplace_max</code> আর <code>heappushpop_max</code>-ও এসেছে। আরও দুটো দরকারি জিনিস: <code>heapq.merge(*sorted_iterables)</code> কয়েকটা আগে থেকে সাজানো ধারাকে অলসভাবে (lazy) মিশিয়ে একটা সাজানো ধারা দেয় (বিশাল লগ ফাইল মেশাতে, সব মেমরিতে না এনে); আর <code>nlargest/nsmallest</code> <code>key=</code> নেয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list(heapq.merge([1, 4, 7], [2, 5, 8], [3, 6, 9]))
+[1, 2, 3, 4, 5, 6, 7, 8, 9]
+&gt;&gt;&gt; students = [("রহিম", 88), ("করিম", 72), ("সালমা", 95), ("জামাল", 60)]
+&gt;&gt;&gt; heapq.nlargest(2, students, key=lambda s: s[1])
+[('সালমা', 95), ('রহিম', 88)]</code></pre></div>
+<p>কোনটা কখন: সবচেয়ে বড়/ছোট একটা চাইলে <code>max()</code>/<code>min()</code>; অল্প কয়েকটা (k ছোট) চাইলে <code>nlargest</code>; প্রায় সবগুলো চাইলে <code>sorted(...)[:k]</code>; আর উপাদান আসতে থাকলে ও বেরোতে থাকলে heap।</p>
+
+<h2 id="bisect">bisect: সাজানো লিস্টে বাইনারি সার্চ</h2>
+<p>সাজানো লিস্টে কিছু খুঁজতে শুরু থেকে একটা একটা দেখা (<code>x in lst</code>, O(n)) অপচয়। <code>bisect</code> প্রতিবার অর্ধেক বাদ দিয়ে O(log n)-এ বলে দেয় নতুন মানটা কোন জায়গায় বসলে লিস্ট সাজানো থাকবে। এক লাখ উপাদানে মাত্র ১৭টা তুলনা।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import bisect
+&gt;&gt;&gt; a = [1, 3, 3, 5]
+&gt;&gt;&gt; bisect.bisect_left(a, 3), bisect.bisect_right(a, 3)   # সমানগুলোর আগে / পরে
+(1, 3)
+&gt;&gt;&gt; bisect.insort(a, 4)          # সাজানো অবস্থা বজায় রেখে ঢোকানো
+&gt;&gt;&gt; a
+[1, 3, 3, 4, 5]</code></pre></div>
+<p>সবচেয়ে সুন্দর ব্যবহার হলো সীমানা ধরে শ্রেণিবিভাগ, লম্বা if-elif শিকলের বদলে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def grade(score, breakpoints=[60, 70, 80, 90], grades="FDCBA"):
+...     return grades[bisect.bisect(breakpoints, score)]
+...
+&gt;&gt;&gt; [grade(s) for s in (33, 60, 75, 89, 90, 100)]
+['F', 'D', 'C', 'B', 'A', 'A']
+&gt;&gt;&gt; people = [("আলী", 20), ("বাবু", 25), ("চাঁদ", 31)]      # বয়স অনুযায়ী সাজানো
+&gt;&gt;&gt; bisect.bisect(people, 26, key=lambda p: p[1])         # ৩.১০ থেকে key
+2</code></pre></div>
+<p>মনে রাখুন: খোঁজা O(log n) হলেও <code>insort</code>-এ ঢোকানো O(n), কারণ list-এ মাঝে ঢোকাতে পেছনের সব সরাতে হয়। ঘন ঘন ঢোকানো আর খোঁজা দুটোই লাগলে বাইরের <code>sortedcontainers</code> প্যাকেজ এই কাজে বিখ্যাত। আর লিস্ট সাজানো না থাকলে bisect ভুল উত্তর দেবে, কোনো ভুলবার্তা ছাড়াই।</p>
+
+<h2 id="array">array: এক টাইপের সংখ্যার ঘন সারি</h2>
+<p>পাইথনের list আসলে অবজেক্টের পয়েন্টারের সারি, আর প্রতিটা int নিজেই একটা আলাদা অবজেক্ট (৬৪-বিট মেশিনে ২৮ বাইট বা বেশি)। <code>array.array</code> সংখ্যাগুলো C-এর মতো সরাসরি পাশাপাশি রাখে, এক টাইপের, কোনো আলাদা অবজেক্ট ছাড়া। ১০০০-এর ওপরের ১০০০টা পূর্ণসংখ্যা list-এ মোট প্রায় ৩৬ KB নেয়, <code>array("q")</code>-এ (৮ বাইট) প্রায় ৮ KB, <code>array("i")</code>-এ (৪ বাইট) প্রায় ৪ KB।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import array
+&gt;&gt;&gt; arr = array.array("i", [1, 2, 3])   # "i" = C int
+&gt;&gt;&gt; arr.append(4)
+&gt;&gt;&gt; arr, arr.itemsize
+(array('i', [1, 2, 3, 4]), 4)
+&gt;&gt;&gt; arr.append(1.5)
+Traceback (most recent call last):
+  ...
+TypeError: 'float' object cannot be interpreted as an integer
+&gt;&gt;&gt; array.array("d", [0.1]).tobytes().hex()    # সরাসরি বাইট, ফাইল বা নেটওয়ার্কে পাঠাতে
+'9a9999999999b93f'
+&gt;&gt;&gt; array.typecodes
+('b', 'B', 'u', 'w', 'h', 'H', 'i', 'I', 'l', 'L', 'q', 'Q', 'e', 'f', 'd', 'Zf', 'Zd')</code></pre></div>
+<p>৩.১৫-এ <code>array.typecodes</code> স্ট্রিং থেকে tuple হয়েছে, কারণ নতুন কিছু টাইপকোড দুই অক্ষরের: <code>"Zf"</code> আর <code>"Zd"</code> (জটিল সংখ্যা), সাথে <code>"e"</code> (১৬-বিটের half-float, মেশিন লার্নিংয়ে জনপ্রিয়)। array buffer protocol সমর্থন করে, তাই <code>memoryview</code>, ফাইল আর NumPy কপি ছাড়াই এর মেমরি পড়তে পারে। তবে সংখ্যা নিয়ে গাণিতিক কাজ (ভেক্টর যোগ, গুণ) করতে হলে array নয়, NumPy: array শুধু জায়গা বাঁচায়, গণনা দ্রুত করে না।</p>
+
+<h2 id="copy">copy: shallow বনাম deep</h2>
+<p><a href="/blog/python/how-python-runs">পাইথনে</a> <code>b = a</code> কপি নয়, একই অবজেক্টের দ্বিতীয় নাম। আসল কপির দুই স্তর আছে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import copy
+&gt;&gt;&gt; orig = {"name": "রহিম", "tags": ["a", "b"]}
+&gt;&gt;&gt; shallow = copy.copy(orig)       # orig.copy() বা dict(orig)-ও একই
+&gt;&gt;&gt; deep = copy.deepcopy(orig)
+&gt;&gt;&gt; orig["tags"].append("c")
+&gt;&gt;&gt; shallow["tags"], deep["tags"]
+(['a', 'b', 'c'], ['a', 'b'])
+&gt;&gt;&gt; shallow["tags"] is orig["tags"]
+True</code></pre></div>
+<p>shallow copy নতুন বাইরের বাক্স বানায়, কিন্তু ভেতরে একই জিনিসগুলোর দিকেই নির্দেশ করে। তাই ভেতরের লিস্ট বদলালে দুজনেই দেখে। deepcopy পুরো গাছ ধরে সব নতুন বানায়; ভেতরে একটা <code>memo</code> dict রাখে যাতে একই অবজেক্ট দুবার কপি না হয় আর চক্রাকার রেফারেন্সে অসীম loop না হয়। দাম: deepcopy ধীর, আর ফাইল, সকেট, লক জাতীয় জিনিস কপি করা যায় না। নিজের ক্লাসে আচরণ ঠিক করতে <code>__copy__</code> আর <code>__deepcopy__</code>।</p>
+<p>৩.১৩-এর <code>copy.replace(obj, **changes)</code> অপরিবর্তনীয় অবজেক্টের "কিছু ঘর বদলে নতুন একটা" বানানোর সাধারণ উপায়। namedtuple, dataclass, datetime, <code>SimpleNamespace</code>, এমনকি ast নোড সবাই এটা বোঝে (<code>__replace__</code> মেথডের মাধ্যমে):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from datetime import date
+&gt;&gt;&gt; copy.replace(date(2026, 1, 1), month=12)
+datetime.date(2026, 12, 1)
+&gt;&gt;&gt; copy.replace(Point(1, 2), y=5)
+Point(x=1, y=5)</code></pre></div>
+
+<h2 id="types-module">types: SimpleNamespace আর MappingProxyType</h2>
+<p>শুধু কিছু মান অ্যাট্রিবিউট হিসেবে রাখতে (<code>cfg.port</code>) একটা খালি ক্লাস বানানোর দরকার নেই:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from types import SimpleNamespace, MappingProxyType
+&gt;&gt;&gt; cfg = SimpleNamespace(host="localhost", port=8000)
+&gt;&gt;&gt; cfg.debug = True
+&gt;&gt;&gt; cfg
+namespace(host='localhost', port=8000, debug=True)
+&gt;&gt;&gt; vars(cfg)
+{'host': 'localhost', 'port': 8000, 'debug': True}
+&gt;&gt;&gt; ro = MappingProxyType({"a": 1})
+&gt;&gt;&gt; ro["b"] = 2
+Traceback (most recent call last):
+  ...
+TypeError: 'mappingproxy' object does not support item assignment</code></pre></div>
+<p>SimpleNamespace সুন্দর repr দেয় আর <code>==</code> দিয়ে তুলনা হয়; argparse-এর <code>Namespace</code> প্রায় এটাই। টেস্টে নকল অবজেক্ট বানাতেও কাজের। <code>MappingProxyType</code> একটা dict-এর শুধু-পড়া জানালা (মূল dict বদলালে দেখা যায়); অবজেক্টটাকেই অপরিবর্তনীয় চাইলে ৩.১৫-এর <code>frozendict</code> (<a href="/blog/python/types/dict#frozendict">dict পোস্টে</a> দুটোর তুলনা)।</p>
+
+<h2 id="weakref">weakref: ধরে না রেখে চেনা</h2>
+<p>সাধারণ রেফারেন্স অবজেক্টকে বাঁচিয়ে রাখে: যতক্ষণ কেউ ধরে আছে, reference count শূন্য হয় না, মেমরি মুক্ত হয় না (<a href="/blog/python/reference/data-model">ডেটা মডেল পোস্টে</a>)। ক্যাশে অবজেক্ট রাখলে তাই ক্যাশই তাদের চিরকাল বাঁচিয়ে রাখে, যা মেমরি লিকের একটা ক্লাসিক কারণ। <em>দুর্বল রেফারেন্স</em> অবজেক্টের দিকে নির্দেশ করে, কিন্তু গণনায় যোগ হয় না:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import weakref
+&gt;&gt;&gt; class Big:
+...     def __init__(self, n): self.n = n
+...     def __repr__(self): return f"Big({self.n})"
+...
+&gt;&gt;&gt; cache = weakref.WeakValueDictionary()
+&gt;&gt;&gt; obj = Big(1)
+&gt;&gt;&gt; cache["k"] = obj
+&gt;&gt;&gt; list(cache)
+['k']
+&gt;&gt;&gt; del obj                    # শেষ শক্ত রেফারেন্স গেল
+&gt;&gt;&gt; list(cache)                # ক্যাশ থেকেও আপনা থেকে উধাও
+[]
+&gt;&gt;&gt; o = Big(2)
+&gt;&gt;&gt; r = weakref.ref(o)
+&gt;&gt;&gt; print(r())                 # ডাকলে অবজেক্ট, বা মরে গেলে None
+Big(2)
+&gt;&gt;&gt; _ = weakref.finalize(o, print, "Big(2) মুছে গেল")
+&gt;&gt;&gt; del o
+Big(2) মুছে গেল
+&gt;&gt;&gt; r() is None
+True</code></pre></div>
+<p>এখানে <code>r()</code> না লিখে <code>print(r())</code> কেন? ইন্টারঅ্যাকটিভ শেলে শুধু <code>r()</code> লিখলে ফলাফলটা <code>_</code> নামে জমা থাকে, আর সেই লুকোনো রেফারেন্সই অবজেক্টকে বাঁচিয়ে রাখত; তখন <code>del o</code>-তে কিছুই ঘটত না। weakref নিয়ে পরীক্ষা করার সময় এই ফাঁদটা অনেককে বিভ্রান্ত করে। (CPython-এ reference count শূন্য হওয়ামাত্র অবজেক্ট মুছে যায়, তাই এখানে সাথে সাথে দেখা গেল; অন্য ইমপ্লিমেন্টেশনে বা চক্রাকার রেফারেন্সে garbage collector চলা পর্যন্ত দেরি হতে পারে।) <code>WeakKeyDictionary</code> অবজেক্টের সাথে বাড়তি তথ্য জুড়ে রাখতে কাজের, অবজেক্টের নিজের অ্যাট্রিবিউট না বদলে। <code>finalize</code> হলো <code>__del__</code>-এর নিরাপদ বিকল্প। সব অবজেক্টের weakref হয় না: <code>int</code>, <code>str</code>, <code>tuple</code>, <code>list</code>, <code>dict</code>-এর সরাসরি হয় না (এদের উপশ্রেণির কিছু ক্ষেত্রে হয়), আর <code>__slots__</code>-ওয়ালা ক্লাসে <code>"__weakref__"</code> স্লট যোগ করতে হয়।</p>
+
+<h2 id="graphlib">graphlib: নির্ভরতার ক্রম</h2>
+<p>"অ্যাপ চালু করার আগে ডেটাবেস আর ক্যাশ, তাদের আগে কনফিগ": এরকম নির্ভরতা থেকে সঠিক ক্রম বের করাকে topological sort বলে। প্যাকেজ ইনস্টল, বিল্ড সিস্টেম, টাস্ক শিডিউলার, মাইগ্রেশন সবাই এটা করে। <code>graphlib.TopologicalSorter</code>-কে প্রতিটা নোড আর তার আগে যা লাগবে তা দিন:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import graphlib
+&gt;&gt;&gt; deps = {"app": ["db", "cache"], "db": ["config"], "cache": ["config"]}
+&gt;&gt;&gt; list(graphlib.TopologicalSorter(deps).static_order())
+['config', 'db', 'cache', 'app']
+&gt;&gt;&gt; ts = graphlib.TopologicalSorter(deps)
+&gt;&gt;&gt; ts.prepare()
+&gt;&gt;&gt; while ts.is_active():
+...     ready = ts.get_ready()      # এই ধাপে যেগুলো একসাথে চলতে পারে
+...     print(sorted(ready))
+...     ts.done(*ready)
+...
+['config']
+['cache', 'db']
+['app']
+&gt;&gt;&gt; list(graphlib.TopologicalSorter({"a": ["b"], "b": ["a"]}).static_order())
+Traceback (most recent call last):
+  ...
+graphlib.CycleError: ('nodes are in a cycle', ['a', 'b', 'a'])</code></pre></div>
+<p>দ্বিতীয় পদ্ধতিটা সমান্তরাল কাজের জন্য: <code>get_ready()</code> সেই সব নোড দেয় যাদের নির্ভরতা শেষ, সেগুলো একসাথে থ্রেড বা asyncio টাস্কে চালিয়ে <code>done()</code> জানালে পরের দল খুলে যায়। চক্র থাকলে (a-র আগে b, b-র আগে a) <code>CycleError</code> চক্রটা দেখিয়ে দেয়।</p>
+
+<h2 id="choosing">কোন কাজে কোন কাঠামো</h2>
+<table>
+<thead><tr><th>দরকার</th><th>বেছে নিন</th><th>কেন</th></tr></thead>
+<tbody>
+<tr><td>সামনে থেকে বের করা (FIFO কিউ)</td><td><code>deque</code></td><td>popleft O(1), list.pop(0) O(n)</td></tr>
+<tr><td>শেষ N টা মনে রাখা</td><td><code>deque(maxlen=N)</code></td><td>পুরোনোটা আপনা থেকে বাদ</td></tr>
+<tr><td>কোনটা কতবার</td><td><code>Counter</code></td><td>most_common, গাণিতিক ক্রিয়া</td></tr>
+<tr><td>দলে ভাগ করা</td><td><code>defaultdict(list)</code></td><td>key আছে কিনা পরীক্ষা লাগে না</td></tr>
+<tr><td>নাম-সহ ছোট অপরিবর্তনীয় রেকর্ড</td><td><code>NamedTuple</code></td><td>tuple-এর গুণ + পড়ার সুবিধা</td></tr>
+<tr><td>স্তরে স্তরে কনফিগ</td><td><code>ChainMap</code></td><td>কপি ছাড়া, প্রথমটা জেতে</td></tr>
+<tr><td>সবচেয়ে জরুরিটা বারবার</td><td><code>heapq</code></td><td>push/pop O(log n)</td></tr>
+<tr><td>সাজানো লিস্টে খোঁজা, সীমানা</td><td><code>bisect</code></td><td>O(log n)</td></tr>
+<tr><td>লাখো সংখ্যা কম মেমরিতে</td><td><code>array</code> (গণনায় NumPy)</td><td>অবজেক্ট ছাড়া ঘন সারি</td></tr>
+<tr><td>ধরে না রাখা ক্যাশ</td><td><code>WeakValueDictionary</code></td><td>অবজেক্ট মরলে আপনা থেকে বাদ</td></tr>
+<tr><td>নির্ভরতার ক্রম</td><td><code>graphlib</code></td><td>চক্রও ধরে</td></tr>
+</tbody>
+</table>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>শব্দ গোনা</strong>, সবচেয়ে লম্বা থেকে সবচেয়ে পাইথনিক:</p>
+<div class="highlight"><pre><code class="language-python">words = "the cat and the hat".split()
+
+counts = {}
+for w in words:                      # ১. হাতে, if দিয়ে
+    if w in counts:
+        counts[w] += 1
+    else:
+        counts[w] = 1
+
+counts = {}
+for w in words:                      # ২. get-এর ডিফল্ট দিয়ে
+    counts[w] = counts.get(w, 0) + 1
+
+from collections import defaultdict
+counts = defaultdict(int)            # ৩. defaultdict
+for w in words:
+    counts[w] += 1
+
+from collections import Counter
+counts = Counter(words)              # ৪. এক লাইনে, আর C-তে দ্রুত</code></pre></div>
+<p><strong>সবচেয়ে বড় ৩টা</strong>: <code>sorted(xs, reverse=True)[:3]</code> (সহজ, পুরোটা সাজায়), <code>heapq.nlargest(3, xs)</code> (বড় ডেটায় দ্রুত), <code>Counter(xs).most_common(3)</code> (যদি "সবচেয়ে বেশিবার" বোঝায়)।</p>
+<p><strong>দলে ভাগ করা</strong>: <code>defaultdict(list)</code> আর loop (সবচেয়ে প্রচলিত); <code>d.setdefault(k, []).append(v)</code> (আমদানি ছাড়া); <code>itertools.groupby</code> (শুধু আগে থেকে key অনুযায়ী সাজানো থাকলে, <a href="/blog/python/pythonic/functional">ফাংশনাল পোস্টে</a>)।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>প্রশ্ন করুন: কোন কাজটা সবচেয়ে বেশিবার হবে? সেটা যেখানে সস্তা, সেই কাঠামো।</li>
+<li>কিউ মানে <code>deque</code>, <code>list.pop(0)</code> নয়; শেষ N টা মানে <code>maxlen</code>।</li>
+<li><code>Counter</code> গোনে, যোগ-বিয়োগ করে; ৩.১৫-এ <code>^</code>। বাংলায় code point গোনে, অক্ষর নয়।</li>
+<li><code>defaultdict</code>-এ শুধু পড়লেও key তৈরি হয়; পরীক্ষায় <code>in</code> বা <code>get</code>।</li>
+<li>বিল্টইনের আচরণ বদলাতে <code>UserDict</code>; নিজের কন্টেইনারে <code>collections.abc</code>।</li>
+<li><code>heapq</code>: <code>h[0]</code> সবচেয়ে ছোট; ৩.১৪ থেকে <code>*_max</code> ফাংশন; সমান অগ্রাধিকারে মাঝে ক্রমিক সংখ্যা।</li>
+<li><code>bisect</code> শুধু সাজানো লিস্টে; সীমানা ধরে শ্রেণিবিভাগে সুন্দর।</li>
+<li>shallow copy ভেতরের জিনিস ভাগ করে; <code>deepcopy</code> সব নতুন; <code>copy.replace</code> অপরিবর্তনীয়ের জন্য।</li>
+<li>ক্যাশ যেন মেমরি আটকে না রাখে: <code>weakref</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/stdlib/datetime">তারিখ আর সময়: datetime, zoneinfo, time, calendar</a>।</p>
