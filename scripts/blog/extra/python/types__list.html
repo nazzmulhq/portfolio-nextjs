@@ -1,0 +1,360 @@
+<!-- {"title": "list (Python-এর array): ভেতরের dynamic array থেকে প্রতিটা অপারেশন", "description": "list গভীরে: মেমোরিতে pointer-এর dynamic array আর over-allocation, সব sequence অপারেশন আর slice-এর নিয়ম, slice দিয়ে বদলানো, প্রতিটা মেথড, aliasing, shallow বনাম deep copy, [[]]*3-এর ফাঁদ, sort-এর key আর stability, প্রতিটা কাজের time complexity, array মডিউল, 2D list আর অনেক রকম one-liner।", "group": "Built-in টাইপ: গভীরে", "order": 34, "eyebrow": "টাইপ · ৫"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/library/stdtypes.html#common-sequence-operations" target="_blank" rel="noopener noreferrer">Common</a> আর <a href="https://docs.python.org/3.15/library/stdtypes.html#mutable-sequence-types" target="_blank" rel="noopener noreferrer">Mutable Sequence Operations</a>, <a href="https://docs.python.org/3.15/library/stdtypes.html#lists" target="_blank" rel="noopener noreferrer">Lists</a>, 3.15-এর নতুন <a href="https://docs.python.org/3.15/library/time-complexity.html" target="_blank" rel="noopener noreferrer">Time complexity</a> আর <a href="https://docs.python.org/3.15/library/threadsafety.html" target="_blank" rel="noopener noreferrer">Thread safety</a> পাতা, আর FAQ-এর "How are lists implemented"। প্রাথমিক মেথডগুলো <a href="/blog/python/tutorial/data-structures">টিউটোরিয়াল ৩</a>-এ দেখেছি; এখানে ভেতর পর্যন্ত যাব।</p>
+</div>
+
+<h2 id="what">১. list আসলে কী: "array of pointers"</h2>
+<p>অন্য ভাষায় যাকে "array" বলে, Python-এ রোজকার কাজে তার জায়গা নেয় <code>list</code>। কিন্তু C-এর array-র মতো এতে সরাসরি মান থাকে না। CPython-এ একটা list হলো:</p>
+<ul>
+<li>একটা ছোট হেডার: কয়টা উপাদান আছে (<code>ob_size</code>), আর কয়টার জায়গা নেওয়া আছে (<code>allocated</code>)।</li>
+<li>একটা আলাদা, টানা মেমোরি-ব্লক যেখানে পরপর <strong>object-এর ঠিকানা (pointer)</strong> রাখা।</li>
+</ul>
+<div class="highlight"><pre><code class="language-text">nums = [10, "hi", 3.5]
+
+ list object                pointer অ্যারে             আসল object-গুলো
+┌──────────────┐          ┌────────┐
+│ ob_size = 3  │          │  ●─────┼──────────────►  int 10
+│ allocated = 4│  ──────► │  ●─────┼──────────────►  str "hi"
+│ ob_item  ●───┼          │  ●─────┼──────────────►  float 3.5
+└──────────────┘          │ (খালি) │   ← আগে থেকে রাখা বাড়তি জায়গা
+                          └────────┘</code></pre></div>
+<p>এই গঠন থেকেই list-এর সব আচরণ বোঝা যায়:</p>
+<ul>
+<li><strong>যেকোনো টাইপ মেশানো যায়</strong>: সব pointer একই মাপের, object যা-ই হোক।</li>
+<li><strong><code>l[k]</code> O(1)</strong>: ঠিকানা = শুরু + k × ৮ বাইট, এক লাফে।</li>
+<li><strong>শুরুতে ঢোকানো/মোছা O(n)</strong>: পরের সব pointer এক ঘর সরাতে হয়।</li>
+<li><strong>কপি করলে object কপি হয় না</strong>: শুধু pointer কপি হয় (shallow copy, নিচে)।</li>
+</ul>
+
+<h3 id="overallocation">১.১ <code>append</code> কেন গড়ে O(1): over-allocation</h3>
+<p>প্রতিবার <code>append</code>-এ মেমোরি নতুন করে চাইলে খুব ধীর হতো। তাই জায়গা ফুরালে CPython দরকারের চেয়ে <em>বেশি</em> (মোটামুটি ১২.৫% + কিছু) জায়গা নেয়। তারপর বেশ কয়েকটা append বিনা খরচে হয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; l, prev, jumps = [], sys.getsizeof([]), []
+&gt;&gt;&gt; for i in range(40):
+...     l.append(i)
+...     size = sys.getsizeof(l)
+...     if size != prev:
+...         jumps.append((len(l), size))
+...         prev = size
+&gt;&gt;&gt; jumps                     # (দৈর্ঘ্য, বাইট): শুধু এই মুহূর্তগুলোতে মেমোরি বাড়ল
+[(1, 88), (5, 120), (9, 184), (17, 248), (25, 312), (33, 376)]</code></pre></div>
+<p>৪০টা append-এ মাত্র ৬ বার মেমোরি বাড়ানো হলো। এজন্যই ডকুমেন্টেশন append-কে "amortized O(1)" বলে: মাঝে মাঝে একটা দামি কপি, কিন্তু গড়ে প্রতিটা সস্তা।</p>
+
+<h2 id="create">২. list বানানোর সব উপায়</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; [], [1, 2, 3], list(), list("abc"), list(range(4)), list({"x": 1, "y": 2})
+([], [1, 2, 3], [], ['a', 'b', 'c'], [0, 1, 2, 3], ['x', 'y'])
+&gt;&gt;&gt; [x * x for x in range(5)]                 # comprehension
+[0, 1, 4, 9, 16]
+&gt;&gt;&gt; [0] * 5                                  # একই মান বারবার (immutable মানের জন্য নিরাপদ)
+[0, 0, 0, 0, 0]
+&gt;&gt;&gt; [*"ab", *range(2), 9]                     # unpacking দিয়ে মেশানো
+['a', 'b', 0, 1, 9]
+&gt;&gt;&gt; "a b c".split(), sorted({3, 1, 2})        # অনেক ফাংশন list ফেরত দেয়
+(['a', 'b', 'c'], [1, 2, 3])</code></pre></div>
+
+<h2 id="sequence-ops">৩. সব sequence অপারেশন</h2>
+<table>
+<thead><tr><th>অপারেশন</th><th>ফল</th><th>খরচ</th></tr></thead>
+<tbody>
+<tr><td><code>x in s</code>, <code>x not in s</code></td><td>আছে কিনা (<code>==</code> দিয়ে একটা একটা করে)</td><td>O(n)</td></tr>
+<tr><td><code>s + t</code></td><td>নতুন জোড়া list</td><td>O(len s + len t)</td></tr>
+<tr><td><code>s * n</code></td><td>n বার পুনরাবৃত্তি (রেফারেন্স কপি!)</td><td>O(n·k)</td></tr>
+<tr><td><code>s[i]</code></td><td>i-তম উপাদান, ঋণাত্মক হলে শেষ থেকে</td><td>O(1)</td></tr>
+<tr><td><code>s[i:j]</code>, <code>s[i:j:k]</code></td><td>নতুন list (slice)</td><td>O(j − i)</td></tr>
+<tr><td><code>len(s)</code></td><td>দৈর্ঘ্য (হেডারে জমা)</td><td>O(1)</td></tr>
+<tr><td><code>min(s)</code>, <code>max(s)</code>, <code>sum(s)</code></td><td>সবচেয়ে ছোট/বড়/যোগফল</td><td>O(n)</td></tr>
+<tr><td><code>s.index(x[, i[, j]])</code></td><td>প্রথম অবস্থান, না পেলে <code>ValueError</code></td><td>O(n)</td></tr>
+<tr><td><code>s.count(x)</code></td><td>কতবার আছে</td><td>O(n)</td></tr>
+</tbody>
+</table>
+
+<h3 id="slicing">৩.১ slice-এর পুরো নিয়ম</h3>
+<p><code>s[i:j:k]</code> মানে index <code>i, i+k, i+2k, …</code> যতক্ষণ <code>j</code>-তে না পৌঁছায় (<code>j</code> নিজে বাদ)। কোনোটা বাদ দিলে "স্বাভাবিক প্রান্ত" ধরে নেয়; <code>k</code> ঋণাত্মক হলে প্রান্তগুলো উল্টে যায়। সীমার বাইরের index কখনো এরর দেয় না, কেটে ছোট করে নেয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; s = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+&gt;&gt;&gt; s[2:5], s[:3], s[7:], s[-3:], s[:-3]
+([2, 3, 4], [0, 1, 2], [7, 8, 9], [7, 8, 9], [0, 1, 2, 3, 4, 5, 6])
+&gt;&gt;&gt; s[::2], s[1::2], s[::-1], s[8:2:-2]
+([0, 2, 4, 6, 8], [1, 3, 5, 7, 9], [9, 8, 7, 6, 5, 4, 3, 2, 1, 0], [8, 6, 4])
+&gt;&gt;&gt; s[5:100], s[100:], s[-100:2]             # সীমার বাইরে: এরর নয়
+([5, 6, 7, 8, 9], [], [0, 1])
+&gt;&gt;&gt; s[100]                                   # কিন্তু একক index-এ এরর
+Traceback (most recent call last):
+  ...
+IndexError: list index out of range
+&gt;&gt;&gt; sl = slice(1, 8, 3)                      # slice নিজেই একটা object
+&gt;&gt;&gt; s[sl], sl.indices(len(s))
+([1, 4, 7], (1, 8, 3))</code></pre></div>
+<p>slice-এর একটা সুন্দর মানে মনে রাখুন: index গুলো উপাদানের <em>মাঝের দেয়াল</em>। <code>s[:i] + s[i:] == s</code> সবসময় সত্য, যেকোনো <code>i</code>-তে।</p>
+
+<h3 id="comparison">৩.২ তুলনা: অভিধানের মতো</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; [1, 2] &lt; [1, 2, 0], [1, 3] &gt; [1, 2, 99], [2] &gt; [1, 100]
+(True, True, True)
+&gt;&gt;&gt; [1, 2] == (1, 2)                          # টাইপ আলাদা হলে সমান নয়
+False</code></pre></div>
+<p>প্রথম যে জায়গায় পার্থক্য, সেটাই ফল ঠিক করে; একটা অন্যটার শুরু হলে ছোটটা "কম"। এই কারণেই tuple-এর list সাজালে প্রথম উপাদান দিয়ে, সমান হলে দ্বিতীয়টা দিয়ে সাজে।</p>
+
+<h2 id="mutation">৪. বদলানো: index, slice আর মেথড</h2>
+<h3 id="slice-assign">৪.১ slice-এ বসানো আর মোছা (খুব শক্তিশালী)</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; s = [1, 2, 3, 4, 5]
+&gt;&gt;&gt; s[0] = "first"
+&gt;&gt;&gt; s[1:3] = ["a", "b", "c"]                 # ২টার জায়গায় ৩টা: দৈর্ঘ্য বদলায়
+&gt;&gt;&gt; s
+['first', 'a', 'b', 'c', 4, 5]
+&gt;&gt;&gt; s[1:4] = []                               # মুছে ফেলা
+&gt;&gt;&gt; s
+['first', 4, 5]
+&gt;&gt;&gt; s[1:1] = ["x", "y"]                       # খালি slice-এ বসানো = ঢোকানো
+&gt;&gt;&gt; s
+['first', 'x', 'y', 4, 5]
+&gt;&gt;&gt; s[::2] = [0, 0, 0]                        # step থাকলে দৈর্ঘ্য হুবহু মিলতে হবে
+&gt;&gt;&gt; s
+[0, 'x', 0, 4, 0]
+&gt;&gt;&gt; del s[::2]
+&gt;&gt;&gt; s
+['x', 4]
+&gt;&gt;&gt; s[::2] = [1, 2]
+Traceback (most recent call last):
+  ...
+ValueError: attempt to assign sequence of size 2 to extended slice of size 1
+&gt;&gt;&gt; s[:] = range(3)                           # একই object, পুরো বিষয়বস্তু বদল
+&gt;&gt;&gt; s
+[0, 1, 2]</code></pre></div>
+<p><code>s[:] = নতুন</code> আর <code>s = নতুন</code>-এর পার্থক্য গুরুত্বপূর্ণ: প্রথমটা একই list object-এর ভেতর বদলায় (অন্য যেসব নাম এই list-কে দেখছে তারাও বদল দেখবে), দ্বিতীয়টা শুধু নামটাকে নতুন object-এ সরায়।</p>
+
+<h3 id="methods">৪.২ প্রতিটা মেথড</h3>
+<table>
+<thead><tr><th>মেথড</th><th>কাজ</th><th>ফেরত</th><th>খরচ</th></tr></thead>
+<tbody>
+<tr><td><code>append(x)</code></td><td>শেষে একটা যোগ</td><td><code>None</code></td><td>O(1)*</td></tr>
+<tr><td><code>extend(iterable)</code> / <code>+=</code></td><td>শেষে অনেকগুলো যোগ</td><td><code>None</code></td><td>O(k)</td></tr>
+<tr><td><code>insert(i, x)</code></td><td>i-তে ঢোকানো (সীমার বাইরে হলে প্রান্তে)</td><td><code>None</code></td><td>O(n − i)</td></tr>
+<tr><td><code>pop([i])</code></td><td>i-তম (ডিফল্ট শেষেরটা) সরিয়ে ফেরত</td><td>উপাদান</td><td>শেষ থেকে O(1), শুরু থেকে O(n)</td></tr>
+<tr><td><code>remove(x)</code></td><td>প্রথম সমান উপাদান মোছা; না পেলে <code>ValueError</code></td><td><code>None</code></td><td>O(n)</td></tr>
+<tr><td><code>clear()</code></td><td>সব মোছা (<code>del s[:]</code>)</td><td><code>None</code></td><td>O(n)</td></tr>
+<tr><td><code>index(x)</code>, <code>count(x)</code></td><td>অবস্থান, সংখ্যা</td><td>int</td><td>O(n)</td></tr>
+<tr><td><code>reverse()</code></td><td>জায়গায় উল্টানো</td><td><code>None</code></td><td>O(n)</td></tr>
+<tr><td><code>sort(key=, reverse=)</code></td><td>জায়গায় সাজানো (stable)</td><td><code>None</code></td><td>O(n log n)</td></tr>
+<tr><td><code>copy()</code></td><td>shallow কপি (<code>s[:]</code>)</td><td>নতুন list</td><td>O(n)</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; l = [1, 2, 3]
+&gt;&gt;&gt; l.append([4, 5]); l                       # একটা উপাদান: পুরো list টাই
+[1, 2, 3, [4, 5]]
+&gt;&gt;&gt; l = [1, 2, 3]
+&gt;&gt;&gt; l.extend([4, 5]); l                       # প্রতিটা আলাদা উপাদান
+[1, 2, 3, 4, 5]
+&gt;&gt;&gt; l += "ab"; l                              # += যেকোনো iterable নেয়
+[1, 2, 3, 4, 5, 'a', 'b']
+&gt;&gt;&gt; l + "ab"                                  # কিন্তু + শুধু list নেয়
+Traceback (most recent call last):
+  ...
+TypeError: can only concatenate list (not "str") to list
+&gt;&gt;&gt; l = [1, 2, 3]
+&gt;&gt;&gt; l.insert(100, "end"); l.insert(-100, "start"); l
+['start', 1, 2, 3, 'end']
+&gt;&gt;&gt; l.pop(), l.pop(0), l
+('end', 'start', [1, 2, 3])
+&gt;&gt;&gt; [].pop()
+Traceback (most recent call last):
+  ...
+IndexError: pop from empty list</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">যে মেথড বদলায়, সে <code>None</code> ফেরত দেয়</p>
+<p>এটা Python-এর ইচ্ছাকৃত নকশা: জায়গায় বদলানো মেথড (<code>sort</code>, <code>append</code>, <code>reverse</code>…) কিছু ফেরত দেয় না, যাতে মনে থাকে যে মূল list বদলে গেছে। তাই <code>l = l.sort()</code> লিখলে <code>l</code> হয়ে যায় <code>None</code>!</p>
+</div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; x = [3, 1, 2]
+&gt;&gt;&gt; print(x.sort())                          # None
+None
+&gt;&gt;&gt; x
+[1, 2, 3]
+&gt;&gt;&gt; sorted([3, 1, 2], reverse=True)          # নতুন list চাইলে sorted()
+[3, 2, 1]</code></pre></div>
+
+<h2 id="aliasing">৫. aliasing আর কপি: সবচেয়ে বেশি বাগ এখানে</h2>
+<p><code>b = a</code> কোনো কপি বানায় না; শুধু একই list-এর দ্বিতীয় নাম (<a href="/blog/python/how-python-runs#names-objects">নাম আর object</a>)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; a = [1, 2, 3]
+&gt;&gt;&gt; b = a
+&gt;&gt;&gt; b.append(4)
+&gt;&gt;&gt; a, a is b
+([1, 2, 3, 4], True)
+&gt;&gt;&gt; c = a[:]                                 # কপি: a.copy(), list(a), [*a] সবই একই
+&gt;&gt;&gt; c.append(5)
+&gt;&gt;&gt; a, c
+([1, 2, 3, 4], [1, 2, 3, 4, 5])</code></pre></div>
+<h3 id="shallow-deep">৫.১ shallow বনাম deep copy</h3>
+<p>সব সাধারণ কপি <strong>shallow</strong>: নতুন pointer অ্যারে, কিন্তু ভেতরের object-গুলো একই। ভেতরে list থাকলে সেগুলো ভাগাভাগি হয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; grid = [[1, 2], [3, 4]]
+&gt;&gt;&gt; shallow = grid.copy()
+&gt;&gt;&gt; shallow[0].append(99)                    # ভেতরের list একই object
+&gt;&gt;&gt; grid
+[[1, 2, 99], [3, 4]]
+&gt;&gt;&gt; import copy
+&gt;&gt;&gt; deep = copy.deepcopy(grid)               # পুরো গাছ নতুন করে
+&gt;&gt;&gt; deep[0].append(100)
+&gt;&gt;&gt; grid, deep
+([[1, 2, 99], [3, 4]], [[1, 2, 99, 100], [3, 4]])</code></pre></div>
+
+<h3 id="multiply-trap">৫.২ বিখ্যাত ফাঁদ: <code>[[]] * 3</code></h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; board = [[0] * 3] * 2                    # ভেতরের list একটাই, দুবার রেফার করা
+&gt;&gt;&gt; board[0][0] = 9
+&gt;&gt;&gt; board
+[[9, 0, 0], [9, 0, 0]]
+&gt;&gt;&gt; board = [[0] * 3 for _ in range(2)]      # সঠিক: প্রতি সারিতে নতুন list
+&gt;&gt;&gt; board[0][0] = 9
+&gt;&gt;&gt; board
+[[9, 0, 0], [0, 0, 0]]</code></pre></div>
+<p><code>[0] * 3</code> নিরাপদ কারণ int immutable: একটা ঘর "বদলালে" আসলে সেই ঘরে নতুন object-এর pointer বসে। সমস্যা শুধু তখন, যখন পুনরাবৃত্ত জিনিসটা mutable।</p>
+
+<h3 id="mutate-while-iterating">৫.৩ লুপ চলাকালীন বদলানো</h3>
+<p>লুপ ভেতরে একটা index ধরে এগোয়। লুপের মধ্যে মুছলে পরের উপাদানটা এক ঘর পিছিয়ে আসে আর লুপ তাকে টপকে যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; nums = [1, 2, 2, 3]
+&gt;&gt;&gt; for n in nums:
+...     if n == 2:
+...         nums.remove(n)
+&gt;&gt;&gt; nums                                     # একটা 2 রয়ে গেল!
+[1, 2, 3]
+&gt;&gt;&gt; nums = [1, 2, 2, 3]
+&gt;&gt;&gt; nums = [n for n in nums if n != 2]       # সঠিক: নতুন list বানান
+&gt;&gt;&gt; nums
+[1, 3]
+&gt;&gt;&gt; nums = [1, 2, 2, 3]
+&gt;&gt;&gt; nums[:] = [n for n in nums if n != 2]    # একই object রাখতে চাইলে
+&gt;&gt;&gt; nums
+[1, 3]</code></pre></div>
+
+<h2 id="sorting">৬. সাজানো: key, stability, একাধিক মাপকাঠি</h2>
+<p>Python-এর sort হলো Timsort (3.11 থেকে Powersort-এর merge নীতি): বাস্তব ডেটায় যেসব অংশ আগে থেকেই সাজানো, সেগুলো খুঁজে কাজে লাগায়, তাই প্রায়-সাজানো ডেটায় প্রায় O(n)। এটা <strong>stable</strong>: সমান উপাদানের আগের ক্রম বজায় থাকে। শুধু <code>&lt;</code> ব্যবহার করে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; words = ["banana", "Apple", "cherry", "apple"]
+&gt;&gt;&gt; sorted(words)                            # code point ক্রমে: বড় হাতের আগে
+['Apple', 'apple', 'banana', 'cherry']
+&gt;&gt;&gt; sorted(words, key=str.casefold)          # key প্রতিটা উপাদানে একবারই ডাকা হয়
+['Apple', 'apple', 'banana', 'cherry']
+&gt;&gt;&gt; sorted(words, key=len)                   # সমান দৈর্ঘ্যে আগের ক্রম থাকে (stable)
+['Apple', 'apple', 'banana', 'cherry']
+&gt;&gt;&gt; students = [("রহিম", 85), ("করিম", 92), ("সীমা", 85)]
+&gt;&gt;&gt; sorted(students, key=lambda s: (-s[1], s[0]))   # নম্বর বেশি আগে, সমানে নামে
+[('করিম', 92), ('রহিম', 85), ('সীমা', 85)]
+&gt;&gt;&gt; from operator import itemgetter
+&gt;&gt;&gt; sorted(students, key=itemgetter(1), reverse=True)  # reverse-ও stable
+[('করিম', 92), ('রহিম', 85), ('সীমা', 85)]
+&gt;&gt;&gt; sorted([3, "a"])
+Traceback (most recent call last):
+  ...
+TypeError: '&lt;' not supported between instances of 'str' and 'int'</code></pre></div>
+<p>key ফাংশন, <code>operator</code>, একাধিক ধাপে sort আর <code>cmp_to_key</code>-এর বিস্তারিত: <a href="/blog/python/howto/sorting">sorting গাইড</a>।</p>
+
+<h2 id="complexity">৭. কোন কাজের কত খরচ (CPython)</h2>
+<table>
+<thead><tr><th>কাজ</th><th>খরচ</th><th>কেন</th></tr></thead>
+<tbody>
+<tr><td><code>l[k]</code>, <code>l[k] = x</code>, <code>len(l)</code></td><td>O(1)</td><td>সরাসরি ঠিকানা</td></tr>
+<tr><td><code>append</code>, <code>pop()</code></td><td>O(1) (গড়ে)</td><td>শেষে কাজ, কিছু সরাতে হয় না</td></tr>
+<tr><td><code>insert(k, x)</code>, <code>pop(k)</code>, <code>del l[k]</code></td><td>O(n − k)</td><td>পরের সবাইকে সরাতে হয়</td></tr>
+<tr><td><code>x in l</code>, <code>index</code>, <code>count</code>, <code>remove</code></td><td>O(n)</td><td>একটা একটা করে দেখা</td></tr>
+<tr><td><code>l[i:j]</code></td><td>O(j − i)</td><td>নতুন list-এ কপি</td></tr>
+<tr><td><code>extend(t)</code></td><td>O(len t)</td><td></td></tr>
+<tr><td><code>sort()</code></td><td>O(n log n)</td><td></td></tr>
+<tr><td><code>copy()</code>, <code>l1 + l2</code></td><td>O(n)</td><td></td></tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">ডেটা স্ট্রাকচার বাছাই</p>
+<ul>
+<li>শুরু থেকেও বারবার নেওয়া/রাখা (queue)? <code>collections.deque</code>: দুই প্রান্তেই O(1)।</li>
+<li>বারবার "আছে কিনা"? <code>set</code> বা <code>dict</code>: গড়ে O(1)।</li>
+<li>সাজানো list-এ খোঁজা/ঢোকানো? <code>bisect</code> (O(log n) খোঁজা)।</li>
+<li>সবসময় সবচেয়ে ছোটটা লাগবে? <code>heapq</code>।</li>
+</ul>
+</div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; stack = []                               # list = চমৎকার stack (LIFO)
+&gt;&gt;&gt; stack.append("a"); stack.append("b"); stack.pop()
+'b'
+&gt;&gt;&gt; from collections import deque
+&gt;&gt;&gt; queue = deque(["a", "b"])                # queue (FIFO) এর জন্য deque
+&gt;&gt;&gt; queue.append("c"); queue.popleft()
+'a'
+&gt;&gt;&gt; import bisect
+&gt;&gt;&gt; scores = [40, 60, 80]
+&gt;&gt;&gt; bisect.insort(scores, 70); scores, bisect.bisect_left(scores, 70)
+([40, 60, 70, 80], 2)</code></pre></div>
+
+<h2 id="array-module">৮. আসল "array" লাগলে: <code>array</code> মডিউল</h2>
+<p>লাখো সংখ্যা রাখতে list-এ প্রতিটা সংখ্যা একটা পূর্ণ object (int-এ ২৮+ বাইট) আর pointer (৮ বাইট)। <code>array.array</code> C-এর মতো কাঁচা মান পাশাপাশি রাখে: শুধু এক টাইপ, কিন্তু অনেক কম মেমোরি। বড় সংখ্যাগত কাজে (গণিত, ML) তৃতীয় পক্ষের NumPy array, যার উপর পুরো অপারেশন C-তে চলে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from array import array
+&gt;&gt;&gt; a = array("i", range(1000))              # "i" = C int (সাধারণত ৪ বাইট)
+&gt;&gt;&gt; a[:3], a.itemsize, a.typecode
+(array('i', [0, 1, 2]), 4, 'i')
+&gt;&gt;&gt; sys.getsizeof(a) &lt; sys.getsizeof(list(range(1000))) / 1.5
+True
+&gt;&gt;&gt; a.append(1.5)
+Traceback (most recent call last):
+  ...
+TypeError: 'float' object cannot be interpreted as an integer</code></pre></div>
+
+<h2 id="2d">৯. 2D list (ম্যাট্রিক্স)</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; m = [[1, 2, 3],
+...      [4, 5, 6]]
+&gt;&gt;&gt; m[1][2], len(m), len(m[0])               # সারি, তারপর কলাম
+(6, 2, 3)
+&gt;&gt;&gt; [row[1] for row in m]                    # একটা কলাম
+[2, 5]
+&gt;&gt;&gt; [list(col) for col in zip(*m)]           # transpose
+[[1, 4], [2, 5], [3, 6]]
+&gt;&gt;&gt; [x for row in m for x in row]            # flatten
+[1, 2, 3, 4, 5, 6]
+&gt;&gt;&gt; [*row for row in m]                      # 3.15: comprehension-এ unpacking (PEP 798)
+[1, 2, 3, 4, 5, 6]
+&gt;&gt;&gt; for row in m:
+...     print(" ".join(f"{x:3}" for x in row))
+  1   2   3
+  4   5   6</code></pre></div>
+
+<h2 id="threads">১০. thread থেকে list</h2>
+<p>3.15-এর ডকুমেন্টেশনে প্রতিটা built-in টাইপের thread-safety গ্যারান্টি লেখা আছে (free-threaded বিল্ডের জন্য গুরুত্বপূর্ণ, <a href="/blog/python/howto/free-threading">free-threading গাইড</a>)। list-এর ক্ষেত্রে সংক্ষেপে: <code>lst[i]</code> পড়া, <code>lst[i] = x</code> লেখা, <code>append</code>, <code>lst1 + lst2</code>, <code>copy()</code> একটা একটা করে নিরাপদ (list ভাঙবে না)। কিন্তু "পড়ো, তারপর বদলাও" (<code>if x not in lst: lst.append(x)</code>) দুই ধাপ, মাঝখানে অন্য thread ঢুকতে পারে: সেখানে <code>threading.Lock</code> লাগবে, বা <code>queue.Queue</code> ব্যবহার করুন।</p>
+
+<h2 id="many-ways">১১. একই কাজ, অনেক উপায়</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th><th>পছন্দ</th></tr></thead>
+<tbody>
+<tr><td>শেষ উপাদান</td><td><code>l[len(l) - 1]</code>, <code>l[-1]</code></td><td><code>l[-1]</code></td></tr>
+<tr><td>খালি কিনা</td><td><code>len(l) == 0</code>, <code>l == []</code>, <code>not l</code></td><td><code>not l</code></td></tr>
+<tr><td>উল্টানো</td><td><code>l.reverse()</code> (জায়গায়), <code>l[::-1]</code> (নতুন), <code>reversed(l)</code> (iterator)</td><td>দরকার অনুযায়ী</td></tr>
+<tr><td>duplicate বাদ, ক্রম রেখে</td><td>লুপ + seen set, <code>list(dict.fromkeys(l))</code></td><td><code>dict.fromkeys</code></td></tr>
+<tr><td>flatten (এক স্তর)</td><td>নেস্টেড লুপ, <code>[x for r in m for x in r]</code>, <code>[*r for r in m]</code> (3.15), <code>list(itertools.chain.from_iterable(m))</code></td><td>comprehension</td></tr>
+<tr><td>টুকরা করা</td><td>slice লুপ, <code>itertools.batched(l, n)</code> (3.12+)</td><td><code>batched</code></td></tr>
+<tr><td>index-সহ লুপ</td><td><code>range(len(l))</code>, <code>enumerate(l)</code></td><td><code>enumerate</code></td></tr>
+<tr><td>দুই list একসাথে</td><td>index দিয়ে, <code>zip(a, b, strict=True)</code></td><td><code>zip</code></td></tr>
+<tr><td>ঘোরানো</td><td><code>l[k:] + l[:k]</code>, <code>deque.rotate</code></td><td>ছোটতে slice</td></tr>
+<tr><td>সর্বোচ্চের index</td><td>লুপ, <code>l.index(max(l))</code>, <code>max(range(len(l)), key=l.__getitem__)</code></td><td>দ্বিতীয়টা পড়তে সহজ</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; l = [3, 1, 3, 2, 1]
+&gt;&gt;&gt; list(dict.fromkeys(l))                   # dict ক্রম রাখে, key একবারই
+[3, 1, 2]
+&gt;&gt;&gt; import itertools
+&gt;&gt;&gt; list(itertools.batched(range(7), 3))
+[(0, 1, 2), (3, 4, 5), (6,)]
+&gt;&gt;&gt; k = 2
+&gt;&gt;&gt; l[k:] + l[:k]
+[3, 2, 1, 3, 1]
+&gt;&gt;&gt; l.index(max(l)), max(range(len(l)), key=l.__getitem__)
+(0, 0)
+&gt;&gt;&gt; first, *middle, last = l                 # starred unpacking
+&gt;&gt;&gt; first, middle, last
+(3, [1, 3, 2], 1)
+&gt;&gt;&gt; not [], bool([0])                        # খালি list False, কিছু থাকলে True
+(True, True)</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>list = pointer-এর dynamic array: শেষে কাজ সস্তা, শুরুতে দামি।</li>
+<li><code>b = a</code> কপি নয়; <code>a[:]</code>/<code>copy()</code> shallow; ভেতরের জিনিসও আলাদা চাইলে <code>deepcopy</code>।</li>
+<li>mutable জিনিস <code>*</code> দিয়ে পুনরাবৃত্তি নয়; comprehension।</li>
+<li>লুপ চলাকালীন সেই list থেকে মুছবেন না; নতুন list বানান।</li>
+<li>বদলানো মেথড <code>None</code> দেয়; নতুন লাগলে <code>sorted()</code>, <code>reversed()</code>, slice।</li>
+<li>অনেক "আছে কিনা" প্রশ্ন? set। queue? deque।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/tuple-range">tuple আর range</a>।</p>
