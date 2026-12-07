@@ -1,0 +1,284 @@
+<!-- {"title": "free-threading: GIL ছাড়া পাইথন, থ্রেড আর সত্যিকারের সমান্তরাল কাজ", "description": "GIL কী আর কেন ছিল (reference counting), GIL থাকলে থ্রেড কোথায় কাজে লাগে আর কোথায় নয়, PEP 703 থেকে ৩.১৪-এ সরকারি সমর্থন আর ৩.১৫-এর stable ABI, ভেতরে কীভাবে চলে (biased reference counting, per-object lock, mimalloc, QSBR, immortal অবজেক্ট), ইনস্টল আর যাচাই, দুই বিল্ডে আসল মাপ (৩.১ গুণ দ্রুত), GIL যে race লুকিয়ে রাখত, বিল্ট-ইন টাইপের থ্রেড-নিরাপত্তার নিশ্চয়তা, নিরাপদ প্যাটার্ন, আচরণের পরিবর্তন, C এক্সটেনশন, আর asyncio/প্রসেস/subinterpreter-এর মধ্যে কোনটা কখন।", "group": "HOWTO গাইড", "order": 89, "eyebrow": "HOWTO · ১০"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/free-threading-python.html" target="_blank" rel="noopener noreferrer">Python support for free threading</a> HOWTO, <a href="https://docs.python.org/3.15/library/threadsafety.html" target="_blank" rel="noopener noreferrer">Thread Safety Guarantees</a> পাতা, <a href="https://docs.python.org/3.15/library/threading.html" target="_blank" rel="noopener noreferrer">threading</a>, আর ৩.১৩ থেকে ৩.১৫-এর "What's New"-এর free-threading অংশ। পাইথনের সবচেয়ে পুরোনো সীমাবদ্ধতা ছিল GIL: একাধিক থ্রেড থাকলেও একসাথে একটাই পাইথন কোড চালাতে পারত। এখন একটা আলাদা "free-threaded" বিল্ড আছে, যেখানে GIL নেই। এই পোস্টের মাপগুলো একই কম্পিউটারে (৪ কোর) দুই বিল্ডেই, ৩.১৫.০b4-এ আসলেই চালিয়ে নেওয়া।</p>
+</div>
+
+<h2 id="gil">GIL কী, আর কেন ছিল</h2>
+<p>CPython প্রতিটা অবজেক্টে একটা গণনা রাখে: কতগুলো জায়গা এই অবজেক্টকে নির্দেশ করছে (reference count)। নতুন রেফারেন্স হলে গণনা বাড়ে, রেফারেন্স হারালে কমে, আর শূন্যে পৌঁছালে অবজেক্ট মুছে মেমরি ফেরত দেওয়া হয়। এই গণনা প্রতিটা অ্যাসাইনমেন্ট, ফাংশন কল আর লিস্টে রাখার সময় বদলায়, অর্থাৎ সেকেন্ডে কোটিবার।</p>
+<p>দুটো থ্রেড একসাথে একই অবজেক্টের গণনা বদলালে গণনা ভুল হতে পারে (এটা ঠিক সেই race, যেটা নিচে দেখব)। গণনা কম হলে অবজেক্ট ব্যবহারের মাঝেই মুছে যায়, ফলে ক্র্যাশ। বেশি হলে কখনো মোছে না, ফলে মেমরি লিক। প্রতিটা অবজেক্টে আলাদা lock বসানো ধীর আর জটিল। ১৯৯০-এর দশকে সহজ সমাধান ছিল একটা বড় lock: <strong>Global Interpreter Lock</strong>। যে থ্রেড পাইথন বাইটকোড চালাতে চায়, তাকে আগে GIL নিতে হয়। ফলে যেকোনো মুহূর্তে একটাই থ্রেড পাইথন কোড চালায়।</p>
+<p>থ্রেডগুলো পালা করে GIL পায়। চলমান থ্রেড GIL ছেড়ে দেয় দুই ক্ষেত্রে:</p>
+<ul>
+<li><strong>ব্লকিং I/O-এর সময়</strong>: ফাইল পড়া, নেটওয়ার্কের উত্তরের অপেক্ষা, <code>time.sleep</code>। তখন অন্য থ্রেড চলে।</li>
+<li><strong>নির্দিষ্ট সময় পরপর</strong>: অন্য থ্রেড অপেক্ষায় থাকলে প্রতি ৫ মিলিসেকেন্ডে (<code>sys.getswitchinterval()</code> = 0.005) চলমান থ্রেডকে ছাড়তে বলা হয়।</li>
+</ul>
+<p>এছাড়া অনেক C লাইব্রেরি (NumPy-র বড় হিসাব, zlib, hashlib) ভারী কাজের সময় নিজেই GIL ছেড়ে দেয়।</p>
+
+<h2 id="consequences">GIL থাকলে থ্রেড কোথায় কাজে লাগে</h2>
+<p>এর সরাসরি ফল:</p>
+<ul>
+<li><strong>I/O-bound কাজে থ্রেড দারুণ</strong>: দশটা URL ডাউনলোড করতে দশটা থ্রেড প্রায় দশ গুণ দ্রুত, কারণ বেশিরভাগ সময় থ্রেডগুলো অপেক্ষায় থাকে, আর অপেক্ষার সময় GIL ছাড়া থাকে।</li>
+<li><strong>CPU-bound পাইথন কোডে থ্রেড প্রায় অকেজো</strong>: চারটা কোর থাকলেও একসাথে একটাই চলে। উল্টো, পালাবদলের খরচে কখনো একটু ধীরও হয়।</li>
+<li><strong>সমাধান ছিল প্রসেস</strong>: <code>multiprocessing</code> বা <code>ProcessPoolExecutor</code> আলাদা প্রসেস চালায়, প্রত্যেকের নিজস্ব GIL। কিন্তু প্রসেস শুরু করতে সময় লাগে, মেমরি ভাগ হয় না, আর ডেটা পাঠাতে pickle করতে হয়, যেটা বড় ডেটায় ব্যয়বহুল।</li>
+</ul>
+
+<h2 id="history">free-threaded পাইথন: কীভাবে এল</h2>
+<ul>
+<li><strong>৩.১৩ (PEP 703)</strong>: পরীক্ষামূলক আলাদা বিল্ড, <code>--disable-gil</code> দিয়ে কম্পাইল করা। প্রোগ্রামের নাম <code>python3.13t</code> ("t" মানে threaded)।</li>
+<li><strong>৩.১৪ (PEP 779)</strong>: আর পরীক্ষামূলক নয়, সরকারিভাবে সমর্থিত ("phase II")। specializing adaptive interpreter এখানেও চালু হলো, ফলে এক-থ্রেডের গতির ঘাটতি অনেক কমেছে।</li>
+<li><strong>৩.১৫ (PEP 803, 793, 820)</strong>: free-threaded বিল্ডের জন্য stable ABI। এর ফলে C এক্সটেনশন একবার কম্পাইল করে অনেক সংস্করণে চালানো যায় (<code>cp315t</code>), আর লাইব্রেরি নির্মাতাদের জন্য সমর্থন দেওয়া সহজ হয়। ম্যাকের অফিসিয়াল ইনস্টলার এখন ডিফল্টেই free-threaded সমর্থন ইনস্টল করে।</li>
+</ul>
+<p>মনে রাখুন, সাধারণ <code>python</code> এখনও GIL-সহ বিল্ড। free-threaded একটা আলাদা ইন্টারপ্রেটার, যেটা পাশাপাশি ইনস্টল থাকে। ভবিষ্যতে এটাই একমাত্র বিল্ড হবে কি না, তা পরের ধাপে ঠিক হবে।</p>
+
+<h2 id="how-it-works">ভেতরে: GIL ছাড়া কীভাবে চলে</h2>
+<p>GIL সরানো মানে reference counting আর বিল্ট-ইন টাইপের সুরক্ষার কাজটা অন্যভাবে করা, যাতে এক-থ্রেডের গতিও খুব না কমে। মূল কৌশলগুলো:</p>
+<ul>
+<li><strong>Biased reference counting</strong>: বেশিরভাগ অবজেক্ট মূলত যে থ্রেড বানিয়েছে, সেই থ্রেডই ব্যবহার করে। তাই প্রতিটা অবজেক্টে দুটো গণনা থাকে: মালিক থ্রেডের জন্য একটা দ্রুত, lock ছাড়া গণনা, আর অন্য থ্রেডদের জন্য একটা ধীর, atomic গণনা। সাধারণ ক্ষেত্রে খরচ প্রায় আগের মতোই থাকে।</li>
+<li><strong>Immortal অবজেক্ট</strong>: <code>None</code>, <code>True</code>, ছোট int আর কোডের ধ্রুবকের মতো অবজেক্টের গণনা কখনো বদলানোই হয় না। সব থ্রেড এগুলো অনবরত ছোঁয়, তাই গণনা বদলালে থ্রেডগুলো একে অপরকে ধীর করে দিত। ৩.১৪ থেকে কোডের ধ্রুবক আর <code>sys.intern()</code> করা স্ট্রিংই immortal।</li>
+<li><strong>প্রতিটা অবজেক্টের নিজস্ব lock</strong>: list, dict, set-এর মতো পরিবর্তনশীল বিল্ট-ইনের ভেতরে একটা ছোট lock থাকে, যেটা পরিবর্তনের সময় নেওয়া হয় (C কোডে একে বলে "critical section")। পড়ার অনেক কাজ (<code>d[key]</code>, <code>lst[i]</code>) lock ছাড়াই atomic ভাবে হয়।</li>
+<li><strong>mimalloc</strong>: থ্রেড-নিরাপদ, দ্রুত মেমরি allocator, পাইথনের নিজস্ব pymalloc-এর জায়গায়।</li>
+<li><strong>QSBR</strong> (quiescent-state-based reclamation): কোনো থ্রেড হয়তো এখনও পুরোনো একটা অংশ পড়ছে, তাই মুছে ফেলা ডেটার মেমরি সাথে সাথে ফেরত দেওয়া হয় না। সব থ্রেড একটা "নিরাপদ বিন্দু" পার হওয়ার পর দেওয়া হয়।</li>
+</ul>
+<p>এর দাম: এক-থ্রেডের কোড কিছুটা ধীর (ডকুমেন্টেশনের হিসাবে pyperformance-এ গড়ে macOS aarch64-এ প্রায় ১% থেকে x86-64 লিনাক্সে প্রায় ৮%), আর মেমরি একটু বেশি লাগে।</p>
+
+<h2 id="install">ইনস্টল আর যাচাই</h2>
+<p>Windows আর macOS-এর python.org ইনস্টলারে free-threaded বিল্ড একটা অপশন হিসেবে আছে। লিনাক্সে বা যেকোনো জায়গায় সবচেয়ে সহজ উপায় uv:</p>
+<div class="highlight"><pre><code class="language-bash">uv python install 3.15t       # free-threaded বিল্ড
+python3.15t -VV               # সংস্করণে "free-threading build" লেখা থাকবে</code></pre></div>
+<p>কোডের ভেতর থেকে দুটো আলাদা প্রশ্ন করা যায়: এই বিল্ড free-threading <em>সমর্থন করে</em> কি না, আর এই মুহূর্তে GIL আসলেই <em>বন্ধ</em> কি না।</p>
+<div class="highlight"><pre><code class="language-python">import sys, sysconfig
+
+print(sys.version)
+print(sysconfig.get_config_var("Py_GIL_DISABLED"))   # 1 = free-threaded বিল্ড
+print(sys._is_gil_enabled())                          # এখন GIL চালু কি না</code></pre></div>
+<div class="highlight"><pre><code class="language-text">$ python3.15 check.py
+3.15.0b4 (main, Jul 18 2026, 17:04:20) [Clang 22.1.3 ]
+0
+True
+
+$ python3.15t check.py
+3.15.0b4 free-threading build (main, Jul 18 2026, 17:01:06) [Clang 22.1.3 ]
+1
+False</code></pre></div>
+<p>প্রশ্ন দুটো আলাদা, কারণ free-threaded বিল্ডেও GIL আবার চালু হতে পারে:</p>
+<ul>
+<li>ইচ্ছা করে: <code>PYTHON_GIL=1</code> এনভায়রনমেন্ট ভেরিয়েবল, বা <code>python3.15t -X gil=1</code>। তুলনা বা সমস্যা খোঁজার জন্য কাজের।</li>
+<li>আপনা থেকে: এমন কোনো C এক্সটেনশন import হলে, যেটা নিজেকে free-threading-এর উপযোগী বলে ঘোষণা করেনি। পাইথন তখন নিরাপত্তার জন্য GIL চালু করে দেয়, আর একটা সতর্কবার্তা দেখায়। তাই চালানোর সময় <code>sys._is_gil_enabled()</code> দেখে নেওয়া ভালো।</li>
+</ul>
+
+<h2 id="speedup">আসল মাপ: CPU-র কাজে চার থ্রেড</h2>
+<p>একটা খাঁটি পাইথন CPU-bound কাজ (মৌলিক সংখ্যা গোনা), চারবার। প্রথমে একটার পর একটা, তারপর চারটা থ্রেডে একসাথে:</p>
+<div class="highlight"><pre><code class="language-python">import sys, time
+from concurrent.futures import ThreadPoolExecutor
+
+def count_primes(limit):
+    count = 0
+    for n in range(2, limit):
+        if all(n % d for d in range(2, int(n ** 0.5) + 1)):
+            count += 1
+    return count
+
+jobs = [60_000] * 4
+start = time.perf_counter()
+one = [count_primes(j) for j in jobs]
+seq = time.perf_counter() - start
+
+start = time.perf_counter()
+with ThreadPoolExecutor(max_workers=4) as pool:
+    many = list(pool.map(count_primes, jobs))
+par = time.perf_counter() - start
+
+print(f"GIL চালু: {sys._is_gil_enabled()}")
+print(f"একটার পর একটা: {seq:.2f} সেকেন্ড")
+print(f"৪টা থ্রেডে:     {par:.2f} সেকেন্ড")
+print(f"গতি বৃদ্ধি:      {seq / par:.1f} গুণ")</code></pre></div>
+<div class="highlight"><pre><code class="language-text">$ python3.15 primes.py
+GIL চালু: True
+একটার পর একটা: 0.38 সেকেন্ড
+৪টা থ্রেডে:     0.35 সেকেন্ড
+গতি বৃদ্ধি:      1.1 গুণ
+
+$ python3.15t primes.py
+GIL চালু: False
+একটার পর একটা: 0.38 সেকেন্ড
+৪টা থ্রেডে:     0.12 সেকেন্ড
+গতি বৃদ্ধি:      3.1 গুণ</code></pre></div>
+<p>একই কোড, এক লাইনও বদলাইনি। GIL-সহ বিল্ডে চার থ্রেড প্রায় কোনো লাভ দেয়নি। free-threaded বিল্ডে চারটা কোর সত্যিই একসাথে কাজ করেছে: ৩.১ গুণ দ্রুত (পুরো ৪ গুণ নয়, কারণ থ্রেড চালানো, ফল জোড়া আর মেমরির ভাগাভাগির নিজস্ব খরচ আছে)। আর এখানে প্রসেসের মতো ডেটা pickle করে পাঠানোর ঝামেলাও নেই, সব থ্রেড একই মেমরি দেখে।</p>
+
+<h2 id="races">GIL যে বাগ লুকিয়ে রাখত</h2>
+<p>একই মেমরি দেখার সুবিধার উল্টো পিঠ হলো race condition। চারটা থ্রেড একটা গণনাকে দুই লাখবার করে বাড়াচ্ছে:</p>
+<div class="highlight"><pre><code class="language-python">import threading
+
+class Counter:
+    def __init__(self):
+        self.value = 0
+
+def unsafe(c, n):
+    for _ in range(n):
+        c.value += 1          # পড়ো, যোগ করো, লেখো: তিন ধাপ
+
+lock = threading.Lock()
+def safe(c, n):
+    for _ in range(n):
+        with lock:
+            c.value += 1
+
+for worker in (unsafe, safe):
+    c = Counter()
+    threads = [threading.Thread(target=worker, args=(c, 200_000)) for _ in range(4)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    print(worker.__name__, c.value, "(হওয়া উচিত 800000)")</code></pre></div>
+<div class="highlight"><pre><code class="language-text">$ python3.15 counter.py
+unsafe 800000 (হওয়া উচিত 800000)
+safe 800000 (হওয়া উচিত 800000)
+
+$ python3.15t counter.py
+unsafe 402435 (হওয়া উচিত 800000)
+safe 800000 (হওয়া উচিত 800000)
+
+$ python3.15t counter.py
+unsafe 366344 (হওয়া উচিত 800000)
+safe 800000 (হওয়া উচিত 800000)</code></pre></div>
+<p>free-threaded বিল্ডে প্রায় অর্ধেক যোগ হারিয়ে গেছে, আর প্রতিবার ফল আলাদা। কেন, তা বাইটকোডে দেখা যায়:</p>
+<div class="highlight"><pre><code class="language-text">  LOAD_FAST_BORROW   0 (c)
+  COPY               1
+  LOAD_ATTR          0 (value)     ← ১. পুরোনো মান পড়ো
+  LOAD_SMALL_INT     1
+  BINARY_OP         13 (+=)        ← ২. এক যোগ করো
+  SWAP               2
+  STORE_ATTR         0 (value)     ← ৩. নতুন মান লেখো</code></pre></div>
+<p>দুটো থ্রেড একসাথে ১০০ পড়ল, দুজনেই ১০১ বানাল, দুজনেই ১০১ লিখল। দুটো যোগের একটা হারিয়ে গেল। এটাই race condition।</p>
+<p>গুরুত্বপূর্ণ কথা হলো, <strong>এই বাগ GIL-সহ বিল্ডেও আছে</strong>। <code>+=</code> সেখানেও এক ধাপের কাজ নয়, তিন ধাপের। GIL শুধু নির্দিষ্ট কিছু জায়গায় থ্রেড বদলায় (যেমন লুপের শেষে বা ফাংশন কলে), তাই এই ছোট লুপে তিন ধাপের মাঝখানে বদল প্রায় কখনো হয় না। একটু বড়, বাস্তব কোডে (মাঝে একটা ফাংশন কল বা I/O থাকলে) GIL-সহ বিল্ডেও মাঝে মাঝে ভুল আসে। সেটা খুঁজে পাওয়া আরও কঠিন, কারণ মাসে একবার ঘটে। free-threading নতুন বাগ বানায়নি, শুধু লুকানো বাগগুলো দৃশ্যমান করেছে। সমাধান দুই বিল্ডেই এক: ভাগ করা পরিবর্তনশীল ডেটায় lock, অথবা ডেটা ভাগই না করা।</p>
+
+<h2 id="thread-safety">বিল্ট-ইন টাইপ কতটা নিরাপদ</h2>
+<p>free-threaded বিল্ডের লক্ষ্য হলো পাইথন-স্তরে GIL-সহ বিল্ডের মতোই নিরাপত্তা দেওয়া। list, dict, set-এর ভেতরের lock তাদের ভেঙে যাওয়া (crash, ভুল কাঠামো) থেকে রক্ষা করে। উপরের উদাহরণে চারটা থ্রেড একই লিস্টে এক লাখবার করে <code>append</code> করলে ঠিক চার লাখ উপাদানই পাওয়া যায়, দুই বিল্ডেই। "Thread Safety Guarantees" পাতা প্রতিটা কাজের নিশ্চয়তা আলাদা করে লিখেছে। সারসংক্ষেপ:</p>
+<ul>
+<li><strong>একক কাজ নিরাপদ</strong>: <code>lst[i]</code>, <code>lst.append(x)</code>, <code>lst.pop()</code>, <code>d[key]</code>, <code>d.get(key)</code>, <code>key in d</code>, <code>d[key] = v</code>, <code>del d[key]</code>, <code>d.setdefault(k, v)</code>। এগুলো atomic বা অবজেক্টের lock নিয়ে চলে, কাঠামো কখনো নষ্ট হয় না।</li>
+<li><strong>একাধিক ধাপের কাজ কখনো atomic নয়</strong>, প্রতিটা ধাপ আলাদাভাবে নিরাপদ হলেও:</li>
+</ul>
+<div class="highlight"><pre><code class="language-text"># atomic নয়: পড়ো-বদলাও-লেখো
+d[key] = d[key] + 1
+counter.value += 1
+
+# atomic নয়: যাচাই-তারপর-কাজ (TOCTOU)
+if key in d:
+    del d[key]          # মাঝে অন্য থ্রেড মুছে ফেলতে পারে → KeyError
+
+if lst:
+    item = lst.pop()    # মাঝে লিস্ট খালি হতে পারে → IndexError
+
+# থ্রেড-নিরাপদ নয়: পরিবর্তনের সময় ইটারেশন
+for key, value in d.items():
+    process(key)        # অন্য থ্রেড d বদলালে RuntimeError বা বাদ পড়া</code></pre></div>
+<p>যাচাই-তারপর-কাজের সমস্যা প্রায়ই একটা atomic কাজ দিয়ে এড়ানো যায়: <code>d.pop(key, None)</code> (থাকলে মোছো, না থাকলে কিছু না), <code>d.setdefault(k, [])</code>, অথবা "আগে চেষ্টা, পরে ক্ষমা" (<code>try: lst.pop() except IndexError: ...</code>)। এটাই <a href="/blog/python/pythonic/idioms#eafp-right">EAFP</a>-এর একটা বড় সুবিধা: যাচাই আর কাজের মাঝে কোনো ফাঁক থাকে না।</p>
+<p>ডকুমেন্টেশনের আরও কয়েকটা সতর্কতা:</p>
+<ul>
+<li>একটা iterator একাধিক থ্রেড থেকে একসাথে চালানো নিরাপদ নয়; কোনো উপাদান দুবার আসতে পারে বা বাদ পড়তে পারে। প্রতিটা থ্রেডকে আলাদা কাজের তালিকা দিন, বা <code>queue.Queue</code> ব্যবহার করুন।</li>
+<li>অন্য থ্রেডে চলমান ফ্রেমের <code>frame.f_locals</code> পড়া নিরাপদ নয়, ইন্টারপ্রেটার ক্র্যাশও করতে পারে।</li>
+<li>ভেতরের lock-এর ওপর ভরসা না করে নিজের <code>threading.Lock</code> ব্যবহার করাই ডকুমেন্টেশনের সুপারিশ। এতে কোডের উদ্দেশ্য স্পষ্ট থাকে, আর ভবিষ্যতে টাইপ বদলালেও নিরাপদ থাকে।</li>
+</ul>
+
+<h2 id="patterns">নিরাপদ প্যাটার্ন</h2>
+<p>সবচেয়ে ভালো lock হলো যেটা লাগেই না। থ্রেডগুলো যত কম জিনিস ভাগ করে, বাগ তত কম:</p>
+<ol>
+<li><strong>স্বাধীন কাজ, আলাদা ফল</strong>: <code>ThreadPoolExecutor.map</code> বা <code>submit</code>। প্রতিটা কাজ নিজের ইনপুট নেয়, নিজের ফল ফেরত দেয়, কেউ ভাগ করা কিছু বদলায় না। উপরের মৌলিক সংখ্যার উদাহরণ ঠিক এমন।</li>
+<li><strong>queue দিয়ে যোগাযোগ</strong>: <code>queue.Queue</code> থ্রেড-নিরাপদ, ভেতরেই lock আছে। producer কাজ রাখে, worker-রা নেয়। ৩.১৩ থেকে <code>Queue.shutdown()</code> আছে।</li>
+<li><strong>অপরিবর্তনীয় ডেটা ভাগ করা</strong>: tuple, frozenset, frozendict (৩.১৫), str: এগুলো কেউ বদলাতে পারে না, তাই যত খুশি থ্রেড একসাথে পড়ুক।</li>
+<li><strong>থ্রেডের নিজস্ব ডেটা</strong>: <code>threading.local()</code> বা <code>contextvars</code>, যাতে প্রতিটা থ্রেড নিজের কপি পায়।</li>
+<li><strong>বাকি সবকিছুর জন্য lock</strong>: <code>with lock:</code> দিয়ে, আর lock ধরে রাখার সময় যত ছোট সম্ভব। lock ধরে রেখে I/O করবেন না। দুটো lock একসাথে লাগলে সবসময় একই ক্রমে নিন, নইলে deadlock হতে পারে।</li>
+</ol>
+<div class="highlight"><pre><code class="language-python">import queue, threading
+
+tasks = queue.Queue()
+results = queue.Queue()
+
+def worker():
+    while True:
+        try:
+            n = tasks.get()
+        except queue.ShutDown:          # ৩.১৩: আর কাজ আসবে না
+            return
+        results.put((n, count_primes(n)))
+
+for n in (10_000, 20_000, 30_000):
+    tasks.put(n)
+tasks.shutdown()                        # বাকি কাজ শেষ হলে worker-রা থামবে
+
+threads = [threading.Thread(target=worker) for _ in range(4)]
+for t in threads: t.start()
+for t in threads: t.join()</code></pre></div>
+
+<h2 id="behavior">আচরণের পরিবর্তন</h2>
+<p>দুই বিল্ডের মধ্যে কয়েকটা ডিফল্ট আলাদা, যাতে free-threaded বিল্ডে থ্রেড ব্যবহার নিরাপদ থাকে:</p>
+<ul>
+<li><strong>contextvars-এর উত্তরাধিকার</strong>: free-threaded বিল্ডে <code>sys.flags.thread_inherit_context</code> True। নতুন <code>threading.Thread</code> শুরু হয় যে থ্রেড <code>start()</code> ডেকেছে, তার Context-এর একটা কপি নিয়ে। GIL-সহ বিল্ডে এটা False, তাই নতুন থ্রেড খালি Context পায়। লগিংয়ের অনুরোধ-আইডির মতো জিনিস (<a href="/blog/python/howto/logging#context">logging পোস্টে</a> দেখেছি) এর ফলে নতুন থ্রেডেও চলে যায়।</li>
+<li><strong>warnings ফিল্টার</strong>: free-threaded বিল্ডে <code>sys.flags.context_aware_warnings</code> True, তাই <code>warnings.catch_warnings()</code> একটা context variable ব্যবহার করে। GIL-সহ বিল্ডে এটা গোটা প্রোগ্রামের ফিল্টার তালিকা বদলায়, যেটা থ্রেড-নিরাপদ নয়।</li>
+<li><strong>মেমরি</strong>: একটু বেশি লাগে। কারণগুলো হলো সব interned স্ট্রিং immortal, অবজেক্টের header বড়, QSBR-এর কারণে মেমরি দেরিতে ফেরত আসে, আর mimalloc আলাদা ধাঁচে মেমরি নেয়।</li>
+</ul>
+<p>দুটো ফ্ল্যাগই <code>-X thread_inherit_context=1</code> বা <code>-X context_aware_warnings=1</code> দিয়ে GIL-সহ বিল্ডেও চালু করা যায়, যাতে দুই বিল্ডে একই আচরণ পাওয়া যায়।</p>
+
+<h2 id="packages">C এক্সটেনশন আর প্যাকেজ</h2>
+<p>খাঁটি পাইথন প্যাকেজ সাধারণত কোনো পরিবর্তন ছাড়াই চলে। সমস্যা C এক্সটেনশনে: সেগুলো এতদিন ধরে নিত যে GIL তাদের রক্ষা করছে। একটা এক্সটেনশন free-threading-এর জন্য তৈরি হলে নিজেকে সেভাবে চিহ্নিত করে (<code>Py_mod_gil</code> স্লট), আর তার জন্য আলাদা wheel বানাতে হয় (ফাইলের নামে <code>cp315t</code>)। চিহ্নিত না করা এক্সটেনশন import হলে পাইথন GIL আবার চালু করে দেয়, তাই পুরো প্রোগ্রাম আবার এক-থ্রেডের গতিতে ফিরে যায়। NumPy, Cython, pydantic-core-এর মতো বড় প্রকল্প ইতিমধ্যে সমর্থন দিচ্ছে। কোন প্যাকেজ তৈরি, তার তালিকা রাখে py-free-threading.github.io আর hugovk.github.io/free-threaded-wheels।</p>
+
+<h2 id="choosing">কোনটা কখন</h2>
+<table>
+<thead><tr><th>কাজ</th><th>পছন্দ</th><th>কেন</th></tr></thead>
+<tbody>
+<tr><td>হাজারো নেটওয়ার্ক সংযোগ</td><td><a href="/blog/python/howto/asyncio">asyncio</a></td><td>এক থ্রেডে হাজারো অপেক্ষা, থ্রেডের চেয়ে হালকা</td></tr>
+<tr><td>কয়েকটা ব্লকিং I/O</td><td>থ্রেড (যেকোনো বিল্ড)</td><td>অপেক্ষার সময় GIL ছাড়া থাকে</td></tr>
+<tr><td>CPU-bound পাইথন কোড, ভাগ করা ডেটা</td><td>থ্রেড + free-threaded বিল্ড</td><td>সব কোর, একই মেমরি, pickle নেই</td></tr>
+<tr><td>CPU-bound, কিন্তু GIL-সহ বিল্ডে থাকতে হবে</td><td><code>ProcessPoolExecutor</code></td><td>প্রতিটা প্রসেসের নিজস্ব GIL</td></tr>
+<tr><td>আলাদা রাখা অংশ, এক প্রসেসে</td><td>subinterpreter (<code>concurrent.interpreters</code>, <code>InterpreterPoolExecutor</code>, ৩.১৪)</td><td>প্রতিটার নিজস্ব GIL, প্রসেসের চেয়ে হালকা</td></tr>
+<tr><td>NumPy/PyTorch-এর ভারী হিসাব</td><td>লাইব্রেরি নিজেই</td><td>C কোড ইতিমধ্যে GIL ছাড়া বা একাধিক কোরে চলে</td></tr>
+</tbody>
+</table>
+<p>সব বিকল্পের বিস্তারিত তুলনা আছে <a href="/blog/python/stdlib/concurrency">concurrency পোস্টে</a>।</p>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>CPU-র কাজ চার কোরে ছড়ানো</strong>:</p>
+<div class="highlight"><pre><code class="language-python">from concurrent.futures import (
+    ThreadPoolExecutor, ProcessPoolExecutor, InterpreterPoolExecutor,
+)
+
+jobs = [60_000] * 4
+
+# ১. থ্রেড: free-threaded বিল্ডে সত্যিকারের সমান্তরাল, GIL-সহ বিল্ডে নয়
+with ThreadPoolExecutor(4) as pool:
+    r1 = list(pool.map(count_primes, jobs))
+
+# ২. প্রসেস: যেকোনো বিল্ডে সমান্তরাল, কিন্তু ডেটা pickle হয়ে যায়
+#    (স্ক্রিপ্টে এটা if __name__ == "__main__": ব্লকের ভেতরে রাখুন)
+with ProcessPoolExecutor(4) as pool:
+    r2 = list(pool.map(count_primes, jobs))
+
+# ৩. subinterpreter (৩.১৪): এক প্রসেস, প্রতিটার নিজস্ব GIL
+with InterpreterPoolExecutor(4) as pool:
+    r3 = list(pool.map(count_primes, jobs))
+
+# ৪. হাতে থ্রেড: সূক্ষ্ম নিয়ন্ত্রণ, কিন্তু ফল জোড়ার কাজ নিজের
+import threading
+results = [None] * len(jobs)
+def run(i):
+    results[i] = count_primes(jobs[i])     # প্রতিটা থ্রেড আলাদা ঘরে লেখে
+threads = [threading.Thread(target=run, args=(i,)) for i in range(len(jobs))]
+for t in threads: t.start()
+for t in threads: t.join()</code></pre></div>
+<p>চতুর্থ উপায়ে lock লাগেনি, কারণ প্রতিটা থ্রেড লিস্টের আলাদা ঘরে লিখছে, আর <code>lst[i] = x</code> একক কাজ হিসেবে নিরাপদ। <code>Executor</code>-গুলো এই কাজটাই আপনার হয়ে করে দেয়, তাই সাধারণত সেগুলোই ভালো।</p>
+<p><strong>একটা গণনা থ্রেড-নিরাপদভাবে বাড়ানো</strong>: <code>with lock: c.value += 1</code> (সবচেয়ে সরল), প্রতিটা থ্রেড নিজের লোকাল গণনা রেখে শেষে যোগ (সবচেয়ে দ্রুত, ভাগাভাগি নেই), বা প্রতিটা থ্রেড <code>queue</code>-তে ফল পাঠায় আর একজন যোগ করে। <code>itertools.count()</code>-এর <code>next()</code> দিয়ে কৌশল খাটানো এড়িয়ে চলুন: সেটা থ্রেড-নিরাপদ হওয়ার কোনো লিখিত নিশ্চয়তা নেই।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>GIL ছিল reference counting রক্ষার জন্য; একসাথে একটাই থ্রেড পাইথন কোড চালাত।</li>
+<li>GIL থাকলে থ্রেড I/O-তে কাজের, CPU-bound কাজে নয়।</li>
+<li>free-threaded বিল্ড (<code>python3.15t</code>) ৩.১৪ থেকে সমর্থিত; সাধারণ <code>python</code> এখনও GIL-সহ।</li>
+<li>যাচাই: <code>sysconfig.get_config_var("Py_GIL_DISABLED")</code> (বিল্ড), <code>sys._is_gil_enabled()</code> (এখন)।</li>
+<li>CPU-bound থ্রেডে আসল গতি বাড়ে; এক-থ্রেডে সামান্য ধীর, মেমরি একটু বেশি।</li>
+<li><code>+=</code>, যাচাই-তারপর-কাজ, শেয়ার করা iterator: কোনো বিল্ডেই atomic নয়।</li>
+<li>বিল্ট-ইনের একক কাজ নিরাপদ; তবু ভাগ করা ডেটায় নিজের Lock।</li>
+<li>সবচেয়ে ভালো: কম ভাগাভাগি, Executor, queue, অপরিবর্তনীয় ডেটা।</li>
+<li>অচিহ্নিত C এক্সটেনশন GIL আবার চালু করে; প্যাকেজের সমর্থন দেখে নিন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/others">বাকি HOWTO গাইডগুলোর সংক্ষিপ্ত পরিচয়</a>।</p>
