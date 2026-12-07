@@ -1,0 +1,196 @@
+<!-- {"title": "Sorting HOWTO: key, stability, অসাজানোযোগ্য মান, আর আংশিক সাজানো", "description": "sorted বনাম list.sort, Python-এর sort ভেতরে কীভাবে চলে (Timsort/Powersort, stable, শুধু <), key একবারই হিসাব, operator দিয়ে key, উল্টো ক্রম আর stability, মিশ্র দিকের একাধিক key, cmp_to_key, NaN কেন পুরো sort নষ্ট করে, None আর মিশ্র টাইপ, natural sort (item2 < item10), বাংলা শব্দের ক্রম, নিজের ক্লাস সাজানো, আর heapq/bisect দিয়ে পুরো sort ছাড়াই কাজ।", "group": "HOWTO গাইড", "order": 80, "eyebrow": "HOWTO · ১"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/sorting.html" target="_blank" rel="noopener noreferrer">Sorting Techniques</a> HOWTO, সাথে <a href="https://docs.python.org/3.15/library/heapq.html" target="_blank" rel="noopener noreferrer">heapq</a> আর <a href="https://docs.python.org/3.15/library/bisect.html" target="_blank" rel="noopener noreferrer">bisect</a>। list-এর sort-এর প্রথম পরিচয় <a href="/blog/python/types/list#sorting">list পোস্টে</a>।</p>
+</div>
+
+<h2 id="basics">১. <code>sorted()</code> বনাম <code>list.sort()</code></h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; xs = [3, 1, 2]
+&gt;&gt;&gt; sorted(xs), xs                     # নতুন list, মূলটা অক্ষত
+([1, 2, 3], [3, 1, 2])
+&gt;&gt;&gt; result = xs.sort()                 # জায়গাতেই সাজায়
+&gt;&gt;&gt; result, xs                         # ফেরত দেয় None
+(None, [1, 2, 3])
+&gt;&gt;&gt; sorted("বাংলা"), sorted({"b": 1, "a": 2})   # sorted যেকোনো iterable নেয়, সবসময় list দেয়
+(['ং', 'ব', 'ল', 'া', 'া'], ['a', 'b'])</code></pre></div>
+<p><code>list.sort()</code> সামান্য দ্রুত আর মেমরি কম নেয় (কপি নেই), কিন্তু শুধু list-এ চলে আর মূল list বদলে দেয়। <code>None</code> ফেরত দেওয়া ইচ্ছাকৃত: <code>xs = xs.sort()</code> লিখে list হারানোর ভুল যাতে সঙ্গে সঙ্গে চোখে পড়ে।</p>
+
+<h2 id="internals">২. ভেতরে কী হয়</h2>
+<ul>
+<li><strong>অ্যালগরিদম</strong>: Timsort, 3.11 থেকে merge-এর ক্রম ঠিক করে Powersort নীতি। বাস্তব ডেটায় আগে থেকে সাজানো অংশ ("run") খুঁজে সেগুলো জোড়ে। ফলে প্রায়-সাজানো ডেটা প্রায় O(n): এই মেশিনে ১ লাখ সাজানো সংখ্যা ২০ বার সাজাতে ০.০১৮ সেকেন্ড, এলোমেলোগুলোতে ০.৪৩ সেকেন্ড। সবচেয়ে খারাপ ক্ষেত্রে O(n log n)।</li>
+<li><strong>stable</strong>: সমান key-এর উপাদানগুলোর আগের ক্রম বজায় থাকে। এটা নিশ্চিত, শুধু সৌভাগ্য নয়।</li>
+<li><strong>শুধু <code>&lt;</code></strong>: দুটো উপাদান তুলনায় sort কেবল <code>__lt__</code> ব্যবহার করে।</li>
+<li><strong>key একবারই</strong>: key ফাংশন প্রতিটা উপাদানে ঠিক একবার ডাকা হয়, ফলগুলো আলাদা রেখে সেগুলো তুলনা হয়। তাই ব্যয়বহুল key-ও ঠিক আছে।</li>
+<li><strong>sort চলার সময় list বন্ধ</strong>: <code>list.sort()</code> চলার সময় list-টা খালি দেখায়; key ফাংশন থেকে list বদলালে ValueError।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; calls = 0
+&gt;&gt;&gt; def key(x):
+...     global calls
+...     calls += 1
+...     return -x
+&gt;&gt;&gt; _ = sorted(range(100), key=key)
+&gt;&gt;&gt; calls                               # ১০০ উপাদান, ১০০ বার: তুলনার সংখ্যা যাই হোক
+100
+&gt;&gt;&gt; xs = [3, 1, 2]
+&gt;&gt;&gt; xs.sort(key=lambda x: xs.append(0) or x)
+Traceback (most recent call last):
+  ...
+ValueError: list modified during sort</code></pre></div>
+
+<h2 id="key">৩. key ফাংশন</h2>
+<p>key ফাংশন একটা উপাদান নিয়ে একটা "তুলনার মাপ" ফেরত দেয়; sort উপাদান নয়, মাপগুলো তুলনা করে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sorted("This is a test string from Andrew".split(), key=str.casefold)
+['a', 'Andrew', 'from', 'is', 'string', 'test', 'This']
+&gt;&gt;&gt; from operator import itemgetter, attrgetter
+&gt;&gt;&gt; students = [("জন", "A", 15), ("জেন", "B", 12), ("ডেভ", "B", 10)]
+&gt;&gt;&gt; sorted(students, key=itemgetter(2))                 # বয়স অনুযায়ী
+[('ডেভ', 'B', 10), ('জেন', 'B', 12), ('জন', 'A', 15)]
+&gt;&gt;&gt; sorted(students, key=itemgetter(1, 2))              # গ্রেড, তারপর বয়স
+[('জন', 'A', 15), ('ডেভ', 'B', 10), ('জেন', 'B', 12)]
+&gt;&gt;&gt; grades = {"john": "F", "jane": "A", "dave": "C"}
+&gt;&gt;&gt; sorted(["dave", "john", "jane"], key=grades.__getitem__)   # key বাইরের তথ্যও পড়তে পারে
+['jane', 'dave', 'john']</code></pre></div>
+<p>key হিসেবে যেকোনো callable: built-in মেথড (<code>str.casefold</code>, <code>len</code>), <code>operator.itemgetter</code>/<code>attrgetter</code> (lambda-র চেয়ে দ্রুত), dict-এর <code>get</code>/<code>__getitem__</code>, বা <code>functools.partial</code>। বস্তু হলে <code>attrgetter("grade", "age")</code>।</p>
+
+<h2 id="reverse">৪. উল্টো ক্রম, আর stability কেন কাজের</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; data = [("red", 1), ("blue", 1), ("red", 2), ("blue", 2)]
+&gt;&gt;&gt; sorted(data, key=itemgetter(0), reverse=True)       # reverse-এও সমানদের মূল ক্রম থাকে
+[('red', 1), ('red', 2), ('blue', 1), ('blue', 2)]</code></pre></div>
+<p><code>reverse=True</code> শুধু ফল উল্টে দেয় না (তাহলে <code>('red', 2)</code> আগে আসত); stability রেখে উল্টো ক্রমে সাজায়।</p>
+<h3 id="multi-pass">মিশ্র দিকের একাধিক key: কয়েক ধাপে sort</h3>
+<p>সংখ্যা উল্টো দিকে চাইলে key-তে বিয়োগ চিহ্ন দেওয়া যায় (<code>(-age, name)</code>)। কিন্তু স্ট্রিং উল্টো দিকে আর সংখ্যা সোজা দিকে চাইলে বিয়োগ চলে না। stability এখানে কাজে লাগে: <strong>কম গুরুত্বপূর্ণ key দিয়ে আগে, বেশি গুরুত্বপূর্ণটা দিয়ে শেষে</strong> সাজান:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; s = sorted(data, key=itemgetter(1), reverse=True)   # ধাপ ১: দ্বিতীয় key (সংখ্যা, উল্টো)
+&gt;&gt;&gt; sorted(s, key=itemgetter(0))                        # ধাপ ২: প্রথম key (রং, সোজা)
+[('blue', 2), ('blue', 1), ('red', 2), ('red', 1)]
+&gt;&gt;&gt; def multisort(xs, specs):                           # HOWTO-র সাধারণ রূপ
+...     for key, reverse in reversed(specs):
+...         xs.sort(key=itemgetter(key), reverse=reverse)
+...     return xs
+&gt;&gt;&gt; multisort(list(data), ((0, False), (1, True)))
+[('blue', 2), ('blue', 1), ('red', 2), ('red', 1)]</code></pre></div>
+<p>Timsort আগের ধাপের সাজানো run কাজে লাগায়, তাই দ্বিতীয় ধাপ সস্তা।</p>
+
+<h2 id="dsu">৫. ইতিহাস: Decorate-Sort-Undecorate আর cmp</h2>
+<p>key প্যারামিটার আসার আগে (Python 2.4) লোকে নিজে "সাজিয়ে-সাজানো-খোলা" করত: প্রতিটা উপাদানের পাশে মাপ বসিয়ে tuple বানানো, sort, তারপর মাপ ফেলে দেওয়া। মাঝখানে index রাখলে stability আর অতুলনীয় উপাদানের সমস্যাও মিটত:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; words = ["ঘ", "ক", "খ"]
+&gt;&gt;&gt; decorated = [(w.casefold(), i, w) for i, w in enumerate(words)]   # i: সমান হলে মূল ক্রম
+&gt;&gt;&gt; decorated.sort()
+&gt;&gt;&gt; [w for _, _, w in decorated]
+['ক', 'খ', 'ঘ']</code></pre></div>
+<p>key প্যারামিটার ভেতরে ঠিক এটাই করে, C-তে। Python 2-এ <code>cmp</code> প্যারামিটারও ছিল: দুটো উপাদান নিয়ে ঋণাত্মক/শূন্য/ধনাত্মক ফেরত দেওয়া ফাংশন। Python 3-এ সেটা নেই; অন্য ভাষা থেকে আনা তুলনা-ফাংশন বা <code>locale.strcoll</code>-এর মতো API-কে key বানাতে <code>functools.cmp_to_key</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import functools
+&gt;&gt;&gt; def compare(a, b):                    # পুরোনো ধাঁচের তুলনা
+...     return (a &gt; b) - (a &lt; b)
+&gt;&gt;&gt; sorted([3, 1, 2], key=functools.cmp_to_key(lambda a, b: compare(b, a)))
+[3, 2, 1]</code></pre></div>
+
+<h2 id="unorderable">৬. যা সাজানো যায় না: NaN, None, মিশ্র টাইপ</h2>
+<h3 id="nan">NaN পুরো sort নষ্ট করে, নিঃশব্দে</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sorted([3.3, float("nan"), 1.1, 2.2])        # কোনো এরর নেই, কিন্তু ফল সাজানো নয়!
+[3.3, nan, 1.1, 2.2]
+&gt;&gt;&gt; sorted([float("nan"), 3.3, 1.1, 2.2])        # NaN-এর অবস্থান বদলালে ফলও বদলায়
+[1.1, nan, 2.2, 3.3]
+&gt;&gt;&gt; import math
+&gt;&gt;&gt; sorted(x for x in [3.3, float("nan"), 1.1, 2.2] if not math.isnan(x))
+[1.1, 2.2, 3.3]</code></pre></div>
+<p>কেন: IEEE-754 অনুযায়ী NaN-এর সাথে প্রতিটা তুলনা (<code>&lt;</code>, <code>&gt;</code>, <code>==</code>) মিথ্যা। sort অ্যালগরিদম ধরে নেয় তুলনাগুলো সুসংগত (a &lt; b আর b &lt; c হলে a &lt; c); NaN সেই নিয়ম ভাঙে, ফলে অ্যালগরিদম ভুল সিদ্ধান্ত নেয় আর থেমে যায়। ডেটা বিশ্লেষণে (CSV থেকে পড়া খালি ঘর) এটা খুব সাধারণ বাগ। <code>max()</code>/<code>min()</code>-ও একই কারণে ভুল দিতে পারে।</p>
+<h3 id="none-mixed">None আর মিশ্র টাইপ: অন্তত এরর দেয়</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sorted([3, None, 1])
+Traceback (most recent call last):
+  ...
+TypeError: '&lt;' not supported between instances of 'NoneType' and 'int'
+&gt;&gt;&gt; sorted([3, None, 1], key=lambda x: (x is None, x or 0))   # None-গুলো শেষে
+[1, 3, None]
+&gt;&gt;&gt; sorted(["twelve", "11", 10], key=str)                      # সব স্ট্রিং বানিয়ে তুলনা
+[10, '11', 'twelve']
+&gt;&gt;&gt; sorted([{"b": 2}, {"a": 1}], key=lambda d: sorted(d.items()))   # dict তুলনা হয় না
+[{'a': 1}, {'b': 2}]</code></pre></div>
+<p>None-কে শেষে রাখার কৌশল: key একটা tuple, প্রথম উপাদান <code>x is None</code> (False &lt; True, তাই None-ওয়ালারা পরে); সমান হলে দ্বিতীয় উপাদান তুলনা হয়, যেখানে None-এর জায়গায় একটা নিরাপদ মান। set তুলনা (<code>&lt;</code>) মানে উপসেট, ক্রম নয়, তাই set-এর list সাজাতে আগে প্রতিটাকে sorted list বানান।</p>
+
+<h2 id="natural">৭. natural sort: item2 যেন item10-এর আগে আসে</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; files = ["item10", "item2", "Item1"]
+&gt;&gt;&gt; sorted(files)                                     # অক্ষর ধরে: "1" &lt; "2", তাই item10 আগে
+['Item1', 'item10', 'item2']
+&gt;&gt;&gt; import re
+&gt;&gt;&gt; def natural_key(s):
+...     return [int(t) if t.isdigit() else t.casefold() for t in re.split(r"(\d+)", s)]
+&gt;&gt;&gt; natural_key("item10")
+['item', 10, '']
+&gt;&gt;&gt; sorted(files, key=natural_key)
+['Item1', 'item2', 'item10']</code></pre></div>
+<p><code>re.split</code>-এ বন্ধনী (capturing group) থাকলে বিভাজকগুলোও ফলে থাকে, তাই স্ট্রিং আর সংখ্যার অংশ পর্যায়ক্রমে আসে; সংখ্যার অংশ int বানালে 2 &lt; 10 ঠিকঠাক হয়। list-এর তুলনা উপাদান ধরে ধরে, তাই পুরোটা স্বাভাবিকভাবে কাজ করে।</p>
+
+<h2 id="bangla">৮. বাংলা আর অন্য ভাষার শব্দ সাজানো</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sorted(["কিছু", "কলম", "কাকা", "ক্ষমা", "কৌশল", "খাতা", "অজয়", "আম"])
+['অজয়', 'আম', 'কলম', 'কাকা', 'কিছু', 'কৌশল', 'ক্ষমা', 'খাতা']</code></pre></div>
+<p>Python স্ট্রিং তুলনা করে code point ধরে। বাংলা Unicode ব্লকের নকশা বর্ণমালার ক্রম মেনে করা (অ, আ… ক, খ…; কার-চিহ্নও া, ি, ী… ক্রমে), তাই সাধারণ শব্দে ফল অভিধানের কাছাকাছি। তবে হসন্ত (্, U+09CD) সব কার-চিহ্নের পরে বসে, তাই "ক্ষমা" "কৌশল"-এর পরে আসে; অভিধানভেদে যুক্তাক্ষরের অবস্থান আলাদা হতে পারে। ইংরেজিতেও সমস্যা আছে: বড় হাতের সব অক্ষর ছোট হাতের আগে। সমাধানের স্তর:</p>
+<ul>
+<li>বড়-ছোট হাতের পার্থক্য উপেক্ষা: <code>key=str.casefold</code> (<code>lower</code>-এর চেয়ে ভালো: জার্মান ß → ss)।</li>
+<li>দেশ/ভাষার নিয়মে: <code>locale.setlocale(locale.LC_COLLATE, "...")</code> তারপর <code>key=locale.strxfrm</code>। সিস্টেমে সেই locale ইনস্টল থাকতে হয়।</li>
+<li>সম্পূর্ণ Unicode Collation Algorithm (বাংলা, আরবি, মিশ্র ভাষা): তৃতীয় পক্ষের PyICU।</li>
+</ul>
+
+<h2 id="classes">৯. নিজের ক্লাস সাজানো</h2>
+<p>sort শুধু <code>&lt;</code> ডাকে, তাই <code>__lt__</code> থাকলেই <code>sorted(objects)</code> চলে। কিন্তু PEP 8 ছয়টা তুলনাই লিখতে বলে, যাতে <code>&gt;</code>, <code>&lt;=</code> ব্যবহারকারীকে অবাক না করে; <code>functools.total_ordering</code> একটা থেকে বাকিগুলো বানায়। সবচেয়ে সহজ <code>@dataclass(order=True)</code> (ফিল্ডের ক্রমে tuple তুলনা)। আর ক্লাসের "স্বাভাবিক ক্রম" নেই এমন হলে কোনো ডান্ডার না লিখে প্রতিবার <code>key=attrgetter(...)</code> দেওয়াই পরিষ্কার। তুলনার পূর্ণ নিয়ম <a href="/blog/python/reference/special-methods#comparison">special method পোস্টে</a>।</p>
+
+<h2 id="partial">১০. পুরো sort লাগে না: আংশিক সাজানো</h2>
+<table>
+<thead><tr><th>চাই</th><th>টুল</th><th>খরচ</th></tr></thead>
+<tbody>
+<tr><td>সবচেয়ে ছোট/বড় একটা</td><td><code>min</code>/<code>max</code></td><td>O(n), একবার ঘোরা</td></tr>
+<tr><td>সবচেয়ে ছোট/বড় k-টা</td><td><code>heapq.nsmallest</code>/<code>nlargest</code></td><td>O(n log k), মেমরিতে k-টা</td></tr>
+<tr><td>বারবার "সবচেয়ে জরুরিটা" তোলা (priority queue)</td><td><code>heapq.heappush</code>/<code>heappop</code></td><td>প্রতিটা O(log n)</td></tr>
+<tr><td>সাজানো list-এ খোঁজা/ঢোকানো</td><td><code>bisect</code></td><td>খোঁজা O(log n), ঢোকানো O(n)</td></tr>
+<tr><td>অনেকগুলো সাজানো ক্রম মেশানো</td><td><code>heapq.merge</code></td><td>lazy</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import heapq
+&gt;&gt;&gt; data = [5, 1, 8, 3, 9, 2]
+&gt;&gt;&gt; heapq.nsmallest(3, data), heapq.nlargest(2, data)
+([1, 2, 3], [9, 8])
+&gt;&gt;&gt; tasks = []
+&gt;&gt;&gt; for priority, task in [(3, "লেখা"), (1, "জরুরি ফোন"), (2, "মিটিং")]:
+...     heapq.heappush(tasks, (priority, task))      # tuple: প্রথমে priority দিয়ে তুলনা
+&gt;&gt;&gt; [heapq.heappop(tasks)[1] for _ in range(3)]
+['জরুরি ফোন', 'মিটিং', 'লেখা']
+&gt;&gt;&gt; mx = [5, 1, 8]
+&gt;&gt;&gt; heapq.heapify_max(mx); heapq.heappop_max(mx)     # max-heap সরাসরি (3.14+)
+8
+&gt;&gt;&gt; import bisect
+&gt;&gt;&gt; cutoffs, letters = [40, 55, 70, 85], "FDCBA"
+&gt;&gt;&gt; [letters[bisect.bisect(cutoffs, s)] for s in [33, 55, 99, 70]]   # নম্বর থেকে গ্রেড
+['F', 'C', 'A', 'B']
+&gt;&gt;&gt; scores = [1, 3, 5]
+&gt;&gt;&gt; bisect.insort(scores, 4); scores                 # ক্রম রেখে ঢোকানো
+[1, 3, 4, 5]</code></pre></div>
+<p>heap হলো এমন একটা list যেখানে <code>h[0]</code> সবসময় সবচেয়ে ছোট, আর প্রতিটা ঘর তার দুই "সন্তান" (<code>2k+1</code>, <code>2k+2</code>)-এর চেয়ে ছোট বা সমান। পুরোটা সাজানো নয়, তাই রক্ষণাবেক্ষণ সস্তা। priority সমান হলে task তুলনা হবে; task তুলনাযোগ্য না হলে মাঝখানে একটা ক্রমিক সংখ্যা রাখুন: <code>(priority, count, task)</code>। 3.14-এর আগে max-heap-এর জন্য মান ঋণাত্মক করে রাখতে হতো। <code>bisect</code> 3.10 থেকে <code>key</code> নেয়।</p>
+
+<h2 id="many-ways">১১. একই কাজ, অনেক উপায়: সবচেয়ে বেশি নম্বর পাওয়া তিনজন</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; marks = {"রিনা": 88, "সুমন": 72, "তানিয়া": 95, "জামাল": 60, "নাদিয়া": 91}
+&gt;&gt;&gt; sorted(marks, key=marks.get, reverse=True)[:3]                    # ১. পুরো sort, তারপর কাটা
+['তানিয়া', 'নাদিয়া', 'রিনা']
+&gt;&gt;&gt; heapq.nlargest(3, marks, key=marks.get)                           # ২. heap: বড় ডেটায় দ্রুত
+['তানিয়া', 'নাদিয়া', 'রিনা']
+&gt;&gt;&gt; [name for name, _ in sorted(marks.items(), key=itemgetter(1), reverse=True)[:3]]  # ৩. items দিয়ে
+['তানিয়া', 'নাদিয়া', 'রিনা']
+&gt;&gt;&gt; from collections import Counter
+&gt;&gt;&gt; [name for name, _ in Counter(marks).most_common(3)]               # ৪. Counter (ভেতরে nlargest)
+['তানিয়া', 'নাদিয়া', 'রিনা']</code></pre></div>
+<p>ছোট ডেটায় ১ সবচেয়ে সরল। n বিশাল আর k ছোট (লাখো ছাত্রের সেরা দশ) হলে ২: পুরো list সাজানোর দরকার নেই, আর generator থেকেও কাজ করে। সমান নম্বরে কে আগে, তা ঠিক করতে key-তে নামও যোগ করুন: <code>key=lambda n: (marks[n], n)</code>।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li><code>sorted()</code> নতুন list; <code>.sort()</code> জায়গাতেই, None ফেরত।</li>
+<li>sort stable, শুধু <code>&lt;</code> ব্যবহার করে, key প্রতিটায় একবার।</li>
+<li>key-তে <code>itemgetter</code>/<code>attrgetter</code>/<code>str.casefold</code>।</li>
+<li>মিশ্র দিক: কম গুরুত্বের key দিয়ে আগে, বেশিরটা দিয়ে শেষে।</li>
+<li>পুরোনো তুলনা-ফাংশন: <code>cmp_to_key</code>।</li>
+<li>NaN থাকলে sort নিঃশব্দে ভুল; আগে বাদ দিন।</li>
+<li>None শেষে: <code>key=lambda x: (x is None, …)</code>।</li>
+<li>সংখ্যাসহ নাম: natural key।</li>
+<li>ভাষার নিয়মে: <code>locale.strxfrm</code> বা PyICU।</li>
+<li>সেরা k-টা: <code>heapq.nlargest</code>; priority queue: heapq; সাজানো list-এ: bisect।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/regex">Regular expression HOWTO</a>।</p>
