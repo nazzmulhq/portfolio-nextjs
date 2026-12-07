@@ -1,3 +1,4 @@
+import Blog from "@src/components/home/Blog";
 import Education from "@src/components/home/Education";
 import Experience from "@src/components/home/Experience";
 import Home from "@src/components/home/Home";
@@ -188,6 +189,7 @@ export default function Page() {
                     <Experience />
                     <Education />
                     <Works />
+                    <Blog />
                 </main>
 
                 <footer

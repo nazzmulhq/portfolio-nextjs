@@ -1,0 +1,485 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/a-conceptual-overview-of-asyncio.html" target="_blank" rel="noopener noreferrer">A conceptual overview of asyncio</a> HOWTO, <a href="https://docs.python.org/3.15/library/asyncio-task.html" target="_blank" rel="noopener noreferrer">Coroutines and Tasks</a>, <a href="https://docs.python.org/3.15/library/asyncio-dev.html" target="_blank" rel="noopener noreferrer">Developing with asyncio</a>, আর ৩.১৪/৩.১৫-এর asyncio পরিবর্তন। async কোড প্রথমে জাদুর মতো লাগে; এই পোস্টের লক্ষ্য জাদুটা খুলে দেখানো: <code>await</code> লিখলে আসলে কী ঘটে, আর কেন একটা ভুল <code>time.sleep</code> পুরো প্রোগ্রাম থামিয়ে দেয়।</p>
+</div>
+
+<h2 id="what">একজন ওয়েটার, অনেক টেবিল</h2>
+<p>একটা রেস্তোরাঁ ভাবুন। ওয়েটার এক টেবিলের অর্ডার নিয়ে রান্নাঘরে দিল। রান্না হতে দশ মিনিট। দুই রকম ওয়েটার হতে পারে:</p>
+<ul>
+<li><strong>সাধারণ (synchronous) ওয়েটার</strong>: রান্নাঘরের দরজায় দশ মিনিট দাঁড়িয়ে থাকে, খাবার নিয়ে তবেই পরের টেবিলে যায়। বাকি টেবিলগুলো বসে থাকে।</li>
+<li><strong>async ওয়েটার</strong>: অর্ডার দিয়েই পরের টেবিলে যায়, তার অর্ডার নেয়, পানি দেয়। রান্নাঘর থেকে ডাক এলে খাবার নিয়ে আসে। ওয়েটার একজনই, কিন্তু কেউ অপেক্ষায় বসে থাকে না।</li>
+</ul>
+<p>asyncio ঠিক এই দ্বিতীয় ওয়েটার। এখানে ওয়েটার হলো <strong>ইভেন্ট লুপ</strong>, আর প্রতিটা টেবিল একটা <strong>টাস্ক</strong>। সবচেয়ে জরুরি কথা হলো, ওয়েটার একজনই, মানে একটা থ্রেড। একই মুহূর্তে দুটো কাজ আসলে চলে না; লাভটা আসে <em>অপেক্ষার সময়টা</em> কাজে লাগিয়ে। তাই asyncio কাজে লাগে যেখানে প্রোগ্রাম বেশিরভাগ সময় অপেক্ষা করে: নেটওয়ার্ক কল, ডেটাবেস কোয়েরি, ফাইল ডাউনলোড, হাজারটা খোলা সংযোগ (I/O-bound)। আর যেখানে CPU হিসাব করেই ব্যস্ত (ছবি প্রসেসিং, বড় গণনা), সেখানে asyncio কোনো লাভ দেয় না।</p>
+<p>ওয়েটার কখন টেবিল বদলাবে, সেটাও গুরুত্বপূর্ণ: শুধু তখন, যখন বর্তমান কাজটা নিজে বলে "আমি এখন অপেক্ষা করছি"। কোডে এই কথাটার নাম <code>await</code>। একে বলে cooperative multitasking: কেউ জোর করে কাজ কেড়ে নেয় না, প্রত্যেকে নিজে থেকে জায়গা ছেড়ে দেয়।</p>
+
+<h2 id="coroutine">async def কী বানায়</h2>
+<p><code>async def</code> দিয়ে বানানো ফাংশন ডাকলে ফাংশনের কোড চলে না। এর বদলে একটা <strong>coroutine অবজেক্ট</strong> ফেরত আসে, যেটা চালানোর জন্য তৈরি কিন্তু এখনও শুরু হয়নি:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">hello</span><span class="p">():</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"ভেতরে ঢুকলাম"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="s2">"হ্যালো"</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="o">=</span> <span class="n">hello</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span>
+<span class="o">&lt;</span><span class="n">coroutine</span> <span class="nb">object</span> <span class="n">hello</span> <span class="n">at</span> <span class="mi">0</span><span class="n">x</span><span class="o">...&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">hello</span><span class="p">())</span>
+<span class="n">ভেতরে</span> <span class="n">ঢুকলাম</span>
+<span class="s1">'হ্যালো'</span>
+</code></pre></div>
+<p><code>hello()</code> ডাকায় "ভেতরে ঢুকলাম" ছাপা হয়নি। coroutine চালায় ইভেন্ট লুপ, আর <code>asyncio.run()</code> একটা নতুন লুপ বানায়, coroutine-টা শেষ পর্যন্ত চালায়, তারপর লুপ বন্ধ করে দেয়। সাধারণত প্রোগ্রামে এটা একবারই থাকে, একদম বাইরে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="o">...</span>   <span class="c1"># পুরো async প্রোগ্রাম এখান থেকে</span>
+
+<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+    <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</code></pre></div>
+<p>coroutine-এর ভেতর থেকে আরেকটা coroutine-এর ফল পেতে <code>await</code>। <code>await</code> শুধু <code>async def</code>-এর ভেতরে লেখা যায়, আর শুধু "awaitable" জিনিসের ওপর: coroutine, Task, Future, বা <code>__await__</code> মেথড আছে এমন অবজেক্ট। সাধারণ মানের ওপর await করলে <code>TypeError: 'int' object can't be awaited</code>।</p>
+
+<h2 id="event-loop">ইভেন্ট লুপ আসলে কী করে</h2>
+<p>ইভেন্ট লুপ একটা অসীম লুপ, যার হাতে তিনটা তালিকা থাকে:</p>
+<ol>
+<li><strong>প্রস্তুত তালিকা</strong>: যে টাস্কগুলো এখনই চলতে পারে।</li>
+<li><strong>টাইমার</strong>: "০.৫ সেকেন্ড পরে একে জাগিও" ধরনের অনুরোধ (<code>asyncio.sleep</code> এভাবেই কাজ করে)।</li>
+<li><strong>I/O নজরদারি</strong>: "এই সকেটে ডেটা এলে একে জাগিও"। অপারেটিং সিস্টেমের selector (Linux-এ epoll) একসাথে হাজারো সকেট দেখতে পারে।</li>
+</ol>
+<p>প্রতি চক্রে লুপ প্রস্তুত টাস্কগুলোকে একে একে চালায়। একটা টাস্ক চলতে থাকে যতক্ষণ না সে কোনো এমন জিনিসে <code>await</code> করে যেটা এখনও তৈরি নয়; তখন সে থেমে লুপকে নিয়ন্ত্রণ ফেরত দেয়। প্রস্তুত তালিকা ফুরালে লুপ selector-কে জিজ্ঞেস করে, "পরের টাইমার পর্যন্ত বা কোনো I/O তৈরি হওয়া পর্যন্ত অপেক্ষা করো।" যে টাস্কের অপেক্ষা শেষ, সে আবার প্রস্তুত তালিকায় ওঠে। এর মানে একটা টাস্ক <code>await</code> না করে লম্বা সময় চললে বাকি সবাই আটকে থাকে, কারণ লুপ তাকে থামাতে পারে না।</p>
+
+<h2 id="sequential-concurrent">একটার পর একটা বনাম একসাথে</h2>
+<p>নতুনদের সবচেয়ে বড় ভুল হলো ধরে নেওয়া যে async লিখলেই কাজ একসাথে চলবে। দেখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">brew</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">sec</span><span class="p">):</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"শুরু"</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">sec</span><span class="p">)</span>     <span class="c1"># এখানে লুপ অন্য কাজ করতে পারে</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"শেষ"</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">name</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">one_by_one</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="o">...</span>     <span class="n">a</span> <span class="o">=</span> <span class="k">await</span> <span class="n">brew</span><span class="p">(</span><span class="s2">"চা"</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">b</span> <span class="o">=</span> <span class="k">await</span> <span class="n">brew</span><span class="p">(</span><span class="s2">"কফি"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">)</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">"সেকেন্ড"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">one_by_one</span><span class="p">())</span>
+<span class="n">শুরু</span> <span class="n">চা</span>
+<span class="n">শেষ</span> <span class="n">চা</span>
+<span class="n">শুরু</span> <span class="n">কফি</span>
+<span class="n">শেষ</span> <span class="n">কফি</span>
+<span class="n">চা</span> <span class="n">কফি</span> <span class="mf">0.3</span> <span class="n">সেকেন্ড</span>
+</code></pre></div>
+<p><code>await brew(...)</code> মানে "এটা শেষ না হওয়া পর্যন্ত আমি এখানেই থামলাম।" চায়ের সময় লুপ ফাঁকা ছিল, কিন্তু কফি তখনও টাস্ক হিসেবে লুপে ওঠেনি, তাই লুপের করার কিছু ছিল না। একসাথে চালাতে হলে দুটোকেই আগে লুপে তুলতে হবে, অর্থাৎ Task বানাতে হবে। আধুনিক উপায় <code>TaskGroup</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">together</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">with</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">TaskGroup</span><span class="p">()</span> <span class="k">as</span> <span class="n">tg</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">t1</span> <span class="o">=</span> <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">brew</span><span class="p">(</span><span class="s2">"চা"</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">))</span>
+<span class="o">...</span>         <span class="n">t2</span> <span class="o">=</span> <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">brew</span><span class="p">(</span><span class="s2">"কফি"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">))</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="n">t1</span><span class="o">.</span><span class="n">result</span><span class="p">(),</span> <span class="n">t2</span><span class="o">.</span><span class="n">result</span><span class="p">(),</span> <span class="nb">round</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">"সেকেন্ড"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">together</span><span class="p">())</span>
+<span class="n">শুরু</span> <span class="n">চা</span>
+<span class="n">শুরু</span> <span class="n">কফি</span>
+<span class="n">শেষ</span> <span class="n">কফি</span>
+<span class="n">শেষ</span> <span class="n">চা</span>
+<span class="n">চা</span> <span class="n">কফি</span> <span class="mf">0.2</span> <span class="n">সেকেন্ড</span>
+</code></pre></div>
+<p>মোট সময় দুটোর যোগফল (০.৩) নয়, সবচেয়ে লম্বাটার সমান (০.২)। চা অপেক্ষায় থাকার সময় লুপ কফি শুরু করেছে; কফি আগে শেষ হয়েছে কারণ তার অপেক্ষা ছোট। <code>async with</code> ব্লক থেকে বের হওয়ার আগে গ্রুপ সব টাস্ক শেষ হওয়ার জন্য অপেক্ষা করে, তাই ব্লকের পরে <code>t1.result()</code> নিরাপদ।</p>
+
+<h2 id="tasks">Task: লুপে তুলে দেওয়া coroutine</h2>
+<p><code>asyncio.create_task(coro)</code> বা <code>tg.create_task(coro)</code> coroutine-টাকে একটা Task-এ মুড়ে লুপের প্রস্তুত তালিকায় তোলে। কিন্তু তখনই চালায় না। চলবে তখন, যখন বর্তমান কোড পরের বার <code>await</code> করে লুপকে সুযোগ দেবে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">order_demo</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">job</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"চলছে"</span><span class="p">,</span> <span class="n">n</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">t</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">job</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"টাস্ক বানালাম"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>     <span class="c1"># লুপকে এক চক্র সুযোগ দিলাম</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"এক চক্র পর"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">order_demo</span><span class="p">())</span>
+<span class="n">টাস্ক</span> <span class="n">বানালাম</span>
+<span class="n">চলছে</span> <span class="mi">1</span>
+<span class="n">এক</span> <span class="n">চক্র</span> <span class="n">পর</span>
+</code></pre></div>
+<p><code>await asyncio.sleep(0)</code> হলো "আমার এখন কোনো অপেক্ষা নেই, কিন্তু অন্যদের একটু চলতে দাও।" লম্বা লুপের ভেতরে মাঝে মাঝে এটা দিলে অন্য টাস্কগুলো না খেয়ে থাকে না।</p>
+<div class="admonition warning">
+<p class="admonition-title">Task-এর রেফারেন্স রেখে দিন</p>
+<p>ইভেন্ট লুপ Task-গুলোকে শুধু দুর্বল রেফারেন্সে (weak reference) রাখে। <code>asyncio.create_task(send_email())</code> লিখে ফলটা কোথাও না রাখলে garbage collector কাজের মাঝপথেই টাস্কটা মুছে ফেলতে পারে। ডকুমেন্টেশন নিজেই এ ব্যাপারে সতর্ক করে। সমাধান হলো TaskGroup ব্যবহার করা (গ্রুপ নিজেই রেফারেন্স রাখে), অথবা একটা set-এ রাখা আর শেষ হলে সরিয়ে দেওয়া:</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="n">background_tasks</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">fire_and_forget</span><span class="p">(</span><span class="n">coro</span><span class="p">):</span>
+    <span class="n">task</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">coro</span><span class="p">)</span>
+    <span class="n">background_tasks</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">task</span><span class="p">)</span>                          <span class="c1"># শক্ত রেফারেন্স</span>
+    <span class="n">task</span><span class="o">.</span><span class="n">add_done_callback</span><span class="p">(</span><span class="n">background_tasks</span><span class="o">.</span><span class="n">discard</span><span class="p">)</span>    <span class="c1"># শেষ হলে সরাও</span>
+</code></pre></div>
+
+<h2 id="taskgroup">TaskGroup: কাঠামোবদ্ধ একসাথে চলা</h2>
+<p>৩.১১-এ আসা <code>TaskGroup</code> "structured concurrency" নিয়ম মানে: গ্রুপের ভেতরে শুরু হওয়া সব টাস্ক গ্রুপের ভেতরেই শেষ হয়, কোনোটা হারিয়ে যায় না। এর সবচেয়ে বড় গুণ হলো ভুল সামলানো। একটা টাস্ক exception তুললে গ্রুপ বাকি সব টাস্ক বাতিল করে, তারপর সব ভুল একটা <code>ExceptionGroup</code>-এ ভরে তোলে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">slow_ok</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"এটা কখনো ছাপা হবে না"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">fails</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mf">0.05</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"দুধ শেষ"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">risky</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">async</span> <span class="k">with</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">TaskGroup</span><span class="p">()</span> <span class="k">as</span> <span class="n">tg</span><span class="p">:</span>
+<span class="o">...</span>             <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">slow_ok</span><span class="p">())</span>
+<span class="o">...</span>             <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">fails</span><span class="p">())</span>
+<span class="o">...</span>     <span class="k">except</span><span class="o">*</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">eg</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"ধরা পড়ল:"</span><span class="p">,</span> <span class="n">eg</span><span class="o">.</span><span class="n">exceptions</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">risky</span><span class="p">())</span>
+<span class="n">ধরা</span> <span class="n">পড়ল</span><span class="p">:</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">(</span><span class="s1">'দুধ শেষ'</span><span class="p">),)</span>
+</code></pre></div>
+<p><code>slow_ok</code> এক সেকেন্ড ঘুমাচ্ছিল; <code>fails</code> ভুল তোলামাত্র গ্রুপ তাকে বাতিল করেছে, তাই তার শেষ লাইন ছাপা হয়নি, আর পুরো কাজটা প্রায় ০.০৫ সেকেন্ডে শেষ। <code>except*</code> নিয়ে বিস্তারিত আছে <a href="/blog/python/reference/compound-statements#except-star">compound statements পোস্টে</a>।</p>
+<h3 id="taskgroup-cancel">৩.১৫: TaskGroup.cancel()</h3>
+<p>কখনো কাজের লক্ষ্য আগেই পূরণ হয়ে যায়। যেমন তিনটা সার্ভারে একই জিনিস খুঁজছেন, একটায় পেলে বাকিগুলো থামানো দরকার। আগে এর জন্য একটা নিজস্ব exception তুলে পরে চেপে রাখার ঝামেলা করতে হতো। ৩.১৫-এ এসেছে <code>tg.cancel()</code>: গ্রুপের অসমাপ্ত সব টাস্ক বাতিল হয়, আর গ্রুপ কোনো exception ছাড়াই শান্তভাবে বের হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">search</span><span class="p">(</span><span class="n">server</span><span class="p">,</span> <span class="n">sec</span><span class="p">,</span> <span class="n">tg</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">sec</span><span class="p">)</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"পাওয়া গেল"</span><span class="p">,</span> <span class="n">server</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">tg</span><span class="o">.</span><span class="n">cancel</span><span class="p">()</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">find_fastest</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">with</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">TaskGroup</span><span class="p">()</span> <span class="k">as</span> <span class="n">tg</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">search</span><span class="p">(</span><span class="s2">"ঢাকা"</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">,</span> <span class="n">tg</span><span class="p">))</span>
+<span class="o">...</span>         <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">search</span><span class="p">(</span><span class="s2">"সিঙ্গাপুর"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">,</span> <span class="n">tg</span><span class="p">))</span>
+<span class="o">...</span>         <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">search</span><span class="p">(</span><span class="s2">"লন্ডন"</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">tg</span><span class="p">))</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"গ্রুপ শেষ"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">find_fastest</span><span class="p">())</span>
+<span class="n">পাওয়া</span> <span class="n">গেল</span> <span class="n">সিঙ্গাপুর</span>
+<span class="n">গ্রুপ</span> <span class="n">শেষ</span>
+</code></pre></div>
+
+<h2 id="gather">gather, as_completed, wait</h2>
+<p>TaskGroup আসার আগে প্রধান হাতিয়ার ছিল <code>asyncio.gather</code>, যা এখনও প্রচুর কোডে দেখবেন। এটা কয়েকটা awaitable একসাথে চালায় আর ফলগুলো <em>দেওয়া ক্রমেই</em> একটা লিস্টে ফেরত দেয়, কে আগে শেষ হলো তাতে কিছু যায় আসে না:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">fetch</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">sec</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">sec</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">name</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">with_gather</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"ধীর"</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span> <span class="n">fetch</span><span class="p">(</span><span class="s2">"দ্রুত"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">))</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">with_gather</span><span class="p">())</span>
+<span class="p">[</span><span class="s1">'ধীর'</span><span class="p">,</span> <span class="s1">'দ্রুত'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">gather_errors</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"ঠিক"</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">fails</span><span class="p">(),</span> <span class="n">return_exceptions</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">gather_errors</span><span class="p">())</span>
+<span class="p">[</span><span class="s1">'ঠিক'</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'দুধ শেষ'</span><span class="p">)]</span>
+</code></pre></div>
+<p>পার্থক্যটা গুরুত্বপূর্ণ। <code>return_exceptions=True</code> দিলে ভুলগুলো ফলের লিস্টে সাধারণ মান হিসেবে আসে, বাকিরা চলতেই থাকে। না দিলে প্রথম ভুলটা await-এ উঠে আসে, কিন্তু <em>বাকি কাজগুলো বাতিল হয় না</em>, পেছনে চলতেই থাকে। TaskGroup-এর সাথে এটাই মূল পার্থক্য, আর এ কারণেই নতুন কোডে TaskGroup ভালো।</p>
+<p>যে কাজ আগে শেষ হয়, তার ফল আগে চাইলে <code>as_completed</code>। ৩.১৩ থেকে এটা <code>async for</code>-এ সরাসরি চলে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">first_come</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">for</span> <span class="n">task</span> <span class="ow">in</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">as_completed</span><span class="p">([</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"ধীর"</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span> <span class="n">fetch</span><span class="p">(</span><span class="s2">"দ্রুত"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">)]):</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"পেলাম:"</span><span class="p">,</span> <span class="k">await</span> <span class="n">task</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">first_come</span><span class="p">())</span>
+<span class="n">পেলাম</span><span class="p">:</span> <span class="n">দ্রুত</span>
+<span class="n">পেলাম</span><span class="p">:</span> <span class="n">ধীর</span>
+</code></pre></div>
+<p>আরও নিচু স্তরের <code>asyncio.wait(tasks, return_when=FIRST_COMPLETED)</code> দুটো set ফেরত দেয় (শেষ হওয়া আর বাকি থাকা); বাকিগুলো নিয়ে কী করবেন, সেটা আপনার দায়িত্ব।</p>
+
+<h2 id="timeouts">টাইমআউট</h2>
+<p>নেটওয়ার্ক কল চিরকাল ঝুলে থাকতে পারে, তাই বাইরের জগতের সাথে প্রতিটা কাজে সময়সীমা দেওয়া ভালো অভ্যাস। ৩.১১ থেকে <code>asyncio.timeout</code> কনটেক্সট ম্যানেজার আছে, যেটা পুরো একটা ব্লকে সীমা দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">with_timeout</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">async</span> <span class="k">with</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">timeout</span><span class="p">(</span><span class="mf">0.1</span><span class="p">):</span>
+<span class="o">...</span>             <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>       <span class="c1"># এক সেকেন্ডের কাজ</span>
+<span class="o">...</span>     <span class="k">except</span> <span class="ne">TimeoutError</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"সময় শেষ!"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">wait_for</span><span class="p">(</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">timeout</span><span class="o">=</span><span class="mf">0.1</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">except</span> <span class="ne">TimeoutError</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"wait_for-এরও সময় শেষ"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">with_timeout</span><span class="p">())</span>
+<span class="n">সময়</span> <span class="n">শেষ</span><span class="err">!</span>
+<span class="n">wait_for</span><span class="o">-</span><span class="n">এরও</span> <span class="n">সময়</span> <span class="n">শেষ</span>
+</code></pre></div>
+<p>ভেতরে যা ঘটে: সময় পেরোলে ব্লকের চলমান টাস্ক বাতিল (cancel) হয়, তারপর ব্লক থেকে বেরোনোর সময় <code>CancelledError</code>-কে বিল্ট-ইন <code>TimeoutError</code>-এ বদলে দেওয়া হয়। ৩.১১ থেকে <code>asyncio.TimeoutError</code> আর বিল্ট-ইন <code>TimeoutError</code> একই জিনিস।</p>
+
+<h2 id="cancellation">বাতিল করা (cancellation)</h2>
+<p><code>task.cancel()</code> টাস্কটাকে মেরে ফেলে না। টাস্কটা যে <code>await</code>-এ থেমে আছে, পরের বার জাগার সময় সেখানে একটা <code>CancelledError</code> ছুড়ে দেয়। ফলে টাস্ক <code>try/finally</code> দিয়ে পরিষ্কারের কাজ সারার সুযোগ পায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">worker</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">except</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">CancelledError</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"পরিষ্কার করছি"</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">raise</span>                      <span class="c1"># আবার তুলতেই হবে</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">cancel_demo</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">t</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">worker</span><span class="p">())</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mf">0.05</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">t</span><span class="o">.</span><span class="n">cancel</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">await</span> <span class="n">t</span>
+<span class="o">...</span>     <span class="k">except</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">CancelledError</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"বাতিল হয়েছে:"</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">cancelled</span><span class="p">())</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">cancel_demo</span><span class="p">())</span>
+<span class="n">পরিষ্কার</span> <span class="n">করছি</span>
+<span class="n">বাতিল</span> <span class="n">হয়েছে</span><span class="p">:</span> <span class="kc">True</span>
+</code></pre></div>
+<p>নিয়মটা কঠোর: <code>CancelledError</code> ধরলে পরিষ্কার শেষে আবার <code>raise</code> করুন। চেপে রাখলে TaskGroup আর <code>asyncio.timeout</code> বিভ্রান্ত হয়, কারণ তারা নিজেরাও cancellation দিয়েই কাজ করে। এই কারণে <code>CancelledError</code> হলো <code>BaseException</code>-এর উপক্লাস, <code>Exception</code>-এর নয়, যাতে সাধারণ <code>except Exception:</code> ভুল করে এটা গিলে না ফেলে। কোনো কাজকে বাইরের cancellation থেকে বাঁচাতে চাইলে <code>asyncio.shield()</code> আছে, তবে খুব কম দরকার পড়ে।</p>
+
+<h2 id="blocking">সবচেয়ে বড় ফাঁদ: ব্লকিং কোড</h2>
+<p>মনে আছে, ওয়েটার একজনই? কোনো টাস্ক যদি await না করে লম্বা সময় ধরে কিছু করে, পুরো লুপ থেমে থাকে। <code>time.sleep</code>, <code>requests.get</code>, সাধারণ ডেটাবেস ড্রাইভার, বড় হিসাব: সবই লুপ আটকে দেয়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">bad_sleep</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mf">0.2</span><span class="p">)</span>              <span class="c1"># ভুল! লুপ আটকে গেল</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">name</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">blocked</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="n">bad_sleep</span><span class="p">(</span><span class="s2">"ক"</span><span class="p">),</span> <span class="n">bad_sleep</span><span class="p">(</span><span class="s2">"খ"</span><span class="p">))</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"ব্লকিং:"</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">"সেকেন্ড"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="n">asyncio</span><span class="o">.</span><span class="n">to_thread</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span>
+<span class="o">...</span>                          <span class="n">asyncio</span><span class="o">.</span><span class="n">to_thread</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">))</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"to_thread:"</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">"সেকেন্ড"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">blocked</span><span class="p">())</span>
+<span class="n">ব্লকিং</span><span class="p">:</span> <span class="mf">0.4</span> <span class="n">সেকেন্ড</span>
+<span class="n">to_thread</span><span class="p">:</span> <span class="mf">0.2</span> <span class="n">সেকেন্ড</span>
+</code></pre></div>
+<p>gather দিয়েও কোনো লাভ হয়নি: প্রথম <code>time.sleep</code> চলার সময় লুপ দ্বিতীয়টা শুরুই করতে পারেনি। সমাধান তিন রকম:</p>
+<ul>
+<li><strong>async সংস্করণ ব্যবহার করুন</strong>: <code>time.sleep</code> → <code>asyncio.sleep</code>, requests → httpx বা aiohttp, psycopg-এর async মোড, SQLAlchemy-র <code>AsyncSession</code>।</li>
+<li><strong>থ্রেডে পাঠান</strong>: async সংস্করণ নেই এমন ব্লকিং I/O-এর জন্য <code>await asyncio.to_thread(func, args...)</code>। কাজটা আলাদা থ্রেডে চলে, লুপ মুক্ত থাকে।</li>
+<li><strong>প্রসেসে পাঠান</strong>: CPU-ভারী কাজের জন্য <code>loop.run_in_executor(ProcessPoolExecutor(), func, ...)</code>। থ্রেডে পাঠালে GIL-এর কারণে লাভ কম হয় (free-threaded বিল্ড ছাড়া; দেখুন <a href="/blog/python/howto/free-threading">free-threading পোস্ট</a>)।</li>
+</ul>
+
+<h2 id="sync-primitives">সমন্বয়ের হাতিয়ার: Semaphore, Lock, Event, Queue</h2>
+<h3 id="semaphore">Semaphore: একসাথে কতগুলো</h3>
+<p>এক হাজারটা URL একসাথে ডাউনলোড করতে গেলে সার্ভার আপনাকে আটকে দিতে পারে, বা আপনার নিজের সংযোগ ফুরিয়ে যেতে পারে। <code>Semaphore(n)</code> একসাথে সর্বোচ্চ n-টা কাজ চলতে দেয়, বাকিরা লাইনে দাঁড়ায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">limited</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">sem</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">Semaphore</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">running</span> <span class="o">=</span> <span class="n">peak</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">download</span><span class="p">(</span><span class="n">i</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">nonlocal</span> <span class="n">running</span><span class="p">,</span> <span class="n">peak</span>
+<span class="o">...</span>         <span class="k">async</span> <span class="k">with</span> <span class="n">sem</span><span class="p">:</span>                  <span class="c1"># সর্বোচ্চ ২ জন ভেতরে</span>
+<span class="o">...</span>             <span class="n">running</span> <span class="o">+=</span> <span class="mi">1</span>
+<span class="o">...</span>             <span class="n">peak</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">peak</span><span class="p">,</span> <span class="n">running</span><span class="p">)</span>
+<span class="o">...</span>             <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mf">0.05</span><span class="p">)</span>
+<span class="o">...</span>             <span class="n">running</span> <span class="o">-=</span> <span class="mi">1</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">i</span>
+<span class="o">...</span>     <span class="n">results</span> <span class="o">=</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="o">*</span><span class="p">(</span><span class="n">download</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">6</span><span class="p">)))</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="s2">"একসাথে সর্বোচ্চ:"</span><span class="p">,</span> <span class="n">peak</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">limited</span><span class="p">())</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span> <span class="n">একসাথে</span> <span class="n">সর্বোচ্চ</span><span class="p">:</span> <span class="mi">2</span>
+</code></pre></div>
+<p>লক্ষ করুন, <code>running += 1</code>-এর জন্য কোনো Lock লাগেনি। একটাই থ্রেড, আর দুটো await-এর মাঝের কোড কেউ বাধা দিতে পারে না, তাই এখানে race condition নেই। async-এ race হয় শুধু await-এর দুই পাশে: "পড়লাম, await করলাম, তারপর লিখলাম" ধরনের কোডে। সেখানে <code>asyncio.Lock</code> লাগে।</p>
+<h3 id="event-queue">Event আর Queue</h3>
+<p><code>asyncio.Event</code> হলো একটা পতাকা: কেউ <code>await event.wait()</code> দিয়ে অপেক্ষা করে, আরেকজন <code>event.set()</code> দিলে সব অপেক্ষাকারী জাগে। আর producer-consumer প্যাটার্নের জন্য <code>asyncio.Queue</code>। ৩.১৩ থেকে Queue-তে <code>shutdown()</code> আছে, যেটা consumer-কে "আর কিছু আসবে না" জানানোর পরিষ্কার উপায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">pipeline</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">queue</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">Queue</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">producer</span><span class="p">():</span>
+<span class="o">...</span>         <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">):</span>
+<span class="o">...</span>             <span class="k">await</span> <span class="n">queue</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+<span class="o">...</span>         <span class="n">queue</span><span class="o">.</span><span class="n">shutdown</span><span class="p">()</span>                  <span class="c1"># আর কিছু আসবে না</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">consumer</span><span class="p">():</span>
+<span class="o">...</span>         <span class="n">out</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="o">...</span>         <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>                 <span class="n">item</span> <span class="o">=</span> <span class="k">await</span> <span class="n">queue</span><span class="o">.</span><span class="n">get</span><span class="p">()</span>
+<span class="o">...</span>             <span class="k">except</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">QueueShutDown</span><span class="p">:</span>  <span class="c1"># খালি আর বন্ধ</span>
+<span class="o">...</span>                 <span class="k">break</span>
+<span class="o">...</span>             <span class="n">out</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span> <span class="o">*</span> <span class="mi">10</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">out</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">with</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">TaskGroup</span><span class="p">()</span> <span class="k">as</span> <span class="n">tg</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">producer</span><span class="p">())</span>
+<span class="o">...</span>         <span class="n">c</span> <span class="o">=</span> <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">consumer</span><span class="p">())</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">result</span><span class="p">())</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">pipeline</span><span class="p">())</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">]</span>
+</code></pre></div>
+<p>shutdown-এর পরেও queue-তে যা জমা ছিল, consumer সেগুলো পায়; queue খালি হওয়ার পরেই <code>QueueShutDown</code> আসে। আগে এর জন্য <code>None</code>-এর মতো একটা "শেষ চিহ্ন" পাঠাতে হতো।</p>
+<div class="admonition warning">
+<p class="admonition-title">threading-এর Lock/Queue নয়</p>
+<p>asyncio-র Lock, Event, Semaphore, Queue থ্রেড-নিরাপদ নয়; এগুলো শুধু একই লুপের টাস্কদের জন্য। আবার <code>threading.Lock</code> বা <code>queue.Queue</code>-এর ব্লকিং মেথড async কোডে ডাকলে লুপ আটকে যায়। দুই জগৎ মেশাতে হলে <code>asyncio.to_thread</code> বা <code>asyncio.run_coroutine_threadsafe</code>।</p>
+</div>
+
+<h2 id="async-iter">async for, async with, async জেনারেটর</h2>
+<p>সাধারণ <code>for</code> আর <code>with</code>-এর async রূপ আছে, যেখানে প্রতিটা ধাপে await করা যায়। ডেটাবেস কার্সর থেকে সারি আনা, স্ট্রিমিং HTTP উত্তর পড়া, সংযোগ খোলা-বন্ধ করা: এসব কাজে এগুলো লাগে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">countdown</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">while</span> <span class="n">n</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>       <span class="c1"># ধরুন নেটওয়ার্ক থেকে আনছি</span>
+<span class="o">...</span>         <span class="k">yield</span> <span class="n">n</span>
+<span class="o">...</span>         <span class="n">n</span> <span class="o">-=</span> <span class="mi">1</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">use_gen</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">async</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">countdown</span><span class="p">(</span><span class="mi">3</span><span class="p">):</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">end</span><span class="o">=</span><span class="s2">" "</span><span class="p">)</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">()</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">([</span><span class="n">x</span> <span class="k">async</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">countdown</span><span class="p">(</span><span class="mi">3</span><span class="p">)])</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">use_gen</span><span class="p">())</span>
+<span class="mi">3</span> <span class="mi">2</span> <span class="mi">1</span>
+<span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+</code></pre></div>
+<p><code>async def</code>-এর ভেতরে <code>yield</code> থাকলে সেটা async জেনারেটর হয়ে যায়, সাধারণ coroutine নয়। নিজের async কনটেক্সট ম্যানেজার বানাতে <code>__aenter__</code>/<code>__aexit__</code> লিখতে পারেন, অথবা আরও সহজে <code>contextlib.asynccontextmanager</code>। async comprehension-এর খুঁটিনাটি আছে <a href="/blog/python/pythonic/comprehensions#async-comp">comprehension পোস্টে</a>।</p>
+
+<h2 id="under-the-hood">ভেতরের যন্ত্র: await আসলে কী করে</h2>
+<p>asyncio নতুন কোনো জাদু নয়; এটা জেনারেটরের পুরোনো যন্ত্রের ওপর বানানো। একটা coroutine আসলে এমন একটা জিনিস যাকে <code>send()</code> দিয়ে চালানো যায়, যে মাঝপথে থেমে একটা মান বাইরে পাঠাতে পারে, আর শেষ হলে <code>StopIteration</code> তোলে, যার <code>.value</code>-তে থাকে ফেরত মান।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Step</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__await__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="n">got</span> <span class="o">=</span> <span class="k">yield</span> <span class="s2">"থামলাম"</span>     <span class="c1"># বাইরে পাঠাও, তারপর অপেক্ষা</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">got</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">demo</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">x</span> <span class="o">=</span> <span class="k">await</span> <span class="n">Step</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">2</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="o">=</span> <span class="n">demo</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>                   <span class="c1"># শুরু করো</span>
+<span class="s1">'থামলাম'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="mi">21</span><span class="p">)</span>                     <span class="c1"># ২১ পাঠিয়ে আবার চালাও</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">StopIteration</span><span class="p">:</span> <span class="mi">42</span>
+</code></pre></div>
+<p>ধাপে ধাপে কী ঘটল:</p>
+<ol>
+<li><code>c.send(None)</code> coroutine শুরু করল। <code>await Step()</code> Step-এর <code>__await__</code> ডাকল, যেটা <code>yield "থামলাম"</code>-এ থামল।</li>
+<li><code>await</code>-এর বিশেষ ক্ষমতা হলো ভেতরের yield-কে সোজা বাইরে, যে send ডেকেছে তার কাছে পৌঁছে দেওয়া। তাই <code>send</code> ফেরত দিল <code>'থামলাম'</code>।</li>
+<li><code>c.send(21)</code> থেমে থাকা yield-এ ২১ ঢুকিয়ে দিল; <code>got = 21</code>, <code>__await__</code> সেটা ফেরত দিল, <code>x = 21</code>।</li>
+<li><code>demo</code> <code>42</code> ফেরত দিল, যা বাইরে এল <code>StopIteration(42)</code> হয়ে।</li>
+</ol>
+<p>ইভেন্ট লুপ মূলত এই কাজটাই বারবার করে: প্রতিটা টাস্কের coroutine-এ <code>send</code> ডাকে, টাস্ক বাইরে কী পাঠাল দেখে ঠিক করে কখন তাকে আবার জাগাবে, আর <code>StopIteration</code> পেলে টাস্ক শেষ বলে ধরে। একটা খেলনা লুপ বানিয়ে দেখি:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">deque</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Yield</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__await__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">yield</span>                      <span class="c1"># শুধু নিয়ন্ত্রণ ছেড়ে দাও</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">worker2</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">await</span> <span class="n">Yield</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">name</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">run_all</span><span class="p">(</span><span class="o">*</span><span class="n">coros</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">ready</span> <span class="o">=</span> <span class="n">deque</span><span class="p">(</span><span class="n">coros</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">while</span> <span class="n">ready</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">c</span> <span class="o">=</span> <span class="n">ready</span><span class="o">.</span><span class="n">popleft</span><span class="p">()</span>
+<span class="o">...</span>         <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>             <span class="n">c</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">except</span> <span class="ne">StopIteration</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+<span class="o">...</span>             <span class="nb">print</span><span class="p">(</span><span class="s2">"শেষ:"</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">else</span><span class="p">:</span>
+<span class="o">...</span>             <span class="n">ready</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>        <span class="c1"># আবার লাইনের শেষে</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">run_all</span><span class="p">(</span><span class="n">worker2</span><span class="p">(</span><span class="s2">"ক"</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">worker2</span><span class="p">(</span><span class="s2">"খ"</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+<span class="n">ক</span> <span class="mi">0</span>
+<span class="n">খ</span> <span class="mi">0</span>
+<span class="n">ক</span> <span class="mi">1</span>
+<span class="n">খ</span> <span class="mi">1</span>
+<span class="n">শেষ</span><span class="p">:</span> <span class="n">ক</span>
+<span class="n">খ</span> <span class="mi">2</span>
+<span class="n">শেষ</span><span class="p">:</span> <span class="n">খ</span>
+</code></pre></div>
+<p>দুটো "টাস্ক" পালা করে চলছে, অথচ থ্রেড একটাই। asyncio-র আসল লুপে এর সাথে যোগ হয়েছে টাইমার, I/O নজরদারি আর <strong>Future</strong>।</p>
+<h3 id="future">Future আর নিজের বানানো sleep</h3>
+<p>Future হলো "ভবিষ্যতে আসবে এমন একটা ফলের খাম"। শুরুতে খালি (pending); কেউ <code>set_result()</code> দিলে ভরে যায় (done)। কোনো টাস্ক খালি Future-এ await করলে লুপ তাকে প্রস্তুত তালিকা থেকে সরিয়ে রাখে, আর Future ভরলে আবার তোলে। Task নিজেও Future-এর উপক্লাস, যেটা নিজের coroutine শেষ হলে নিজেকে ভরে দেয়। এখন <code>asyncio.sleep</code> নিজেই বানানো যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">my_sleep</span><span class="p">(</span><span class="n">sec</span><span class="p">,</span> <span class="n">result</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">loop</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">get_running_loop</span><span class="p">()</span>
+<span class="o">...</span>     <span class="n">fut</span> <span class="o">=</span> <span class="n">loop</span><span class="o">.</span><span class="n">create_future</span><span class="p">()</span>               <span class="c1"># খালি খাম</span>
+<span class="o">...</span>     <span class="n">loop</span><span class="o">.</span><span class="n">call_later</span><span class="p">(</span><span class="n">sec</span><span class="p">,</span> <span class="n">fut</span><span class="o">.</span><span class="n">set_result</span><span class="p">,</span> <span class="n">result</span><span class="p">)</span>   <span class="c1"># sec পরে খাম ভরবে</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="k">await</span> <span class="n">fut</span>                         <span class="c1"># ততক্ষণ এই টাস্ক ঘুমায়</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">try_my_sleep</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="o">...</span>     <span class="n">r</span> <span class="o">=</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="n">my_sleep</span><span class="p">(</span><span class="mf">0.2</span><span class="p">,</span> <span class="s2">"ক"</span><span class="p">),</span> <span class="n">my_sleep</span><span class="p">(</span><span class="mf">0.2</span><span class="p">,</span> <span class="s2">"খ"</span><span class="p">))</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">"সেকেন্ড"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">try_my_sleep</span><span class="p">())</span>
+<span class="p">[</span><span class="s1">'ক'</span><span class="p">,</span> <span class="s1">'খ'</span><span class="p">]</span> <span class="mf">0.2</span> <span class="n">সেকেন্ড</span>
+</code></pre></div>
+<p>আসল <code>asyncio.sleep</code>-ও প্রায় এভাবেই লেখা: একটা Future, একটা <code>call_later</code> টাইমার, আর await। নেটওয়ার্কের ক্ষেত্রে টাইমারের জায়গায় থাকে "এই সকেট পড়ার উপযোগী হলে Future ভরো"। আর মনে রাখুন, async ফাংশনের ভেতরে সরাসরি <code>yield from</code> লেখা যায় না (<code>SyntaxError: 'yield from' inside async function</code>); নিয়ন্ত্রণ ছাড়ার একমাত্র পথ হলো এমন কিছুতে await করা, যার <code>__await__</code> yield করে।</p>
+
+<h2 id="debugging">ডিবাগিং আর পর্যবেক্ষণ</h2>
+<ul>
+<li><strong>ডিবাগ মোড</strong>: <code>asyncio.run(main(), debug=True)</code> অথবা <code>PYTHONASYNCIODEBUG=1</code>। এতে লুপ ধীর কলব্যাক (ডিফল্টে ১০০ মিলিসেকেন্ডের বেশি) লগ করে, আর await না করা coroutine কোথায় তৈরি হয়েছিল তা দেখায়। লুপ আটকে রাখা <code>time.sleep(0.15)</code> থাকলে এমন লাইন আসে: <code>Executing &lt;Task finished name='Task-1' coro=&lt;main() ...&gt;&gt; took 0.151 seconds</code>।</li>
+<li><strong>async REPL</strong>: <code>python -m asyncio</code> চালালে এমন REPL খোলে, যেখানে সরাসরি <code>await</code> লেখা যায়, asyncio.run লাগে না।</li>
+<li><strong>চলমান প্রসেসের টাস্ক দেখা (৩.১৪)</strong>: <code>python -m asyncio ps PID</code> সব টাস্কের টেবিল, আর <code>python -m asyncio pstree PID</code> কে কাকে await করছে তার গাছ দেখায়। প্রসেস থামাতে বা কোড বদলাতে হয় না; আটকে থাকা সার্ভার বোঝার জন্য দারুণ।</li>
+<li><strong>কোড থেকে কল-গ্রাফ (৩.১৪)</strong>: <code>asyncio.print_call_graph()</code> বর্তমান টাস্ক, তার কল স্ট্যাক, আর কোন টাস্ক তাকে await করছে, সব ছাপে; <code>capture_call_graph()</code> একই তথ্য ডেটা হিসেবে দেয়।</li>
+</ul>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>asyncio<span class="w">              </span><span class="c1"># top-level await সহ REPL</span>
+python<span class="w"> </span>-m<span class="w"> </span>asyncio<span class="w"> </span>ps<span class="w"> </span><span class="m">12345</span><span class="w">     </span><span class="c1"># চলমান প্রসেসের সব টাস্ক</span>
+python<span class="w"> </span>-m<span class="w"> </span>asyncio<span class="w"> </span>pstree<span class="w"> </span><span class="m">12345</span><span class="w"> </span><span class="c1"># কে কাকে await করছে</span>
+<span class="nv">PYTHONASYNCIODEBUG</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>python<span class="w"> </span>app.py
+</code></pre></div>
+
+<h2 id="pitfalls">প্রচলিত ভুল</h2>
+<p><strong>১. await ভুলে যাওয়া।</strong> <code>save()</code> লিখলেন, <code>await save()</code> নয়। coroutine তৈরি হলো, কিন্তু চলল না, আর কোনো exception-ও এল না। পাইথন শুধু পরে একটা সতর্কবার্তা দেয়:</p>
+<div class="highlight"><pre><span></span><code>RuntimeWarning: coroutine 'save' was never awaited
+  save()
+</code></pre></div>
+<p>টাইপ চেকার আর linter (যেমন ruff) এটা আগেই ধরতে পারে; <a href="/blog/python/howto/typing">টাইপ হিন্ট</a> থাকলে mypy সরাসরি বলে: <code>Value of type "Coroutine[Any, Any, None]" must be used</code>, সাথে ইঙ্গিত <code>Are you missing an await?</code>।</p>
+<p><strong>২. ব্লকিং কল।</strong> async ফাংশনের ভেতরে <code>time.sleep</code>, <code>requests</code>, সাধারণ ফাইল বা ডেটাবেস কল। উপরে দেখেছি, পুরো লুপ থেমে যায়।</p>
+<p><strong>৩. Task হারিয়ে ফেলা।</strong> রেফারেন্স না রাখা <code>create_task</code>। TaskGroup ব্যবহার করুন।</p>
+<p><strong>৪. পুরোনো লুপ-কোড।</strong> <code>loop = asyncio.get_event_loop(); loop.run_until_complete(main())</code> পুরোনো টিউটোরিয়ালে খুব দেখা যায়। ৩.১৪ থেকে কোনো লুপ চালু না থাকলে <code>get_event_loop()</code> নিজে লুপ বানায় না, সরাসরি ভুল দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">get_event_loop</span><span class="p">()</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">RuntimeError</span><span class="p">:</span> <span class="n">There</span> <span class="ow">is</span> <span class="n">no</span> <span class="n">current</span> <span class="n">event</span> <span class="n">loop</span> <span class="ow">in</span> <span class="n">thread</span> <span class="s1">'MainThread'</span><span class="o">.</span>
+</code></pre></div>
+<p>এর জায়গায় <code>asyncio.run(main())</code>, আর coroutine-এর ভেতরে লুপ দরকার হলে <code>asyncio.get_running_loop()</code>। event loop policy-র পুরো ব্যবস্থাটাও ৩.১৪ থেকে deprecated; অন্য লুপ চাইলে <code>asyncio.run(main(), loop_factory=...)</code>।</p>
+<p><strong>৫. sync আর async মেশানো।</strong> async কোড "সংক্রামক": একটা ফাংশন async হলে তাকে যে ডাকে তাকেও async হতে হয়, একদম <code>asyncio.run</code> পর্যন্ত। sync ফাংশনের ভেতর থেকে চলমান লুপে <code>asyncio.run</code> ডাকা যায় না (<code>RuntimeError: asyncio.run() cannot be called from a running event loop</code>)। ডিজাইনের শুরুতেই ঠিক করুন কোন স্তর async।</p>
+
+<h2 id="when">কখন asyncio, কখন অন্য কিছু</h2>
+<table>
+<thead><tr><th>কাজের ধরন</th><th>ভালো পছন্দ</th><th>কেন</th></tr></thead>
+<tbody>
+<tr><td>হাজারো নেটওয়ার্ক সংযোগ, API কল, ওয়েবসকেট</td><td>asyncio</td><td>এক থ্রেডে হাজারো অপেক্ষা, খরচ খুব কম</td></tr>
+<tr><td>কয়েকটা ব্লকিং I/O, async লাইব্রেরি নেই</td><td>threading / ThreadPoolExecutor</td><td>কোড না বদলে একসাথে চালানো</td></tr>
+<tr><td>CPU-ভারী হিসাব</td><td>multiprocessing / ProcessPoolExecutor, বা free-threaded বিল্ড</td><td>একাধিক কোর সত্যিই ব্যবহার করা</td></tr>
+<tr><td>সাধারণ স্ক্রিপ্ট, একটার পর একটা কাজ</td><td>সাধারণ sync কোড</td><td>সবচেয়ে সহজ, ডিবাগ করাও সহজ</td></tr>
+</tbody>
+</table>
+<p>FastAPI-এর মতো ফ্রেমওয়ার্ক asyncio-র ওপর চলে, তাই সেখানে <code>async def</code> হ্যান্ডলারের ভেতরে ব্লকিং কল দিলে পুরো সার্ভার ধীর হয় (দেখুন <a href="/blog/fastapi">FastAPI সিরিজ</a>)। concurrency-র সব বিকল্পের তুলনা আছে <a href="/blog/python/stdlib/concurrency">concurrency পোস্টে</a>।</p>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>কয়েকটা কাজ একসাথে চালানো</strong>:</p>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="c1"># ১. TaskGroup: নতুন কোডে এটাই প্রথম পছন্দ (ভুল হলে বাকিরা বাতিল)</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">TaskGroup</span><span class="p">()</span> <span class="k">as</span> <span class="n">tg</span><span class="p">:</span>
+        <span class="n">a</span> <span class="o">=</span> <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">))</span>
+        <span class="n">b</span> <span class="o">=</span> <span class="n">tg</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"b"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">))</span>
+
+    <span class="c1"># ২. gather: ফল দেওয়া ক্রমে, return_exceptions দিয়ে ভুলও ফলে</span>
+    <span class="n">ra</span><span class="p">,</span> <span class="n">rb</span> <span class="o">=</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">),</span> <span class="n">fetch</span><span class="p">(</span><span class="s2">"b"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">))</span>
+
+    <span class="c1"># ৩. as_completed: যে আগে শেষ, তার ফল আগে</span>
+    <span class="k">async</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">as_completed</span><span class="p">([</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span> <span class="n">fetch</span><span class="p">(</span><span class="s2">"b"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">)]):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="k">await</span> <span class="n">t</span><span class="p">)</span>
+
+    <span class="c1"># ৪. wait: নিচু স্তরে, শেষ হওয়া আর বাকি থাকা দুটো set</span>
+    <span class="n">tasks</span> <span class="o">=</span> <span class="p">{</span><span class="n">asyncio</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">fetch</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">))}</span>
+    <span class="n">done</span><span class="p">,</span> <span class="n">pending</span> <span class="o">=</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span><span class="n">tasks</span><span class="p">,</span> <span class="n">return_when</span><span class="o">=</span><span class="n">asyncio</span><span class="o">.</span><span class="n">FIRST_COMPLETED</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>সময়সীমা দেওয়া</strong>: <code>async with asyncio.timeout(s)</code> (পুরো ব্লক), <code>asyncio.timeout_at(when)</code> (নির্দিষ্ট মুহূর্ত পর্যন্ত), <code>await asyncio.wait_for(aw, s)</code> (একটা কাজ)।</p>
+<p><strong>প্রোগ্রাম চালানো</strong>: <code>asyncio.run(main())</code> সাধারণ পছন্দ; একই লুপে কয়েকবার চালাতে <code>with asyncio.Runner() as r: r.run(a()); r.run(b())</code>; পরীক্ষার জন্য <code>python -m asyncio</code> REPL।</p>
+<p><strong>ব্লকিং কাজ লুপের বাইরে পাঠানো</strong>: <code>await asyncio.to_thread(f, x)</code> (সবচেয়ে সহজ), <code>await loop.run_in_executor(None, f, x)</code> (ডিফল্ট থ্রেড পুল), <code>await loop.run_in_executor(ProcessPoolExecutor(), f, x)</code> (CPU-র কাজ)।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>asyncio = এক থ্রেড, এক ইভেন্ট লুপ, অপেক্ষার সময়টা কাজে লাগানো; শুধু I/O-bound কাজে লাভ।</li>
+<li><code>async def</code> ডাকলে coroutine অবজেক্ট আসে, কোড চলে না; চালায় লুপ।</li>
+<li><code>await</code> করলেই টাস্ক বদলের সুযোগ; await ছাড়া লম্বা কাজ মানে সবাই আটকে।</li>
+<li>পরপর await = একটার পর একটা; একসাথে চালাতে Task (TaskGroup)।</li>
+<li>TaskGroup ভুলে বাকিদের বাতিল করে, ExceptionGroup তোলে; ৩.১৫-এ <code>tg.cancel()</code>।</li>
+<li>create_task-এর রেফারেন্স রাখুন; CancelledError ধরলে আবার raise।</li>
+<li>বাইরের I/O-তে <code>asyncio.timeout</code>; ভিড় সামলাতে Semaphore।</li>
+<li>ব্লকিং কল → async লাইব্রেরি, <code>to_thread</code>, বা প্রসেস পুল।</li>
+<li>ভেতরে: coroutine = send/yield/StopIteration; Future = খালি খাম যা পরে ভরে।</li>
+<li>পুরোনো <code>get_event_loop()</code> নয়, <code>asyncio.run</code> আর <code>get_running_loop</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/logging">logging: print-এর বদলে পেশাদার লগ</a>।</p>

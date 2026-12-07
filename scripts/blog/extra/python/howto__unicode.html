@@ -1,0 +1,275 @@
+<!-- {"title": "ইউনিকোড আর বাংলা টেক্সট: str, bytes, এনকোডিং আর ৩.১৫-এর গ্রাফিম", "description": "অক্ষর থেকে সংখ্যা (code point), কেন len('ক্ষমা') ৫, ৩.১৫-এর unicodedata.iter_graphemes দিয়ে চোখে দেখা অক্ষর গোনা, UTF-8 কীভাবে বাইট বানায়, encode/decode আর error handler, mojibake (ভুল এনকোডিংয়ের আবর্জনা) চেনা ও সারানো, ৩.১৫-এ UTF-8 ডিফল্ট (PEP 686), ফাইল আর BOM, normalization (কো আর য়-এর দুই রূপ), isalpha-র বাংলা ফাঁদ, বাংলা সংখ্যা, সাজানো, ফাইলের নাম, ভেতরে str কীভাবে জমা থাকে, আর 'ইউনিকোড স্যান্ডউইচ' নিয়ম।", "group": "HOWTO গাইড", "order": 88, "eyebrow": "HOWTO · ৯"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/unicode.html" target="_blank" rel="noopener noreferrer">Unicode HOWTO</a>, <a href="https://docs.python.org/3.15/library/unicodedata.html" target="_blank" rel="noopener noreferrer">unicodedata</a> মডিউল (৩.১৫-এ ইউনিকোড ১৭.০ আর গ্রাফিম ক্লাস্টার), <a href="https://docs.python.org/3.15/library/codecs.html" target="_blank" rel="noopener noreferrer">codecs</a>, আর ৩.১৫-এর "UTF-8 এখন ডিফল্ট" পরিবর্তন। ইংরেজি টেক্সটে এনকোডিংয়ের অনেক ভুল চোখে পড়ে না; বাংলায় পড়ে, প্রথম দিনেই। তাই উদাহরণগুলো সব বাংলা দিয়ে।</p>
+</div>
+
+<h2 id="why">কম্পিউটার অক্ষর চেনে না, সংখ্যা চেনে</h2>
+<p>মেমরি আর ডিস্কে শুধু সংখ্যা জমা থাকে। "ক" জমা রাখতে হলে আগে সবাইকে একমত হতে হয় যে "ক" মানে কোন সংখ্যা। শুরুতে ছিল ASCII: ইংরেজি অক্ষর, অঙ্ক আর চিহ্ন মিলিয়ে মোট ১২৮টা, প্রতিটা এক বাইটে। তারপর প্রতিটা ভাষা নিজের মতো করে বাকি জায়গা ভাগ করে নিল। ফল হলো বিশৃঙ্খলা: একই বাইট এক দেশে এক অক্ষর, আরেক দেশে আরেক। বাংলার জন্যও একসময় নানা ফন্ট-নির্ভর ব্যবস্থা ছিল (বিজয়ের পুরোনো ফাইল যারা খুলেছেন, জানেন)।</p>
+<p><strong>ইউনিকোড</strong> এই সমস্যার সমাধান: পৃথিবীর প্রায় সব লিপির প্রতিটা অক্ষরকে একটা আলাদা, স্থায়ী নম্বর দেওয়া। ৩.১৫-এর পাইথন ইউনিকোড ১৭.০ ব্যবহার করে। দুটো আলাদা প্রশ্ন সবসময় আলাদা রাখুন:</p>
+<ol>
+<li><strong>কোন অক্ষরের নম্বর কত?</strong> এটা ইউনিকোড ঠিক করে (code point)।</li>
+<li><strong>সেই নম্বর বাইটে কীভাবে লেখা হবে?</strong> এটা এনকোডিং ঠিক করে (UTF-8, UTF-16…)।</li>
+</ol>
+
+<h2 id="code-points">code point: প্রতিটা অক্ষরের নম্বর</h2>
+<p>ইউনিকোডের নম্বরকে বলে code point, লেখা হয় <code>U+</code> আর ষোলোভিত্তিক সংখ্যায়: "ক" হলো U+0995। পাইথনে <code>ord()</code> অক্ষর থেকে নম্বর দেয়, <code>chr()</code> নম্বর থেকে অক্ষর, আর <code>unicodedata</code> প্রতিটা অক্ষরের সরকারি নাম ও তথ্য জানে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import unicodedata as ud
+&gt;&gt;&gt; ord("ক"), hex(ord("ক")), chr(0x0995)
+(2453, '0x995', 'ক')
+&gt;&gt;&gt; ud.name("ক")
+'BENGALI LETTER KA'
+&gt;&gt;&gt; "ক", "\N{BENGALI LETTER KA}", "\N{BENGALI DIGIT FIVE}"
+('ক', 'ক', '৫')
+&gt;&gt;&gt; ud.block("ক"), ud.block("a"), ud.block("😀")
+('Bengali', 'Basic Latin', 'Emoticons')</code></pre></div>
+<p>স্ট্রিং লিটারালে <code>\uXXXX</code> (চার অঙ্ক), <code>\UXXXXXXXX</code> (আট অঙ্ক), আর <code>\N{নাম}</code> দিয়ে যেকোনো অক্ষর লেখা যায়, কিবোর্ডে না থাকলেও। <code>unicodedata.block()</code> ৩.১৫-এ নতুন। সবচেয়ে বড় code point হলো <code>sys.maxunicode</code>, অর্থাৎ ১১,১৪,১১১ (U+10FFFF)।</p>
+
+<h2 id="str-length">পাইথনের str: code point-এর সারি</h2>
+<p>পাইথন ৩-এর <code>str</code> হলো code point-এর একটা সারি, বাইটের নয়। <code>len()</code> code point গোনে, আর ইনডেক্স দিলে একটা code point পাওয়া যায়। ইংরেজিতে code point আর চোখে দেখা অক্ষর প্রায় একই, কিন্তু বাংলায় নয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; w = "ক্ষমা"
+&gt;&gt;&gt; len(w)
+5
+&gt;&gt;&gt; [ud.name(c) for c in w]
+['BENGALI LETTER KA', 'BENGALI SIGN VIRAMA', 'BENGALI LETTER SSA', 'BENGALI LETTER MA', 'BENGALI VOWEL SIGN AA']
+&gt;&gt;&gt; [ud.category(c) for c in w]
+['Lo', 'Mn', 'Lo', 'Lo', 'Mc']</code></pre></div>
+<p>চোখে আমরা দেখি দুটো অংশ, "ক্ষ" আর "মা"। কিন্তু ভেতরে পাঁচটা code point: ক, হসন্ত (virama), ষ, ম, আর আ-কার। যুক্তাক্ষর কোনো আলাদা অক্ষর নয়; ক + হসন্ত + ষ মিলে ফন্ট সেটাকে "ক্ষ" আকারে আঁকে। কার-চিহ্নগুলো (া, ি, ে…) আর হসন্ত, চন্দ্রবিন্দু, অনুস্বার আগের ব্যঞ্জনের সাথে জুড়ে বসে। <code>category</code> দেখায় এরা "Mark" (M দিয়ে শুরু), অক্ষর (L) নয়।</p>
+<p>এর ফল অনেক জায়গায় অপ্রত্যাশিত:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; w[:2]                  # প্রথম দুই code point: ক আর হসন্ত
+'ক্'
+&gt;&gt;&gt; w[::-1]                # উল্টালে কার আর হসন্ত ভুল জায়গায়
+'ামষ্ক'
+&gt;&gt;&gt; "কলম".isalpha(), "কাক".isalpha(), "ক্ষ".isalpha()
+(True, False, False)</code></pre></div>
+<p>শেষ লাইনটা বিশেষ করে বিপজ্জনক। <code>isalpha()</code> প্রতিটা code point "অক্ষর" (L ক্যাটাগরি) কি না দেখে। আ-কার (Mc) বা হসন্ত (Mn) অক্ষর নয়, তাই "কাক" বা "ক্ষ" isalpha-তে False দেয়। ফর্মে "নাম শুধু অক্ষর হতে হবে" যাচাই করতে <code>isalpha()</code> ব্যবহার করলে প্রায় সব বাংলা নাম বাতিল হয়ে যাবে। একই সমস্যা regex-এর <code>\w</code>-তেও আছে (<a href="/blog/python/howto/regex#bangla-w">regex পোস্টে</a> দেখুন)।</p>
+
+<h2 id="graphemes">৩.১৫: চোখে দেখা অক্ষর গোনা (grapheme)</h2>
+<p>মানুষ যেটাকে "একটা অক্ষর" মনে করে, ইউনিকোড তাকে বলে <strong>grapheme cluster</strong>। কোথায় একটা গ্রাফিম শেষ হয়ে আরেকটা শুরু হয়, তার নিয়ম ইউনিকোডের UAX #29-এ লেখা আছে, আর ১৫.১ সংস্করণ থেকে সেখানে ভারতীয় লিপির যুক্তাক্ষরের নিয়মও আছে। ৩.১৫-এর আগে এর জন্য বাইরের লাইব্রেরি (যেমন <code>regex</code>-এর <code>\X</code>) লাগত। এখন <code>unicodedata.iter_graphemes()</code> সরাসরি এটা করে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; seg = next(ud.iter_graphemes("ক্ষমা"))
+&gt;&gt;&gt; seg, seg.start, seg.end, str(seg)
+(&lt;Segment 0:3&gt;, 0, 3, 'ক্ষ')
+&gt;&gt;&gt; [str(g) for g in ud.iter_graphemes("ক্ষমা")]
+['ক্ষ', 'মা']
+&gt;&gt;&gt; [str(g) for g in ud.iter_graphemes("স্ত্রী")]
+['স্ত্রী']
+&gt;&gt;&gt; [str(g) for g in ud.iter_graphemes("বাংলাদেশ")], len("বাংলাদেশ")
+(['বাং', 'লা', 'দে', 'শ'], 8)
+&gt;&gt;&gt; [str(g) for g in ud.iter_graphemes("🇧🇩 👨‍👩‍👧")]
+['🇧🇩', ' ', '👨‍👩‍👧']</code></pre></div>
+<p>প্রতিটা ফল একটা <code>Segment</code>: <code>start</code> আর <code>end</code> মূল স্ট্রিংয়ের কোন অংশ, আর <code>str()</code> করলে সেই অংশের টেক্সট। "স্ত্রী" ছয়টা code point (স, হসন্ত, ত, হসন্ত, র, ঈ-কার), কিন্তু একটাই গ্রাফিম। বাংলাদেশের পতাকা দুটো "regional indicator" অক্ষর, আর পরিবারের ইমোজি তিনজন মানুষকে zero-width joiner (U+200D) দিয়ে জোড়া; দুটোই একটা গ্রাফিম। "বাং"-এ অনুস্বার আগের অক্ষরের সাথে জুড়ে গেছে, কারণ ইউনিকোডের নিয়মে এটা একটা spacing mark।</p>
+<p>এখন বাংলা টেক্সটের সাধারণ কাজগুলো ঠিকভাবে করা যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def visible_len(s):
+...     return sum(1 for _ in ud.iter_graphemes(s))
+...
+&gt;&gt;&gt; visible_len("ক্ষমা"), len("ক্ষমা")
+(2, 5)
+&gt;&gt;&gt; def reverse_text(s):
+...     return "".join(str(g) for g in reversed(list(ud.iter_graphemes(s))))
+...
+&gt;&gt;&gt; reverse_text("ক্ষমা")
+'মাক্ষ'
+&gt;&gt;&gt; def truncate(s, n):
+...     """প্রথম n-টা দৃশ্যমান অক্ষর; যুক্তাক্ষর ভাঙে না"""
+...     for i, g in enumerate(ud.iter_graphemes(s)):
+...         if i == n:
+...             return s[:g.start] + "…"
+...     return s
+...
+&gt;&gt;&gt; truncate("বাংলাদেশ", 2)
+'বাংলা…'</code></pre></div>
+<p>টুইটের মতো অক্ষরসীমা, টেক্সট কেটে "…" বসানো, কার্সর এক অক্ষর সরানো: এসব জায়গায় <code>len()</code> আর slicing নয়, গ্রাফিম ব্যবহার করুন। একটা সতর্কতা: স্ক্রিনে কতটা চওড়া জায়গা লাগবে, সেটা গ্রাফিমের সংখ্যা দিয়েও পুরো বোঝা যায় না (ইমোজি দুই ঘর নেয়, ফন্টভেদে বাংলাও আলাদা), সেটা আলাদা সমস্যা।</p>
+
+<h2 id="encodings">এনকোডিং: নম্বর থেকে বাইট</h2>
+<p>ফাইলে লিখতে বা নেটওয়ার্কে পাঠাতে code point-কে বাইটে বদলাতে হয়। এই নিয়মের নাম এনকোডিং। আজকের দুনিয়ায় প্রায় সবকিছু <strong>UTF-8</strong>: ওয়েবপেজ, JSON, লিনাক্স ও ম্যাকের ফাইল, আর এখন পাইথনের ডিফল্টও। UTF-8-এর কৌশল হলো দরকার অনুযায়ী বাইট খরচ করা:</p>
+<table>
+<thead><tr><th>code point-এর পরিসর</th><th>বাইট</th><th>উদাহরণ</th></tr></thead>
+<tbody>
+<tr><td>U+0000 থেকে U+007F</td><td>১</td><td>ইংরেজি অক্ষর, অঙ্ক (হুবহু ASCII-এর মতো)</td></tr>
+<tr><td>U+0080 থেকে U+07FF</td><td>২</td><td>é, আরবি, হিব্রু</td></tr>
+<tr><td>U+0800 থেকে U+FFFF</td><td>৩</td><td>বাংলা, হিন্দি, চীনা</td></tr>
+<tr><td>U+10000 থেকে U+10FFFF</td><td>৪</td><td>ইমোজি, পুরোনো লিপি</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "abc".encode("utf-8"), len("abc".encode())
+(b'abc', 3)
+&gt;&gt;&gt; "ক".encode("utf-8")
+b'\xe0\xa6\x95'
+&gt;&gt;&gt; "ক্ষ".encode(), len("ক্ষ".encode())
+(b'\xe0\xa6\x95\xe0\xa7\x8d\xe0\xa6\xb7', 9)
+&gt;&gt;&gt; "ক".encode("utf-16-le"), "ক".encode("utf-16")
+(b'\x95\t', b'\xff\xfe\x95\t')</code></pre></div>
+<p>তিনটা code point, নয়টা বাইট। ডেটাবেসে <code>VARCHAR(50)</code> বা কোনো API-র "সর্বোচ্চ ১০০ বাইট" সীমা থাকলে বাংলায় সেটা ইংরেজির তিন ভাগের এক ভাগ অক্ষরে ভরে যায়। UTF-8-এর কিছু চমৎকার গুণও আছে: ASCII টেক্সট বাইটে বাইটে একই থাকে, কোনো শূন্য বাইট থাকে না (C-এর স্ট্রিংয়ের সাথে নিরাপদ), আর একটা অক্ষরের বাইটগুলো এমনভাবে চিহ্নিত যে মাঝখান থেকে পড়া শুরু করলেও পরের অক্ষরের শুরু খুঁজে পাওয়া যায়। UTF-16 বেশিরভাগ অক্ষরে দুই বাইট নেয়, আর বাইটের ক্রম বোঝাতে শুরুতে একটা BOM (<code>\xff\xfe</code>) বসায়; Windows-এর ভেতরে আর জাভাস্ক্রিপ্টে এটা দেখা যায়।</p>
+
+<h2 id="encode-decode">encode আর decode: str আর bytes-এর সেতু</h2>
+<p>পাইথনে টেক্সট (<code>str</code>) আর কাঁচা বাইট (<code>bytes</code>) দুটো আলাদা টাইপ, আর একটা থেকে আরেকটায় যাওয়ার পথ দুটো: <code>str.encode()</code> টেক্সট থেকে বাইট, <code>bytes.decode()</code> বাইট থেকে টেক্সট। পাইথন ২-তে এই দুটো মিশে থাকত, আর সেটাই ছিল অসংখ্য বাগের উৎস; পাইথন ৩ এদের আলাদা করে জোর করে ভাবতে বাধ্য করে। এনকোডিং ভুল হলে দুই দিকেই exception আসে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "ক".encode("ascii")
+Traceback (most recent call last):
+  ...
+UnicodeEncodeError: 'ascii' codec can't encode character 'ক' in position 0: ordinal not in range(128)
+&gt;&gt;&gt; b"\xe0\xa6".decode("utf-8")          # অর্ধেক অক্ষর
+Traceback (most recent call last):
+  ...
+UnicodeDecodeError: 'utf-8' codec can't decode bytes in position 0-1: unexpected end of data</code></pre></div>
+<p>দ্বিতীয় ভুলটা বাস্তবে খুব হয়: নেটওয়ার্ক থেকে বাইট টুকরো টুকরো আসে, আর একটা বাংলা অক্ষরের তিন বাইট দুই টুকরোয় ভাগ হয়ে যেতে পারে। তখন প্রতিটা টুকরো আলাদা decode না করে <code>codecs.getincrementaldecoder("utf-8")()</code> ব্যবহার করুন, যেটা অসম্পূর্ণ অক্ষর পরের টুকরোর জন্য জমিয়ে রাখে।</p>
+<p><code>errors</code> প্যারামিটার ঠিক করে, ভুল হলে কী হবে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; b"caf\xe9 \xe0\xa6\x95".decode("utf-8", errors="replace")
+'caf� ক'
+&gt;&gt;&gt; b"caf\xe9".decode("utf-8", errors="ignore")
+'caf'
+&gt;&gt;&gt; b"caf\xe9".decode("utf-8", errors="backslashreplace")
+'caf\\xe9'
+&gt;&gt;&gt; "কলম".encode("ascii", errors="xmlcharrefreplace")
+b'&amp;#2453;&amp;#2482;&amp;#2478;'
+&gt;&gt;&gt; s = b"caf\xe9".decode("utf-8", errors="surrogateescape")
+&gt;&gt;&gt; s, s.encode("utf-8", errors="surrogateescape")
+('caf\udce9', b'caf\xe9')</code></pre></div>
+<ul>
+<li><code>strict</code> (ডিফল্ট): exception। ভুল লুকানোর চেয়ে এটাই ভালো।</li>
+<li><code>replace</code>: অচেনা বাইটের জায়গায় � (U+FFFD)। লগ বা প্রদর্শনের জন্য ঠিক আছে।</li>
+<li><code>ignore</code>: চুপচাপ ফেলে দেয়। ডেটা হারায়, প্রায় কখনো ঠিক পছন্দ নয়।</li>
+<li><code>backslashreplace</code>: বাইটটা <code>\xe9</code> হিসেবে দেখায়; ডিবাগিংয়ে কাজের।</li>
+<li><code>xmlcharrefreplace</code>: HTML/XML-এ লেখার সময়, <code>&amp;#2453;</code> ধরনের রেফারেন্স।</li>
+<li><code>surrogateescape</code>: অচেনা বাইটকে একটা বিশেষ code point-এ লুকিয়ে রাখে, আর encode করার সময় হুবহু আগের বাইট ফেরত দেয়। ভাঙা ফাইলের নাম বা অজানা এনকোডিংয়ের ফাইল কোনো তথ্য না হারিয়ে "পার করে দিতে" এটা দরকারি।</li>
+</ul>
+
+<h2 id="mojibake">mojibake: ভুল এনকোডিংয়ের আবর্জনা</h2>
+<p>সবচেয়ে বিপজ্জনক ভুল সেটা, যেটা কোনো exception দেয় না। UTF-8 বাইটকে অন্য এনকোডিং ভেবে decode করলে প্রায়ই কোনো ভুল ধরা পড়ে না, শুধু আবর্জনা বের হয়। জাপানিরা এর নাম দিয়েছে mojibake:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; raw = "কলম".encode("utf-8")
+&gt;&gt;&gt; garbled = raw.decode("latin-1")         # ভুল এনকোডিং, কোনো exception নেই
+&gt;&gt;&gt; garbled
+'à¦\x95à¦²à¦®'
+&gt;&gt;&gt; garbled.encode("latin-1").decode("utf-8")   # উল্টো পথে সারানো
+'কলম'</code></pre></div>
+<p>latin-1 প্রতিটা বাইটকেই কোনো না কোনো অক্ষর মনে করে, তাই কখনো ব্যর্থ হয় না; Windows-এর cp1252-ও বেশিরভাগ বাইট নিয়ে নেয়। "à¦" ধরনের অক্ষর দেখলেই বুঝবেন, UTF-8 বাংলা কেউ latin-1 বা cp1252 ভেবে পড়েছে। ভুলটা যদি একবারই হয়ে থাকে, উপরের মতো উল্টো পথে (ভুল এনকোডিংয়ে encode, সঠিক এনকোডিংয়ে decode) সারানো যায়। দুবার হয়ে গেলে বা <code>replace</code> দিয়ে তথ্য হারালে আর ফেরানো যায় না। তাই সবচেয়ে ভালো প্রতিরোধ: এনকোডিং কখনো অনুমানের ওপর ছাড়বেন না।</p>
+
+<h2 id="utf8-default">৩.১৫: UTF-8 এখন সবখানে ডিফল্ট</h2>
+<p><code>open("data.txt")</code> লিখলে এনকোডিং কী হবে? ৩.১৪ পর্যন্ত উত্তর ছিল "অপারেটিং সিস্টেমের locale যা বলে।" লিনাক্স আর ম্যাকে সেটা সাধারণত UTF-8, কিন্তু Windows-এ প্রায়ই cp1252 বা অন্য কিছু। ফলে একই কোড এক কম্পিউটারে ঠিক চলত আর আরেকটায় বাংলা ফাইল পড়তে গিয়ে ভেঙে পড়ত, বা আরও খারাপ, চুপচাপ mojibake বানাত। ৩.১৫-এ (PEP 686) পাইথন পরিবেশ যাই হোক, ডিফল্টে UTF-8 ব্যবহার করে। একে বলে UTF-8 মোড:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys, io
+&gt;&gt;&gt; sys.flags.utf8_mode
+1
+&gt;&gt;&gt; io.text_encoding(None)
+'utf-8'</code></pre></div>
+<p>তবু পরামর্শটা একই থাকছে: <strong>সবসময় <code>encoding="utf-8"</code> স্পষ্ট করে লিখুন</strong>। কোড পুরোনো পাইথনেও চলতে পারে, আর পাঠক এক নজরে বোঝে। কোথায় কোথায় এনকোডিং লেখা নেই, তা খুঁজতে <code>-X warn_default_encoding</code> দিয়ে চালান:</p>
+<div class="highlight"><pre><code class="language-text">$ python -X warn_default_encoding app.py
+app.py:3: EncodingWarning: 'encoding' argument not specified
+  with open("notes.txt", "w") as f:</code></pre></div>
+<p>আর সত্যিই যদি সিস্টেমের locale এনকোডিং দরকার হয় (যেমন পুরোনো কোনো প্রোগ্রামের সাথে ফাইল আদান-প্রদান), তখন স্পষ্ট করে <code>encoding="locale"</code> লিখুন। পুরোনো আচরণে ফিরতে <code>PYTHONUTF8=0</code> বা <code>-X utf8=0</code>।</p>
+
+<h2 id="files">ফাইল: encoding, BOM আর বাইনারি মোড</h2>
+<p>টেক্সট মোডে (<code>"r"</code>, <code>"w"</code>) <code>open()</code> নিজেই decode/encode করে, আর আপনি শুধু <code>str</code> দেখেন। বাইনারি মোডে (<code>"rb"</code>, <code>"wb"</code>) কাঁচা <code>bytes</code>, কোনো রূপান্তর নেই। ছবি, zip, বা যে ফাইলের এনকোডিং আপনি নিজে সামলাবেন, সেগুলো বাইনারি মোডে।</p>
+<p>একটা প্রচলিত ঝামেলা: Excel "CSV UTF-8" হিসেবে সেভ করলে ফাইলের শুরুতে তিনটা বাইট বসায় (<code>EF BB BF</code>), যাকে বলে BOM (byte order mark)। সাধারণ <code>utf-8</code> দিয়ে পড়লে সেটা প্রথম কলামের নামের সাথে একটা অদৃশ্য <code>﻿</code> অক্ষর হয়ে লেগে থাকে, আর <code>row["নাম"]</code> KeyError দেয়, যদিও প্রিন্ট করলে সব ঠিক দেখায়:</p>
+<div class="highlight"><pre><code class="language-python">with open("students.csv", encoding="utf-8") as f:
+    print(repr(f.read()))          # '﻿নাম,বয়স\n'  ← অদৃশ্য BOM
+
+with open("students.csv", encoding="utf-8-sig") as f:
+    print(repr(f.read()))          # 'নাম,বয়স\n'         ← BOM বাদ</code></pre></div>
+<p><code>utf-8-sig</code> পড়ার সময় BOM থাকলে বাদ দেয়, না থাকলে সাধারণ UTF-8-এর মতোই চলে। তাই বাইরে থেকে আসা CSV পড়তে এটাই নিরাপদ। আর উল্টোভাবে, এমন CSV বানাতে যেটা Excel-এ বাংলা ঠিকঠাক দেখাবে, <code>encoding="utf-8-sig"</code> দিয়ে লিখুন।</p>
+<div class="admonition tip">
+<p class="admonition-title">অজানা এনকোডিংয়ের ফাইল</p>
+<p>কোন এনকোডিং জানা না থাকলে নিশ্চিতভাবে বলার কোনো উপায় নেই; বাইট দেখে শুধু অনুমান করা যায় (charset-normalizer বা chardet-এর মতো লাইব্রেরি এটা করে)। শুধু ASCII অংশ বদলাতে হলে, বাকিটা না ছুঁয়ে, <code>open(path, encoding="ascii", errors="surrogateescape")</code> দিয়ে পড়ে একই সেটিং দিয়ে লিখুন। অচেনা বাইটগুলো হুবহু থেকে যাবে।</p>
+</div>
+
+<h2 id="normalization">normalization: একই চেহারা, আলাদা code point</h2>
+<p>ইউনিকোডে কিছু অক্ষর একাধিকভাবে লেখা যায়। পর্দায় হুবহু এক, কিন্তু code point আলাদা, তাই <code>==</code> False দেয়। বাংলায় এর দুটো গুরুত্বপূর্ণ উদাহরণ আছে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; ko1 = "কো"            # ক + ো (একটা ও-কার চিহ্ন)
+&gt;&gt;&gt; ko2 = "কো"       # ক + ে + া (এ-কার আর আ-কার জুড়ে)
+&gt;&gt;&gt; ko1, ko2, ko1 == ko2, len(ko1), len(ko2)
+('কো', 'কো', False, 2, 3)
+&gt;&gt;&gt; ud.normalize("NFC", ko2) == ko1
+True
+&gt;&gt;&gt; ya1 = "য়"                   # য় (একটা code point)
+&gt;&gt;&gt; ya2 = "য়"             # য + ় (নুক্তা)
+&gt;&gt;&gt; ya1 == ya2, ud.normalize("NFC", ya1) == ya2, ud.normalize("NFC", ya2) == ya2
+(False, True, True)</code></pre></div>
+<p>NFC সাধারণত জোড়া অক্ষরকে একটা code point-এ জুড়ে দেয় (এ-কার + আ-কার → ও-কার)। কিন্তু য়, ড়, ঢ় এর ব্যতিক্রম: ইউনিকোড এদের "composition exclusion" তালিকায় রেখেছে, তাই NFC এদের উল্টো ভেঙে দুই ভাগ করে। নিয়ম মুখস্থ করার দরকার নেই। মূল কথা হলো, দুই দিকের স্ট্রিং একই ফর্মে normalize করে নিলে তুলনা ঠিক হয়।</p>
+<p>চারটা ফর্ম আছে:</p>
+<ul>
+<li><strong>NFC</strong>: যতটা সম্ভব জুড়ে দেয় (ব্যতিক্রম বাদে)। সংরক্ষণ আর তুলনার জন্য সাধারণ পছন্দ। ওয়েব আর বেশিরভাগ কিবোর্ড এটাই দেয়।</li>
+<li><strong>NFD</strong>: সব ভেঙে ফেলে। চিহ্ন আলাদা করে সরাতে কাজের (যেমন é থেকে e)।</li>
+<li><strong>NFKC</strong>/<strong>NFKD</strong>: এর সাথে "দেখতে ভিন্ন কিন্তু মানে এক" অক্ষরও মেলায়: ﬁ → fi, ① → 1, পূর্ণপ্রস্থ ２ → 2। সার্চ আর ইউজারনেমের জন্য।</li>
+</ul>
+<p>যেকোনো ইনপুট (ফর্ম, API, ফাইল) ডেটাবেসে রাখার আগে NFC করে নেওয়া ভালো অভ্যাস। নইলে একই নাম দুবার নিবন্ধিত হতে পারে, বা সার্চে পাওয়া না-ও যেতে পারে। পাইথন নিজেও এটা করে: আইডেন্টিফায়ারগুলো (ভ্যারিয়েবলের নাম) পার্সার NFKC-তে normalize করে নেয়। যাচাই করতে <code>ud.is_normalized("NFC", s)</code>।</p>
+
+<h2 id="comparing">তুলনা আর সাজানো</h2>
+<p>কেস না মেনে তুলনার জন্য <code>lower()</code> নয়, <code>casefold()</code>: জার্মান "ß" lower-এ বদলায় না কিন্তু casefold-এ "ss" হয়। বাংলায় বড়-ছোট হাতের অক্ষর নেই, তাই এটা মিশ্র টেক্সটে লাগে। ইউনিকোড স্ট্যান্ডার্ডের রেসিপি হলো আগে normalize, তারপর casefold, তারপর আবার normalize (HOWTO-র উদাহরণে NFD), কারণ কয়েকটা অক্ষরে casefold নিজেই normalize-না-করা ফল দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def same_text(a, b):
+...     def nfd(s):
+...         return ud.normalize("NFD", s)
+...     return nfd(nfd(a).casefold()) == nfd(nfd(b).casefold())
+...
+&gt;&gt;&gt; same_text("STRASSE", "Straße"), same_text(ko1, ko2)
+(True, True)</code></pre></div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "Straße".lower(), "Straße".casefold()
+('straße', 'strasse')
+&gt;&gt;&gt; sorted(["ঘর", "কলম", "আম", "ক্ষমা", "অজগর", "কাক"])
+['অজগর', 'আম', 'কলম', 'কাক', 'ক্ষমা', 'ঘর']</code></pre></div>
+<p><code>sorted()</code> code point-এর ক্রমে সাজায়। বাংলা ইউনিকোডে বর্ণমালার ক্রমেই বসানো, তাই সাধারণ শব্দে ফল প্রায় অভিধানের মতো আসে। কিন্তু সূক্ষ্ম নিয়মে (যুক্তাক্ষর, য়/য, চন্দ্রবিন্দু) মেলে না, আর ইংরেজির ক্ষেত্রে <code>"Z" &lt; "a"</code>। ভাষাভিত্তিক সঠিক সাজানোর জন্য ICU (PyICU লাইব্রেরি) বা সঠিক locale-সহ <code>locale.strxfrm</code>। বিস্তারিত <a href="/blog/python/howto/sorting#bangla">sorting পোস্টে</a>।</p>
+
+<h2 id="digits">বাংলা সংখ্যা</h2>
+<p>পাইথন বাংলা অঙ্ককে আসল অঙ্ক হিসেবেই চেনে: <code>int()</code> আর <code>float()</code> সরাসরি পড়তে পারে। উল্টো দিকে, সংখ্যা বাংলায় দেখাতে <code>str.translate</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "১২৩".isdigit(), int("১২৩"), float("৩.৫"), ud.digit("৫")
+(True, 123, 3.5, 5)
+&gt;&gt;&gt; to_bn = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+&gt;&gt;&gt; f"{1234567:,}".translate(to_bn)
+'১,২৩৪,৫৬৭'
+&gt;&gt;&gt; to_en = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+&gt;&gt;&gt; "ফোন: ০১৭১২৩৪৫৬৭৮".translate(to_en)
+'ফোন: 01712345678'</code></pre></div>
+<p>লক্ষ করুন, <code>:,</code> পশ্চিমা নিয়মে তিন অঙ্ক পরপর কমা দেয় (১,২৩৪,৫৬৭)। বাংলাদেশ আর ভারতের লাখ-কোটির নিয়মে (১২,৩৪,৫৬৭) দেখাতে হলে নিজে ফাংশন লিখতে হবে, বা ICU-র মতো লাইব্রেরি লাগবে। আর ফোন নম্বর বা আইডির মতো ডেটা ডেটাবেসে রাখার আগে এক ধরনের অঙ্কে (সাধারণত ইংরেজি) বদলে নিন, নইলে "০১৭…" আর "017…" দুটো আলাদা নম্বর হয়ে যাবে।</p>
+
+<h2 id="filenames">ফাইলের নাম আর অপারেটিং সিস্টেম</h2>
+<p>লিনাক্সে ফাইলের নাম আসলে বাইটের সারি; এনকোডিং কী হবে, OS তা নিশ্চিত করে না। পাইথন ফাইলের নাম <code>sys.getfilesystemencoding()</code> (সাধারণত utf-8) দিয়ে decode করে, আর যে নাম ঠিকমতো decode হয় না, তার বেলায় <code>surrogateescape</code> ব্যবহার করে। ফলে ভাঙা নামের ফাইলও খোলা, মোছা বা নাম বদলানো যায়, কিন্তু সেই নাম প্রিন্ট করলে বা UTF-8-এ encode করলে ভুল হতে পারে। কাঁচা বাইট দরকার হলে <code>os.fsencode(name)</code>, আর <code>os.listdir(b".")</code> (bytes আর্গুমেন্ট দিলে নামও bytes আসে)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import os
+&gt;&gt;&gt; os.fsencode("ফাইল.txt")
+b'\xe0\xa6\xab\xe0\xa6\xbe\xe0\xa6\x87\xe0\xa6\xb2.txt'</code></pre></div>
+
+<h2 id="internals">ভেতরে: str কীভাবে জমা থাকে</h2>
+<p>প্রতিটা code point-এর জন্য সবসময় চার বাইট রাখলে ইংরেজি টেক্সট চার গুণ জায়গা নিত। তাই ৩.৩ থেকে (PEP 393) পাইথন প্রতিটা স্ট্রিংয়ের <em>সবচেয়ে বড়</em> code point দেখে প্রতি অক্ষরে কত বাইট লাগবে ঠিক করে: সব U+00FF-এর মধ্যে হলে ১ বাইট, U+FFFF-এর মধ্যে হলে ২, তার বেশি হলে ৪।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sys.getsizeof("a" * 100), sys.getsizeof("ক" * 100), sys.getsizeof("😀" * 100)
+(141, 258, 460)
+&gt;&gt;&gt; sys.getsizeof("a" * 99 + "😀")
+460</code></pre></div>
+<p>১০০টা ইংরেজি অক্ষর মোটামুটি ১০০ বাইট (সাথে অবজেক্টের নিজস্ব খরচ), বাংলা ২০০, ইমোজি ৪০০। শেষ লাইনটা দেখুন: ৯৯টা ইংরেজি অক্ষরের সাথে একটা মাত্র ইমোজি যোগ করায় পুরো স্ট্রিং ৪ বাইটের হয়ে গেছে। এই নকশার কারণেই <code>s[i]</code> সবসময় দ্রুত (সরাসরি হিসাব করে পৌঁছানো যায়), যেটা UTF-8-এ জমা রাখলে সম্ভব হতো না। স্ট্রিং যেহেতু অপরিবর্তনীয়, এই সিদ্ধান্ত তৈরির সময় একবারই নিতে হয়।</p>
+
+<h2 id="sandwich">ইউনিকোড স্যান্ডউইচ: মূল নিয়ম</h2>
+<p>Unicode HOWTO-র সবচেয়ে কাজের পরামর্শটা একটা ছবিতে ধরা যায়:</p>
+<div class="highlight"><pre><code class="language-text">   বাইরে থেকে bytes  ──decode──▶  ভেতরে শুধু str  ──encode──▶  বাইরে bytes
+  (ফাইল, নেটওয়ার্ক, DB)          (সব লজিক এখানে)            (ফাইল, নেটওয়ার্ক, DB)</code></pre></div>
+<ul>
+<li>প্রোগ্রামের সীমানায়, যত তাড়াতাড়ি সম্ভব, বাইট decode করুন। ভেতরের সব কাজ <code>str</code> দিয়ে।</li>
+<li>বের হওয়ার মুহূর্তে encode করুন। মাঝপথে bytes আর str মেশাবেন না।</li>
+<li>প্রতিটা সীমানায় এনকোডিং স্পষ্ট লিখুন; অনুমান নয়।</li>
+<li>বাইরের টেক্সট ঢোকার সময় NFC করুন।</li>
+<li>বাইরে থেকে আসা ডেটা decode করার পর যাচাই করুন, আগে নয়। কিছু আক্রমণ এমন বাইট পাঠায় যেটা decode হয়ে বিপজ্জনক অক্ষরে পরিণত হয়।</li>
+</ul>
+<p>open(), requests, ডেটাবেস ড্রাইভার, json: বেশিরভাগ লাইব্রেরি নিজেই সীমানায় decode/encode করে দেয়। আপনার কাজ হলো তাদের সঠিক এনকোডিং বলা, আর যেখানে নিজে bytes হাতে পান, সেখানে নিয়মটা মানা।</p>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>"কতগুলো অক্ষর"</strong>, প্রশ্ন অনুযায়ী উত্তর আলাদা:</p>
+<div class="highlight"><pre><code class="language-python">import unicodedata as ud
+
+s = "ক্ষমা"
+len(s)                                   # ৫: code point (পাইথনের হিসাব)
+len(s.encode("utf-8"))                   # ১৫: বাইট (ডেটাবেস/API-এর সীমা)
+sum(1 for _ in ud.iter_graphemes(s))     # ২: চোখে দেখা অক্ষর (৩.১৫)
+sum(1 for c in s if ud.category(c).startswith("L"))   # ৩: শুধু বর্ণ, কার/হসন্ত বাদ</code></pre></div>
+<p><strong>বাংলা নাম যাচাই</strong> (শুধু বাংলা অক্ষর আর ফাঁকা): <code>isalpha()</code> নয়; বরং <code>all(ud.block(c) == "Bengali" or c == " " for c in name)</code> (৩.১৫), অথবা regex-এ <code>[ঀ-৿ ]+</code>।</p>
+<p><strong>অজানা বা ভাঙা বাইট পড়া</strong>: <code>errors="strict"</code> (ভুল ধরা পড়ুক), <code>"replace"</code> (দেখানোর জন্য), <code>"surrogateescape"</code> (হুবহু রেখে পার করা), <code>"backslashreplace"</code> (ডিবাগ), বা আগে <code>"rb"</code>-এ পড়ে নিজে সিদ্ধান্ত।</p>
+<p><strong>একটা অক্ষর লেখা</strong>: সরাসরি <code>"ক"</code>, <code>"ক"</code>, <code>"\N{BENGALI LETTER KA}"</code>, <code>chr(0x995)</code>, বা <code>ud.lookup("BENGALI LETTER KA")</code>।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>ইউনিকোড = অক্ষরের নম্বর; এনকোডিং = নম্বর থেকে বাইটের নিয়ম। প্রায় সবসময় UTF-8।</li>
+<li><code>str</code> code point-এর সারি; বাংলায় <code>len()</code> চোখে দেখা অক্ষর গোনে না।</li>
+<li>৩.১৫: <code>unicodedata.iter_graphemes()</code> দিয়ে যুক্তাক্ষর না ভেঙে গোনা, কাটা, উল্টানো।</li>
+<li>বাংলায় <code>isalpha()</code> আর <code>\w</code> কার-চিহ্নে ভাঙে।</li>
+<li>encode: str → bytes; decode: bytes → str; ভুলে exception, ভুল এনকোডিংয়ে চুপচাপ mojibake।</li>
+<li>৩.১৫-এ ডিফল্ট UTF-8, তবু <code>encoding="utf-8"</code> লিখুন; Excel-এর CSV-তে <code>utf-8-sig</code>।</li>
+<li>দেখতে এক কিন্তু code point আলাদা: তুলনা আর সংরক্ষণের আগে NFC।</li>
+<li>বাংলা অঙ্ক int() পড়ে; দেখাতে <code>str.translate</code>।</li>
+<li>স্যান্ডউইচ: সীমানায় decode, ভেতরে str, বেরোনোর সময় encode।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/free-threading">free-threading: GIL ছাড়া পাইথন</a>।</p>

@@ -1,0 +1,217 @@
+<!-- {"title": "Enum HOWTO: নামযুক্ত ধ্রুবক, StrEnum, Flag, আর কখন কোনটা", "description": "ম্যাজিক স্ট্রিং আর সংখ্যার বদলে Enum কেন, সদস্য তৈরি আর খোঁজার সব উপায় (Color(1), Color['RED'], 1 in Color), alias আর @unique, auto, তুলনার নিয়ম (Enum বনাম IntEnum), StrEnum আর JSON, Flag দিয়ে অনুমতির সমষ্টি, মেথড আর বাড়তি ডেটাসহ সদস্য (Planet), _missing_ দিয়ে নমনীয় খোঁজা, match-এ Enum, functional API, ভেতরে EnumType কী করে, আর কখন Enum নয়।", "group": "HOWTO গাইড", "order": 83, "eyebrow": "HOWTO · ৪"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/enum.html" target="_blank" rel="noopener noreferrer">Enum HOWTO</a> আর <a href="https://docs.python.org/3.15/library/enum.html" target="_blank" rel="noopener noreferrer">enum মডিউল</a>। Enum হলো নির্দিষ্ট কয়েকটা সম্ভাব্য মানের একটা সেট, প্রতিটার নাম আছে: সপ্তাহের দিন, অর্ডারের অবস্থা, HTTP মেথড, ট্রাফিক লাইটের রং।</p>
+</div>
+
+<h2 id="why">১. কেন: ম্যাজিক মানের সমস্যা</h2>
+<div class="highlight"><pre><code class="language-python"># Enum ছাড়া
+order.status = "shiped"            # টাইপো: কেউ ধরবে না, ডেটাবেসে ভুল মান
+if order.status == 2: ...          # 2 মানে কী? কোডের অন্য কোথাও খুঁজতে হবে
+
+# Enum দিয়ে
+order.status = Status.SHIPED       # AttributeError সঙ্গে সঙ্গে; IDE আগেই লাল দাগ দেয়
+if order.status is Status.SHIPPED: ...   # নিজেই নিজের অর্থ বলে</code></pre></div>
+<p>Enum দেয়: টাইপো ধরা, এক জায়গায় সব সম্ভাব্য মানের তালিকা, পড়ার মতো <code>repr</code>, টাইপ চেকারের সাহায্য ("এই ফাংশন শুধু Status নেয়"), আর সব মানের ওপর লুপ।</p>
+
+<h2 id="basics">২. মৌলিক: তৈরি, নাম, মান</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from enum import Enum, IntEnum, StrEnum, Flag, auto, unique
+&gt;&gt;&gt; class Color(Enum):
+...     RED = 1
+...     GREEN = 2
+...     BLUE = 3
+&gt;&gt;&gt; Color.RED, Color.RED.name, Color.RED.value
+(&lt;Color.RED: 1&gt;, 'RED', 1)
+&gt;&gt;&gt; print(Color.RED), type(Color.RED), isinstance(Color.RED, Color)
+Color.RED
+(None, &lt;enum 'Color'&gt;, True)
+&gt;&gt;&gt; list(Color), len(Color)                  # সংজ্ঞার ক্রমে
+([&lt;Color.RED: 1&gt;, &lt;Color.GREEN: 2&gt;, &lt;Color.BLUE: 3&gt;], 3)</code></pre></div>
+<p><code>class Color(Enum)</code> দেখতে ক্লাসের মতো, কিন্তু আচরণ আলাদা: প্রতিটা ক্লাস অ্যাট্রিবিউট একটা <strong>সদস্য</strong> (member) হয়ে যায়, যা Color-এর একটা instance আর <strong>singleton</strong> (প্রতিটা সদস্যের ঠিক একটাই অবজেক্ট)। নিজে <code>Color()</code> দিয়ে নতুন instance বানানো যায় না। নাম UPPER_CASE রাখা রীতি, কারণ এরা ধ্রুবক।</p>
+
+<h2 id="access">৩. সদস্য খুঁজে পাওয়া: তিন উপায়</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; Color(2)                  # মান দিয়ে (ডেটাবেস/JSON থেকে আসা মান)
+&lt;Color.GREEN: 2&gt;
+&gt;&gt;&gt; Color["BLUE"]             # নাম দিয়ে (কনফিগ ফাইল থেকে আসা নাম)
+&lt;Color.BLUE: 3&gt;
+&gt;&gt;&gt; Color.RED                 # সরাসরি (কোডে)
+&lt;Color.RED: 1&gt;
+&gt;&gt;&gt; Color(9)
+Traceback (most recent call last):
+  ...
+ValueError: 9 is not a valid Color
+&gt;&gt;&gt; 1 in Color, 5 in Color, "RED" in Color.__members__     # মান দিয়ে সদস্যপদ (3.12+)
+(True, False, True)</code></pre></div>
+<p>বাইরের ডেটা Enum-এ রূপান্তর এভাবেই হয়: <code>Status(row["status"])</code>। ভুল মান এলে সঙ্গে সঙ্গে ValueError, পরে কোথাও রহস্যময় বাগ নয়।</p>
+
+<h2 id="aliases">৪. একই মান দুবার: alias আর <code>@unique</code></h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Shape(Enum):
+...     SQUARE = 2
+...     DIAMOND = 1
+...     CIRCLE = 3
+...     ALIAS_FOR_SQUARE = 2               # একই মান: নতুন সদস্য নয়, SQUARE-এর আরেক নাম
+&gt;&gt;&gt; Shape.ALIAS_FOR_SQUARE, list(Shape)    # লুপে alias আসে না
+(&lt;Shape.SQUARE: 2&gt;, [&lt;Shape.SQUARE: 2&gt;, &lt;Shape.DIAMOND: 1&gt;, &lt;Shape.CIRCLE: 3&gt;])
+&gt;&gt;&gt; list(Shape.__members__)                # সব নাম, alias সহ
+['SQUARE', 'DIAMOND', 'CIRCLE', 'ALIAS_FOR_SQUARE']
+&gt;&gt;&gt; @unique
+... class Mistake(Enum):
+...     ONE = 1
+...     TWO = 1                            # কপি-পেস্টের ভুল
+Traceback (most recent call last):
+  ...
+ValueError: duplicate values found in &lt;enum 'Mistake'&gt;: TWO -&gt; ONE</code></pre></div>
+<p>alias কাজের যখন পুরোনো নাম রেখে নতুন নাম আনতে চান। ভুলবশত হলে বিপদ, তাই মান অনন্য হওয়ার কথা হলে <code>@unique</code> লাগান। একই নাম দুবার লেখা সবসময় এরর।</p>
+
+<h2 id="auto">৫. <code>auto()</code>: মান নিয়ে মাথা ঘামাতে না চাইলে</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Step(Enum):
+...     FIRST = auto()                       # 1, 2, 3…
+...     SECOND = auto()
+&gt;&gt;&gt; list(Step)
+[&lt;Step.FIRST: 1&gt;, &lt;Step.SECOND: 2&gt;]
+&gt;&gt;&gt; class Direction(Enum):
+...     def _generate_next_value_(name, start, count, last_values):   # auto-র নিয়ম বদলানো
+...         return name.lower()
+...     NORTH = auto()
+...     SOUTH = auto()
+&gt;&gt;&gt; list(Direction)
+[&lt;Direction.NORTH: 'north'&gt;, &lt;Direction.SOUTH: 'south'&gt;]</code></pre></div>
+<p>সতর্কতা: মান ডেটাবেসে বা ফাইলে জমা হলে auto-র ওপর ভরসা বিপজ্জনক। মাঝখানে নতুন সদস্য ঢোকালে পরেরগুলোর সংখ্যা বদলে যায়, পুরোনো ডেটার অর্থও বদলে যায়। জমা হওয়া মানে স্পষ্ট মান (বা StrEnum) লিখুন।</p>
+
+<h2 id="comparison">৬. তুলনা: Enum কঠোর, IntEnum নমনীয়</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; Color.RED is Color(1), Color.RED == 1          # সদস্য মানের সমান নয়!
+(True, False)
+&gt;&gt;&gt; Color.RED &lt; Color.BLUE
+Traceback (most recent call last):
+  ...
+TypeError: '&lt;' not supported between instances of 'Color' and 'Color'
+&gt;&gt;&gt; class Priority(IntEnum):
+...     LOW = 1
+...     HIGH = 3
+&gt;&gt;&gt; Priority.LOW &lt; Priority.HIGH, Priority.HIGH == 3, Priority.HIGH + 1   # int-এর মতোই
+(True, True, 4)</code></pre></div>
+<p>সাধারণ Enum ইচ্ছা করে int-এর সাথে সমান নয়: "লাল রং" আর "১ সংখ্যা" আলাদা ধারণা, আর দুটো আলাদা Enum-এর সদস্যও কখনো সমান নয়। সদস্য singleton বলে তুলনায় <code>is</code> ব্যবহার করা নিরাপদ আর Pythonic। IntEnum, StrEnum int/str-এর সন্তান, তাই পুরোনো API-র সাথে মেশে (যেমন <code>http.HTTPStatus</code> int-এর জায়গায় চলে), কিন্তু টাইপের নিরাপত্তা হারায়। HOWTO-র পরামর্শ: সাধারণ <code>Enum</code> দিয়ে শুরু, int/str-এর সাথে মেশানোর সত্যিকারের দরকার হলেই IntEnum/StrEnum।</p>
+
+<h2 id="strenum">৭. StrEnum: JSON, API আর ডেটাবেসে</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Method(StrEnum):
+...     GET = auto()                          # StrEnum-এ auto = নামের ছোট হাতের রূপ
+...     POST = auto()
+&gt;&gt;&gt; list(Method), Method.GET == "get", f"{Method.GET}"
+([&lt;Method.GET: 'get'&gt;, &lt;Method.POST: 'post'&gt;], True, 'get')
+&gt;&gt;&gt; import json
+&gt;&gt;&gt; json.dumps({"method": Method.GET})        # str-এর সন্তান, তাই সরাসরি JSON
+'{"method": "get"}'
+&gt;&gt;&gt; json.dumps({"color": Color.RED})          # সাধারণ Enum পারে না
+Traceback (most recent call last):
+  ...
+TypeError: Object of type Color is not JSON serializable
+when serializing dict item 'color'</code></pre></div>
+<p>শেষ লাইনটা একটা exception note: 3.14 থেকে json কোন key-তে সমস্যা হলো তা যোগ করে দেয়। API-তে Enum পাঠানো আর গ্রহণের সবচেয়ে সহজ পথ StrEnum (FastAPI আর Pydantic সরাসরি বোঝে)। সাধারণ Enum হলে <code>.value</code> পাঠান আর গ্রহণের সময় <code>Color(value)</code>।</p>
+
+<h2 id="flag">৮. Flag: একাধিক বিকল্পের সমষ্টি</h2>
+<p>অনুমতি (পড়া/লেখা/চালানো), সপ্তাহের কোন কোন দিন, ফন্টের স্টাইল: যেখানে একসাথে কয়েকটা বিকল্প সত্য হতে পারে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Perm(Flag):
+...     R = auto()                            # 1
+...     W = auto()                            # 2
+...     X = auto()                            # 4 (২-এর ঘাত: প্রতিটা আলাদা bit)
+&gt;&gt;&gt; rw = Perm.R | Perm.W                      # মেশানো
+&gt;&gt;&gt; rw, Perm.R in rw, Perm.X in rw
+(&lt;Perm.R|W: 3&gt;, True, False)
+&gt;&gt;&gt; list(rw), len(rw), ~Perm.R                # ভেতরের সদস্য; উল্টো = বাকিগুলো
+([&lt;Perm.R: 1&gt;, &lt;Perm.W: 2&gt;], 2, &lt;Perm.W|X: 6&gt;)
+&gt;&gt;&gt; bool(Perm(0)), Perm(3)                    # কিছুই না = falsy; মান থেকে
+(False, &lt;Perm.R|W: 3&gt;)
+&gt;&gt;&gt; class Day(Flag):
+...     MON = auto(); TUE = auto(); WED = auto(); THU = auto(); FRI = auto(); SAT = auto(); SUN = auto()
+...     WEEKEND = SAT | SUN                   # নামযুক্ত সমষ্টি (alias, লুপে আসে না)
+&gt;&gt;&gt; Day.SAT in Day.WEEKEND, len(Day)
+(True, 7)</code></pre></div>
+<p>ভেতরে প্রতিটা সদস্য একটা bit, আর <code>|</code>, <code>&amp;</code>, <code>^</code>, <code>~</code> bit-অপারেশন। C ধাঁচের <code>R = 1; W = 2; mode = R | W</code>-এর চেয়ে ভালো কারণ repr পড়া যায় আর ভুল ধরনের মান মেশানো যায় না। <code>IntFlag</code> int-এর সাথে মেশে (<code>os.O_RDONLY</code>-এর মতো পুরোনো API, <code>re.RegexFlag</code>)।</p>
+
+<h2 id="methods">৯. মেথড আর বাড়তি ডেটাসহ সদস্য</h2>
+<p>Enum সাধারণ ক্লাসের মতো মেথড, property, classmethod রাখতে পারে; আর মান tuple হলে <code>__init__</code> সেটা খুলে অ্যাট্রিবিউট বানাতে পারে (HOWTO-র Planet উদাহরণ):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Planet(Enum):
+...     MERCURY = (3.303e+23, 2.4397e6)
+...     EARTH = (5.976e+24, 6.37814e6)
+...     def __init__(self, mass, radius):        # tuple খুলে প্রতিটা সদস্যে
+...         self.mass = mass                     # কিলোগ্রাম
+...         self.radius = radius                 # মিটার
+...     @property
+...     def surface_gravity(self):
+...         G = 6.67300e-11
+...         return G * self.mass / (self.radius * self.radius)
+&gt;&gt;&gt; round(Planet.EARTH.surface_gravity, 2)
+9.8
+&gt;&gt;&gt; class Status(Enum):
+...     ACTIVE = "active"
+...     INACTIVE = "inactive"
+...     @classmethod
+...     def _missing_(cls, value):              # Status(value) না পেলে শেষ চেষ্টা
+...         if isinstance(value, str):
+...             for m in cls:
+...                 if m.value == value.lower():
+...                     return m
+...         return None                          # None = ValueError-ই উঠুক
+&gt;&gt;&gt; Status("ACTIVE")                             # বড় হাতের মান থেকেও
+&lt;Status.ACTIVE: 'active'&gt;</code></pre></div>
+<p><code>_missing_</code> দিয়ে পুরোনো মান, বড়-ছোট হাতের পার্থক্য বা বিকল্প বানান সামলানো যায়। <code>_name_</code>, <code>_value_</code>, <code>_missing_</code>, <code>_generate_next_value_</code> ধরনের এক underscore-এর "sunder" নামগুলো enum-এর নিজের জন্য সংরক্ষিত।</p>
+<h3 id="match-enum">match-এ Enum</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def react(c):
+...     match c:
+...         case Color.RED:                      # ডটসহ নাম = value pattern, capture নয়
+...             return "থামো"
+...         case Color.GREEN:
+...             return "চলো"
+...         case _:
+...             return "সাবধান"
+&gt;&gt;&gt; react(Color.GREEN), react(Color.BLUE)
+('চলো', 'সাবধান')</code></pre></div>
+<p>Enum match-এর <a href="/blog/python/reference/compound-statements#match-pitfalls">capture-ফাঁদের</a> প্রাকৃতিক সমাধান: <code>Color.RED</code> ডটসহ, তাই তুলনা হয়। mypy/pyright সব সদস্য সামলানো হয়েছে কি না (exhaustiveness) পরীক্ষাও করতে পারে।</p>
+
+<h2 id="functional">১০. functional API আর সীমাবদ্ধতা</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; Animal = Enum("Animal", "ANT BEE CAT")       # এক লাইনে, চলার সময় তৈরি
+&gt;&gt;&gt; list(Animal)
+[&lt;Animal.ANT: 1&gt;, &lt;Animal.BEE: 2&gt;, &lt;Animal.CAT: 3&gt;]
+&gt;&gt;&gt; Color.RED = 5                                # সদস্য বদলানো যায় না
+Traceback (most recent call last):
+  ...
+AttributeError: cannot reassign member 'RED'
+&gt;&gt;&gt; class MoreColor(Color):                      # সদস্যওয়ালা Enum-এর সন্তান হয় না
+...     PINK = 4
+Traceback (most recent call last):
+  ...
+TypeError: &lt;enum 'MoreColor'&gt; cannot extend &lt;enum 'Color'&gt;</code></pre></div>
+<p>সদস্যওয়ালা Enum বাড়ানো নিষেধ কারণ তাতে "Color-এর সব সদস্য" ধারণাটা ভেঙে যেত (একটা PINK কি Color? Color-এর লুপে আসবে?)। সদস্যহীন Enum (শুধু মেথড) থেকে উত্তরাধিকার চলে: সাধারণ আচরণ ভাগ করার উপায়।</p>
+
+<h2 id="internals">১১. ভেতরে কী হয়: EnumType</h2>
+<p>Enum-এর জাদু তার metaclass <code>EnumType</code>-এ। <code>class Color(Enum):</code> চললে:</p>
+<ol>
+<li>ক্লাস বডি একটা বিশেষ namespace-এ (<code>EnumDict</code>) চলে, যা একই নাম দুবার লেখা আটকায় আর <code>auto()</code>-কে আসল মানে বদলায়।</li>
+<li>বডি শেষে EnumType প্রতিটা সাধারণ অ্যাট্রিবিউটের জন্য একটা Color instance বানায় (<code>_name_</code>, <code>_value_</code> বসিয়ে), আর মান → সদস্যের একটা খোঁজার টেবিল রাখে (তাই <code>Color(2)</code> দ্রুত)।</li>
+<li>ফাংশন, descriptor (property), আর <code>_sunder_</code>/<code>__dunder__</code> নাম সদস্য হয় না; কোনো মানকে জোর করে সদস্য বা অ-সদস্য বানাতে <code>enum.member()</code>/<code>enum.nonmember()</code>।</li>
+<li><code>len()</code>, <code>in</code>, লুপ, <code>Color[...]</code>, <code>Color(...)</code> কাজ করে কারণ EnumType নিজে <code>__len__</code>, <code>__contains__</code>, <code>__iter__</code>, <code>__getitem__</code>, <code>__call__</code> লিখে রেখেছে: <em>ক্লাসের</em> ওপর অপারেশন, তাই metaclass-এ।</li>
+</ol>
+<p>সদস্যরা singleton আর pickle-এ নামে সংরক্ষিত হয়, তাই unpickle করলেও একই অবজেক্ট ফেরত আসে (<code>is</code> সত্য থাকে)।</p>
+
+<h2 id="when-not">১২. কখন Enum নয়</h2>
+<ul>
+<li>মানগুলো খোলা, চলার সময় বাড়ে (দেশের তালিকা ডেটাবেস থেকে, ব্যবহারকারীর ট্যাগ): ডেটা, Enum নয়।</li>
+<li>শুধু একটা-দুটো অপরিবর্তনীয় সংখ্যা (<code>MAX_RETRIES = 3</code>): মডিউল-স্তরের ধ্রুবকই যথেষ্ট।</li>
+<li>টাইপ চেকারকে শুধু "এই কয়টা স্ট্রিংয়ের একটা" বলতে, কিন্তু রানটাইমে সাধারণ str রাখতে: <code>typing.Literal["get", "post"]</code>।</li>
+</ul>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>সীমিত, নামযুক্ত মানের সেট = Enum; সদস্য singleton, তুলনায় <code>is</code>।</li>
+<li>বাইরের মান থেকে: <code>Color(value)</code>; নাম থেকে: <code>Color[name]</code>।</li>
+<li>অনন্য মান চাইলে <code>@unique</code>।</li>
+<li>জমা হওয়া মানে <code>auto()</code> নয়, স্পষ্ট মান।</li>
+<li>Enum int/str-এর সমান নয়; মেশাতে হলে IntEnum/StrEnum।</li>
+<li>API আর JSON-এ StrEnum।</li>
+<li>একাধিক বিকল্পের সমষ্টি = Flag।</li>
+<li>বাড়তি ডেটা: tuple মান + <code>__init__</code>; নমনীয় খোঁজা: <code>_missing_</code>।</li>
+<li>match-এ Enum সদস্য ডটসহ: নিরাপদ।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/typing">টাইপ হিন্ট আর annotation-এর গাইড</a>।</p>

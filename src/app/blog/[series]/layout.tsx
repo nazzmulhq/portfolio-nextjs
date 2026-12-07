@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
+import {
+    BlogBarTitle,
+    BlogMenuButton,
+} from "@src/components/blog/BlogMobileBar";
 import BlogSearch from "@src/components/blog/BlogSearch";
 import BlogSidebar from "@src/components/blog/BlogSidebar";
 import ThemeToggle from "@src/components/ThemeToggle";
@@ -34,12 +38,19 @@ export default async function SeriesLayout({
     if (!isSeriesKey(series)) notFound();
     const info = SERIES[series];
     const base = seriesHref(series);
+    const seriesLinks = SERIES_KEYS.map(k => ({
+        key: k,
+        name: SERIES[k].name,
+        href: seriesHref(k),
+    }));
 
     return (
         <div className="bl">
             <div aria-hidden className="bl-backdrop" />
             <header className="bl-top">
                 <div className="bl-top-inner">
+                    <BlogMenuButton />
+                    <BlogBarTitle name={info.name} />
                     <Link href="/" className="bl-brand" aria-label="Home">
                         <span className="bl-brand-mark">NH</span>
                         <span className="bl-brand-name">Nazmul Haque</span>
@@ -52,7 +63,9 @@ export default async function SeriesLayout({
                             <Link
                                 key={k}
                                 href={seriesHref(k)}
-                                className={k === series ? "is-current" : undefined}
+                                className={
+                                    k === series ? "is-current" : undefined
+                                }
                                 aria-current={k === series ? "true" : undefined}
                             >
                                 {SERIES[k].name}
@@ -69,9 +82,11 @@ export default async function SeriesLayout({
             </header>
             <div className="bl-layout">
                 <BlogSidebar
+                    seriesKey={series}
                     base={base}
                     homeTitle={info.title}
                     nodes={sidebarNav(series)}
+                    seriesLinks={seriesLinks}
                 />
                 {children}
             </div>

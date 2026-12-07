@@ -1,0 +1,367 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#iterator-types" target="_blank" rel="noopener noreferrer">Iterator Types</a> আর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#generator-types" target="_blank" rel="noopener noreferrer">Generator Types</a>, Language Reference-এর <a href="https://docs.python.org/3.15/reference/expressions.html#yield-expressions" target="_blank" rel="noopener noreferrer">Yield expressions</a>, <a href="https://docs.python.org/3.15/library/itertools.html" target="_blank" rel="noopener noreferrer">itertools</a>, Functional Programming HOWTO আর 3.15-এর threading সংযোজন।</p>
+</div>
+
+<h2 id="protocol">১. iteration protocol: দুটো মেথড, একটা exception</h2>
+<p>Python-এ "লুপ চালানো যায়" এমন সবকিছু একটা ছোট্ট চুক্তি মানে:</p>
+<ul>
+<li><strong>iterable</strong>: যার <code>__iter__()</code> আছে, যেটা একটা iterator ফেরত দেয়। list, str, dict, set, file, range… সবাই iterable।</li>
+<li><strong>iterator</strong>: যার <code>__next__()</code> আছে, যেটা প্রতিবার পরের মান দেয়, আর শেষ হলে <code>StopIteration</code> তোলে। iterator-এর নিজেরও <code>__iter__()</code> থাকে, যেটা নিজেকেই ফেরত দেয়।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>                  <span class="c1"># iterable</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">it</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">(</span><span class="n">nums</span><span class="p">)</span>                <span class="c1"># nums.__iter__() → নতুন iterator</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">it</span><span class="p">),</span> <span class="nb">next</span><span class="p">(</span><span class="n">it</span><span class="p">)</span>             <span class="c1"># it.__next__()</span>
+<span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">it</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">StopIteration</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">it</span><span class="p">,</span> <span class="s2">"শেষ"</span><span class="p">)</span>                <span class="c1"># ডিফল্ট দিলে exception-এর বদলে সেটা</span>
+<span class="s1">'শেষ'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">iter</span><span class="p">(</span><span class="n">it</span><span class="p">)</span> <span class="ow">is</span> <span class="n">it</span>                 <span class="c1"># iterator-এর iter() = নিজেই</span>
+<span class="kc">True</span>
+</code></pre></div>
+
+<h3 id="for-loop">১.১ for লুপ আসলে কী করে</h3>
+<p><code>for x in items: body</code> লিখলে Python মোটামুটি এটা চালায়:</p>
+<div class="highlight"><pre><span></span><code><span class="n">_it</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">(</span><span class="n">items</span><span class="p">)</span>
+<span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">_it</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">StopIteration</span><span class="p">:</span>
+        <span class="k">break</span>
+    <span class="n">body</span>
+</code></pre></div>
+<p>bytecode-এ এটা আরও সরাসরি: <code>GET_ITER</code> একবার <code>iter()</code> ডাকে, তারপর <code>FOR_ITER</code> প্রতি ধাপে <code>next()</code> ডাকে আর শেষ হলে লুপের বাইরে লাফ দেয়। (C স্তরে StopIteration সত্যিই তোলা হয় না; "আর কিছু নেই" সংকেতটা সস্তায় পাঠানো হয়।)</p>
+<div class="highlight"><pre><span></span><code>&gt;&gt;&gt; dis.dis("for x in items:\n    print(x)")
+  1           LOAD_NAME                0 (items)
+              GET_ITER                 0            # _it = iter(items)
+      L1:     FOR_ITER                11 (to L2)    # x = next(_it), শেষ হলে L2
+              STORE_NAME               1 (x)
+  2           LOAD_NAME                2 (print)
+              PUSH_NULL
+              LOAD_NAME                1 (x)
+              CALL                     1
+              POP_TOP
+              JUMP_BACKWARD           13 (to L1)    # আবার উপরে
+  1   L2:     END_FOR
+              POP_ITER
+</code></pre></div>
+<p>একই protocol চালায় আরও অনেককে: <code>list(x)</code>, <code>sum</code>, <code>max</code>, <code>sorted</code>, <code>"".join</code>, unpacking (<code>a, b = x</code>), <code>in</code> (যদি <code>__contains__</code> না থাকে), <code>dict(x)</code>, <code>zip</code>, comprehension। একটা ক্লাসে <code>__iter__</code> লিখলেই এদের সবার সাথে কাজ করে: এটাই Python-এর "duck typing"।</p>
+
+<h3 id="iterable-vs-iterator">১.২ iterable বনাম iterator: কেন আলাদা</h3>
+<p>iterator একবারই চলে, তারপর ফুরিয়ে যায়। iterable প্রতিবার <code>iter()</code>-এ নতুন iterator দেয়, তাই বারবার লুপ চলে। এই পার্থক্য না বুঝলে চুপচাপ বাগ হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">squares</span> <span class="o">=</span> <span class="p">(</span><span class="n">x</span> <span class="o">*</span> <span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>     <span class="c1"># generator = iterator</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">squares</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">squares</span><span class="p">)</span>            <span class="c1"># দ্বিতীয়বার খালি!</span>
+<span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">data</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="mi">2</span> <span class="ow">in</span> <span class="n">data</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>                   <span class="c1"># in খুঁজতে গিয়ে 1, 2 খেয়ে ফেলল</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">r</span> <span class="o">=</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>                            <span class="c1"># iterable (iterator নয়)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">r</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">r</span><span class="p">)</span>
+<span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">])</span>
+</code></pre></div>
+<p>নিয়ম: একটা ফাংশন যদি আর্গুমেন্টে দুবার লুপ চালায়, তাহলে iterator দিলে ভাঙবে। প্রয়োজনে শুরুতেই <code>items = list(items)</code>।</p>
+
+<h2 id="custom">২. নিজের iterable বানানো</h2>
+<p>উপায় ১, পুরো protocol হাতে (দেখতে লম্বা, কিন্তু ভেতরটা পরিষ্কার):</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">CountdownIter</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">n</span> <span class="o">=</span> <span class="n">n</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__iter__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="bp">self</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__next__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">n</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">raise</span> <span class="ne">StopIteration</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">n</span> <span class="o">-=</span> <span class="mi">1</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">n</span> <span class="o">+</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">CountdownIter</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>
+<span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+</code></pre></div>
+<p>উপায় ২, <code>__iter__</code>-কে generator বানিয়ে (Pythonic, আর প্রতিবার নতুন iterator, তাই বারবার লুপ চলে):</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Countdown</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">n</span> <span class="o">=</span> <span class="n">n</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__iter__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">n</span>
+<span class="o">...</span>         <span class="k">while</span> <span class="n">n</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">yield</span> <span class="n">n</span>
+<span class="o">...</span>             <span class="n">n</span> <span class="o">-=</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="o">=</span> <span class="n">Countdown</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">c</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>
+<span class="p">([</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+</code></pre></div>
+<p>উপায় ৩, পুরোনো sequence protocol: শুধু <code>__getitem__(i)</code> লিখলেও <code>iter()</code> 0, 1, 2… index দিয়ে চেষ্টা করে যতক্ষণ না <code>IndexError</code>। নতুন কোডে <code>__iter__</code> লিখুন।</p>
+
+<h2 id="generators">৩. generator: থামতে জানে এমন ফাংশন</h2>
+<p>যে ফাংশনের ভেতরে কোথাও <code>yield</code> আছে, সেটা ডাকলে শরীর <em>চলে না</em>; বরং একটা generator object ফেরত আসে। প্রতিটা <code>next()</code>-এ ফাংশন চলে পরের <code>yield</code> পর্যন্ত, মান দিয়ে <strong>থেমে যায়</strong> (local ভেরিয়েবল আর কোথায় ছিল সব মনে রেখে), আর পরের <code>next()</code>-এ ঠিক সেখান থেকে আবার চলে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">gen</span><span class="p">():</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"শুরু"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">received</span> <span class="o">=</span> <span class="k">yield</span> <span class="mi">1</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"পেলাম"</span><span class="p">,</span> <span class="n">received</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">yield</span> <span class="mi">2</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="s2">"শেষ"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g</span> <span class="o">=</span> <span class="n">gen</span><span class="p">()</span>                       <span class="c1"># কিছুই ছাপা হলো না!</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span><span class="p">(</span><span class="n">g</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">inspect</span><span class="o">.</span><span class="n">getgeneratorstate</span><span class="p">(</span><span class="n">g</span><span class="p">)</span>
+<span class="p">(</span><span class="s1">'generator'</span><span class="p">,</span> <span class="s1">'GEN_CREATED'</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">g</span><span class="p">)</span>                         <span class="c1"># প্রথম yield পর্যন্ত চলল</span>
+<span class="n">শুরু</span>
+<span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">inspect</span><span class="o">.</span><span class="n">getgeneratorstate</span><span class="p">(</span><span class="n">g</span><span class="p">)</span>
+<span class="s1">'GEN_SUSPENDED'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="s2">"হ্যালো"</span><span class="p">)</span>                <span class="c1"># থেমে থাকা yield-এর মান হয় "হ্যালো"</span>
+<span class="n">পেলাম</span> <span class="n">হ্যালো</span>
+<span class="mi">2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">g</span><span class="p">)</span>                         <span class="c1"># return = StopIteration(value)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">StopIteration</span><span class="p">:</span> <span class="n">শেষ</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">inspect</span><span class="o">.</span><span class="n">getgeneratorstate</span><span class="p">(</span><span class="n">g</span><span class="p">)</span>
+<span class="s1">'GEN_CLOSED'</span>
+</code></pre></div>
+
+<h3 id="frame">৩.১ ভেতরে কী ঘটে: স্থগিত ফ্রেম</h3>
+<p>সাধারণ ফাংশন ডাকলে CPython একটা "ফ্রেম" বানায় (local ভেরিয়েবল, stack, কোন নির্দেশে আছে), আর return-এ ফ্রেম মুছে যায়। generator ফাংশনের শুরুতেই compiler একটা <code>RETURN_GENERATOR</code> নির্দেশ বসায়: ফ্রেমটা একটা generator object-এর ভেতরে প্যাক করে ফেরত দেয়। <code>YIELD_VALUE</code> মান বাইরে পাঠায় কিন্তু ফ্রেম মুছে না, শুধু থামায়; পরের <code>next()</code>/<code>send()</code> ফ্রেমটা আবার চালু করে (<code>RESUME</code>)।</p>
+<div class="highlight"><pre><span></span><code>&gt;&gt;&gt; dis.dis(gen)
+   1           RETURN_GENERATOR              # ফ্রেম প্যাক করে generator ফেরত
+               POP_TOP
+       L1:     RESUME                   0
+   2           LOAD_GLOBAL              1 (print + NULL)
+               ...
+   3           LOAD_SMALL_INT           1
+               YIELD_VALUE              0    # 1 পাঠাও, এখানে থামো
+               RESUME                   9    # send() এর মান নিয়ে আবার শুরু
+               STORE_FAST               0 (received)
+               ...
+   6           LOAD_CONST               2 ('শেষ')
+               RETURN_VALUE                  # StopIteration("শেষ")
+</code></pre></div>
+<p>এই থামা-চলার ক্ষমতাই পরে async/await-এর ভিত্তি হয়েছে (coroutine-ও আসলে একই রকম স্থগিত ফ্রেম; <a href="/blog/python/howto/asyncio">asyncio গাইড</a>)।</p>
+
+<h3 id="lazy">৩.২ কেন generator: অলসতা আর মেমোরি</h3>
+<p>generator মান বানায় <em>চাওয়ার মুহূর্তে</em>, একটা একটা করে। পুরো তালিকা কখনো মেমোরিতে থাকে না। তাই অসীম ধারা, বিশাল ফাইল, বা স্ট্রিমিং ডেটা সহজে সামলানো যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">([</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">100_000</span><span class="p">)])</span> <span class="o">&gt;</span> <span class="mi">100_000</span>      <span class="c1"># পুরো list: শত KB</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">((</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">100_000</span><span class="p">)))</span> <span class="o">&lt;</span> <span class="mi">300</span>           <span class="c1"># generator: কয়েকশো বাইট</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sum</span><span class="p">(</span><span class="n">x</span> <span class="o">*</span> <span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">10</span><span class="p">))</span>          <span class="c1"># ফাংশনের একমাত্র আর্গুমেন্ট হলে বাড়তি বন্ধনী লাগে না</span>
+<span class="mi">285</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">naturals</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">n</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="o">...</span>     <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>                         <span class="c1"># অসীম! কিন্তু অলস, তাই সমস্যা নেই</span>
+<span class="o">...</span>         <span class="k">yield</span> <span class="n">n</span>
+<span class="o">...</span>         <span class="n">n</span> <span class="o">+=</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">itertools</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">islice</span><span class="p">(</span><span class="n">naturals</span><span class="p">(),</span> <span class="mi">5</span><span class="p">))</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
+</code></pre></div>
+
+<h3 id="pipeline">৩.৩ অলস pipeline: Unix pipe-এর মতো</h3>
+<p>কয়েকটা generator জুড়ে দিলে ডেটা এক এক করে পুরো শিকল দিয়ে বয়ে যায়; মাঝখানে কোনো বড় list তৈরি হয় না। ১০ GB লগ ফাইলও এভাবে কয়েক MB মেমোরিতে প্রসেস করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">log</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"INFO start"</span><span class="p">,</span> <span class="s2">"ERROR disk full"</span><span class="p">,</span> <span class="s2">"INFO ok"</span><span class="p">,</span> <span class="s2">"ERROR timeout"</span><span class="p">]</span>   <span class="c1"># ফাইলের লাইন ধরুন</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">lines</span> <span class="o">=</span> <span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">log</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">errors</span> <span class="o">=</span> <span class="p">(</span><span class="n">line</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">lines</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"ERROR"</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">messages</span> <span class="o">=</span> <span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="mi">1</span><span class="p">)[</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">errors</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">messages</span><span class="p">)</span>                          <span class="c1"># এই মুহূর্তে পুরো শিকল চলল</span>
+<span class="p">[</span><span class="s1">'disk full'</span><span class="p">,</span> <span class="s1">'timeout'</span><span class="p">]</span>
+</code></pre></div>
+<p>আসল কোডে প্রথম লাইনটা হবে <code>lines = (l.strip() for l in open("app.log", encoding="utf-8"))</code>: ফাইল object নিজেই লাইনের iterator।</p>
+
+<h2 id="send-throw-close">৪. send, throw, close</h2>
+<table>
+<thead><tr><th>মেথড</th><th>কাজ</th></tr></thead>
+<tbody>
+<tr><td><code>next(g)</code></td><td>চালাও; থেমে থাকা <code>yield</code> এক্সপ্রেশনের মান হয় <code>None</code></td></tr>
+<tr><td><code>g.send(v)</code></td><td>চালাও; থেমে থাকা <code>yield</code>-এর মান হয় <code>v</code> (প্রথমবার শুধু <code>send(None)</code>)</td></tr>
+<tr><td><code>g.throw(exc)</code></td><td>থেমে থাকা জায়গায় exception তোলো; generator ধরলে পরের yield-এর মান ফেরত</td></tr>
+<tr><td><code>g.close()</code></td><td>থেমে থাকা জায়গায় <code>GeneratorExit</code> তোলো: <code>finally</code> চলে, generator শেষ</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">running_average</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">total</span> <span class="o">=</span> <span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="o">...</span>     <span class="n">average</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="o">...</span>     <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">value</span> <span class="o">=</span> <span class="k">yield</span> <span class="n">average</span>          <span class="c1"># মান নাও, গড় ফেরত দাও</span>
+<span class="o">...</span>         <span class="n">total</span> <span class="o">+=</span> <span class="n">value</span>
+<span class="o">...</span>         <span class="n">count</span> <span class="o">+=</span> <span class="mi">1</span>
+<span class="o">...</span>         <span class="n">average</span> <span class="o">=</span> <span class="n">total</span> <span class="o">/</span> <span class="n">count</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">avg</span> <span class="o">=</span> <span class="n">running_average</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">avg</span><span class="p">)</span>                             <span class="c1"># "prime" করা: প্রথম yield পর্যন্ত নেওয়া</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">avg</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="mi">10</span><span class="p">),</span> <span class="n">avg</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">avg</span><span class="o">.</span><span class="n">send</span><span class="p">(</span><span class="mi">60</span><span class="p">)</span>
+<span class="p">(</span><span class="mf">10.0</span><span class="p">,</span> <span class="mf">15.0</span><span class="p">,</span> <span class="mf">30.0</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">resource</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">yield</span> <span class="s2">"data"</span>
+<span class="o">...</span>     <span class="k">finally</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"পরিষ্কার করা হলো"</span><span class="p">)</span>      <span class="c1"># close() বা garbage collection-এ চলে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">r</span> <span class="o">=</span> <span class="n">resource</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">r</span><span class="p">)</span>
+<span class="s1">'data'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">r</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="n">পরিষ্কার</span> <span class="n">করা</span> <span class="n">হলো</span>
+</code></pre></div>
+
+<h2 id="yield-from">৫. <code>yield from</code>: কাজ অন্য generator-কে দেওয়া</h2>
+<p><code>yield from sub</code> মানে "sub যা যা দেয়, সব আমার হয়ে দাও, আর send/throw-ও সরাসরি sub-এর কাছে যাক"। শেষে sub-এর <code>return</code> মান হয় এক্সপ্রেশনের মান।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">chain</span><span class="p">(</span><span class="o">*</span><span class="n">iterables</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">for</span> <span class="n">it</span> <span class="ow">in</span> <span class="n">iterables</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">yield from</span> <span class="n">it</span>                  <span class="c1"># "for x in it: yield x"-এর ছোট আর দ্রুত রূপ</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">chain</span><span class="p">(</span><span class="s2">"ab"</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]))</span>
+<span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">inner</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">yield</span> <span class="mi">1</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="s2">"ভেতরের ফল"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">outer</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">result</span> <span class="o">=</span> <span class="k">yield from</span> <span class="n">inner</span><span class="p">()</span>
+<span class="o">...</span>     <span class="k">yield</span> <span class="n">result</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">outer</span><span class="p">())</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'ভেতরের ফল'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">walk</span><span class="p">(</span><span class="n">tree</span><span class="p">):</span>                         <span class="c1"># গাছ পার হওয়া: recursive generator</span>
+<span class="o">...</span>     <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">tree</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
+<span class="o">...</span>             <span class="k">yield from</span> <span class="n">walk</span><span class="p">(</span><span class="n">node</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">else</span><span class="p">:</span>
+<span class="o">...</span>             <span class="k">yield</span> <span class="n">node</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">walk</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]],</span> <span class="mi">5</span><span class="p">]))</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+</code></pre></div>
+
+<h2 id="genexp">৬. generator expression আর comprehension</h2>
+<p><code>(expr for x in it if cond)</code> হলো এক লাইনের generator। <code>[...]</code> দিলে list comprehension (সব একবারে বানায়)। কোনটা কখন: ফল একবার লুপ করবেন বা কোনো aggregate (<code>sum</code>, <code>any</code>, <code>max</code>, <code>join</code>) এ দেবেন, তাহলে generator; বারবার ব্যবহার, index বা <code>len</code> লাগলে list। পুরো ব্যাকরণ আর 3.15-এর unpacking (<code>(*L for L in lists)</code>): <a href="/blog/python/pythonic/comprehensions">comprehension পোস্ট</a>।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">words</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"আম"</span><span class="p">,</span> <span class="s2">"কাঁঠাল"</span><span class="p">,</span> <span class="s2">"লিচু"</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">any</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">w</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">5</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">words</span><span class="p">),</span> <span class="nb">all</span><span class="p">(</span><span class="n">w</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">words</span><span class="p">)</span>   <span class="c1"># প্রথম উত্তরেই থামে</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">lists</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="o">*</span><span class="n">L</span> <span class="k">for</span> <span class="n">L</span> <span class="ow">in</span> <span class="n">lists</span><span class="p">)</span>                 <span class="c1"># 3.15</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+</code></pre></div>
+
+<h2 id="builtins">৭. iterator দেয় এমন built-in</h2>
+<p><code>map</code>, <code>filter</code>, <code>zip</code>, <code>enumerate</code>, <code>reversed</code>, <code>iter</code>, ফাইল object, <code>dict.items()</code>-এর iterator: সবাই অলস। Python 2-তে <code>map</code> list দিত; Python 3-এ iterator, তাই ফল দেখতে <code>list()</code> লাগে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">m</span> <span class="o">=</span> <span class="nb">map</span><span class="p">(</span><span class="nb">str</span><span class="o">.</span><span class="n">upper</span><span class="p">,</span> <span class="s2">"ab"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span>                                       <span class="c1"># এখনো কিছু হিসাব হয়নি</span>
+<span class="o">&lt;</span><span class="nb">map</span> <span class="nb">object</span> <span class="n">at</span> <span class="mi">0</span><span class="n">x</span><span class="o">...&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">m</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="nb">filter</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">])),</span> <span class="nb">list</span><span class="p">(</span><span class="nb">enumerate</span><span class="p">(</span><span class="s2">"ab"</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+<span class="p">([</span><span class="s1">'A'</span><span class="p">,</span> <span class="s1">'B'</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'x'</span><span class="p">],</span> <span class="p">[(</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">),</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">)])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="s2">"abc"</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]))</span>                <span class="c1"># ছোটটা ফুরালেই থামে</span>
+<span class="p">[(</span><span class="s1">'a'</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="mi">2</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="s2">"abc"</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>   <span class="c1"># দৈর্ঘ্য না মিললে এরর (3.10+)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">ValueError</span><span class="p">:</span> <span class="nb">zip</span><span class="p">()</span> <span class="n">argument</span> <span class="mi">2</span> <span class="ow">is</span> <span class="n">shorter</span> <span class="n">than</span> <span class="n">argument</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">queue</span> <span class="o">=</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="s2">"STOP"</span><span class="p">,</span> <span class="mi">7</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">queue</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="s2">"STOP"</span><span class="p">))</span>   <span class="c1"># iter(callable, sentinel): sentinel না আসা পর্যন্ত ডাকো</span>
+<span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">]</span>
+</code></pre></div>
+<p>শেষ রূপটা বাস্তবে বেশি কাজে লাগে ফাইল টুকরা টুকরা পড়তে: <code>for chunk in iter(lambda: f.read(4096), b""):</code>।</p>
+
+<h2 id="itertools">৮. itertools: iterator-এর টুলবক্স</h2>
+<p>সব টুল C-তে লেখা, অলস, আর একে অন্যের সাথে জোড়া লাগে।</p>
+<table>
+<thead><tr><th>দল</th><th>টুল</th><th>কাজ</th></tr></thead>
+<tbody>
+<tr><td rowspan="3">অসীম</td><td><code>count(start, step)</code></td><td>start, start+step, …</td></tr>
+<tr><td><code>cycle(it)</code></td><td>বারবার ঘুরিয়ে</td></tr>
+<tr><td><code>repeat(x[, n])</code></td><td>একই মান</td></tr>
+<tr><td rowspan="12">ছোট ইনপুট থেকে</td><td><code>accumulate(it[, func])</code></td><td>চলমান যোগফল (বা অন্য ফাংশন)</td></tr>
+<tr><td><code>batched(it, n, *, strict=False)</code></td><td>n-এর টুকরা</td></tr>
+<tr><td><code>chain(*its)</code>, <code>chain.from_iterable(its)</code></td><td>পরপর জোড়া</td></tr>
+<tr><td><code>compress(data, selectors)</code></td><td>selector সত্য যেখানে</td></tr>
+<tr><td><code>dropwhile(pred, it)</code></td><td>শর্ত মিথ্যা হওয়া থেকে বাকিটা</td></tr>
+<tr><td><code>takewhile(pred, it)</code></td><td>শর্ত সত্য যতক্ষণ</td></tr>
+<tr><td><code>filterfalse(pred, it)</code></td><td><code>filter</code>-এর উল্টো</td></tr>
+<tr><td><code>groupby(it, key)</code></td><td>পাশাপাশি একই key-এর দল</td></tr>
+<tr><td><code>islice(it, start, stop, step)</code></td><td>iterator-এর slice</td></tr>
+<tr><td><code>pairwise(it)</code></td><td>পাশাপাশি জোড়া</td></tr>
+<tr><td><code>starmap(func, it)</code></td><td><code>func(*args)</code></td></tr>
+<tr><td><code>tee(it, n)</code>, <code>zip_longest(*its, fillvalue)</code></td><td>কপি; লম্বাটা পর্যন্ত zip</td></tr>
+<tr><td rowspan="4">সমাবেশ</td><td><code>product(*its, repeat)</code></td><td>কার্টেসিয়ান গুণফল (নেস্টেড লুপ)</td></tr>
+<tr><td><code>permutations(it, r)</code></td><td>বিন্যাস</td></tr>
+<tr><td><code>combinations(it, r)</code></td><td>সমাবেশ</td></tr>
+<tr><td><code>combinations_with_replacement(it, r)</code></td><td>পুনরাবৃত্তিসহ সমাবেশ</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="o">*</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">count</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span> <span class="mi">3</span><span class="p">)),</span> <span class="nb">list</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">cycle</span><span class="p">(</span><span class="s2">"ab"</span><span class="p">),</span> <span class="mi">5</span><span class="p">)),</span> <span class="nb">list</span><span class="p">(</span><span class="n">repeat</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+<span class="p">([</span><span class="mi">10</span><span class="p">,</span> <span class="mi">15</span><span class="p">,</span> <span class="mi">20</span><span class="p">],</span> <span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">accumulate</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">])),</span> <span class="nb">list</span><span class="p">(</span><span class="n">accumulate</span><span class="p">([</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="nb">max</span><span class="p">))</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">10</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">chain</span><span class="p">(</span><span class="s2">"ab"</span><span class="p">,</span> <span class="s2">"cd"</span><span class="p">)),</span> <span class="nb">list</span><span class="p">(</span><span class="n">compress</span><span class="p">(</span><span class="s2">"abcd"</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]))</span>
+<span class="p">([</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">,</span> <span class="s1">'d'</span><span class="p">],</span> <span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">takewhile</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span> <span class="o">&lt;</span> <span class="mi">3</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">1</span><span class="p">])),</span> <span class="nb">list</span><span class="p">(</span><span class="n">dropwhile</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span> <span class="o">&lt;</span> <span class="mi">3</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">1</span><span class="p">]))</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[(</span><span class="n">k</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">g</span><span class="p">)))</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">groupby</span><span class="p">(</span><span class="s2">"aabbbca"</span><span class="p">)]</span>      <span class="c1"># শুধু পাশাপাশি দল!</span>
+<span class="p">[(</span><span class="s1">'a'</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="p">(</span><span class="s1">'c'</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="mi">1</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">starmap</span><span class="p">(</span><span class="nb">pow</span><span class="p">,</span> <span class="p">[(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">)])),</span> <span class="nb">list</span><span class="p">(</span><span class="n">zip_longest</span><span class="p">(</span><span class="s2">"ab"</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">fillvalue</span><span class="o">=</span><span class="s2">"-"</span><span class="p">))</span>
+<span class="p">([</span><span class="mi">8</span><span class="p">,</span> <span class="mi">9</span><span class="p">],</span> <span class="p">[(</span><span class="s1">'a'</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="s1">'-'</span><span class="p">)])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">pairwise</span><span class="p">(</span><span class="s2">"abcd"</span><span class="p">)),</span> <span class="nb">list</span><span class="p">(</span><span class="n">batched</span><span class="p">(</span><span class="s2">"abcdefg"</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+<span class="p">([(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'c'</span><span class="p">,</span> <span class="s1">'d'</span><span class="p">)],</span> <span class="p">[(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'d'</span><span class="p">,</span> <span class="s1">'e'</span><span class="p">,</span> <span class="s1">'f'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'g'</span><span class="p">,)])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">product</span><span class="p">(</span><span class="s2">"ab"</span><span class="p">,</span> <span class="n">repeat</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="p">[(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">combinations</span><span class="p">(</span><span class="s2">"abc"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)),</span> <span class="nb">len</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">permutations</span><span class="p">(</span><span class="s2">"abc"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)))</span>
+<span class="p">([(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">)],</span> <span class="mi">6</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">tee</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">])</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">groupby-র ফাঁদ</p>
+<p><code>groupby</code> শুধু <em>পাশাপাশি</em> একই key-কে এক দলে রাখে (উপরে শেষের 'a' আলাদা দল)। পুরো ডেটায় দল চাইলে আগে একই key দিয়ে <code>sorted</code>, অথবা <code>defaultdict(list)</code>। আর প্রতিটা দলের iterator পরের দলে যাওয়ার আগেই ব্যবহার করুন; পরে তা খালি হয়ে যায়।</p>
+</div>
+
+<h2 id="threads">৯. 3.15: thread থেকে একই iterator</h2>
+<p>একটা generator একসাথে দুই thread থেকে <code>next()</code> করলে <code>ValueError: generator already executing</code> হতে পারে, আর অনেক iterator (যেমন <code>itertools.count</code>) free-threaded বিল্ডে নিরাপদ নয়। 3.15-এ <code>threading</code> মডিউলে তিনটা সাহায্যকারী এসেছে:</p>
+<ul>
+<li><code>threading.serialize_iterator(it)</code>: একটা iterator-কে lock দিয়ে মুড়ে দেয়, যাতে <code>__next__</code> (আর send/throw/close) একবারে একটা thread-ই চালায়।</li>
+<li><code>threading.synchronized_iterator(func)</code>: যে callable iterator বানায় (যেমন <code>itertools.count</code> বা আপনার generator ফাংশন), তাকে মুড়ে দেয়; decorator হিসেবেও চলে।</li>
+<li><code>threading.concurrent_tee(it, n)</code>: <code>tee</code>-র thread-নিরাপদ সংস্করণ, প্রতিটা thread নিজের কপি পায়।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">threading</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">ticket</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">synchronized_iterator</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">count</span><span class="p">)(</span><span class="mi">1</span><span class="p">)</span>   <span class="c1"># thread-নিরাপদ টিকিট নম্বর</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">worker</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1000</span><span class="p">):</span>
+<span class="o">...</span>         <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="n">ticket</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">threads</span> <span class="o">=</span> <span class="p">[</span><span class="n">threading</span><span class="o">.</span><span class="n">Thread</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="n">worker</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">threads</span><span class="p">:</span> <span class="n">t</span><span class="o">.</span><span class="n">start</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">threads</span><span class="p">:</span> <span class="n">t</span><span class="o">.</span><span class="n">join</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">results</span><span class="p">)</span> <span class="o">==</span> <span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4001</span><span class="p">))</span>          <span class="c1"># কোনো নম্বর দুবার নয়, কোনোটা হারায়নি</span>
+<span class="kc">True</span>
+</code></pre></div>
+
+<h2 id="many-ways">১০. একই কাজ, অনেক উপায়</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th><th>Pythonic</th></tr></thead>
+<tbody>
+<tr><td>প্রথম মিল</td><td>লুপ + break, <code>[x for x in xs if p(x)][0]</code> (সব হিসাব করে!), <code>next((x for x in xs if p(x)), None)</code></td><td>শেষেরটা: প্রথম মিলেই থামে</td></tr>
+<tr><td>প্রথম n টা</td><td><code>list(it)[:n]</code> (সব বানায়), <code>islice(it, n)</code></td><td><code>islice</code></td></tr>
+<tr><td>কোনোটা শর্ত মানে কিনা</td><td>লুপ + flag, <code>len([...]) &gt; 0</code>, <code>any(...)</code></td><td><code>any</code></td></tr>
+<tr><td>সংখ্যা গোনা</td><td><code>len(list(it))</code>, <code>sum(1 for _ in it)</code></td><td>দ্বিতীয়টা মেমোরি বাঁচায়</td></tr>
+<tr><td>শেষ মান</td><td><code>list(it)[-1]</code>, <code>collections.deque(it, maxlen=1)[0]</code></td><td>বড় ধারায় deque</td></tr>
+<tr><td>নেস্টেড লুপ</td><td>দুই <code>for</code>, <code>itertools.product</code></td><td>গভীর নেস্টিং হলে product</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span> <span class="o">=</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">((</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">nums</span> <span class="k">if</span> <span class="n">n</span> <span class="o">&gt;</span> <span class="mi">10</span><span class="p">),</span> <span class="kc">None</span><span class="p">),</span> <span class="nb">next</span><span class="p">((</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">nums</span> <span class="k">if</span> <span class="n">n</span> <span class="o">&gt;</span> <span class="mi">100</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
+<span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">nums</span> <span class="k">if</span> <span class="n">n</span> <span class="o">%</span> <span class="mi">2</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span>
+<span class="mi">2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">deque</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">deque</span><span class="p">((</span><span class="n">x</span> <span class="o">*</span> <span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1000</span><span class="p">)),</span> <span class="n">maxlen</span><span class="o">=</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="mi">998001</span>
+</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>iterable = <code>__iter__</code>; iterator = <code>__next__</code> + StopIteration; for লুপ = <code>iter()</code> একবার, <code>next()</code> বারবার।</li>
+<li>iterator একবারই চলে; দুবার লাগলে list বানান বা iterable ক্লাস লিখুন।</li>
+<li><code>yield</code> থাকলেই ফাংশন generator: ডাকলে শুধু object আসে, শরীর চলে <code>next()</code>-এ।</li>
+<li>বড় বা অসীম ডেটা: generator pipeline; মেমোরি স্থির থাকে।</li>
+<li>লুপ লেখার আগে itertools দেখুন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/other-types">বাকি built-in টাইপ: None, function, module, type, context manager…</a></p>

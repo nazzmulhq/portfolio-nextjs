@@ -1,0 +1,325 @@
+<div class="admonition note">
+<p class="admonition-title">কেন এটা জানা দরকার</p>
+<p>Python লিখতে interpreter-এর ভেতরটা জানা বাধ্যতামূলক নয়। কিন্তু যিনি জানেন <em>কোড চলার সময় আসলে কী ঘটে</em>, তিনি বুঝতে পারেন কেন mutable ডিফল্ট আর্গুমেন্ট বিপদ ডাকে, কেন <code>a = b</code> কপি করে না, কেন লুপের ভেতরে global নাম ধীর, আর কেন thread দিয়ে CPU-ভারী কাজ দ্রুত হয় না। এই পোস্টটা সেই মানসিক মডেল তৈরি করে। বেশিরভাগ তথ্য অফিসিয়াল ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/reference/executionmodel.html" target="_blank" rel="noopener noreferrer">Execution model</a>, <a href="https://docs.python.org/3.15/library/dis.html" target="_blank" rel="noopener noreferrer">dis</a>, <a href="https://docs.python.org/3.15/glossary.html" target="_blank" rel="noopener noreferrer">Glossary</a> আর <a href="https://docs.python.org/3.15/reference/datamodel.html" target="_blank" rel="noopener noreferrer">Data model</a> থেকে।</p>
+</div>
+
+<h2 id="language-vs-implementation">১. Python ভাষা বনাম CPython</h2>
+<p>"Python" একটা <strong>ভাষার নিয়ম</strong> (Language Reference-এ লেখা)। সেই নিয়ম মেনে কোড চালানোর প্রোগ্রামকে বলে <strong>implementation</strong>। python.org থেকে যা নামান সেটা <strong>CPython</strong>: C ভাষায় লেখা, সবচেয়ে প্রচলিত। আরও আছে PyPy (নিজস্ব JIT-সহ), MicroPython (মাইক্রোকন্ট্রোলারের জন্য), GraalPy (JVM-এর উপর)। এই সিরিজে "Python চলে এভাবে" বললে বোঝাবে CPython 3.15। কোনো আচরণ শুধু CPython-এর হলে (যেমন ছোট সংখ্যার cache) সেটা আলাদা করে বলা থাকবে, কারণ সেটার উপর ভরসা করে কোড লেখা ঠিক নয়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">implementation</span><span class="o">.</span><span class="n">name</span>
+<span class="s1">'cpython'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">version_info</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span>
+<span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">15</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="pipeline">২. বড় ছবি: সোর্স থেকে ফলাফল</h2>
+<p>অনেকে ভাবেন Python লাইন ধরে ধরে "interpret" করে। আসলে CPython আগে পুরো ফাইলটাকে <strong>compile</strong> করে একটা মধ্যবর্তী ভাষায় (bytecode), তারপর সেটা চালায়। ধাপগুলো:</p>
+<ol>
+<li><strong>পড়া ও decode</strong>: ফাইলের byte-গুলোকে টেক্সটে রূপান্তর (ডিফল্ট UTF-8)।</li>
+<li><strong>Tokenizer</strong>: টেক্সটকে ছোট ছোট টুকরায় (token) ভাঙে: নাম, অপারেটর, সংখ্যা, indentation।</li>
+<li><strong>Parser</strong>: token থেকে ব্যাকরণ মেনে একটা গাছ বানায়: <strong>AST</strong> (Abstract Syntax Tree)। ব্যাকরণ ভুল হলে এখানেই <code>SyntaxError</code>, তাই ভুল লাইনের আগের কোডও চলে না।</li>
+<li><strong>Symbol table</strong>: কোন নাম local, কোনটা global, কোনটা closure থেকে আসছে, ঠিক করে।</li>
+<li><strong>Compiler</strong>: AST থেকে <strong>code object</strong> বানায়, যার ভেতরে bytecode, কনস্ট্যান্টের তালিকা আর নামের তালিকা থাকে। ছোটখাটো optimization (যেমন <code>60 * 60</code>-কে আগেই <code>3600</code> বানানো) এখানে হয়।</li>
+<li><strong>Cache</strong>: import করা মডিউলের code object <code>__pycache__/নাম.cpython-315.pyc</code> ফাইলে জমা হয়, যাতে পরের বার compile করতে না হয়।</li>
+<li><strong>Virtual machine (eval loop)</strong>: bytecode-এর নির্দেশ একটা একটা করে চালায়। এখানেই আসল কাজ হয়।</li>
+</ol>
+<p>প্রতিটি ধাপ নিজের চোখে দেখা যায়, কারণ standard library-তে প্রতিটির জন্য মডিউল আছে: <code>tokenize</code>, <code>ast</code>, <code>symtable</code>, <code>dis</code>, <code>py_compile</code>।</p>
+
+<h2 id="tokens">৩. Tokenizer: টেক্সট থেকে টুকরা</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">io</span><span class="o">,</span><span class="w"> </span><span class="nn">tokenize</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">src</span> <span class="o">=</span> <span class="s2">"total = price * qty + 5</span><span class="se">\n</span><span class="s2">"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tokenize</span><span class="o">.</span><span class="n">generate_tokens</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">StringIO</span><span class="p">(</span><span class="n">src</span><span class="p">)</span><span class="o">.</span><span class="n">readline</span><span class="p">):</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="n">tokenize</span><span class="o">.</span><span class="n">tok_name</span><span class="p">[</span><span class="n">t</span><span class="o">.</span><span class="n">type</span><span class="p">],</span> <span class="nb">repr</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">string</span><span class="p">))</span>
+<span class="o">...</span>
+<span class="n">NAME</span> <span class="s1">'total'</span>
+<span class="n">OP</span> <span class="s1">'='</span>
+<span class="n">NAME</span> <span class="s1">'price'</span>
+<span class="n">OP</span> <span class="s1">'*'</span>
+<span class="n">NAME</span> <span class="s1">'qty'</span>
+<span class="n">OP</span> <span class="s1">'+'</span>
+<span class="n">NUMBER</span> <span class="s1">'5'</span>
+<span class="n">NEWLINE</span> <span class="s1">'</span><span class="se">\n</span><span class="s1">'</span>
+<span class="n">ENDMARKER</span> <span class="s1">''</span>
+</code></pre></div>
+<p>Python-এ indentation-ও token: লাইনের শুরুতে ফাঁকা জায়গা বাড়লে tokenizer <code>INDENT</code>, কমলে <code>DEDENT</code> দেয়। অন্য ভাষার <code>{ }</code>-এর কাজটা এভাবেই হয়। তাই ভুল indentation হলো ব্যাকরণগত ভুল (<code>IndentationError</code>, যেটা <code>SyntaxError</code>-এর subclass)। বিস্তারিত: <a href="/blog/python/reference/lexical">Lexical analysis</a>।</p>
+
+<h2 id="ast">৪. Parser আর AST: কোডের গাছ</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">ast</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">print</span><span class="p">(</span><span class="n">ast</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">ast</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="s2">"total = price * qty + 5"</span><span class="p">),</span> <span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="n">Module</span><span class="p">(</span>
+  <span class="n">body</span><span class="o">=</span><span class="p">[</span>
+    <span class="n">Assign</span><span class="p">(</span>
+      <span class="n">targets</span><span class="o">=</span><span class="p">[</span>
+        <span class="n">Name</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'total'</span><span class="p">,</span> <span class="n">ctx</span><span class="o">=</span><span class="n">Store</span><span class="p">())],</span>
+      <span class="n">value</span><span class="o">=</span><span class="n">BinOp</span><span class="p">(</span>
+        <span class="n">left</span><span class="o">=</span><span class="n">BinOp</span><span class="p">(</span>
+          <span class="n">left</span><span class="o">=</span><span class="n">Name</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'price'</span><span class="p">),</span>
+          <span class="n">op</span><span class="o">=</span><span class="n">Mult</span><span class="p">(),</span>
+          <span class="n">right</span><span class="o">=</span><span class="n">Name</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'qty'</span><span class="p">)),</span>
+        <span class="n">op</span><span class="o">=</span><span class="n">Add</span><span class="p">(),</span>
+        <span class="n">right</span><span class="o">=</span><span class="n">Constant</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="mi">5</span><span class="p">)))])</span>
+</code></pre></div>
+<p>গাছটা দেখলেই অপারেটরের অগ্রাধিকার (precedence) বোঝা যায়: <code>*</code> গাছের নিচে, তাই আগে হিসাব হবে; <code>+</code> উপরে, তাই পরে। <code>ctx=Store()</code> মানে <code>total</code> নামে মান রাখা হচ্ছে, আর <code>price</code>-এর ctx ডিফল্টে <code>Load</code> (পড়া)। linter, formatter, টাইপ চেকার সবাই এই AST নিয়েই কাজ করে। নিজে চেষ্টা করুন: <code>python -m ast file.py</code>।</p>
+
+<h2 id="bytecode">৫. Compiler আর bytecode</h2>
+<p>AST থেকে compiler বানায় <strong>code object</strong>। <code>dis</code> মডিউল দিয়ে তার bytecode পড়া যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">dis</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">):</span>
+    <span class="n">c</span> <span class="o">=</span> <span class="n">a</span> <span class="o">+</span> <span class="n">b</span>
+    <span class="k">return</span> <span class="n">c</span>
+
+<span class="n">dis</span><span class="o">.</span><span class="n">dis</span><span class="p">(</span><span class="n">add</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>  1           RESUME                   0
+
+  2           LOAD_FAST_BORROW_LOAD_FAST_BORROW 1 (a, b)
+              BINARY_OP                0 (+)
+              STORE_FAST               2 (c)
+
+  3           LOAD_FAST_BORROW         2 (c)
+              RETURN_VALUE
+</code></pre></div>
+<p>(আউটপুট Python 3.15-এর; bytecode-এর নাম প্রায় প্রতিটি সংস্করণে বদলায়, তাই এটা ভাষার অংশ নয়।) পড়ার নিয়ম: বাঁয়ে সোর্সের লাইন নম্বর, তারপর নির্দেশের নাম, তারপর argument।</p>
+<ul>
+<li><code>LOAD_FAST_BORROW_LOAD_FAST_BORROW (a, b)</code>: local ভেরিয়েবল <code>a</code> আর <code>b</code>-কে <strong>value stack</strong>-এ তোলো (দুটো নির্দেশ জুড়ে একটা বানানো হয়েছে, দ্রুততার জন্য)।</li>
+<li><code>BINARY_OP (+)</code>: stack-এর উপরের দুটো মান তুলে যোগ করো, ফলাফল stack-এ রাখো।</li>
+<li><code>STORE_FAST c</code>: stack-এর উপরের মান <code>c</code> নামে রাখো।</li>
+<li><code>RETURN_VALUE</code>: stack-এর উপরের মান ফেরত দাও।</li>
+</ul>
+<p>এটাই <strong>stack machine</strong>: প্রতিটি নির্দেশ stack থেকে মান নেয় আর stack-এ মান রাখে। CPU-এর register-এর বদলে stack ব্যবহার করায় bytecode সরল আর portable।</p>
+
+<h3 id="names-in-bytecode">৫.১ local, global আর built-in নামের তফাত bytecode-এই</h3>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">show_positive</span><span class="p">(</span><span class="n">items</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">x</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>  2           LOAD_FAST                0 (items)
+              GET_ITER                 0
+      L1:     FOR_ITER                23 (to L3)
+              STORE_FAST               1 (x)
+
+  3           LOAD_FAST_BORROW         1 (x)
+              LOAD_SMALL_INT           0
+              COMPARE_OP             148 (bool(&gt;))
+              POP_JUMP_IF_TRUE         3 (to L2)
+              NOT_TAKEN
+              JUMP_BACKWARD           12 (to L1)
+
+  4   L2:     LOAD_GLOBAL              1 (print + NULL)
+              LOAD_FAST_BORROW         1 (x)
+              CALL                     1
+              POP_TOP
+              JUMP_BACKWARD           25 (to L1)
+</code></pre></div>
+<ul>
+<li><code>for</code> লুপ মানে <code>GET_ITER</code> (iterator চাওয়া) আর <code>FOR_ITER</code> (পরের মান চাওয়া, শেষ হলে লাফ)। অর্থাৎ <code>for</code> যেকোনো <a href="/blog/python/types/iterators-generators">iterable</a>-এর সাথে কাজ করে, list হতে হবে না।</li>
+<li><code>x</code> local, তাই <code>LOAD_FAST</code>: একটা array-র নির্দিষ্ট ঘর থেকে সরাসরি পড়া, খুব দ্রুত।</li>
+<li><code>print</code> global/built-in, তাই <code>LOAD_GLOBAL</code>: আগে module-এর globals dict-এ খোঁজা, না পেলে builtins-এ। এটা তুলনায় ধীর (যদিও cache করা হয়)।</li>
+<li>কোন নাম local হবে, সেটা compile-এর সময়ই ঠিক হয়ে যায়: ফাংশনের ভেতরে কোথাও নামটায় মান বসানো (assign) হলেই সেটা local। এ কারণেই নিচের কোডে <code>UnboundLocalError</code> আসে:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">bump</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">count</span> <span class="o">+=</span> <span class="mi">1</span>      <span class="c1"># assign আছে, তাই count পুরো ফাংশনে local</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">bump</span><span class="p">()</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">UnboundLocalError</span><span class="p">:</span> <span class="n">cannot</span> <span class="n">access</span> <span class="n">local</span> <span class="n">variable</span> <span class="s1">'count'</span> <span class="n">where</span> <span class="n">it</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">associated</span> <span class="k">with</span> <span class="n">a</span> <span class="n">value</span>
+</code></pre></div>
+<p>সমাধান <code>global count</code> (বা closure-এ <code>nonlocal</code>), তবে ভালো ডিজাইন হলো মান ফেরত দেওয়া। নিয়মগুলোর পুরো ব্যাখ্যা: <a href="/blog/python/reference/execution-model">Execution model ও scope</a>।</p>
+
+<h3 id="constant-folding">৫.২ compile-এর সময়েই হিসাব: constant folding</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">dis</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">dis</span><span class="o">.</span><span class="n">dis</span><span class="p">(</span><span class="s2">"seconds = 60 * 60 * 24 * 365"</span><span class="p">)</span>
+  <span class="mi">0</span>           <span class="n">RESUME</span>                   <span class="mi">0</span>
+<span class="o">&lt;</span><span class="n">BLANKLINE</span><span class="o">&gt;</span>
+  <span class="mi">1</span>           <span class="n">LOAD_CONST</span>               <span class="mi">1</span> <span class="p">(</span><span class="mi">31536000</span><span class="p">)</span>
+              <span class="n">STORE_NAME</span>               <span class="mi">0</span> <span class="p">(</span><span class="n">seconds</span><span class="p">)</span>
+              <span class="n">LOAD_COMMON_CONSTANT</span>     <span class="mi">7</span> <span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+              <span class="n">RETURN_VALUE</span>
+</code></pre></div>
+<p>গুণফলটা চালানোর সময় নয়, compile-এর সময়েই হয়ে গেছে। তাই পড়ার সুবিধার জন্য <code>60 * 60 * 24</code> লেখায় কোনো খরচ নেই। (doctest-এর জন্য ফাঁকা লাইনটা <code>&lt;BLANKLINE&gt;</code> দেখাচ্ছে; REPL-এ সেটা শুধু ফাঁকা লাইন।)</p>
+
+<h2 id="pyc">৬. <code>.pyc</code> আর <code>__pycache__</code></h2>
+<p>কোনো মডিউল <strong>import</strong> হলে তার code object <code>marshal</code> ফরম্যাটে <code>__pycache__</code> ফোল্ডারে জমা হয়। ফাইলের নামে Python সংস্করণ থাকে, যাতে একাধিক সংস্করণ পাশাপাশি চলতে পারে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">importlib.util</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">importlib</span><span class="o">.</span><span class="n">util</span><span class="o">.</span><span class="n">cache_from_source</span><span class="p">(</span><span class="s2">"/project/demo.py"</span><span class="p">)</span>
+<span class="s1">'/project/__pycache__/demo.cpython-315.pyc'</span>
+</code></pre></div>
+<ul>
+<li>পরের বার import-এ সোর্স ফাইলের পরিবর্তনের সময় (mtime) আর আকার মিললে compile বাদ দিয়ে <code>.pyc</code> সরাসরি লোড হয়। তাই দ্বিতীয়বার চালানো দ্রুত।</li>
+<li>যে স্ক্রিপ্ট সরাসরি চালান (<code>python app.py</code>), তার <code>.pyc</code> বানানো হয় না; শুধু import হওয়া মডিউলের হয়।</li>
+<li><code>.pyc</code> কোডকে দ্রুত <em>চালায়</em> না, শুধু দ্রুত <em>লোড</em> করে।</li>
+<li><code>python -B</code> বা <code>PYTHONDONTWRITEBYTECODE=1</code> দিলে <code>.pyc</code> লেখে না। <code>-O</code> দিলে <code>assert</code> বাদ যায় (<code>.opt-1.pyc</code>), <code>-OO</code> দিলে docstring-ও (<code>.opt-2.pyc</code>)।</li>
+<li>আগেভাগে সব compile: <code>python -m compileall src/</code>।</li>
+</ul>
+
+<h2 id="eval-loop">৭. Virtual machine, frame আর call stack</h2>
+<p>CPython-এর হৃদয় একটা বিশাল লুপ (C কোডে <code>_PyEval_EvalFrameDefault</code>): "পরের নির্দেশ পড়ো, সেই অনুযায়ী কাজ করো, আবার"। প্রতিটি ফাংশন কলের জন্য তৈরি হয় একটা <strong>frame</strong>, যার ভেতরে থাকে:</p>
+<ul>
+<li>কোন code object চলছে;</li>
+<li>local ভেরিয়েবলের ঘরগুলো;</li>
+<li>value stack;</li>
+<li>এখন কোন নির্দেশে আছে (instruction pointer);</li>
+<li>আগের (ডাকা) frame-এর লিংক।</li>
+</ul>
+<p>ফাংশন <code>f</code> যদি <code>g</code>-কে ডাকে, <code>g</code>-এর নতুন frame উপরে বসে (<strong>call stack</strong>); <code>g</code> return করলে frame সরে যায় আর <code>f</code> যেখানে থেমেছিল সেখান থেকে চলে। Exception হলে Python frame ধরে ধরে নিচে নামে, <code>except</code> খোঁজে; কোথাও না পেলে যে <strong>traceback</strong> ছাপে, সেটা আসলে এই frame-গুলোর তালিকা। Python-এর নিজের frame-গুলো <code>sys._getframe()</code> বা <code>inspect.stack()</code> দিয়ে দেখা যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getrecursionlimit</span><span class="p">()</span>      <span class="c1"># কত গভীর পর্যন্ত Python ফাংশন একে অপরকে ডাকতে পারে</span>
+<span class="mi">1000</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">forever</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">forever</span><span class="p">(</span><span class="n">n</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">forever</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">RecursionError</span><span class="p">:</span> <span class="n">maximum</span> <span class="n">recursion</span> <span class="n">depth</span> <span class="n">exceeded</span>
+</code></pre></div>
+<p>Python-এ tail-call optimization নেই, তাই খুব গভীর recursion-এর বদলে লুপ লেখাই "Pythonic"।</p>
+
+<h2 id="names-objects">৮. নাম আর অবজেক্ট: সবচেয়ে জরুরি মডেল</h2>
+<p>অন্য অনেক ভাষায় ভেরিয়েবল মানে একটা "বাক্স" যার ভেতরে মান থাকে। Python-এ <strong>ভেরিয়েবল হলো নাম, যা একটা অবজেক্টের গায়ে লাগানো লেবেল</strong>। প্রতিটি অবজেক্টের তিনটি জিনিস আছে:</p>
+<ul>
+<li><strong>identity</strong>: জন্ম থেকে মৃত্যু পর্যন্ত বদলায় না (<code>id(x)</code>, CPython-এ মেমরির ঠিকানা)। <code>is</code> এটাই তুলনা করে।</li>
+<li><strong>type</strong>: কী কী করা যায় ঠিক করে (<code>type(x)</code>), এটাও বদলায় না।</li>
+<li><strong>value</strong>: mutable অবজেক্টে (list, dict, set) বদলাতে পারে, immutable-এ (int, str, tuple) পারে না।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">a</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">b</span> <span class="o">=</span> <span class="n">a</span>              <span class="c1"># নতুন list নয়: একই list-এ দ্বিতীয় লেবেল</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">b</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span> <span class="ow">is</span> <span class="n">b</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="o">=</span> <span class="n">a</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>       <span class="c1"># এবার সত্যিকারের নতুন list</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="ow">is</span> <span class="n">a</span><span class="p">,</span> <span class="n">c</span> <span class="o">==</span> <span class="n">a</span>
+<span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span> <span class="o">=</span> <span class="s2">"hi"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">t</span> <span class="o">=</span> <span class="n">s</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span> <span class="o">+=</span> <span class="s2">"!"</span>           <span class="c1"># str বদলায় না, তাই s নতুন অবজেক্টে চলে গেল</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">,</span> <span class="n">t</span>
+<span class="p">(</span><span class="s1">'hi!'</span><span class="p">,</span> <span class="s1">'hi'</span><span class="p">)</span>
+</code></pre></div>
+<p>তিনটি সোনার নিয়ম:</p>
+<ol>
+<li><strong>assignment কখনো কপি করে না</strong>, শুধু নাম বাঁধে।</li>
+<li><strong>ফাংশনে আর্গুমেন্ট পাঠানোও assignment</strong> (একে বলে "call by object reference" বা "call by sharing")। ফাংশনের ভেতরে list বদলালে বাইরের list বদলায়, কিন্তু প্যারামিটার নামে নতুন অবজেক্ট বসালে বাইরে কিছু হয় না।</li>
+<li><strong><code>==</code> মান তুলনা করে, <code>is</code> পরিচয়</strong>। <code>None</code>, <code>True</code>, <code>False</code>, sentinel ছাড়া অন্য কিছুতে <code>is</code> দিয়ে তুলনা করবেন না।</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">grow</span><span class="p">(</span><span class="n">lst</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">lst</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">99</span><span class="p">)</span>     <span class="c1"># একই অবজেক্ট বদলাল: বাইরে দেখা যাবে</span>
+<span class="o">...</span>     <span class="n">lst</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"new"</span><span class="p">]</span>      <span class="c1"># শুধু local নামটা অন্য অবজেক্টে গেল</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">data</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">grow</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">data</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">99</span><span class="p">]</span>
+</code></pre></div>
+
+<h3 id="small-int-cache">৮.১ CPython-এর কিছু গোপন কৌশল (ভরসা করবেন না)</h3>
+<p>CPython −5 থেকে 256 পর্যন্ত পূর্ণসংখ্যা আগে থেকে বানিয়ে রাখে আর বারবার একই অবজেক্ট দেয়। কিছু ছোট string-ও "intern" হয়ে একই অবজেক্ট হয়। তাই কখনো কখনো <code>x is y</code> সংখ্যা বা string-এ <code>True</code> দেখায়, কিন্তু এটা implementation detail: অন্য সংস্করণ বা implementation-এ আলাদা হতে পারে। মান তুলনায় সবসময় <code>==</code>।</p>
+
+<h2 id="memory">৯. মেমরি: reference counting আর garbage collector</h2>
+<p>প্রতিটি অবজেক্ট গুনে রাখে কতগুলো রেফারেন্স (নাম, list-এর ঘর, অন্য অবজেক্টের attribute) তাকে ধরে আছে। গণনা শূন্য হলেই অবজেক্ট সাথে সাথে মুছে যায়, মেমরি ফেরত যায়। এটাই <strong>reference counting</strong>।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">x</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getrefcount</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>    <span class="c1"># x নিজে + getrefcount-এর আর্গুমেন্ট</span>
+<span class="mi">2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">y</span> <span class="o">=</span> <span class="n">x</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getrefcount</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+<span class="mi">3</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="n">y</span>                 <span class="c1"># del নাম মোছে, অবজেক্ট নয়; গণনা কমে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getrefcount</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+<span class="mi">2</span>
+</code></pre></div>
+<ul>
+<li><strong>Cycle</strong>: দুটো অবজেক্ট একে অপরকে ধরে রাখলে (যেমন parent ↔ child) গণনা কখনো শূন্য হয় না। এদের জন্য আছে <strong>cyclic garbage collector</strong> (<code>gc</code> মডিউল), যা মাঝে মাঝে চলে এমন "দ্বীপ" খুঁজে মুছে দেয়। 3.15-এ এটা generational: নতুন অবজেক্ট বেশি ঘনঘন পরীক্ষা হয়, পুরোনো কম।</li>
+<li><strong>Immortal অবজেক্ট</strong> (3.12+): <code>None</code>, <code>True</code>, ছোট int-এর মতো অবজেক্টের গণনা আর বদলায় না, তাই <code>sys.getrefcount(None)</code> বিশাল সংখ্যা দেখায়।</li>
+<li>ফাইল, নেটওয়ার্ক সংযোগের মতো রিসোর্স বন্ধ করতে মেমরি-মোছার উপর ভরসা না করে <code>with</code> ব্যবহার করুন: অন্য implementation-এ (PyPy) অবজেক্ট সাথে সাথে মোছে না।</li>
+</ul>
+
+<h2 id="def-is-runtime">১০. <code>def</code> আর <code>class</code> চালানো statement</h2>
+<p>Python-এ ফাংশন বা class "ঘোষণা" হয় না, <strong>তৈরি হয় চালানোর সময়</strong>। <code>def</code> লাইনটা চললে একটা function অবজেক্ট বানিয়ে নামের সাথে বাঁধা হয়, আর তখনই <strong>ডিফল্ট আর্গুমেন্টগুলো একবার হিসাব হয়</strong>। এ থেকেই সবচেয়ে বিখ্যাত ভুলটা:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">add_item</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">bucket</span><span class="o">=</span><span class="p">[]):</span>    <span class="c1"># [] তৈরি হলো def চলার সময়, একবারই</span>
+<span class="o">...</span>     <span class="n">bucket</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">bucket</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">add_item</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">add_item</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>                         <span class="c1"># সেই একই list!</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">add_item</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">bucket</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>    <span class="c1"># সঠিক ধরন</span>
+<span class="o">...</span>     <span class="k">if</span> <span class="n">bucket</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">bucket</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="o">...</span>     <span class="n">bucket</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">bucket</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">add_item</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">add_item</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">2</span><span class="p">])</span>
+</code></pre></div>
+<p>একইভাবে <code>class</code> body উপর থেকে নিচে চলে, একটা namespace dict ভরে, তারপর <code>type(name, bases, namespace)</code> ডেকে class অবজেক্ট বানায়। তাই class body-তে <code>print()</code> লিখলে import-এর সময়ই ছাপা হয়।</p>
+
+<h2 id="modules-run">১১. মডিউল চলে একবারই</h2>
+<ul>
+<li><code>python app.py</code> চালালে <code>app.py</code>-এর নাম হয় <code>__main__</code>। তাই <code>if __name__ == "__main__":</code> ব্লক শুধু সরাসরি চালালে চলে, import করলে নয়।</li>
+<li>প্রথমবার <code>import x</code> হলে <code>x</code>-এর পুরো উপরের স্তরের কোড চলে, তৈরি মডিউল অবজেক্ট <code>sys.modules</code>-এ রাখা হয়। পরের প্রতিটি <code>import x</code> শুধু <code>sys.modules</code> থেকে সেটাই ফেরত দেয়; কোড আবার চলে না।</li>
+<li>3.15-এর <code>lazy import</code> এই প্রথম চালানোটা পিছিয়ে দেয় প্রথম ব্যবহার পর্যন্ত (<a href="/blog/python/whats-new-315#lazy-imports">বিস্তারিত</a>)।</li>
+</ul>
+
+<h2 id="specializing">১২. নিজেকে দ্রুত করে এমন interpreter (3.11+)</h2>
+<p>Python 3.11 থেকে interpreter "adaptive": কোনো নির্দেশ কয়েকবার চললে সে দেখে আসলে কোন টাইপ আসছে, আর সাধারণ নির্দেশটাকে সেই টাইপের বিশেষ (specialized) দ্রুত সংস্করণে বদলে নেয়। উপরের <code>add</code> ফাংশন হাজারবার int দিয়ে ডাকার পর:</p>
+<div class="highlight"><pre><span></span><code><span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1000</span><span class="p">):</span>
+    <span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">dis</span><span class="o">.</span><span class="n">dis</span><span class="p">(</span><span class="n">add</span><span class="p">,</span> <span class="n">adaptive</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>  1           RESUME_CHECK             0
+
+  2           LOAD_FAST_BORROW_LOAD_FAST_BORROW 1 (a, b)
+              BINARY_OP_ADD_INT        0 (+)
+              STORE_FAST               2 (c)
+
+  3           LOAD_FAST_BORROW         2 (c)
+              RETURN_VALUE
+</code></pre></div>
+<p><code>BINARY_OP</code> হয়ে গেছে <code>BINARY_OP_ADD_INT</code>: "দুটো int যোগ" ধরে নেওয়া দ্রুত পথ। হঠাৎ float এলে সে আবার সাধারণ পথে ফিরে যায় (de-optimize), তাই ফলাফল কখনো ভুল হয় না। শিক্ষা: <strong>যে কোডে একই জায়গায় একই টাইপ আসে, সেটা দ্রুত চলে</strong>।</p>
+
+<h2 id="jit">১৩. JIT compiler</h2>
+<p>3.13 থেকে CPython-এ একটা পরীক্ষামূলক <strong>JIT</strong> (Just-In-Time compiler) আছে, যা খুব ঘনঘন চলা কোডের অংশ (hot trace) সরাসরি মেশিন কোডে বদলে দেয়। এর কৌশলের নাম "copy-and-patch": build-এর সময় LLVM দিয়ে প্রতিটি নির্দেশের মেশিন-কোড টেমপ্লেট বানিয়ে রাখা হয়, চালানোর সময় শুধু সেগুলো জোড়া দিয়ে ফাঁকা জায়গা পূরণ করা হয়। 3.15-এ নতুন tracing frontend আর register allocation যোগ হয়ে গড়ে ৭–১২% গতি বেড়েছে। JIT-সহ build-এ <code>PYTHON_JIT=1</code>/<code>0</code> দিয়ে চালু-বন্ধ করা যায়। আপনার কোডে কিছু বদলাতে হয় না।</p>
+
+<h2 id="gil">১৪. GIL আর free-threading</h2>
+<p>সাধারণ CPython build-এ <strong>GIL</strong> (Global Interpreter Lock) আছে: একটা প্রসেসে একসাথে একটাই thread Python bytecode চালাতে পারে। এর কারণ reference counting-কে thread-safe রাখা সস্তা হয়। ফলাফল:</p>
+<ul>
+<li><strong>I/O-ভারী কাজ</strong> (নেটওয়ার্ক, ফাইল, ডেটাবেস) thread-এ ভালো চলে, কারণ অপেক্ষার সময় GIL ছেড়ে দেওয়া হয়।</li>
+<li><strong>CPU-ভারী খাঁটি Python কাজ</strong> thread দিয়ে দ্রুত হয় না; এর জন্য <code>multiprocessing</code>, <code>concurrent.futures.ProcessPoolExecutor</code> বা subinterpreter (<code>concurrent.interpreters</code>)।</li>
+</ul>
+<p>3.13 থেকে একটা আলাদা <strong>free-threaded build</strong> আছে (<code>python3.15t</code>), যেখানে GIL নেই আর thread সত্যিই একাধিক CPU core-এ একসাথে চলে। 3.14-এ এটা অফিসিয়ালি সমর্থিত হয়েছে, আর 3.15-এ macOS installer ডিফল্টে এটাও বসায়। কোন build-এ আছেন দেখতে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">_is_gil_enabled</span><span class="p">()</span>     <span class="c1"># সাধারণ build-এ True, free-threaded-এ False</span>
+<span class="kc">True</span>
+</code></pre></div>
+<p>বিস্তারিত: <a href="/blog/python/howto/free-threading">Free-threading গাইড</a>।</p>
+
+<h2 id="python-way">১৫. এই মডেল থেকে Pythonic চিন্তা</h2>
+<table>
+<thead><tr><th>ভেতরের সত্য</th><th>তাই Pythonic অভ্যাস</th></tr></thead>
+<tbody>
+<tr><td>ভেরিয়েবল = নাম, assignment কপি করে না</td><td>কপি দরকার হলে স্পষ্টভাবে <code>.copy()</code>, <code>list(x)</code>, <code>copy.deepcopy()</code></td></tr>
+<tr><td>ডিফল্ট আর্গুমেন্ট একবার তৈরি হয়</td><td>mutable ডিফল্টের বদলে <code>None</code> বা sentinel</td></tr>
+<tr><td><code>for</code> = iterator প্রোটোকল</td><td>index দিয়ে লুপ না করে সরাসরি <code>for x in items</code>, দরকারে <code>enumerate</code>, <code>zip</code></td></tr>
+<tr><td>local নাম দ্রুত, global/built-in তুলনায় ধীর</td><td>কাজ ফাংশনের ভেতরে রাখুন; স্ক্রিপ্টের উপরের স্তরে ভারী লুপ নয়</td></tr>
+<tr><td>built-in ফাংশন C-তে লেখা</td><td><code>sum</code>, <code>max</code>, <code>sorted</code>, <code>str.join</code>, comprehension হাতে লেখা লুপের চেয়ে দ্রুত</td></tr>
+<tr><td>একই জায়গায় একই টাইপ দ্রুত</td><td>একটা ভেরিয়েবলে কখনো int কখনো str না রাখা</td></tr>
+<tr><td>GIL</td><td>I/O-তে thread বা asyncio, CPU-তে process</td></tr>
+<tr><td><code>try</code> ব্লকে ঢোকা প্রায় বিনা খরচে (3.11+ "zero-cost" exception)</td><td>আগে চেক না করে চেষ্টা করুন, ধরুন: EAFP</td></tr>
+</tbody>
+</table>
+
+<div class="admonition tip">
+<p class="admonition-title">নিজে খুঁজে দেখুন</p>
+<ul>
+<li><code>python -m tokenize file.py</code>: token দেখুন।</li>
+<li><code>python -m ast file.py</code>: AST দেখুন।</li>
+<li><code>python -m dis file.py</code>: bytecode দেখুন।</li>
+<li><code>python -X importtime -c "import json"</code>: কোন import কত সময় নিল।</li>
+<li><code>python -m timeit "sum(range(1000))"</code>: ছোট কোডের গতি মাপুন।</li>
+</ul>
+</div>

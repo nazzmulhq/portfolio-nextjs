@@ -1,0 +1,293 @@
+<!-- {"title": "Pythonic OOP: composition, super(), ABC বনাম Protocol, dataclass গভীরে", "description": "Python-এ class লেখার Pythonic উপায়: instance/class/static মেথড আর classmethod দিয়ে বিকল্প constructor, property দিয়ে যাচাই আর শুধু-পড়া মান, inheritance-এর চেয়ে composition, super() কেন বাবাকে নয় MRO-র পরেরটাকে ডাকে আর mixin, ABC বনাম Protocol, built-in-এর মতো আচরণ করা ক্লাস, dataclass-এর field, __post_init__, frozen, slots, kw_only আর copy.replace, __slots__-এর মেমরি, আর ক্লাস ভেরিয়েবলের ফাঁদ।", "group": "Pythonic ভাবে চিন্তা", "order": 76, "eyebrow": "Pythonic · ৭"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ক্লাসের মূল বিষয় <a href="/blog/python/tutorial/classes">টিউটোরিয়ালে</a>, আর ক্লাসকে Python-এর সাথে খাপ খাওয়ানোর ডান্ডার মেথড <a href="/blog/python/reference/special-methods">special method পোস্টে</a>। এখানে নকশার প্রশ্ন: কখন class, কীভাবে inheritance, কখন composition, আর Python-এর নিজস্ব হাতিয়ার (property, dataclass, Protocol) দিয়ে কম কোডে বেশি কাজ। তথ্যসূত্র: <a href="https://docs.python.org/3.15/library/dataclasses.html" target="_blank" rel="noopener noreferrer">dataclasses</a>, <a href="https://docs.python.org/3.15/library/abc.html" target="_blank" rel="noopener noreferrer">abc</a>, <a href="https://docs.python.org/3.15/library/typing.html#typing.Protocol" target="_blank" rel="noopener noreferrer">typing.Protocol</a>।</p>
+</div>
+
+<h2 id="three-methods">১. তিন রকম মেথড, আর বিকল্প constructor</h2>
+<table>
+<thead><tr><th>ধরন</th><th>প্রথম আর্গুমেন্ট</th><th>কখন</th></tr></thead>
+<tbody>
+<tr><td>সাধারণ মেথড</td><td><code>self</code> (instance)</td><td>instance-এর অবস্থা পড়া/বদলানো</td></tr>
+<tr><td><code>@classmethod</code></td><td><code>cls</code> (ক্লাস)</td><td>বিকল্প constructor, ক্লাস-স্তরের কাজ</td></tr>
+<tr><td><code>@staticmethod</code></td><td>কিছুই না</td><td>ক্লাসের সাথে যুক্ত সাধারণ ফাংশন (প্রায়ই মডিউল-স্তরের ফাংশনই ভালো)</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Date:
+...     def __init__(self, y, m, d):
+...         self.y, self.m, self.d = y, m, d
+...     @classmethod
+...     def from_iso(cls, s):                    # cls: যে ক্লাসে ডাকা হলো, সেটাই
+...         return cls(*map(int, s.split("-")))
+...     def __repr__(self):
+...         return f"{type(self).__name__}({self.y}, {self.m}, {self.d})"
+&gt;&gt;&gt; class MyDate(Date):
+...     pass
+&gt;&gt;&gt; Date.from_iso("2026-12-07"), MyDate.from_iso("2026-01-02")   # সন্তানে ডাকলে সন্তানই তৈরি হয়
+(Date(2026, 12, 7), MyDate(2026, 1, 2))</code></pre></div>
+<p>Python-এ overloading নেই, তাই "অন্য রূপের ইনপুট থেকে বানানো" classmethod দিয়ে হয়: <code>dict.fromkeys</code>, <code>datetime.fromisoformat</code>, <code>int.from_bytes</code>, <code>Path.home</code>। <code>Date(...)</code> না লিখে <code>cls(...)</code> লিখলে উত্তরাধিকারেও ঠিক কাজ করে। এই মেথডগুলো ভেতরে কীভাবে bind হয় (descriptor) তা <a href="/blog/python/howto/descriptors-mro">descriptor পোস্টে</a>।</p>
+
+<h2 id="property">২. property: যাচাই আর শুধু-পড়া মান</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Account:
+...     def __init__(self, owner):
+...         self.owner = owner
+...         self._balance = 0                    # "_" = ভেতরের, সরাসরি ছোঁবেন না
+...     @property
+...     def balance(self):                       # setter নেই: বাইরে থেকে শুধু পড়া
+...         return self._balance
+...     def deposit(self, amount):
+...         if amount &lt;= 0:
+...             raise ValueError("জমার পরিমাণ ধনাত্মক হতে হবে")
+...         self._balance += amount
+&gt;&gt;&gt; acc = Account("রিনা")
+&gt;&gt;&gt; acc.deposit(500)
+&gt;&gt;&gt; acc.balance
+500
+&gt;&gt;&gt; acc.balance = 10**6
+Traceback (most recent call last):
+  ...
+AttributeError: property 'balance' of 'Account' object has no setter</code></pre></div>
+<p>নিয়ম: সাধারণ অ্যাট্রিবিউট দিয়ে শুরু করুন। পরে যাচাই, হিসাব, বা শুধু-পড়া করা দরকার হলে property বানান; বাইরের কোড বদলাতে হয় না (<a href="/blog/python/pythonic/idioms#property">idiom পোস্ট</a>)। property-তে ভারী কাজ (নেটওয়ার্ক, ডাটাবেস) রাখবেন না: <code>obj.x</code> দেখে কেউ ধীরগতি আশা করে না। তখন স্পষ্ট মেথড (<code>obj.fetch_x()</code>)।</p>
+
+<h2 id="composition">৩. inheritance-এর চেয়ে composition</h2>
+<p>inheritance মানে "<strong>is-a</strong>" (কুকুর একটা প্রাণী); composition মানে "<strong>has-a</strong>" (গাড়ির একটা ইঞ্জিন আছে)। কোড পুনর্ব্যবহারের জন্য inheritance টানা লোভনীয়, কিন্তু তাতে সন্তান বাবার সব ভেতরের খুঁটিনাটির সাথে বাঁধা পড়ে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Engine:
+...     def start(self):
+...         return "ইঞ্জিন চালু"
+&gt;&gt;&gt; class ElectricMotor:
+...     def start(self):
+...         return "মোটর নিঃশব্দে চালু"
+&gt;&gt;&gt; class Car:
+...     def __init__(self, engine):              # ইঞ্জিন বাইরে থেকে দেওয়া (dependency injection)
+...         self.engine = engine
+...     def start(self):
+...         return self.engine.start() + ", গাড়ি চলছে"
+&gt;&gt;&gt; Car(Engine()).start()
+'ইঞ্জিন চালু, গাড়ি চলছে'
+&gt;&gt;&gt; Car(ElectricMotor()).start()                 # নতুন ক্লাস ছাড়াই আচরণ বদল
+'মোটর নিঃশব্দে চালু, গাড়ি চলছে'</code></pre></div>
+<p>composition-এর সুবিধা: অংশ বদলানো যায় চলার সময়, টেস্টে নকল অংশ (fake) দেওয়া সহজ, আর ক্লাস হায়ারার্কি ছোট থাকে। inheritance রাখুন তখনই যখন সত্যিই "is-a", আর বাবার পুরো চুক্তি সন্তান মানবে (Liskov নীতি)। একটা ভালো লক্ষণ: inheritance-এর গভীরতা দুই-তিন স্তরের বেশি হলে নকশা আবার ভাবুন।</p>
+
+<h2 id="super">৪. <code>super()</code>: বাবাকে নয়, MRO-র পরেরটাকে</h2>
+<p>অনেকে ভাবেন <code>super()</code> মানে "বাবা ক্লাস"। আসলে মানে "<strong>এই instance-এর MRO-তে আমার পরে যে আছে</strong>"। multiple inheritance-এ এটা পার্থক্য গড়ে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Base:
+...     def save(self):
+...         print("Base: সংরক্ষণ")
+&gt;&gt;&gt; class LogMixin(Base):
+...     def save(self):
+...         print("Log: আগে")
+...         super().save()                       # Base নয়! MRO-র পরেরটা
+...         print("Log: পরে")
+&gt;&gt;&gt; class ValidateMixin(Base):
+...     def save(self):
+...         print("Validate: যাচাই")
+...         super().save()
+&gt;&gt;&gt; class Model(LogMixin, ValidateMixin):
+...     pass
+&gt;&gt;&gt; [c.__name__ for c in Model.__mro__]
+['Model', 'LogMixin', 'ValidateMixin', 'Base', 'object']
+&gt;&gt;&gt; Model().save()
+Log: আগে
+Validate: যাচাই
+Base: সংরক্ষণ
+Log: পরে</code></pre></div>
+<p><code>LogMixin</code>-এর <code>super()</code> <code>ValidateMixin</code>-কে ডাকল, যদিও LogMixin ValidateMixin-কে চেনেই না। একে বলে <strong>cooperative multiple inheritance</strong>: প্রতিটা ক্লাস নিজের কাজ করে <code>super()</code> ডাকে, আর MRO সবাইকে একবার করে ক্রমে চালায়। নিয়মগুলো:</p>
+<ul>
+<li>শৃঙ্খলের প্রতিটা ক্লাসকে <code>super()</code> ডাকতে হবে, নইলে শৃঙ্খল সেখানেই ভাঙে।</li>
+<li>signature মিলতে হবে; <code>__init__</code>-এ প্রায়ই <code>**kwargs</code> নিয়ে নিজেরটা তুলে বাকিগুলো <code>super().__init__(**kwargs)</code>-এ পাঠানো।</li>
+<li>mixin ছোট রাখুন, একটা আচরণ যোগ করুক, নিজস্ব অবস্থা কম রাখুক।</li>
+</ul>
+<p>MRO কীভাবে হিসাব হয় (C3 linearization) তা <a href="/blog/python/howto/descriptors-mro#mro">MRO পোস্টে</a>।</p>
+
+<h2 id="abc-vs-protocol">৫. চুক্তি ঘোষণা: ABC বনাম Protocol</h2>
+<h3 id="abc">ABC: "উত্তরাধিকার নিলে এগুলো লিখতেই হবে"</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import abc
+&gt;&gt;&gt; class Shape(abc.ABC):
+...     @abc.abstractmethod
+...     def area(self): ...
+...     def describe(self):                      # সাধারণ মেথডও থাকতে পারে
+...         return f"{type(self).__name__}: ক্ষেত্রফল {self.area():.2f}"
+&gt;&gt;&gt; class Square(Shape):
+...     def __init__(self, s):
+...         self.s = s
+...     def area(self):
+...         return self.s ** 2
+&gt;&gt;&gt; Square(3).describe()
+'Square: ক্ষেত্রফল 9.00'
+&gt;&gt;&gt; class Unfinished(Shape):
+...     pass
+&gt;&gt;&gt; Unfinished()                                 # তৈরির মুহূর্তেই ধরা পড়ে
+Traceback (most recent call last):
+  ...
+TypeError: Can't instantiate abstract class Unfinished without an implementation for abstract method 'area'</code></pre></div>
+<h3 id="protocol">Protocol: "এগুলো থাকলেই চলবে", উত্তরাধিকার লাগে না</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from typing import Protocol
+&gt;&gt;&gt; class HasArea(Protocol):
+...     def area(self) -&gt; float: ...
+&gt;&gt;&gt; def total_area(shapes: list[HasArea]) -&gt; float:
+...     return sum(s.area() for s in shapes)
+&gt;&gt;&gt; class Circle:                                # HasArea বা Shape কিছু থেকেই আসেনি
+...     def __init__(self, r):
+...         self.r = r
+...     def area(self):
+...         return 3.14159 * self.r ** 2
+&gt;&gt;&gt; round(total_area([Circle(1), Square(2)]), 2)
+7.14</code></pre></div>
+<table>
+<thead><tr><th></th><th>ABC</th><th>Protocol</th></tr></thead>
+<tbody>
+<tr><td>ধরন</td><td>nominal: নাম ধরে উত্তরাধিকার লাগে</td><td>structural: আকৃতি মিললেই হলো (duck typing-এর টাইপ রূপ)</td></tr>
+<tr><td>যাচাই কখন</td><td>রানটাইমে, instance তৈরির সময়</td><td>মূলত টাইপ চেকারে; রানটাইমে শুধু <code>@runtime_checkable</code> হলে, তাও নাম পর্যন্ত</td></tr>
+<tr><td>সাধারণ কোড ভাগ</td><td>হ্যাঁ, বাবার মেথড পাওয়া যায়</td><td>না (সাধারণত)</td></tr>
+<tr><td>তৃতীয় পক্ষের ক্লাস</td><td>বদলানো যায় না, তবে <code>register()</code> করা যায়</td><td>কিছুই করতে হয় না</td></tr>
+<tr><td>কখন</td><td>নিজের প্লাগইন-কাঠামো, সাধারণ বাস্তবায়নসহ ভিত্তি ক্লাস</td><td>ফাংশন কী আশা করে তা বলা; লাইব্রেরির ইন্টারফেস</td></tr>
+</tbody>
+</table>
+<p>স্ট্যান্ডার্ড লাইব্রেরির <code>collections.abc</code> (<code>Iterable</code>, <code>Mapping</code>, <code>Sequence</code>…) দুটোর মাঝামাঝি: ABC, কিন্তু অনেকগুলো <code>__subclasshook__</code> দিয়ে আকৃতি দেখে চেনে (<code>isinstance([], Iterable)</code> সত্য, যদিও list এদের থেকে আসেনি)। আর <code>Mapping</code> থেকে উত্তরাধিকার নিলে মাত্র তিনটা মেথড লিখে বাকি দশটা (<code>get</code>, <code>items</code>, <code>__contains__</code>…) বিনামূল্যে পাওয়া যায় (mixin method)।</p>
+
+<h2 id="feel-builtin">৬. ক্লাসকে built-in-এর মতো আচরণ করানো</h2>
+<p>Pythonic ক্লাস Python-এর বাকি অংশের সাথে স্বাভাবিকভাবে মেশে: <code>len()</code>, <code>in</code>, <code>for</code>, <code>==</code>, <code>print</code> সব কাজ করে। এর জন্য দরকারি ডান্ডারগুলো:</p>
+<table>
+<thead><tr><th>চাই</th><th>লিখুন</th></tr></thead>
+<tbody>
+<tr><td>ডিবাগে পড়ার মতো রূপ</td><td><code>__repr__</code> (সবসময়!), দরকার হলে <code>__str__</code></td></tr>
+<tr><td><code>==</code> আর set/dict-এ রাখা</td><td><code>__eq__</code> আর <code>__hash__</code> একসাথে</td></tr>
+<tr><td>সাজানো</td><td><code>__lt__</code> + <code>functools.total_ordering</code>, বা dataclass(order=True)</td></tr>
+<tr><td><code>for</code>, <code>len</code>, <code>in</code>, <code>[i]</code></td><td><code>__iter__</code>, <code>__len__</code>, <code>__contains__</code>, <code>__getitem__</code></td></tr>
+<tr><td><code>with</code></td><td><code>__enter__</code>/<code>__exit__</code></td></tr>
+<tr><td>সত্য/মিথ্যা</td><td><code>__bool__</code> বা <code>__len__</code></td></tr>
+</tbody>
+</table>
+<p>প্রতিটার নিয়ম আর ফাঁদ <a href="/blog/python/reference/special-methods">special method পোস্টে</a>। নিজে না লিখে প্রায়ই <code>dataclass</code> (প্রথম তিনটা) বা <code>collections.abc</code>-এর mixin (container) দিয়ে পাওয়া যায়।</p>
+
+<h2 id="dataclass">৭. dataclass গভীরে</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from dataclasses import dataclass, field
+&gt;&gt;&gt; import dataclasses, copy
+&gt;&gt;&gt; @dataclass(order=True)
+... class Item:
+...     sort_index: float = field(init=False, repr=False)   # __init__-এ নেই, repr-এ নেই
+...     name: str
+...     price: float
+...     tags: list[str] = field(default_factory=list)       # প্রতিটা instance-এর আলাদা list
+...     def __post_init__(self):                            # __init__-এর পরে নিজে থেকে চলে
+...         if self.price &lt; 0:
+...             raise ValueError("দাম ঋণাত্মক হতে পারে না")
+...         self.sort_index = self.price                    # order=True: প্রথম ফিল্ড আগে তুলনা হয়
+&gt;&gt;&gt; tea, coffee = Item("চা", 10), Item("কফি", 50, ["গরম"])
+&gt;&gt;&gt; tea, tea &lt; coffee
+(Item(name='চা', price=10, tags=[]), True)
+&gt;&gt;&gt; Item("x", -1)
+Traceback (most recent call last):
+  ...
+ValueError: দাম ঋণাত্মক হতে পারে না
+&gt;&gt;&gt; @dataclass
+... class Bad:
+...     xs: list = []                                       # dataclass নিজেই আটকায়
+Traceback (most recent call last):
+  ...
+ValueError: mutable default &lt;class 'list'&gt; for field xs is not allowed: use default_factory</code></pre></div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @dataclass(frozen=True, slots=True, kw_only=True)
+... class Point:
+...     x: float
+...     y: float
+&gt;&gt;&gt; p = Point(x=1, y=2)
+&gt;&gt;&gt; p.x = 5
+Traceback (most recent call last):
+  ...
+dataclasses.FrozenInstanceError: cannot assign to field 'x'
+&gt;&gt;&gt; copy.replace(p, y=10), dataclasses.asdict(p)            # "বদলানো" = নতুন কপি (3.13+)
+(Point(x=1, y=10), {'x': 1, 'y': 2})
+&gt;&gt;&gt; Point(1, 2)                                             # kw_only: নাম দিয়েই দিতে হবে
+Traceback (most recent call last):
+  ...
+TypeError: Point.__init__() takes 1 positional argument but 3 were given</code></pre></div>
+<table>
+<thead><tr><th>বিকল্প</th><th>প্রভাব</th></tr></thead>
+<tbody>
+<tr><td><code>frozen=True</code></td><td>বদলানো নিষেধ, আর <code>__hash__</code> তৈরি: set/dict key হতে পারে</td></tr>
+<tr><td><code>slots=True</code></td><td><code>__slots__</code> বানায়: কম মেমরি, দ্রুত অ্যাট্রিবিউট, নতুন অ্যাট্রিবিউট যোগ নিষেধ</td></tr>
+<tr><td><code>kw_only=True</code></td><td>সব ফিল্ড শুধু নাম দিয়ে; অনেক ফিল্ডে ভুল ক্রমের বাগ আটকায়</td></tr>
+<tr><td><code>order=True</code></td><td><code>&lt;</code> ইত্যাদি, ফিল্ডগুলোর tuple তুলনায়</td></tr>
+<tr><td><code>eq=False</code></td><td>পরিচয় দিয়ে তুলনা (<code>is</code>-এর মতো)</td></tr>
+<tr><td><code>field(default_factory=…)</code></td><td>mutable ডিফল্ট</td></tr>
+<tr><td><code>field(init=False, repr=False, compare=False)</code></td><td>ফিল্ডকে নির্দিষ্ট জায়গা থেকে বাদ</td></tr>
+</tbody>
+</table>
+<p>dataclass কীভাবে এগুলো বানায় (annotation পড়ে কোড তৈরি) তা <a href="/blog/python/stdlib/dataclasses-contextlib">dataclass পোস্টে</a>।</p>
+
+<h2 id="slots">৮. <code>__slots__</code>: লাখো অবজেক্টে মেমরি বাঁচানো</h2>
+<p>সাধারণ instance তার অ্যাট্রিবিউট একটা dict-এ রাখে (দরকার হলে তৈরি হয়), যাতে চলার সময় নতুন অ্যাট্রিবিউট যোগ করা যায়। <code>__slots__</code> নির্দিষ্ট কয়েকটা ঘর রাখে, dict ছাড়াই। এই মেশিনে ১০,০০০ বিন্দু বানিয়ে <code>tracemalloc</code> দিয়ে মাপা (list আর int সহ, প্রতি অবজেক্টে):</p>
+<div class="highlight"><pre><code class="language-text">সাধারণ class            ~125 বাইট
+dataclass(slots=True)    ~84 বাইট</code></pre></div>
+<p>আধুনিক CPython (3.11+) সাধারণ অবজেক্টেও dict আলসেভাবে বানায়, তাই পার্থক্য আগের মতো নাটকীয় নয়, তবু লাখো অবজেক্টে উল্লেখযোগ্য। দাম: নতুন অ্যাট্রিবিউট যোগ করা যায় না, <code>cached_property</code> চলে না, আর multiple inheritance-এ দুটো অ-খালি slots-ওয়ালা base মেশানো যায় না (<a href="/blog/python/reference/compound-statements#mro">layout conflict</a>)। নিয়ম বিস্তারিত <a href="/blog/python/reference/special-methods#slots">special method পোস্টে</a>।</p>
+
+<h2 id="class-attr-trap">৯. ক্লাস ভেরিয়েবলে mutable: সবার মধ্যে ভাগ</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Team:
+...     members = []                  # ক্লাসের: সব instance একই list দেখে!
+...     def add(self, m):
+...         self.members.append(m)    # self.members খুঁজে ক্লাসেরটা পায়, তাতেই যোগ
+&gt;&gt;&gt; t1, t2 = Team(), Team()
+&gt;&gt;&gt; t1.add("রিনা")
+&gt;&gt;&gt; t2.members                        # t2-তে কেউ যোগ করেনি
+['রিনা']</code></pre></div>
+<p>প্রতিকার: instance-এর নিজস্ব অবস্থা <code>__init__</code>-এ (<code>self.members = []</code>), বা dataclass-এ <code>field(default_factory=list)</code>। ক্লাস ভেরিয়েবল শুধু সত্যিকারের শেয়ার করা ধ্রুবক বা immutable ডিফল্টের জন্য। কেন এমন হয় তা <a href="/blog/python/tutorial/classes#class-vs-instance-vars">ক্লাস পোস্টে</a>।</p>
+
+<h2 id="many-ways">১০. একই কাজ, পাঁচ নকশা: আকৃতি অনুযায়ী ক্ষেত্রফল</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import math, functools
+&gt;&gt;&gt; @dataclass
+... class Rect:
+...     w: float
+...     h: float
+&gt;&gt;&gt; @dataclass
+... class Circ:
+...     r: float
+&gt;&gt;&gt; def area1(s):                                   # ১. isinstance শৃঙ্খল: নতুন আকৃতি = এই ফাংশন বদলাও
+...     if isinstance(s, Rect):
+...         return s.w * s.h
+...     elif isinstance(s, Circ):
+...         return math.pi * s.r ** 2
+...     raise TypeError(type(s).__name__)
+&gt;&gt;&gt; def area2(s):                                   # ২. match: আকৃতি আর ভেতরের মান একসাথে
+...     match s:
+...         case Rect(w, h):
+...             return w * h
+...         case Circ(r):
+...             return math.pi * r ** 2
+...     raise TypeError(type(s).__name__)
+&gt;&gt;&gt; @functools.singledispatch                       # ৩. singledispatch: অন্য মডিউল থেকেও যোগ করা যায়
+... def area3(s):
+...     raise TypeError(type(s).__name__)
+&gt;&gt;&gt; @area3.register
+... def _(s: Rect):
+...     return s.w * s.h
+&gt;&gt;&gt; @area3.register
+... def _(s: Circ):
+...     return math.pi * s.r ** 2
+&gt;&gt;&gt; shapes = [Rect(2, 3), Circ(1)]
+&gt;&gt;&gt; [round(f(s), 2) for f in (area1, area2, area3) for s in shapes]
+[6, 3.14, 6, 3.14, 6, 3.14]</code></pre></div>
+<p>৪ নম্বর উপায় ক্লাসিক OOP: প্রতিটা ক্লাসে নিজের <code>area()</code> মেথড (ওপরের <code>Square</code>, <code>Circle</code>-এর মতো), আর ৫ নম্বর তার সাথে <code>HasArea</code> Protocol। কোনটা কখন:</p>
+<ul>
+<li><strong>নতুন আকৃতি প্রায়ই যোগ হবে, অপারেশন কম</strong> (area, perimeter): মেথড (৪/৫)। নতুন ক্লাস লিখলেই হলো।</li>
+<li><strong>আকৃতি স্থির, নতুন অপারেশন প্রায়ই যোগ হবে</strong> (area, render, export, validate…): বাইরের ফাংশন (২/৩)। ক্লাসগুলো সাধারণ ডেটা থাকে।</li>
+<li>ক্লাসগুলো তৃতীয় পক্ষের, বদলানো যায় না: singledispatch (৩) বা match (২)।</li>
+<li>isinstance শৃঙ্খল (১) ছোট আর অস্থায়ী কোডে ঠিক আছে, বাড়তে থাকলে ২ বা ৩-এ যান।</li>
+</ul>
+<p>এই টানাপোড়েনকে বলে "expression problem"; Python দুই দিকেরই হাতিয়ার দেয়, পরিস্থিতি দেখে বাছাইটাই Pythonic।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>বিকল্প constructor = <code>@classmethod</code>, ভেতরে <code>cls(...)</code>।</li>
+<li>অ্যাট্রিবিউট দিয়ে শুরু; যাচাই বা শুধু-পড়া লাগলে property।</li>
+<li>"has-a" হলে composition; inheritance অগভীর রাখুন।</li>
+<li><code>super()</code> = MRO-র পরেরটা; শৃঙ্খলের সবাই super() ডাকবে।</li>
+<li>নিজের ভিত্তি ক্লাসে ABC; "কী আশা করি" বলতে Protocol।</li>
+<li>সবসময় <code>__repr__</code>; <code>__eq__</code> হলে <code>__hash__</code>-ও ভাবুন।</li>
+<li>ডেটা-ক্লাস = dataclass; mutable ডিফল্ট <code>default_factory</code>।</li>
+<li><code>frozen</code> + <code>copy.replace</code> = immutable রেকর্ড।</li>
+<li>লাখো অবজেক্টে <code>slots=True</code>।</li>
+<li>ক্লাস ভেরিয়েবলে mutable list/dict নয়।</li>
+</ul>
+</div>
+<p>এর মাধ্যমে "Pythonic ভাবে চিন্তা" অংশ শেষ। পরের অংশ: HOWTO গাইড, শুরু <a href="/blog/python/howto/sorting">sorting দিয়ে</a>।</p>

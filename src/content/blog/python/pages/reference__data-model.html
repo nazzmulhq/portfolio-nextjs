@@ -1,0 +1,477 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/reference/datamodel.html" target="_blank" rel="noopener noreferrer">Data model</a> অধ্যায়ের প্রথম দুই ভাগ: অবজেক্ট কী, আর standard type hierarchy-র প্রতিটা ধরনের ভেতরে কী থাকে। তৃতীয় ভাগ, special method (<code>__init__</code>, <code>__add__</code>, <code>__getitem__</code>…), আছে <a href="/blog/python/reference/special-methods">পরের পোস্টে</a>। প্রতিটা built-in টাইপের ব্যবহার আছে <a href="/blog/python/types/overview">Built-in টাইপ সিরিজে</a>; এখানে আমরা দেখব এদের <em>পেছনের</em> মডেল।</p>
+</div>
+
+<h2 id="objects">১. অবজেক্ট: identity, type, value</h2>
+<p>Python-এ সব ডেটা অবজেক্ট, অথবা অবজেক্টের মধ্যে সম্পর্ক। সংখ্যা, স্ট্রিং, ফাংশন, ক্লাস, মডিউল, এমনকি কম্পাইল করা কোড আর চলমান ফাংশনের stack frame: সবই অবজেক্ট। প্রতিটা অবজেক্টের তিনটা জিনিস থাকে:</p>
+<table>
+<thead><tr><th>বৈশিষ্ট্য</th><th>দেখার উপায়</th><th>বদলায়?</th></tr></thead>
+<tbody>
+<tr><td><strong>identity</strong> (কোন অবজেক্ট)</td><td><code>id(x)</code>, <code>x is y</code></td><td>কখনো না (CPython-এ এটা মেমরি ঠিকানা)</td></tr>
+<tr><td><strong>type</strong> (কী ধরনের)</td><td><code>type(x)</code></td><td>কার্যত না</td></tr>
+<tr><td><strong>value</strong> (কী আছে)</td><td><code>==</code>, <code>repr(x)</code></td><td>mutable হলে হ্যাঁ, immutable হলে না</td></tr>
+</tbody>
+</table>
+<p>কোনটা mutable তা ঠিক করে টাইপ: int, float, str, tuple, bytes, frozenset, frozendict immutable; list, dict, set, bytearray mutable। এর বিস্তারিত আছে <a href="/blog/python/types/overview#identity-type-value">টাইপ পরিচিতিতে</a>। এখানে দুটো সূক্ষ্ম কথা, যা ডকুমেন্টেশন আলাদা করে বলে।</p>
+<h3 id="immutable-container">"immutable" মানে "মান বদলায় না" নয়</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">t</span> <span class="o">=</span> <span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="mi">3</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">t</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">9</span><span class="p">)</span>       <span class="c1"># tuple-টা বদলাল না, ভেতরের list বদলাল</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">t</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">9</span><span class="p">],</span> <span class="mi">3</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">hash</span><span class="p">(</span><span class="n">t</span><span class="p">)</span>              <span class="c1"># মান বদলাতে পারে বলে hash করা যায় না</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="n">unhashable</span> <span class="nb">type</span><span class="p">:</span> <span class="s1">'list'</span>
+</code></pre></div>
+<p>কন্টেইনারের immutability মানে শুধু এটুকু: সে <em>কোন কোন অবজেক্টকে</em> ধরে রেখেছে তা বদলায় না (identity-র তালিকা স্থির)। সেই অবজেক্টগুলো নিজেরা বদলাতেই পারে, আর তখন tuple-এর "মান"ও বদলে যায়।</p>
+<h3 id="identity-reuse">কখন দুটো নাম একই অবজেক্ট পায়</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="o">=</span> <span class="p">[];</span> <span class="n">d</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="ow">is</span> <span class="n">d</span>               <span class="c1"># নিশ্চিত: দুটো আলাদা নতুন list</span>
+<span class="kc">False</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">e</span> <span class="o">=</span> <span class="n">f</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">e</span> <span class="ow">is</span> <span class="n">f</span>               <span class="c1"># নিশ্চিত: একটাই list, দুটো নাম</span>
+<span class="kc">True</span>
+</code></pre></div>
+<p>কিন্তু <code>a = 1; b = 1</code>-এর পর <code>a is b</code> True হবে কি না, তার কোনো নিশ্চয়তা নেই। immutable টাইপের ক্ষেত্রে Python একই মানের পুরোনো অবজেক্ট আবার ব্যবহার করার অনুমতি পায় (যেমন CPython-এর ছোট int cache), mutable-এর ক্ষেত্রে পায় না। তাই <strong>মান তুলনায় সবসময় <code>==</code></strong>, আর <code>is</code> শুধু singleton-এর জন্য (<code>None</code>, sentinel)।</p>
+
+<h2 id="lifecycle">২. অবজেক্টের জন্ম আর মৃত্যু</h2>
+<h3 id="birth">জন্ম: <code>C(...)</code> ডাকলে কী ঘটে</h3>
+<div class="highlight"><pre><span></span><code>C(args)
+ └─ type(C).__call__(C, args)          ← ক্লাসের ক্লাস, সাধারণত type
+     ├─ obj = C.__new__(C, args)       ← খালি অবজেক্ট বানায় (মেমরি নেয়)
+     ├─ যদি isinstance(obj, C):
+     │     C.__init__(obj, args)       ← অবজেক্টটা সাজায় (অ্যাট্রিবিউট বসায়)
+     └─ return obj
+</code></pre></div>
+<p><code>__new__</code> খুব কম লাগে: immutable টাইপের সাবক্লাস (int, str, tuple), singleton, বা অন্য টাইপের অবজেক্ট ফেরত দিতে। বিস্তারিত <a href="/blog/python/reference/special-methods">special method পোস্টে</a>।</p>
+<h3 id="refcount">মৃত্যু: কেউ আর না চিনলে</h3>
+<p>Python-এ অবজেক্ট কখনো নিজে হাতে মুছতে হয় না। <code>del x</code> অবজেক্ট মোছে না, শুধু <em>নামটা</em> মোছে। অবজেক্ট মরে যখন কোনো জায়গা থেকে আর তার কাছে পৌঁছানো যায় না। CPython এটা বোঝে <strong>reference counting</strong> দিয়ে: প্রতিটা অবজেক্ট গুনে রাখে কতজন তাকে ধরে আছে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getrefcount</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>      <span class="c1"># x নাম + getrefcount-এর নিজের আর্গুমেন্ট</span>
+<span class="mi">2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">y</span> <span class="o">=</span> <span class="n">x</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getrefcount</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+<span class="mi">3</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="n">y</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getrefcount</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+<span class="mi">2</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Res</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">n</span> <span class="o">=</span> <span class="n">n</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__del__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>                 <span class="c1"># finalizer: মরার ঠিক আগে</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"মুছে গেল"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">n</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">r</span> <span class="o">=</span> <span class="n">Res</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">r2</span> <span class="o">=</span> <span class="n">r</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="n">r</span>                                  <span class="c1"># এখনো r2 ধরে আছে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="n">r2</span>                                 <span class="c1"># count শূন্য: সাথে সাথে মৃত্যু</span>
+<span class="n">মুছে</span> <span class="n">গেল</span> <span class="mi">1</span>
+</code></pre></div>
+<h3 id="cycles">চক্র আর garbage collector</h3>
+<p>দুটো অবজেক্ট যদি একে অপরকে ধরে রাখে, বাইরে থেকে কেউ না চিনলেও তাদের count কখনো শূন্য হয় না। এদের খুঁজে বের করে CPython-এর আলাদা <strong>cycle garbage collector</strong>, যা মাঝে মাঝে চলে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">gc</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">p</span><span class="p">,</span> <span class="n">q</span> <span class="o">=</span> <span class="n">Res</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">Res</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">p</span><span class="o">.</span><span class="n">other</span><span class="p">,</span> <span class="n">q</span><span class="o">.</span><span class="n">other</span> <span class="o">=</span> <span class="n">q</span><span class="p">,</span> <span class="n">p</span>                <span class="c1"># চক্র: p → q → p</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="n">p</span><span class="p">,</span> <span class="n">q</span>                               <span class="c1"># কিছু ছাপা হলো না, এখনো বেঁচে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">gc</span><span class="o">.</span><span class="n">collect</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="mi">2</span>                      <span class="c1"># চক্র-সংগ্রাহক চালাও</span>
+<span class="n">মুছে</span> <span class="n">গেল</span> <span class="mi">2</span>
+<span class="n">মুছে</span> <span class="n">গেল</span> <span class="mi">3</span>
+<span class="kc">True</span>
+</code></pre></div>
+<h3 id="weakref">weakref: চিনি, কিন্তু বাঁচিয়ে রাখি না</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">weakref</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Node</span><span class="p">:</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">n</span> <span class="o">=</span> <span class="n">Node</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">w</span> <span class="o">=</span> <span class="n">weakref</span><span class="o">.</span><span class="n">ref</span><span class="p">(</span><span class="n">n</span><span class="p">)</span>          <span class="c1"># count বাড়ায় না</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">w</span><span class="p">()</span> <span class="ow">is</span> <span class="n">n</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="n">n</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">print</span><span class="p">(</span><span class="n">w</span><span class="p">())</span>                  <span class="c1"># অবজেক্ট চলে গেছে</span>
+<span class="kc">None</span>
+</code></pre></div>
+<p>ক্যাশ, observer তালিকা, বা parent-child গাছে (child → parent) weakref ব্যবহার করলে চক্র তৈরি হয় না। <code>weakref.WeakValueDictionary</code> আর <code>WeakSet</code> তৈরি অবস্থায় আছে।</p>
+<div class="admonition warning">
+<p class="admonition-title">ডকুমেন্টেশনের তিনটা সতর্কতা</p>
+<ul>
+<li><strong>তাৎক্ষণিক মৃত্যুর ওপর ভরসা করবেন না।</strong> refcounting CPython-এর বাস্তবায়ন; PyPy-র মতো অন্য Python পরে মুছতে পারে, আর চক্র থাকলে CPython-ও দেরি করে। তাই ফাইল, সকেট, লক সবসময় নিজে বন্ধ করুন: <code>with</code> বা <code>try/finally</code>।</li>
+<li><strong><code>__del__</code>-এ রিসোর্স বন্ধ করার কাজ রাখবেন না।</strong> কখন চলবে, বা আদৌ চলবে কি না (প্রোগ্রাম শেষের সময়), তার নিশ্চয়তা নেই। <code>weakref.finalize</code> বেশি নির্ভরযোগ্য।</li>
+<li><strong>ধরা এক্সেপশন অবজেক্টকে বাঁচিয়ে রাখে।</strong> traceback frame ধরে, frame লোকাল ভেরিয়েবল ধরে। তাই Python <code>except ... as e</code> ব্লক শেষে <code>e</code> মুছে দেয় (দেখুন <a href="/blog/python/builtins/constants-exceptions#as-deleted">এক্সেপশন পোস্ট</a>)।</li>
+</ul>
+</div>
+
+<h2 id="hierarchy">৩. Standard type hierarchy: মানচিত্র</h2>
+<p>ডকুমেন্টেশন সব built-in টাইপকে কয়েকটা দলে সাজায়। প্রতিটা দল আসলে একটা "আচরণের চুক্তি" (protocol): কোন special method থাকলে কোন দলে পড়বে।</p>
+<table>
+<thead><tr><th>দল</th><th>সদস্য</th><th>চুক্তি</th><th>বিস্তারিত</th></tr></thead>
+<tbody>
+<tr><td>singleton</td><td><code>None</code>, <code>NotImplemented</code>, <code>Ellipsis</code></td><td>একটাই অবজেক্ট</td><td><a href="/blog/python/types/other-types">অন্যান্য টাইপ</a></td></tr>
+<tr><td>সংখ্যা</td><td><code>int</code>, <code>bool</code>, <code>float</code>, <code>complex</code></td><td>গাণিতিক অপারেটর</td><td><a href="/blog/python/types/numbers">সংখ্যা</a></td></tr>
+<tr><td>immutable sequence</td><td><code>str</code>, <code>tuple</code>, <code>bytes</code></td><td><code>__len__</code>, <code>__getitem__</code> (int ও slice)</td><td><a href="/blog/python/types/str">str</a>, <a href="/blog/python/types/tuple-range">tuple</a></td></tr>
+<tr><td>mutable sequence</td><td><code>list</code>, <code>bytearray</code></td><td>+ <code>__setitem__</code>, <code>__delitem__</code>, append…</td><td><a href="/blog/python/types/list">list</a></td></tr>
+<tr><td>set</td><td><code>set</code>, <code>frozenset</code></td><td>অনন্য, hashable সদস্য</td><td><a href="/blog/python/types/set">set</a></td></tr>
+<tr><td>mapping</td><td><code>dict</code>, <code>frozendict</code> (3.15)</td><td>key → value</td><td><a href="/blog/python/types/dict">dict</a></td></tr>
+<tr><td>callable</td><td>ফাংশন, মেথড, ক্লাস…</td><td><code>()</code> দিয়ে ডাকা যায়</td><td>নিচে, অংশ ৪</td></tr>
+<tr><td>module</td><td><code>import</code>-এর ফল</td><td>একটা namespace dict</td><td>নিচে, অংশ ৬</td></tr>
+<tr><td>class / instance</td><td><code>class</code> দিয়ে বানানো</td><td>namespace + MRO</td><td>নিচে, অংশ ৭</td></tr>
+<tr><td>I/O</td><td><code>open()</code>-এর ফল</td><td><code>read</code>/<code>write</code>/<code>close</code></td><td><a href="/blog/python/stdlib/files">ফাইল পোস্ট</a></td></tr>
+<tr><td>internal</td><td>code, frame, traceback, slice</td><td>ইন্টারপ্রেটারের নিজের</td><td>নিচে, অংশ ৯</td></tr>
+</tbody>
+</table>
+<h3 id="numeric-tower">সংখ্যার টাওয়ার</h3>
+<p><code>numbers</code> মডিউল সংখ্যার একটা গাণিতিক শ্রেণিবিন্যাস দেয়: <code>Number ⊃ Complex ⊃ Real ⊃ Rational ⊃ Integral</code>। এগুলো abstract base class; built-in টাইপগুলো এতে "নিবন্ধিত":</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">numbers</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">fractions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fraction</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Real</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="kc">True</span><span class="p">,</span> <span class="mf">2.5</span><span class="p">,</span> <span class="n">Fraction</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="mi">1</span><span class="n">j</span><span class="p">)]</span>
+<span class="p">[</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">False</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">isinstance</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Integral</span><span class="p">),</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"1.5"</span><span class="p">),</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Real</span><span class="p">)</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">mean</span><span class="p">(</span><span class="n">xs</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">if</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Real</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">xs</span><span class="p">):</span>   <span class="c1"># int, float, Fraction সব মানে</span>
+<span class="o">...</span>         <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"শুধু বাস্তব সংখ্যা"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="n">xs</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">xs</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">mean</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mf">2.5</span><span class="p">,</span> <span class="n">Fraction</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)])</span>
+<span class="mf">1.3333333333333333</span>
+</code></pre></div>
+<p>Decimal ইচ্ছা করে <code>Real</code> নয়: float-এর সাথে চুপচাপ মিশে গিয়ে নির্ভুলতা হারানো ঠেকাতে।</p>
+
+<h2 id="callables">৪. নয় রকম callable</h2>
+<p><code>()</code> দিয়ে যা কিছু ডাকা যায়, সবই callable। ডকুমেন্টেশন এদের নয়টা ধরনে ভাগ করে:</p>
+<table>
+<thead><tr><th>ধরন</th><th>কীভাবে তৈরি</th><th>ডাকলে কী ফেরে</th></tr></thead>
+<tbody>
+<tr><td>user-defined function</td><td><code>def</code>, <code>lambda</code></td><td><code>return</code>-এর মান</td></tr>
+<tr><td>instance method</td><td>ক্লাসের ফাংশন instance দিয়ে পড়লে</td><td>ফাংশনের মান, self আগে বসিয়ে</td></tr>
+<tr><td>generator function</td><td><code>def</code> + <code>yield</code></td><td>একটা generator (বডি তখনো চলেনি)</td></tr>
+<tr><td>coroutine function</td><td><code>async def</code></td><td>একটা coroutine (await করতে হয়)</td></tr>
+<tr><td>async generator function</td><td><code>async def</code> + <code>yield</code></td><td>একটা async generator (<code>async for</code>)</td></tr>
+<tr><td>built-in function</td><td>C-তে লেখা (<code>len</code>, <code>math.sin</code>)</td><td>C ফাংশনের ফল</td></tr>
+<tr><td>built-in method</td><td>C-তে লেখা মেথড (<code>[].append</code>)</td><td>একই, অবজেক্টটা <code>__self__</code>-এ</td></tr>
+<tr><td>class</td><td><code>class</code></td><td>নতুন instance (<code>__new__</code> + <code>__init__</code>)</td></tr>
+<tr><td>callable instance</td><td>ক্লাসে <code>__call__</code> থাকলে</td><td><code>__call__</code>-এর মান</td></tr>
+</tbody>
+</table>
+<p>generator, coroutine আর async generator ফাংশন <code>def</code> দেখে আলাদা করা যায় না; কম্পাইলার বডিতে <code>yield</code>/<code>await</code> দেখে code object-এ একটা flag বসায়, আর ডাকার সময় সেই flag দেখে ঠিক হয় বডি চলবে নাকি একটা "স্থগিত" অবজেক্ট ফিরবে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">gf</span><span class="p">():</span> <span class="k">yield</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">co</span><span class="p">():</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">ag</span><span class="p">():</span> <span class="k">yield</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">plain</span><span class="p">():</span> <span class="k">return</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="p">(</span><span class="n">gf</span><span class="p">,</span> <span class="n">co</span><span class="p">,</span> <span class="n">ag</span><span class="p">,</span> <span class="n">plain</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">fl</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="vm">__code__</span><span class="o">.</span><span class="n">co_flags</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">f</span><span class="o">.</span><span class="vm">__name__</span><span class="si">:</span><span class="s2">6</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="nb">bool</span><span class="p">(</span><span class="n">fl</span> <span class="o">&amp;</span> <span class="n">inspect</span><span class="o">.</span><span class="n">CO_GENERATOR</span><span class="p">),</span>
+<span class="o">...</span>           <span class="nb">bool</span><span class="p">(</span><span class="n">fl</span> <span class="o">&amp;</span> <span class="n">inspect</span><span class="o">.</span><span class="n">CO_COROUTINE</span><span class="p">),</span> <span class="nb">bool</span><span class="p">(</span><span class="n">fl</span> <span class="o">&amp;</span> <span class="n">inspect</span><span class="o">.</span><span class="n">CO_ASYNC_GENERATOR</span><span class="p">))</span>
+<span class="n">gf</span>     <span class="kc">True</span> <span class="kc">False</span> <span class="kc">False</span>
+<span class="n">co</span>     <span class="kc">False</span> <span class="kc">True</span> <span class="kc">False</span>
+<span class="n">ag</span>     <span class="kc">False</span> <span class="kc">False</span> <span class="kc">True</span>
+<span class="n">plain</span>  <span class="kc">False</span> <span class="kc">False</span> <span class="kc">False</span>
+</code></pre></div>
+
+<h2 id="functions">৫. ফাংশন অবজেক্টের ভেতরে</h2>
+<p><code>def</code> একটা রানটাইম স্টেটমেন্ট: চললে একটা ফাংশন অবজেক্ট তৈরি হয়, যা কম্পাইল করা কোড (<code>__code__</code>), গ্লোবাল namespace (<code>__globals__</code>), ডিফল্ট মান আর closure একসাথে বাঁধে।</p>
+<table>
+<thead><tr><th>অ্যাট্রিবিউট</th><th>কী রাখে</th><th>লেখা যায়?</th></tr></thead>
+<tbody>
+<tr><td><code>__name__</code>, <code>__qualname__</code></td><td>নাম, আর পুরো পথসহ নাম (<code>counter.&lt;locals&gt;.inc</code>)</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__module__</code>, <code>__doc__</code></td><td>কোন মডিউলের, docstring</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__defaults__</code></td><td>positional ডিফল্টগুলোর tuple</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__kwdefaults__</code></td><td>keyword-only ডিফল্টের dict</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__code__</code></td><td>কম্পাইল করা বডি (code object)</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__globals__</code></td><td>যে মডিউলে লেখা তার namespace dict</td><td>না</td></tr>
+<tr><td><code>__builtins__</code></td><td>built-in namespace (3.10)</td><td>না</td></tr>
+<tr><td><code>__closure__</code></td><td>closure cell-গুলোর tuple, বা None</td><td>না</td></tr>
+<tr><td><code>__annotations__</code>, <code>__annotate__</code></td><td>টাইপ hint; 3.14 থেকে lazy</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__type_params__</code></td><td><code>def f[T]()</code>-এর টাইপ প্যারামিটার (3.12)</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__dict__</code></td><td>নিজের ইচ্ছামতো অ্যাট্রিবিউট (<code>f.calls = 0</code>)</td><td>হ্যাঁ</td></tr>
+</tbody>
+</table>
+<h3 id="defaults-trap">mutable ডিফল্টের ফাঁদ, ভেতর থেকে দেখা</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">bucket</span><span class="o">=</span><span class="p">[]):</span>
+<span class="o">...</span>     <span class="n">bucket</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">bucket</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">add</span><span class="o">.</span><span class="vm">__defaults__</span>              <span class="c1"># def চলার সময় একবারই তৈরি, ফাংশনের সাথে আটকানো</span>
+<span class="p">([],)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">add</span><span class="p">(</span><span class="mi">1</span><span class="p">);</span> <span class="n">add</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">add</span><span class="o">.</span><span class="vm">__defaults__</span>              <span class="c1"># প্রতিবার একই list!</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],)</span>
+</code></pre></div>
+<p>এবার কারণটা স্পষ্ট: ডিফল্ট মান ফাংশন <em>ডাকার</em> সময় নয়, <em>তৈরির</em> সময় একবার হিসাব হয়ে <code>__defaults__</code>-এ বসে থাকে। সমাধান <code>bucket=None</code> আর ভেতরে <code>if bucket is None: bucket = []</code>।</p>
+<h3 id="closure-cells">closure: cell অবজেক্ট</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">counter</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">inc</span><span class="p">():</span>
+<span class="o">...</span>         <span class="k">nonlocal</span> <span class="n">count</span>
+<span class="o">...</span>         <span class="n">count</span> <span class="o">+=</span> <span class="mi">1</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">count</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">inc</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c1</span> <span class="o">=</span> <span class="n">counter</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c1</span><span class="p">(),</span> <span class="n">c1</span><span class="p">()</span>
+<span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">counter</span><span class="o">.</span><span class="vm">__code__</span><span class="o">.</span><span class="n">co_cellvars</span><span class="p">,</span> <span class="n">c1</span><span class="o">.</span><span class="vm">__code__</span><span class="o">.</span><span class="n">co_freevars</span>    <span class="c1"># কে দেয়, কে নেয়</span>
+<span class="p">((</span><span class="s1">'count'</span><span class="p">,),</span> <span class="p">(</span><span class="s1">'count'</span><span class="p">,))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c1</span><span class="o">.</span><span class="vm">__closure__</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">cell_contents</span>
+<span class="mi">2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c1</span><span class="o">.</span><span class="vm">__closure__</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">cell_contents</span> <span class="o">=</span> <span class="mi">100</span>       <span class="c1"># cell বদলালে ফাংশনও দেখে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c1</span><span class="p">()</span>
+<span class="mi">101</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c1</span><span class="o">.</span><span class="vm">__qualname__</span>
+<span class="s1">'counter.&lt;locals&gt;.inc'</span>
+</code></pre></div>
+<p>বাইরের ফাংশনের লোকাল <code>count</code> সাধারণ লোকাল হিসেবে না থেকে একটা <strong>cell</strong>-এ থাকে: একটা ছোট বাক্স, যা বাইরের ফাংশন শেষ হওয়ার পরও ভেতরের ফাংশনের <code>__closure__</code> ধরে রাখে। তাই closure "মনে রাখে"। লুপে lambda বানালে সবাই একই মান দেখার রহস্যও এটাই: সবার কাছে একই cell। বিস্তারিত <a href="/blog/python/pythonic/functions-deep">ফাংশন গভীরে পোস্টে</a>।</p>
+<h3 id="lazy-annotations">annotation এখন lazy (3.14, PEP 649)</h3>
+<p>আগে টাইপ hint <code>def</code> চলার সময়েই হিসাব হত, তাই যে ক্লাস পরে লেখা হবে তার নাম hint-এ দিলে NameError হত (সমাধান ছিল স্ট্রিং বা <code>from __future__ import annotations</code>)। 3.14 থেকে annotation একটা ছোট <code>__annotate__</code> ফাংশনে প্যাক থাকে, আর হিসাব হয় শুধু কেউ <code>__annotations__</code> চাইলে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">annotationlib</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">greet</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="n">User</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>   <span class="c1"># User এখনো নেই, তবু def চলে</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">name</span> <span class="o">*</span> <span class="n">times</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">greet</span><span class="o">.</span><span class="vm">__annotations__</span>                            <span class="c1"># এখন চাইলে NameError</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">NameError</span><span class="p">:</span> <span class="n">name</span> <span class="s1">'User'</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">defined</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">annotationlib</span><span class="o">.</span><span class="n">get_annotations</span><span class="p">(</span><span class="n">greet</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="n">annotationlib</span><span class="o">.</span><span class="n">Format</span><span class="o">.</span><span class="n">STRING</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'name'</span><span class="p">:</span> <span class="s1">'User'</span><span class="p">,</span> <span class="s1">'times'</span><span class="p">:</span> <span class="s1">'int'</span><span class="p">,</span> <span class="s1">'return'</span><span class="p">:</span> <span class="s1">'str'</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">:</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">greet</span><span class="o">.</span><span class="vm">__annotations__</span>                            <span class="c1"># এবার পাওয়া যায়</span>
+<span class="p">{</span><span class="s1">'name'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">__main__</span><span class="o">.</span><span class="n">User</span><span class="s1">'&gt;, '</span><span class="n">times</span><span class="s1">': &lt;class '</span><span class="nb">int</span><span class="s1">'&gt;, '</span><span class="k">return</span><span class="s1">': &lt;class '</span><span class="nb">str</span><span class="s1">'&gt;}</span>
+</code></pre></div>
+<p>লাইব্রেরি কোডে <code>__annotations__</code> সরাসরি না পড়ে <code>annotationlib.get_annotations()</code> ব্যবহার করুন। এর তিনটা format: <code>VALUE</code> (আসল অবজেক্ট), <code>FORWARDREF</code> (না পেলে ForwardRef), <code>STRING</code> (উৎস-লেখা)। বিস্তারিত <a href="/blog/python/howto/typing">টাইপিং পোস্টে</a>।</p>
+
+<h2 id="methods">৬. মেথড: বাইন্ডিং কখন ঘটে</h2>
+<p>ক্লাসের ভেতরে <code>def f(self, ...)</code> লিখলে ক্লাসের <code>__dict__</code>-এ একটা সাধারণ ফাংশন বসে। "মেথড" জন্মায় শুধু তখন, যখন সেটা কোনো instance দিয়ে পড়া হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">C</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">f</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">n</span> <span class="o">*</span> <span class="mi">2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span> <span class="o">=</span> <span class="n">C</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">C</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"f"</span><span class="p">]</span>                    <span class="c1"># ক্লাসে: সাধারণ ফাংশন</span>
+<span class="o">&lt;</span><span class="n">function</span> <span class="n">C</span><span class="o">.</span><span class="n">f</span> <span class="n">at</span> <span class="mi">0</span><span class="n">x</span><span class="o">...&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span> <span class="o">=</span> <span class="n">x</span><span class="o">.</span><span class="n">f</span>                            <span class="c1"># instance দিয়ে পড়তেই: bound method</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span><span class="p">(</span><span class="n">m</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">m</span><span class="o">.</span><span class="vm">__self__</span> <span class="ow">is</span> <span class="n">x</span><span class="p">,</span> <span class="n">m</span><span class="o">.</span><span class="vm">__func__</span> <span class="ow">is</span> <span class="n">C</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"f"</span><span class="p">]</span>
+<span class="p">(</span><span class="s1">'method'</span><span class="p">,</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="mi">21</span><span class="p">)</span> <span class="o">==</span> <span class="n">C</span><span class="o">.</span><span class="n">f</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="mi">21</span><span class="p">)</span>              <span class="c1"># দুটো হুবহু এক জিনিস</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span><span class="o">.</span><span class="n">f</span> <span class="ow">is</span> <span class="n">x</span><span class="o">.</span><span class="n">f</span>                         <span class="c1"># প্রতিবার পড়লে নতুন method অবজেক্ট</span>
+<span class="kc">False</span>
+</code></pre></div>
+<p>এই রূপান্তরটা করে ফাংশনের <code>__get__</code> মেথড, অর্থাৎ ফাংশন নিজেই একটা <strong>descriptor</strong> (দেখুন <a href="/blog/python/howto/descriptors-mro">descriptor পোস্ট</a>)। আর বাইন্ডিং হয় <em>শুধু ক্লাসে রাখা</em> ফাংশনের বেলায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">outside</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="s2">"বাইরের"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span><span class="o">.</span><span class="n">g</span> <span class="o">=</span> <span class="n">outside</span>                      <span class="c1"># instance-এ রাখলে: বাইন্ড হয় না</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span><span class="o">.</span><span class="n">g</span><span class="p">()</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="n">outside</span><span class="p">()</span> <span class="n">missing</span> <span class="mi">1</span> <span class="n">required</span> <span class="n">positional</span> <span class="n">argument</span><span class="p">:</span> <span class="s1">'self'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="n">x</span><span class="o">.</span><span class="n">g</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">C</span><span class="o">.</span><span class="n">g</span> <span class="o">=</span> <span class="n">outside</span>                      <span class="c1"># ক্লাসে রাখলে: পরে বানানো হলেও মেথড</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span><span class="o">.</span><span class="n">g</span><span class="p">()</span>
+<span class="s1">'বাইরের'</span>
+</code></pre></div>
+<ul>
+<li><code>@classmethod</code>: <code>__self__</code> হয় ক্লাসটা, instance দিয়ে ডাকলেও।</li>
+<li><code>@staticmethod</code>: কোনো বাইন্ডিং নেই, ভেতরের ফাংশনটাই ফেরে।</li>
+<li>C-তে লেখা মেথড (<code>[].append</code>) "built-in method": <code>__self__</code>-এ list-টা থাকে।</li>
+</ul>
+<h3 id="class-vs-instance-attr">instance-এ লিখলে ক্লাসেরটা ঢাকা পড়ে</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Counter</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>                     <span class="c1"># ক্লাস অ্যাট্রিবিউট, সবার শেয়ার</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">hit</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">count</span> <span class="o">+=</span> <span class="mi">1</span>           <span class="c1"># পড়ে ক্লাস থেকে, লেখে instance-এ!</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">Counter</span><span class="p">(),</span> <span class="n">Counter</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="o">.</span><span class="n">hit</span><span class="p">();</span> <span class="n">a</span><span class="o">.</span><span class="n">hit</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="o">.</span><span class="n">count</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">count</span><span class="p">,</span> <span class="n">Counter</span><span class="o">.</span><span class="n">count</span><span class="p">,</span> <span class="nb">vars</span><span class="p">(</span><span class="n">a</span><span class="p">)</span>
+<span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">{</span><span class="s1">'count'</span><span class="p">:</span> <span class="mi">2</span><span class="p">})</span>
+</code></pre></div>
+<p>নিয়ম: অ্যাট্রিবিউট <strong>পড়া</strong> instance → ক্লাস → বেস ক্লাস ক্রমে খোঁজে, কিন্তু <strong>লেখা</strong> সবসময় instance-এর নিজের <code>__dict__</code>-এ যায় (যদি না descriptor বা <code>__setattr__</code> থাকে)। সবার জন্য গুনতে চাইলে <code>Counter.count += 1</code> বা <code>type(self).count += 1</code>। পুরো খোঁজার ক্রম আছে <a href="/blog/python/builtins/objects#lookup">getattr পোস্টে</a>।</p>
+
+<h2 id="modules">৭. মডিউল: একটা dict, একটা পরিচয়পত্র</h2>
+<p>মডিউল অবজেক্ট মূলত একটা namespace dictionary। <code>m.x</code> আসলে <code>m.__dict__["x"]</code>, আর মডিউলের ভেতরের ফাংশনগুলোর <code>__globals__</code> হুবহু এই dict-টাই।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">json</span><span class="o">,</span><span class="w"> </span><span class="nn">types</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">json</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">json</span><span class="o">.</span><span class="n">__spec__</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">json</span><span class="p">,</span> <span class="s2">"__path__"</span><span class="p">)</span>   <span class="c1"># __path__ থাকলে প্যাকেজ</span>
+<span class="p">(</span><span class="s1">'json'</span><span class="p">,</span> <span class="s1">'json'</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span> <span class="ow">is</span> <span class="n">json</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"dumps"</span><span class="p">]</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">mod</span> <span class="o">=</span> <span class="n">types</span><span class="o">.</span><span class="n">ModuleType</span><span class="p">(</span><span class="s2">"demo"</span><span class="p">)</span>                 <span class="c1"># হাতে মডিউল বানানো</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">mod</span><span class="o">.</span><span class="n">y</span> <span class="o">=</span> <span class="mi">5</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">mod</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"y"</span><span class="p">]</span>
+<span class="mi">5</span>
+</code></pre></div>
+<table>
+<thead><tr><th>অ্যাট্রিবিউট</th><th>কী</th></tr></thead>
+<tbody>
+<tr><td><code>__name__</code></td><td>পুরো নাম (<code>"os.path"</code>); সরাসরি চালালে <code>"__main__"</code></td></tr>
+<tr><td><code>__spec__</code></td><td>import system-এর সব তথ্য (<code>name</code>, <code>origin</code>, <code>parent</code>, <code>loader</code>…)। এটাই মূল উৎস</td></tr>
+<tr><td><code>__file__</code></td><td>যে ফাইল থেকে লোড; built-in মডিউলে থাকে না</td></tr>
+<tr><td><code>__path__</code></td><td>শুধু প্যাকেজে: সাবমডিউল খোঁজার জায়গা</td></tr>
+<tr><td><code>__loader__</code>, <code>__package__</code></td><td>পুরোনো; বদলে <code>__spec__.loader</code> আর <code>__spec__.parent</code>। ডকুমেন্টেশন অনুযায়ী 3.15-এ import system <code>__package__</code>-এর ওপর আর নির্ভর করে না, 3.16-এ <code>__loader__</code>-ও যাবে</td></tr>
+<tr><td><code>__cached__</code></td><td>3.15 থেকে আর সেট হয় না (<code>.pyc</code>-এর পথ চাইলে <code>importlib.util.cache_from_source()</code>)</td></tr>
+<tr><td><code>__lazy_modules__</code></td><td>3.15: এখানে যে মডিউলের নাম থাকবে, এই মডিউলের সাধারণ <code>import</code> সেটাকে lazy ধরে নেবে</td></tr>
+<tr><td><code>__annotations__</code>, <code>__annotate__</code></td><td>মডিউল-স্তরের টাইপ hint (3.14 থেকে lazy)</td></tr>
+</tbody>
+</table>
+<h3 id="module-getattr">মডিউলের <code>__getattr__</code> আর <code>__dir__</code> (PEP 562)</h3>
+<p>মডিউলে <code>__getattr__(name)</code> ফাংশন লিখলে, স্বাভাবিকভাবে না পাওয়া নাম চাইলে সেটা ডাকা হয়। পুরোনো নাম deprecate করা বা ভারী জিনিস দেরিতে লোড করার আদর্শ উপায়:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># mylib/__init__.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">new_api</span><span class="p">():</span>
+    <span class="k">return</span> <span class="mi">42</span>
+
+<span class="k">def</span><span class="w"> </span><span class="fm">__getattr__</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">"old_api"</span><span class="p">:</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span><span class="s2">"old_api বাদ যাবে, new_api ব্যবহার করুন"</span><span class="p">,</span>
+                      <span class="ne">DeprecationWarning</span><span class="p">,</span> <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">new_api</span>
+    <span class="k">raise</span> <span class="ne">AttributeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"module </span><span class="si">{</span><span class="vm">__name__</span><span class="si">!r}</span><span class="s2"> has no attribute </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="fm">__dir__</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">[</span><span class="s2">"new_api"</span><span class="p">]</span>          <span class="c1"># dir(mylib) আর অটোকমপ্লিটে যা দেখাবে</span>
+</code></pre></div>
+
+<h2 id="classes">৮. ক্লাস অবজেক্ট আর তার special attribute</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Point</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+<span class="o">...</span>     <span class="n">y</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">x</span> <span class="o">=</span> <span class="n">x</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">y</span> <span class="o">=</span> <span class="n">y</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">move</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">dx</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Point</span><span class="o">.</span><span class="n">__static_attributes__</span>       <span class="c1"># 3.13: কোন কোন self.X কোথাও অ্যাসাইন হয়</span>
+<span class="p">(</span><span class="s1">'dx'</span><span class="p">,</span> <span class="s1">'x'</span><span class="p">,</span> <span class="s1">'y'</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span><span class="p">(</span><span class="n">Point</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span>     <span class="c1"># read-only দৃশ্য</span>
+<span class="s1">'mappingproxy'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Point</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"z"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="s1">'mappingproxy'</span> <span class="nb">object</span> <span class="n">does</span> <span class="ow">not</span> <span class="n">support</span> <span class="n">item</span> <span class="n">assignment</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Point</span><span class="o">.</span><span class="n">z</span> <span class="o">=</span> <span class="mi">1</span>                       <span class="c1"># ক্লাসে লিখতে হয় setattr দিয়ে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Point</span><span class="o">.</span><span class="vm">__bases__</span><span class="p">,</span> <span class="n">Point</span><span class="o">.</span><span class="vm">__mro__</span>
+<span class="p">((</span><span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">object</span><span class="s1">'&gt;,), (&lt;class '</span><span class="n">__main__</span><span class="o">.</span><span class="n">Point</span><span class="s1">'&gt;, &lt;class '</span><span class="nb">object</span><span class="s1">'&gt;))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">annotationlib</span><span class="o">.</span><span class="n">get_annotations</span><span class="p">(</span><span class="n">Point</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;, '</span><span class="n">y</span><span class="s1">': &lt;class '</span><span class="nb">int</span><span class="s1">'&gt;}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">A</span><span class="p">:</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">B</span><span class="p">(</span><span class="n">A</span><span class="p">):</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">C2</span><span class="p">(</span><span class="n">A</span><span class="p">):</span> <span class="k">pass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">A</span><span class="o">.</span><span class="n">__subclasses__</span><span class="p">()</span>                <span class="c1"># সরাসরি সাবক্লাস (weakref দিয়ে রাখা)</span>
+<span class="p">[</span><span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">__main__</span><span class="o">.</span><span class="sa">B</span><span class="s1">'&gt;, &lt;class '</span><span class="n">__main__</span><span class="o">.</span><span class="n">C2</span><span class="s1">'&gt;]</span>
+</code></pre></div>
+<table>
+<thead><tr><th>অ্যাট্রিবিউট</th><th>কী</th></tr></thead>
+<tbody>
+<tr><td><code>__name__</code>, <code>__qualname__</code>, <code>__module__</code>, <code>__doc__</code></td><td>পরিচয় (docstring সাবক্লাসে উত্তরাধিকারে আসে না)</td></tr>
+<tr><td><code>__dict__</code></td><td>namespace-এর read-only mappingproxy</td></tr>
+<tr><td><code>__bases__</code></td><td><code>class X(A, B)</code>-এর <code>(A, B)</code></td></tr>
+<tr><td><code>__base__</code></td><td>যে বেস instance-এর মেমরি লেআউট ঠিক করে (CPython খুঁটিনাটি)</td></tr>
+<tr><td><code>__mro__</code>, <code>mro()</code></td><td>মেথড খোঁজার ক্রম (C3 অ্যালগরিদম; দেখুন <a href="/blog/python/howto/descriptors-mro#mro">MRO</a>)</td></tr>
+<tr><td><code>__subclasses__()</code></td><td>জীবিত সরাসরি সাবক্লাসের তালিকা</td></tr>
+<tr><td><code>__type_params__</code></td><td><code>class Box[T]:</code>-এর T (3.12)</td></tr>
+<tr><td><code>__static_attributes__</code></td><td>মেথডে <code>self.X = …</code> হওয়া নামগুলো (3.13)</td></tr>
+<tr><td><code>__firstlineno__</code></td><td>ক্লাস সংজ্ঞার প্রথম লাইন, decorator সহ (3.13)</td></tr>
+<tr><td><code>__annotations__</code>, <code>__annotate__</code></td><td>ক্লাস বডির টাইপ hint; পড়ুন <code>annotationlib.get_annotations()</code> দিয়ে</td></tr>
+</tbody>
+</table>
+<p>ক্লাসে অ্যাট্রিবিউট লিখলে সবসময় সেই ক্লাসের নিজের dict-এ যায়, বেস ক্লাসে কখনো না। আর instance-এর নিজের আছে শুধু <code>__class__</code> আর <code>__dict__</code> (বা <code>__slots__</code>); বাকি সব ধার করা।</p>
+
+<h2 id="internal">৯. ইন্টারপ্রেটারের নিজস্ব অবজেক্ট</h2>
+<h3 id="code-objects">code object: কম্পাইল করা বডি</h3>
+<p>ফাংশন = code object + পরিবেশ (globals, defaults, closure)। একই code থেকে অনেক ফাংশন হতে পারে (যেমন প্রতিবার <code>counter()</code> ডাকলে নতুন <code>inc</code>, কিন্তু একই <code>inc.__code__</code>)। code object immutable, আর এতে কোনো রানটাইম মান নেই:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">h</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">d</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">e</span> <span class="o">=</span> <span class="n">a</span> <span class="o">+</span> <span class="n">b</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">e</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">co</span> <span class="o">=</span> <span class="n">h</span><span class="o">.</span><span class="vm">__code__</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">co</span><span class="o">.</span><span class="n">co_name</span><span class="p">,</span> <span class="n">co</span><span class="o">.</span><span class="n">co_argcount</span><span class="p">,</span> <span class="n">co</span><span class="o">.</span><span class="n">co_kwonlyargcount</span><span class="p">,</span> <span class="n">co</span><span class="o">.</span><span class="n">co_nlocals</span>
+<span class="p">(</span><span class="s1">'h'</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">7</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">co</span><span class="o">.</span><span class="n">co_varnames</span>               <span class="c1"># প্যারামিটার আগে, তারপর *args, **kw, তারপর লোকাল</span>
+<span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">,</span> <span class="s1">'d'</span><span class="p">,</span> <span class="s1">'args'</span><span class="p">,</span> <span class="s1">'kw'</span><span class="p">,</span> <span class="s1">'e'</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c1</span><span class="o">.</span><span class="vm">__code__</span> <span class="ow">is</span> <span class="n">counter</span><span class="p">()</span><span class="o">.</span><span class="vm">__code__</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">k</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="mi">1</span> <span class="o">+</span> <span class="n">undefined_global</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">k</span><span class="o">.</span><span class="vm">__code__</span><span class="o">.</span><span class="n">co_names</span>           <span class="c1"># global/attribute নামের তালিকা</span>
+<span class="p">(</span><span class="s1">'undefined_global'</span><span class="p">,)</span>
+</code></pre></div>
+<table>
+<thead><tr><th>অ্যাট্রিবিউট/মেথড</th><th>কী</th></tr></thead>
+<tbody>
+<tr><td><code>co_argcount</code>, <code>co_posonlyargcount</code>, <code>co_kwonlyargcount</code></td><td>প্যারামিটারের সংখ্যা</td></tr>
+<tr><td><code>co_varnames</code>, <code>co_cellvars</code>, <code>co_freevars</code></td><td>লোকাল, অন্যকে দেওয়া, অন্য থেকে নেওয়া নাম</td></tr>
+<tr><td><code>co_names</code>, <code>co_consts</code></td><td>global/attribute নাম, ব্যবহৃত constant</td></tr>
+<tr><td><code>co_code</code></td><td>কাঁচা bytecode (পড়তে <code>dis</code>)</td></tr>
+<tr><td><code>co_flags</code></td><td>generator, coroutine, <code>*args</code> আছে কি না…</td></tr>
+<tr><td><code>co_filename</code>, <code>co_firstlineno</code>, <code>co_qualname</code></td><td>উৎসের অবস্থান</td></tr>
+<tr><td><code>co_lines()</code>, <code>co_positions()</code></td><td>কোন bytecode কোন লাইন/কলাম থেকে (traceback-এর <code>~~~^^^</code> এখান থেকে)</td></tr>
+<tr><td><code>replace(**kw)</code></td><td>কিছু ক্ষেত্র বদলে নতুন code object</td></tr>
+</tbody>
+</table>
+<h3 id="frames">frame: চলমান ফাংশনের অবস্থা</h3>
+<p>প্রতিটা চলমান ফাংশন কলের জন্য একটা frame: কোন code চলছে, লোকাল ভেরিয়েবল, কোন লাইনে, আর কে ডেকেছে (<code>f_back</code>)। frame-গুলো মিলে call stack:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">who_called_me</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">f</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">_getframe</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>              <span class="c1"># এক ধাপ উপরের frame</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">f</span><span class="o">.</span><span class="n">f_code</span><span class="o">.</span><span class="n">co_name</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">report</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">who_called_me</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">report</span><span class="p">()</span>
+<span class="s1">'report'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">stack_names</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">f</span><span class="p">,</span> <span class="n">names</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">_getframe</span><span class="p">(),</span> <span class="p">[]</span>
+<span class="o">...</span>     <span class="k">while</span> <span class="n">f</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">names</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">f_code</span><span class="o">.</span><span class="n">co_name</span><span class="p">)</span>
+<span class="o">...</span>         <span class="n">f</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">f_back</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">names</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">outer</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">stack_names</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">outer</span><span class="p">()[:</span><span class="mi">2</span><span class="p">]</span>
+<span class="p">[</span><span class="s1">'stack_names'</span><span class="p">,</span> <span class="s1">'outer'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">g</span><span class="p">():</span>
+<span class="o">...</span>     <span class="n">x</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="o">...</span>     <span class="n">fr</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">_getframe</span><span class="p">()</span>
+<span class="o">...</span>     <span class="n">fr</span><span class="o">.</span><span class="n">f_locals</span><span class="p">[</span><span class="s2">"x"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">99</span>             <span class="c1"># 3.13+: proxy, সরাসরি লোকালে লেখে</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="nb">type</span><span class="p">(</span><span class="n">fr</span><span class="o">.</span><span class="n">f_locals</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">x</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g</span><span class="p">()</span>
+<span class="p">(</span><span class="s1">'FrameLocalsProxy'</span><span class="p">,</span> <span class="mi">99</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">gen</span><span class="p">():</span>
+<span class="o">...</span>     <span class="k">yield</span> <span class="n">sys</span><span class="o">.</span><span class="n">_getframe</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">it</span> <span class="o">=</span> <span class="n">gen</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">it</span><span class="p">)</span><span class="o">.</span><span class="n">f_generator</span> <span class="ow">is</span> <span class="n">it</span>            <span class="c1"># 3.14: frame থেকে তার generator</span>
+<span class="kc">True</span>
+</code></pre></div>
+<ul>
+<li><code>f_locals</code> 3.13 থেকে একটা write-through proxy (PEP 667); <code>locals()</code> কিন্তু ফাংশনের ভেতরে snapshot দেয় (দেখুন <a href="/blog/python/builtins/code-io">globals/locals</a>)।</li>
+<li><code>f_lineno</code> লেখা যায় (শুধু ডিবাগার থেকে): pdb-এর <code>jump</code> কমান্ড এটাই করে।</li>
+<li><code>f_trace</code>: প্রতি লাইনে ডাকা হুক; <code>sys.settrace</code> আর ডিবাগার এর ওপর দাঁড়িয়ে।</li>
+<li><code>sys._getframe</code> CPython-নির্দিষ্ট; পোর্টেবল কোডে <code>inspect.currentframe()</code> বা <code>inspect.stack()</code>।</li>
+</ul>
+<h3 id="traceback-objects">traceback object</h3>
+<p>এক্সেপশন উঠে স্ট্যাক গোটানোর সময় প্রতিটা frame-এর জন্য একটা traceback এন্ট্রি যোগ হয়: <code>tb_frame</code> (কোন frame), <code>tb_lineno</code>, <code>tb_lasti</code> (কোন নির্দেশ), আর <code>tb_next</code> (পরের, ভেতরের দিকের)। <code>tb_next</code> লেখা যায়, আর <code>types.TracebackType(...)</code> দিয়ে নতুন বানানোও যায়: টেমপ্লেট ইঞ্জিন বা টেস্ট ফ্রেমওয়ার্ক অপ্রাসঙ্গিক frame বাদ দিতে এটা করে। হাঁটার উদাহরণ আছে <a href="/blog/python/builtins/constants-exceptions#unwinding">এক্সেপশন পোস্টে</a>।</p>
+<h3 id="slice-static">slice, staticmethod, classmethod অবজেক্ট</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="nb">slice</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">indices</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>       <span class="c1"># দৈর্ঘ্য 5-এর সিকোয়েন্সে আসল start/stop/step</span>
+<span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">slice</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>                     <span class="c1"># 3.15: টাইপ hint-এ subscription</span>
+<span class="nb">slice</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">K</span><span class="p">:</span>
+<span class="o">...</span>     <span class="nd">@staticmethod</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">util</span><span class="p">(</span><span class="n">x</span><span class="p">):</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span><span class="p">(</span><span class="n">K</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"util"</span><span class="p">])</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">K</span><span class="o">.</span><span class="n">util</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span>
+<span class="p">(</span><span class="s1">'staticmethod'</span><span class="p">,</span> <span class="s1">'function'</span><span class="p">)</span>
+</code></pre></div>
+<p>staticmethod আর classmethod অবজেক্ট আসলে মোড়ক: ক্লাসের dict-এ মোড়কটা থাকে, আর পড়ার সময় descriptor প্রোটোকল দিয়ে খোলা হয়।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>প্রতিটা অবজেক্টের identity, type, value; immutable কন্টেইনারের ভেতরের অবজেক্ট বদলাতে পারে।</li>
+<li><code>[] is []</code> সবসময় False; immutable-এর identity নিয়ে কোনো নিশ্চয়তা নেই।</li>
+<li><code>del</code> নাম মোছে; অবজেক্ট মরে refcount শূন্য হলে, চক্রে থাকলে gc চললে।</li>
+<li>রিসোর্স বন্ধ করুন <code>with</code> দিয়ে, <code>__del__</code>-এর ভরসায় নয়।</li>
+<li>ডিফল্ট মান <code>__defaults__</code>-এ একবারই তৈরি; closure-এর মান cell-এ।</li>
+<li>annotation 3.14 থেকে lazy; পড়ুন <code>annotationlib.get_annotations()</code> দিয়ে।</li>
+<li>বাইন্ডিং ঘটে ক্লাস থেকে instance দিয়ে পড়ার মুহূর্তে; <code>x.f(1) == C.f(x, 1)</code>।</li>
+<li>পড়া খোঁজে instance → ক্লাস → বেস; লেখা যায় instance-এ।</li>
+<li>মডিউল = namespace dict + <code>__spec__</code>; মডিউলের <code>__getattr__</code> দিয়ে deprecate।</li>
+<li>ফাংশন = code object (স্থির) + পরিবেশ; frame = চলমান কল।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/reference/special-methods">special method</a>, অর্থাৎ নিজের ক্লাসকে built-in টাইপের মতো আচরণ করানো।</p>

@@ -1,0 +1,197 @@
+<!-- {"title": "bytes, bytearray আর memoryview: বাইনারি ডেটা", "description": "লেখা নয়, কাঁচা বাইট: bytes লিটারাল আর বানানোর সব উপায়, index দিলে int কেন আসে, str-এর মতো মেথড, hex রূপান্তর, encode/decode আর UTF-8-এ বাংলা কত বাইট, bytearray দিয়ে জায়গায় বদলানো, 3.15-এর take_bytes, memoryview দিয়ে কপি ছাড়া slice, struct আর buffer protocol।", "group": "Built-in টাইপ: গভীরে", "order": 36, "eyebrow": "টাইপ · ৭"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#binary-sequence-types-bytes-bytearray-memoryview" target="_blank" rel="noopener noreferrer">Binary Sequence Types</a> (bytes, bytearray, memoryview, bytes আর bytearray-এর মেথড, <code>%</code> ফরম্যাটিং), সাথে <code>struct</code> মডিউলের ভূমিকা।</p>
+</div>
+
+<h2 id="why">১. str থাকতে bytes কেন?</h2>
+<p>কম্পিউটার আসলে শুধু বাইট চেনে: ফাইল, নেটওয়ার্ক প্যাকেট, ছবি, এনক্রিপ্টেড ডেটা, সবই বাইটের সারি (প্রতিটা 0-255)। <code>str</code> হলো তার উপরে একটা "অর্থপূর্ণ" স্তর: Unicode অক্ষর। Python 3 এই দুটোকে কঠোরভাবে আলাদা রাখে; মেশানোর চেষ্টা করলেই এরর:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; b"abc" + "d"
+Traceback (most recent call last):
+  ...
+TypeError: can't concat str to bytes
+&gt;&gt;&gt; b"abc" == "abc"                        # কখনো সমান নয়
+False</code></pre></div>
+<p>Python 2-তে এই দুটো মিশে ছিল, আর "কাজ করে, কিন্তু বাংলা নাম এলেই ভেঙে পড়ে" জাতীয় বাগ ছিল সর্বত্র। Python 3-এর নিয়ম: সীমানায় রূপান্তর (<code>encode</code>/<code>decode</code>), ভেতরে একটাই টাইপ।</p>
+<table>
+<thead><tr><th>টাইপ</th><th>বদলানো যায়?</th><th>কখন</th></tr></thead>
+<tbody>
+<tr><td><code>bytes</code></td><td>না</td><td>পড়া ডেটা, নেটওয়ার্ক বার্তা, hash, dict key</td></tr>
+<tr><td><code>bytearray</code></td><td>হ্যাঁ</td><td>বাফার জমানো, জায়গায় বদলানো</td></tr>
+<tr><td><code>memoryview</code></td><td>নিচের ডেটার মতো</td><td>বিশাল ডেটার অংশ কপি ছাড়া দেখা/লেখা</td></tr>
+</tbody>
+</table>
+
+<h2 id="create">২. bytes বানানোর সব উপায়</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; b"hello", b'it\'s', b"""multi"""      # লিটারাল: শুধু ASCII অক্ষর লেখা যায়
+(b'hello', b"it's", b'multi')
+&gt;&gt;&gt; b"\x00\xff\n", rb"\d+"                # escape, আর raw bytes
+(b'\x00\xff\n', b'\\d+')
+&gt;&gt;&gt; bytes(3), bytes([65, 66, 67]), bytes(range(65, 70))
+(b'\x00\x00\x00', b'ABC', b'ABCDE')
+&gt;&gt;&gt; bytes.fromhex("de ad be ef")          # hex স্ট্রিং থেকে (space চলে)
+b'\xde\xad\xbe\xef'
+&gt;&gt;&gt; "বাংলা".encode("utf-8")                # লেখা থেকে
+b'\xe0\xa6\xac\xe0\xa6\xbe\xe0\xa6\x82\xe0\xa6\xb2\xe0\xa6\xbe'
+&gt;&gt;&gt; b"অ"
+Traceback (most recent call last):
+  ...
+SyntaxError: bytes can only contain ASCII literal characters
+&gt;&gt;&gt; bytes("অ")
+Traceback (most recent call last):
+  ...
+TypeError: string argument without an encoding</code></pre></div>
+<p>repr-এ Python ছাপার যোগ্য ASCII বাইটকে অক্ষর হিসেবে দেখায় (<code>b'ABC'</code>), বাকিগুলো <code>\xhh</code> হিসেবে। এটা শুধু দেখানোর সুবিধা: ভেতরে সবই সংখ্যা।</p>
+
+<h2 id="sequence">৩. sequence হিসেবে: index দিলে int!</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; data = b"hello"
+&gt;&gt;&gt; data[0], data[0:1], list(data)         # index: int, slice: bytes
+(104, b'h', [104, 101, 108, 108, 111])
+&gt;&gt;&gt; data[-1] == ord("o"), b"ell" in data, 104 in data
+(True, True, True)
+&gt;&gt;&gt; for byte in b"AB":
+...     print(byte, hex(byte), bin(byte))
+65 0x41 0b1000001
+66 0x42 0b1000010</code></pre></div>
+<p><code>str</code>-এ <code>s[0]</code> আর <code>s[0:1]</code> একই জিনিস; <code>bytes</code>-এ না। কারণ bytes আসলে "0-255 সংখ্যার immutable sequence", ASCII-র মতো দেখানোটা শুধু সৌজন্য।</p>
+
+<h2 id="hex">৪. hex-এ দেখা আর ফেরা</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; raw = b"\xde\xad\xbe\xef"
+&gt;&gt;&gt; raw.hex(), raw.hex(":"), raw.hex(" ", 2)   # বিভাজক আর গ্রুপের মাপ
+('deadbeef', 'de:ad:be:ef', 'dead beef')
+&gt;&gt;&gt; bytes.fromhex(raw.hex()) == raw
+True
+&gt;&gt;&gt; import hashlib
+&gt;&gt;&gt; hashlib.sha256(b"abc").hexdigest()[:16]     # hash ফাংশন bytes নেয়
+'ba7816bf8f01cfea'</code></pre></div>
+
+<h2 id="methods">৫. str-এর মতো মেথড, কিন্তু bytes-এর উপর</h2>
+<p><code>split</code>, <code>strip</code>, <code>replace</code>, <code>find</code>, <code>startswith</code>, <code>join</code>, <code>upper</code>, <code>center</code>, <code>translate</code>… প্রায় সব str মেথড bytes আর bytearray-তেও আছে। দুটো শর্ত: আর্গুমেন্টও bytes হতে হবে, আর case বা "অক্ষর কিনা" জাতীয় মেথড শুধু ASCII বোঝে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; b"a,b,c".split(b","), b"  x  ".strip(), b"hello".replace(b"l", b"L")
+([b'a', b'b', b'c'], b'x', b'heLLo')
+&gt;&gt;&gt; b"GET /index.html HTTP/1.1".split()           # HTTP-র প্রথম লাইন পার্স
+[b'GET', b'/index.html', b'HTTP/1.1']
+&gt;&gt;&gt; b"-".join([b"a", bytearray(b"b")]), b"abc".center(7, b"*")
+(b'a-b', b'**abc**')
+&gt;&gt;&gt; b"abc".isalpha(), b"123".isdigit(), b"AbC".lower(), b"\x00\x01".isascii()
+(True, True, b'abc', True)
+&gt;&gt;&gt; b"a,b".split(",")
+Traceback (most recent call last):
+  ...
+TypeError: a bytes-like object is required, not 'str'
+&gt;&gt;&gt; b"%d items, %s" % (5, b"ok")                   # % ফরম্যাটিং আছে (f-string নেই)
+b'5 items, ok'</code></pre></div>
+
+<h2 id="encode-decode">৬. encode আর decode: সীমানার রূপান্তর</h2>
+<p>একই লেখা বিভিন্ন encoding-এ বিভিন্ন বাইট হয়। UTF-8-এ ASCII অক্ষর ১ বাইট, বাংলা ৩ বাইট, emoji ৪ বাইট; UTF-16-এ বাংলা ২ বাইট (শুরুতে byte-order mark)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; word = "বাংলা"
+&gt;&gt;&gt; len(word), len(word.encode("utf-8")), len(word.encode("utf-16-le"))
+(5, 15, 10)
+&gt;&gt;&gt; word.encode("utf-8").decode("utf-8") == word
+True
+&gt;&gt;&gt; half = word.encode()[:2]                       # একটা অক্ষরের মাঝখানে কাটা
+&gt;&gt;&gt; half.decode("utf-8")
+Traceback (most recent call last):
+  ...
+UnicodeDecodeError: 'utf-8' codec can't decode bytes in position 0-1: unexpected end of data
+&gt;&gt;&gt; half.decode("utf-8", errors="replace")         # ভাঙা অংশে � বসাও
+'�'
+&gt;&gt;&gt; bytearray(b"abc").decode(), str(b"abc", "ascii")
+('abc', 'abc')</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">বাইট কেটে decode করবেন না</p>
+<p>নেটওয়ার্ক থেকে টুকরা টুকরা ডেটা এলে প্রতিটা টুকরা আলাদা decode করলে বাংলার মতো বহু-বাইট অক্ষর মাঝখানে ভাঙতে পারে (উপরের এরর)। সব জমিয়ে একবারে decode করুন, অথবা <code>codecs.getincrementaldecoder("utf-8")()</code> ব্যবহার করুন, যে অসম্পূর্ণ অক্ষর পরের টুকরার জন্য রেখে দেয়।</p>
+</div>
+
+<h2 id="bytearray">৭. bytearray: বদলানো যায় এমন বাইট</h2>
+<p>list-এর মতো সব mutable অপারেশন (index-এ বসানো, <code>append</code>, <code>extend</code>, <code>del</code>, slice-এ বসানো) চলে, শুধু মান 0-255 হতে হবে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; buf = bytearray(b"abc")
+&gt;&gt;&gt; buf[0] = 65                       # int বসাতে হয়
+&gt;&gt;&gt; buf.append(ord("d")); buf.extend(b"ef")
+&gt;&gt;&gt; buf
+bytearray(b'Abcdef')
+&gt;&gt;&gt; buf[0] = 256
+Traceback (most recent call last):
+  ...
+ValueError: byte must be in range(0, 256)
+&gt;&gt;&gt; buf.resize(8); buf                # 3.14+: মাপ বদলানো (নতুন জায়গায় শূন্য)
+bytearray(b'Abcdef\x00\x00')
+&gt;&gt;&gt; hash(buf)
+Traceback (most recent call last):
+  ...
+TypeError: unhashable type: 'bytearray'</code></pre></div>
+
+<h3 id="take-bytes">৭.১ 3.15-এ নতুন: <code>take_bytes()</code></h3>
+<p>পুরোনো প্যাটার্ন: bytearray-তে ডেটা জমাও, তারপর <code>bytes(buf)</code> দিয়ে immutable কপি বানাও আর বাফার খালি করো। এতে পুরো ডেটা একবার অযথা কপি হয়। <code>take_bytes(n)</code> প্রথম n বাইট সরিয়ে bytes হিসেবে দেয়; আর সব নিলে (<code>n</code> না দিলে) CPython কোনো কপিই করে না, বাফারের মেমোরিটাই bytes হয়ে যায়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; buf = bytearray(b"hello world")
+&gt;&gt;&gt; head = buf.take_bytes(5)          # প্রথম ৫ বাইট বের করে নাও
+&gt;&gt;&gt; head, buf
+(b'hello', bytearray(b' world'))
+&gt;&gt;&gt; rest = buf.take_bytes()           # বাকি সব, বাফার খালি (zero-copy)
+&gt;&gt;&gt; rest, buf
+(b' world', bytearray(b''))</code></pre></div>
+<div class="highlight"><pre><code class="language-text"># আগে                                  # 3.15
+data = bytes(buf)                        data = buf.take_bytes()
+buf.clear()</code></pre></div>
+
+<h2 id="memoryview">৮. memoryview: কপি ছাড়া slice</h2>
+<p><code>big[1000:2000]</code> লিখলে নতুন bytes-এ ১০০০ বাইট কপি হয়। ১ GB ফাইলের টুকরা নিয়ে কাজ করলে এই কপি ব্যয়বহুল। <code>memoryview</code> মূল ডেটার উপর একটা "জানালা": slice করলে নতুন জানালা, ডেটা কপি হয় না। নিচের object mutable হলে জানালা দিয়ে লেখাও যায়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; data = bytearray(b"x" * 10)
+&gt;&gt;&gt; window = memoryview(data)[2:5]    # কপি নয়, data-র ভেতরে তাকানো
+&gt;&gt;&gt; window[:] = b"abc"                # জানালা দিয়ে লেখা = মূল ডেটায় লেখা
+&gt;&gt;&gt; data
+bytearray(b'xxabcxxxxx')
+&gt;&gt;&gt; window.tobytes(), window.nbytes, window.readonly
+(b'abc', 3, False)
+&gt;&gt;&gt; ro = memoryview(b"ab")            # bytes-এর উপর: শুধু পড়া
+&gt;&gt;&gt; ro[0] = 1
+Traceback (most recent call last):
+  ...
+TypeError: cannot modify read-only memory</code></pre></div>
+<p>memoryview যেকোনো "buffer protocol" সমর্থনকারী object-এর উপর চলে: bytes, bytearray, <code>array.array</code>, NumPy array, mmap। তাই একই কোড দিয়ে বিভিন্ন উৎসের কাঁচা মেমোরি দেখা যায়, আর <code>cast</code> দিয়ে অন্য ফরম্যাটে পড়া যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from array import array
+&gt;&gt;&gt; nums = array("i", [1, 2, 3])
+&gt;&gt;&gt; mv = memoryview(nums)
+&gt;&gt;&gt; mv.format, mv.itemsize, mv.nbytes
+('i', 4, 12)
+&gt;&gt;&gt; mv.cast("B").tolist()[:8]         # একই মেমোরি, বাইট হিসেবে (little-endian)
+[1, 0, 0, 0, 2, 0, 0, 0]</code></pre></div>
+<p>বড় ডেটার সাথে কাজ শেষে <code>with memoryview(x) as m:</code> ব্যবহার করুন বা <code>m.release()</code> ডাকুন: যতক্ষণ view আছে, নিচের bytearray-র মাপ বদলানো যায় না।</p>
+
+<h2 id="struct">৯. সংখ্যা ↔ বাইট: struct</h2>
+<p>ফাইল ফরম্যাট আর নেটওয়ার্ক প্রোটোকলে সংখ্যা নির্দিষ্ট মাপের বাইটে থাকে (২ বাইট পোর্ট নম্বর, ৪ বাইট দৈর্ঘ্য…)। একটা সংখ্যা হলে <code>int.to_bytes</code> (<a href="/blog/python/types/numbers#int-methods">সংখ্যা পোস্ট</a>); অনেকগুলো একসাথে হলে <code>struct</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import struct
+&gt;&gt;&gt; packet = struct.pack("&gt;HI", 8080, 1024)     # &gt; big-endian, H=২ বাইট, I=৪ বাইট
+&gt;&gt;&gt; packet, struct.calcsize("&gt;HI")
+(b'\x1f\x90\x00\x00\x04\x00', 6)
+&gt;&gt;&gt; struct.unpack("&gt;HI", packet)
+(8080, 1024)</code></pre></div>
+
+<h2 id="building">১০. অনেক টুকরা জোড়া</h2>
+<p>str-এর মতোই: লুপে <code>b += chunk</code> O(n²)। বিকল্প: <code>b"".join(chunks)</code>, <code>bytearray</code>-তে <code>+=</code> (এটা জায়গায় বাড়ে, দ্রুত), বা <code>io.BytesIO</code>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; chunks = [b"ab", b"cd", b"ef"]
+&gt;&gt;&gt; b"".join(chunks)
+b'abcdef'
+&gt;&gt;&gt; acc = bytearray()
+&gt;&gt;&gt; for c in chunks:
+...     acc += c
+&gt;&gt;&gt; acc.take_bytes()
+b'abcdef'
+&gt;&gt;&gt; import io
+&gt;&gt;&gt; stream = io.BytesIO()
+&gt;&gt;&gt; for c in chunks:
+...     _ = stream.write(c)
+&gt;&gt;&gt; stream.getvalue()
+b'abcdef'</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>str = লেখা (Unicode), bytes = কাঁচা ডেটা; সীমানায় <code>encode</code>/<code>decode</code>, encoding সবসময় নাম দিয়ে।</li>
+<li><code>data[0]</code> হলো int, <code>data[0:1]</code> হলো bytes।</li>
+<li>বদলাতে হলে bytearray; জমানো শেষে 3.15-এ <code>take_bytes()</code>।</li>
+<li>বিশাল ডেটার অংশ কপি ছাড়া: memoryview।</li>
+<li>বহু-বাইট অক্ষর মাঝখানে কেটে decode নয়।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/set">set আর frozenset</a>।</p>
