@@ -1,0 +1,350 @@
+<!-- {"title": "Import system: একটা import লাইনের পেছনের পুরো যন্ত্র", "description": "import আসলে দুটো কাজ, sys.modules ক্যাশ, finder-loader-spec-এর ভূমিকা, sys.meta_path আর PathFinder, regular বনাম namespace প্যাকেজ, সাবমডিউল কীভাবে প্যারেন্টে বসে, relative import, .pyc আর তার invalidation, circular import কেন ভাঙে আর কীভাবে সারাবেন, নিজের import hook লেখা, আর 3.15-এর lazy import-এর proxy, মোড আর __lazy_modules__।", "group": "ল্যাঙ্গুয়েজ রেফারেন্স", "order": 64, "eyebrow": "রেফারেন্স · ৫"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/reference/import.html" target="_blank" rel="noopener noreferrer">The import system</a> আর <a href="https://docs.python.org/3.15/reference/simple_stmts.html#the-import-statement" target="_blank" rel="noopener noreferrer">import statement</a> অংশ। মডিউল, প্যাকেজ আর <code>sys.path</code>-এর প্রাথমিক ধারণা আছে <a href="/blog/python/tutorial/modules">টিউটোরিয়ালের মডিউল পোস্টে</a>, আর lazy import-এর পরিচিতি <a href="/blog/python/whats-new-315#lazy-imports">3.15-এ নতুন পোস্টে</a>। এখানে আমরা যন্ত্রটা খুলে দেখব।</p>
+</div>
+
+<h2 id="two-steps">১. import আসলে দুটো আলাদা কাজ</h2>
+<p><code>import x</code> স্টেটমেন্ট দুটো ধাপে চলে:</p>
+<ol>
+<li><strong>খোঁজা আর লোড করা</strong>: মডিউলটা খুঁজে বের করো, দরকার হলে তৈরি করে তার কোড চালাও। এই অংশটা আসলে built-in <code>__import__()</code> ফাংশন।</li>
+<li><strong>নাম বাঁধা</strong>: বর্তমান স্কোপে একটা নাম বসাও, ঠিক একটা অ্যাসাইনমেন্টের মতো (ফাংশনের ভেতরে হলে লোকাল নাম)।</li>
+</ol>
+<p>কোন রূপে কোন নাম বাঁধা হয়, এটাই অনেকের বিভ্রান্তির উৎস:</p>
+<table>
+<thead><tr><th>স্টেটমেন্ট</th><th>কী কী import হয়</th><th>কোন নাম বাঁধা হয়</th></tr></thead>
+<tbody>
+<tr><td><code>import shop</code></td><td>shop</td><td><code>shop</code></td></tr>
+<tr><td><code>import shop.cart</code></td><td>shop, shop.cart</td><td>শুধু <code>shop</code> (cart-এ যেতে <code>shop.cart</code>)</td></tr>
+<tr><td><code>import shop.cart as c</code></td><td>shop, shop.cart</td><td><code>c</code> = shop.cart</td></tr>
+<tr><td><code>from shop import cart</code></td><td>shop, shop.cart</td><td><code>cart</code></td></tr>
+<tr><td><code>from shop.cart import total</code></td><td>shop, shop.cart</td><td><code>total</code> (মডিউলের নাম নয়)</td></tr>
+</tbody>
+</table>
+<p>এই পোস্টের উদাহরণগুলো চালানো হয়েছে এই ছোট প্যাকেজ দিয়ে, প্রতিটা ফাইলে একটা <code>print</code> আছে যাতে বোঝা যায় কখন কোনটা চলে:</p>
+<div class="highlight"><pre><code class="language-text">shop/
+├── __init__.py          print("shop/__init__ চলছে"); VERSION = "1.0"
+├── cart.py              print(...); from . import pricing; from .payments import bkash
+├── pricing.py           print(...); def apply_vat(x): ...
+└── payments/
+    ├── __init__.py      (খালি)
+    └── bkash.py         from ..pricing import apply_vat; NAME = "bKash"</code></pre></div>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; import shop.cart
+shop/__init__ চলছে            ← প্রথমে প্যারেন্ট প্যাকেজের __init__
+shop.cart চলছে
+shop.pricing চলছে             ← cart-এর ভেতরের import
+&gt;&gt;&gt; "shop" in dir(), "cart" in dir()
+(True, False)                 ← শুধু shop নামটা বাঁধা হয়েছে
+&gt;&gt;&gt; [m for m in sys.modules if m.startswith("shop")]
+['shop', 'shop.pricing', 'shop.payments', 'shop.payments.bkash', 'shop.cart']
+&gt;&gt;&gt; shop.payments.bkash.NAME      ← সাবমডিউল import হলে প্যারেন্টের অ্যাট্রিবিউট হয়ে বসে
+'bKash'
+&gt;&gt;&gt; import shop.cart              ← দ্বিতীয়বার: কিছুই ছাপা হলো না
+&gt;&gt;&gt;</code></pre></div>
+<p>শেষ লাইনটা লক্ষ করুন। <strong>মডিউলের কোড একবারই চলে</strong>; পরের প্রতিটা import শুধু ক্যাশ থেকে নেয়। এর কারণ পরের অংশে।</p>
+
+<h2 id="sys-modules">২. প্রথম স্টপ: <code>sys.modules</code> ক্যাশ</h2>
+<p>import শুরু হলে Python প্রথমে দেখে <code>sys.modules</code> dict-এ নামটা আছে কি না। থাকলে সেটাই ফেরত, আর কিছু করা হয় না। এটাই তিনটা জিনিস নিশ্চিত করে:</p>
+<ul>
+<li>প্রতিটা মডিউল process-এ একটাই অবজেক্ট (যেকোনো জায়গা থেকে <code>import config</code> করলে একই config)।</li>
+<li>মডিউলের উপরের স্তরের কোড একবারই চলে।</li>
+<li>circular import পুরোপুরি অচল হয়ে যায় না (নিচে <a href="#circular">অংশ ৮</a>)।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys, json
+&gt;&gt;&gt; sys.modules["json"] is json
+True
+&gt;&gt;&gt; sys.modules["blocked_mod"] = None          # None মানে "এটা import করা যাবে না"
+&gt;&gt;&gt; import blocked_mod
+Traceback (most recent call last):
+  ...
+ModuleNotFoundError: import of blocked_mod halted; None in sys.modules
+&gt;&gt;&gt; del sys.modules["blocked_mod"]</code></pre></div>
+<p><code>sys.modules</code> থেকে কোনো এন্ট্রি মুছলে পরের import নতুন করে লোড করে, কিন্তু যাদের হাতে পুরোনো অবজেক্ট আছে তারা পুরোনোটাই রাখে। একই মডিউল আবার চালাতে <code>importlib.reload(m)</code>, যা পুরোনো অবজেক্টের dict-এ নতুন কোড চালায় (তাও <code>from m import f</code> করা পুরোনো <code>f</code> বদলায় না)।</p>
+
+<h2 id="finders-loaders">৩. finder, loader আর spec: খোঁজা আর লোড করা আলাদা</h2>
+<p>ক্যাশে না পেলে কাজটা দুই ভাগে হয়:</p>
+<ul>
+<li><strong>finder</strong>: "এই নামের মডিউল কোথায়, আর কে লোড করতে পারবে?" উত্তর দেয় একটা <strong>module spec</strong>-এ।</li>
+<li><strong>loader</strong>: spec দেখে মডিউল তৈরি করে (<code>create_module</code>) আর কোড চালায় (<code>exec_module</code>)।</li>
+</ul>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; spec = shop.cart.__spec__
+&gt;&gt;&gt; spec.name, spec.parent, type(spec.loader).__name__
+('shop.cart', 'shop', 'SourceFileLoader')
+&gt;&gt;&gt; spec.origin                       # কোথা থেকে লোড
+'/…/shop/cart.py'
+&gt;&gt;&gt; importlib.util.find_spec("nope_zz")   # না পেলে None, এরর নয়
+&gt;&gt;&gt;</code></pre></div>
+<p>finder-গুলো থাকে <code>sys.meta_path</code> তালিকায়, আর Python এক এক করে জিজ্ঞেস করে, যতক্ষণ না কেউ spec দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; [f.__name__ if isinstance(f, type) else type(f).__name__ for f in sys.meta_path]
+['BuiltinImporter', 'FrozenImporter', 'PathFinder']</code></pre></div>
+<table>
+<thead><tr><th>finder</th><th>কী খোঁজে</th></tr></thead>
+<tbody>
+<tr><td><code>BuiltinImporter</code></td><td>ইন্টারপ্রেটারের ভেতরে C-তে কম্পাইল করা মডিউল (<code>sys</code>, <code>builtins</code>; <code>sys.builtin_module_names</code>)</td></tr>
+<tr><td><code>FrozenImporter</code></td><td>bytecode হিসেবে বাইনারির ভেতরে "জমানো" মডিউল (স্টার্টআপ দ্রুত করতে <code>os</code>, <code>codecs</code>…)</td></tr>
+<tr><td><code>PathFinder</code></td><td><code>sys.path</code>-এর প্রতিটা জায়গায় ফাইল খোঁজে (<code>.py</code>, <code>.pyc</code>, <code>.so</code>/<code>.pyd</code>, zip, ডিরেক্টরি)</td></tr>
+</tbody>
+</table>
+<h3 id="full-algorithm">পুরো অ্যালগরিদম, এক নজরে</h3>
+<div class="highlight"><pre><code class="language-text">import a.b.c
+ │
+ ├─ প্যারেন্ট আগে: "a" import (নিজেই এই পুরো প্রক্রিয়া), তারপর "a.b"
+ │
+ ├─ sys.modules-এ "a.b.c"?  ── হ্যাঁ ──► ফেরত দাও (None হলে ModuleNotFoundError)
+ │      │ না
+ ├─ for finder in sys.meta_path:
+ │      spec = finder.find_spec("a.b.c", a.b.__path__)
+ │      spec পেলে থামো           (সাবমডিউল খোঁজা হয় প্যারেন্টের __path__-এ, sys.path-এ নয়)
+ │   কেউ না দিলে ──► ModuleNotFoundError
+ │
+ ├─ module = spec.loader.create_module(spec)  বা  নতুন খালি মডিউল
+ ├─ __name__, __spec__, __file__, __path__… বসাও
+ ├─ sys.modules["a.b.c"] = module           ← কোড চালানোর আগেই!
+ ├─ spec.loader.exec_module(module)         ← মডিউলের কোড চলে
+ │      ব্যর্থ হলে: sys.modules থেকে মুছে এক্সেপশন উপরে
+ └─ setattr(a.b, "c", module)               ← প্যারেন্টে অ্যাট্রিবিউট হিসেবে বসাও</code></pre></div>
+<p>"কোড চালানোর আগেই sys.modules-এ বসানো" ধাপটা ইচ্ছাকৃত: মডিউলের কোড চলতে চলতে কেউ (সরাসরি বা ঘুরে) আবার একই মডিউল import করলে অসীম লুপ না হয়ে অর্ধেক-তৈরি মডিউলটাই পায়। 3.15-এ পুরোনো <code>load_module()</code> পদ্ধতি আর ব্যবহার হয় না; loader-কে <code>exec_module()</code> লিখতে হয়।</p>
+
+<h2 id="path-finder">৪. PathFinder আর <code>sys.path</code></h2>
+<p>PathFinder <code>sys.path</code>-এর প্রতিটা এন্ট্রির জন্য একটা "path entry finder" তৈরি করে (কোন ধরনের জায়গা তা দেখে, <code>sys.path_hooks</code> দিয়ে: সাধারণ ডিরেক্টরি নাকি zip ফাইল), আর সেগুলো <code>sys.path_importer_cache</code>-এ রেখে দেয়। প্রতিটা ডিরেক্টরিতে একই নামের জন্য খোঁজার ক্রম মোটামুটি:</p>
+<ol>
+<li><code>name/__init__.py</code> থাকলে: regular প্যাকেজ।</li>
+<li><code>name.cpython-315-x86_64-linux-gnu.so</code> বা <code>name.so</code> (Windows-এ <code>.pyd</code>): C extension।</li>
+<li><code>name.py</code>: সাধারণ সোর্স (পাশে <code>__pycache__</code>-এর <code>.pyc</code> থাকলে সেটা)।</li>
+<li><code>name.pyc</code> (সোর্স ছাড়া, "sourceless")।</li>
+<li><code>__init__.py</code> ছাড়া শুধু <code>name/</code> ডিরেক্টরি: মনে রাখা হয়, অন্য কোথাও কিছু না পেলে namespace প্যাকেজ।</li>
+</ol>
+<p><code>sys.path</code> কোথা থেকে আসে, আর কোন ক্রমে (স্ক্রিপ্টের ডিরেক্টরি, <code>PYTHONPATH</code>, stdlib, site-packages), তা আছে <a href="/blog/python/tutorial/modules#search-path">টিউটোরিয়ালে</a>। একটা জরুরি সতর্কতা: স্ক্রিপ্টের ডিরেক্টরি সবার আগে থাকে, তাই নিজের ফাইলের নাম <code>random.py</code> বা <code>json.py</code> রাখলে সেটা stdlib-এর মডিউল ঢেকে দেয়। (<code>python -I</code> বা <code>-P</code> স্ক্রিপ্টের ডিরেক্টরি যোগ করে না।)</p>
+
+<h2 id="packages">৫. প্যাকেজ: regular বনাম namespace</h2>
+<p>প্যাকেজ হলো একটা মডিউল যার <code>__path__</code> আছে, অর্থাৎ যার ভেতরে সাবমডিউল খোঁজা যায়। দুই রকম:</p>
+<table>
+<thead><tr><th></th><th>regular প্যাকেজ</th><th>namespace প্যাকেজ (PEP 420)</th></tr></thead>
+<tbody>
+<tr><td>চেনার উপায়</td><td><code>__init__.py</code> আছে</td><td><code>__init__.py</code> নেই</td></tr>
+<tr><td>import করলে</td><td><code>__init__.py</code> চলে</td><td>কোনো কোড চলে না</td></tr>
+<tr><td><code>__path__</code></td><td>একটা ডিরেক্টরির list</td><td><code>NamespacePath</code>: অনেক ডিরেক্টরি জুড়ে হতে পারে, আর <code>sys.path</code> বদলালে নিজে আপডেট হয়</td></tr>
+<tr><td><code>__file__</code></td><td><code>…/__init__.py</code></td><td>নেই (<code>None</code>)</td></tr>
+<tr><td>কখন ব্যবহার</td><td>প্রায় সবসময়</td><td>একই প্যাকেজ নাম কয়েকটা আলাদা ডিস্ট্রিবিউশনে ভাগ করা (যেমন <code>company.plugin_a</code>, <code>company.plugin_b</code> আলাদা pip প্যাকেজ)</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; import nsdemo.plugins.hello       # nsdemo/ আর nsdemo/plugins/-এ কোনো __init__.py নেই
+&gt;&gt;&gt; type(nsdemo.__path__).__name__, nsdemo.__file__
+('NamespacePath', None)</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">ভুলে <code>__init__.py</code> বাদ দেবেন না</p>
+<p>নিজের অ্যাপ্লিকেশনের প্যাকেজে সবসময় <code>__init__.py</code> রাখুন (খালি হলেও)। namespace প্যাকেজ খোঁজা ধীর (পুরো <code>sys.path</code> ঘুরতে হয়), আর কিছু টুল (টেস্ট ডিসকভারি, টাইপ চেকার) বিভ্রান্ত হয়।</p>
+</div>
+<h3 id="init-py">__init__.py-তে কী রাখবেন</h3>
+<ul>
+<li>প্যাকেজের পাবলিক API সংক্ষেপে: <code>from .cart import total</code>, যাতে ব্যবহারকারী <code>from shop import total</code> লিখতে পারে।</li>
+<li><code>__all__</code>: <code>from shop import *</code> কী আনবে।</li>
+<li><code>__version__</code> বা এ রকম ছোট মেটাডেটা।</li>
+<li>ভারী কাজ নয়: প্যাকেজের যেকোনো সাবমডিউল import করলেই <code>__init__.py</code> চলে, তাই এখানে ধীর কোড সবাইকে ধীর করে। দরকারে lazy import বা মডিউল <code>__getattr__</code> (দেখুন <a href="/blog/python/reference/data-model#module-getattr">ডেটা মডেল</a>)।</li>
+</ul>
+
+<h2 id="relative">৬. relative import</h2>
+<p>প্যাকেজের ভেতরে <code>from . import x</code> (একই প্যাকেজ), <code>from .. import y</code> (এক স্তর উপরে), <code>from .sub.mod import z</code>। বিন্দুগুলো গোনা হয় মডিউলের <code>__spec__.parent</code> থেকে। উপরের উদাহরণে <code>shop/payments/bkash.py</code>-এর <code>from ..pricing import apply_vat</code> মানে <code>from shop.pricing import apply_vat</code>।</p>
+<ul>
+<li>শুধু <code>from</code> রূপে চলে; <code>import .x</code> সিনট্যাক্স ভুল।</li>
+<li>যে ফাইল সরাসরি স্ক্রিপ্ট হিসেবে চালানো হয় (<code>python shop/cart.py</code>), তার <code>__name__</code> হয় <code>"__main__"</code> আর কোনো প্যারেন্ট থাকে না, তাই relative import ভাঙে: <code>ImportError: attempted relative import with no known parent package</code>। সমাধান: <code>python -m shop.cart</code>, যা মডিউলটাকে তার প্যাকেজের অংশ হিসেবেই চালায়।</li>
+<li>কোনটা ভালো? প্যাকেজের ভেতরে relative import প্যাকেজের নাম বদলালেও টেকে; absolute import পড়তে স্পষ্ট। PEP 8 absolute পছন্দ করে, তবে জটিল প্যাকেজে relative গ্রহণযোগ্য।</li>
+</ul>
+<h3 id="dynamic-import">রানটাইমে নাম দিয়ে import</h3>
+<div class="highlight"><pre><code class="language-python">import importlib
+
+plugin = importlib.import_module("shop.pricing")
+same = importlib.import_module(".pricing", package="shop")   # relative-ও চলে
+
+# প্লাগইন সিস্টেম: কনফিগ থেকে নাম পড়ে লোড
+for name in ["csv_exporter", "json_exporter"]:
+    module = importlib.import_module(f"exporters.{name}")</code></pre></div>
+<p><code>__import__()</code> সরাসরি ডাকবেন না: <code>__import__("a.b")</code> ফেরত দেয় <code>a</code>, <code>a.b</code> নয়। এর কারণ সেটা <code>import a.b</code> স্টেটমেন্টের নিচের অংশ, যেখানে বাঁধতে হয় <code>a</code> (দেখুন <a href="/blog/python/builtins/code-io">built-in I/O পোস্ট</a>)।</p>
+
+<h2 id="pyc">৭. <code>.pyc</code> আর bytecode ক্যাশ</h2>
+<p>সোর্স ফাইল প্রতিবার কম্পাইল না করে Python bytecode সংরক্ষণ করে রাখে <code>__pycache__/cart.cpython-315.pyc</code>-এ। নামে ইন্টারপ্রেটারের ট্যাগ থাকে, যাতে একাধিক Python ভার্শন একই ফোল্ডারে পাশাপাশি থাকতে পারে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import importlib.util
+&gt;&gt;&gt; importlib.util.cache_from_source("shop/cart.py")
+'shop/__pycache__/cart.cpython-315.pyc'</code></pre></div>
+<p>পুরোনো <code>.pyc</code> কি এখনো ব্যবহারযোগ্য? তিনটা উপায়ে যাচাই হয়:</p>
+<table>
+<thead><tr><th>মোড</th><th>কীভাবে যাচাই</th><th>কখন</th></tr></thead>
+<tbody>
+<tr><td>timestamp (ডিফল্ট)</td><td><code>.pyc</code>-এ রাখা সোর্সের mtime আর size মেলে কি না</td><td>সাধারণ ডেভেলপমেন্ট</td></tr>
+<tr><td>checked hash</td><td>সোর্স ফাইলের hash মেলে কি না (প্রতিবার সোর্স পড়ে)</td><td>reproducible build, যেখানে mtime বিশ্বাসযোগ্য নয়</td></tr>
+<tr><td>unchecked hash</td><td>যাচাই নেই, ধরে নেয় ঠিক আছে</td><td>বিল্ড সিস্টেম নিজে আপডেট করে এমন জায়গা</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code class="language-bash">python -m compileall src/                                  # আগে থেকে সব কম্পাইল (ডিপ্লয়ের সময়)
+python -m py_compile --invalidation-mode checked-hash app.py
+PYTHONDONTWRITEBYTECODE=1 python app.py                    # .pyc লিখবে না (Docker-এ জনপ্রিয়)
+python -X importtime -c "import json"                      # কোন import কত সময় নিল</code></pre></div>
+<p><code>.pyc</code> শুধু <em>লোড</em> দ্রুত করে, চালানো নয়। আর সরাসরি চালানো স্ক্রিপ্টের (<code>python app.py</code>) <code>.pyc</code> লেখা হয় না, শুধু import করা মডিউলের।</p>
+<div class="highlight"><pre><code class="language-text">$ python -X importtime -c "import json"
+import time: self [us] | cumulative | imported package
+import time:       507 |        571 |     json.scanner
+import time:       559 |       8041 |   json.decoder
+import time:       537 |        537 |   json.encoder
+import time:       266 |       8843 | json</code></pre></div>
+
+<h2 id="circular">৮. circular import: কেন ভাঙে, কীভাবে সারাবেন</h2>
+<p>অংশ ৩-এর অ্যালগরিদম মনে করুন: মডিউল <em>কোড চালানোর আগে</em> sys.modules-এ বসে। তাই A যদি B-কে import করে আর B আবার A-কে, B পায় A-র <strong>অর্ধেক-তৈরি</strong> মডিউল, যেখানে <code>import b</code>-এর পরের লাইনগুলো এখনো চলেনি:</p>
+<div class="highlight"><pre><code class="language-text"># circ_a.py                        # circ_b.py
+import circ_b                      import circ_a
+VALUE = "A"                        print("circ_b দেখছে:", hasattr(circ_a, "VALUE"))
+def use(): return circ_b.VALUE     VALUE = "B"
+
+&gt;&gt;&gt; import circ_a; circ_a.use()
+circ_b দেখছে: False                ← A-র VALUE তখনো তৈরি হয়নি
+'B'                                ← কিন্তু পরে ফাংশনের ভেতর থেকে ব্যবহার ঠিকই চলে</code></pre></div>
+<p><code>import circ_a</code> রূপটা টিকে যায়, কারণ নাম পরে, ব্যবহারের সময় খোঁজা হয়। কিন্তু <code>from … import</code> সাথে সাথে নামটা চায়, আর তখনো সেটা নেই:</p>
+<div class="highlight"><pre><code class="language-text"># circ_c.py                 # circ_d.py
+from circ_d import D        from circ_c import C
+C = 1                       D = 2
+
+ImportError: cannot import name 'C' from partially initialized module 'circ_c'
+(most likely due to a circular import)</code></pre></div>
+<p>সারানোর উপায়, ভালো থেকে কম ভালো:</p>
+<ol>
+<li><strong>নকশা বদলান</strong>: দুজনের দরকারি জিনিস তৃতীয় একটা মডিউলে সরান (<code>models.py</code>, <code>types.py</code>)। চক্র প্রায়ই খারাপ স্তরবিন্যাসের লক্ষণ।</li>
+<li><strong><code>import m</code> রূপ ব্যবহার করুন</strong>, <code>from m import x</code> নয়, আর <code>m.x</code> ব্যবহার করুন শুধু ফাংশনের ভেতরে।</li>
+<li><strong>শুধু টাইপ hint-এর জন্য চক্র হলে</strong>: <code>if TYPE_CHECKING:</code>-এর ভেতরে import। 3.14 থেকে annotation lazy, তাই hint-এ নামটা আর সাথে সাথে লাগে না।</li>
+<li><strong>3.15: <code>lazy import</code></strong>: মডিউল লোড হয় প্রথম ব্যবহারে, ততক্ষণে দুজনেই তৈরি হয়ে যায়। (তবে সত্যিকারের চক্র হলে <code>ImportCycleError</code>, দেখুন <a href="/blog/python/builtins/constants-exceptions#import-errors">এক্সেপশন পোস্ট</a>।)</li>
+<li><strong>ফাংশনের ভেতরে import</strong>: শেষ উপায়, কাজ করে কিন্তু নির্ভরতা লুকিয়ে ফেলে।</li>
+</ol>
+
+<h2 id="lazy">৯. 3.15-এর lazy import, গভীরে</h2>
+<div class="highlight"><pre><code class="language-python">import sys, types
+lazy import json
+lazy from decimal import Decimal
+
+print("json" in sys.modules)                                  # False: এখনো লোড হয়নি
+print(type(globals()["json"]).__name__)                       # lazy_import: একটা proxy
+print(isinstance(globals()["json"], types.LazyImportType))    # True
+
+print(json.dumps([1]))                                        # প্রথম ব্যবহার: এখন লোড
+print("json" in sys.modules, type(globals()["json"]).__name__)  # True module: proxy বদলে আসল
+print(Decimal("1.1") + Decimal("2.2"))</code></pre></div>
+<div class="highlight"><pre><code class="language-text">False
+lazy_import
+True
+[1]
+True module
+3.3</code></pre></div>
+<h3 id="lazy-how">ভেতরে কী ঘটে</h3>
+<ul>
+<li><code>lazy import json</code> কোনো খোঁজাখুঁজি করে না; namespace-এ <code>json</code> নামে একটা <strong>proxy</strong> বসায়।</li>
+<li>কেউ নামটা <em>পড়লে</em> (<code>json.dumps</code>), Python proxy "resolve" করে: স্বাভাবিক import চালায়, আর namespace-এর proxy-টা আসল মডিউল দিয়ে বদলে দেয়। পরের ব্যবহারে আর কোনো খরচ নেই।</li>
+<li><code>globals()["json"]</code> বা <code>module.__dict__</code> সরাসরি পড়লে, বা <code>dir()</code>-এ, proxy resolve হয় না। proxy চেনা যায় <code>types.LazyImportType</code> দিয়ে, আর জোর করে resolve করা যায় তার <code>resolve()</code> মেথডে।</li>
+<li>import ব্যর্থ হলে (ModuleNotFoundError, SyntaxError) এরর ওঠে <em>প্রথম ব্যবহারের</em> জায়গায়, import লাইনে নয়। proxy থেকে যায়, পরে আবার চেষ্টা করা যায়।</li>
+<li>মডিউল খোঁজা হয় resolve-এর সময়, তাই মাঝে <code>sys.path</code> বদলালে অন্য মডিউল আসতে পারে। আর মডিউলের পার্শ্বপ্রতিক্রিয়া (প্লাগইন নিবন্ধন) তখনই ঘটে।</li>
+</ul>
+<h3 id="lazy-rules">নিয়ম আর সীমা</h3>
+<div class="highlight"><pre><code class="language-text">def f():
+    lazy import os            SyntaxError: lazy import not allowed inside functions
+
+try:
+    lazy import os            SyntaxError: lazy import not allowed inside try/except blocks
+except ImportError: ...
+
+lazy from os import *         SyntaxError (star import lazy হয় না)</code></pre></div>
+<p>কারণ: ফাংশনের ভেতরের import এমনিতেই "lazy" (ফাংশন ডাকলে তবেই চলে), আর <code>try/except ImportError</code>-এর পুরো উদ্দেশ্যই এখনই জানা যে মডিউল আছে কি না।</p>
+<h3 id="lazy-modes">মোড, ফিল্টার আর <code>__lazy_modules__</code></h3>
+<table>
+<thead><tr><th>নিয়ন্ত্রণ</th><th>কী করে</th></tr></thead>
+<tbody>
+<tr><td><code>"normal"</code> মোড (ডিফল্ট)</td><td>শুধু <code>lazy</code> লেখা আর <code>__lazy_modules__</code>-এ থাকা import lazy</td></tr>
+<tr><td><code>"all"</code> মোড</td><td>মডিউল স্তরের যোগ্য সব import lazy (ফাংশন, ক্লাস, try-এর ভেতরেরগুলো আর star import বাদে)</td></tr>
+<tr><td><code>-X lazy_imports=all</code>, <code>PYTHON_LAZY_IMPORTS</code>, <code>sys.set_lazy_imports()</code></td><td>মোড বদলানো; <code>sys.get_lazy_imports()</code> বর্তমান মোড দেয়</td></tr>
+<tr><td><code>sys.set_lazy_imports_filter(fn)</code></td><td>কোনো import-কে জোর করে eager করা (উল্টোটা পারে না)</td></tr>
+<tr><td><code>__lazy_modules__ = ["json", …]</code></td><td>এই মডিউলের সাধারণ <code>import json</code>-কে lazy ধরো। পুরোনো Python এই ভেরিয়েবল উপেক্ষা করে, তাই একই কোড 3.14-এও চলে</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code class="language-python">__lazy_modules__ = ["json"]     # 3.15-এ lazy, পুরোনো ভার্শনে সাধারণ import
+
+import sys
+import json                     # lazy
+import os                       # তালিকায় নেই: eager
+
+print("json" in sys.modules)    # False
+json.loads("1")
+print("json" in sys.modules)    # True</code></pre></div>
+<p>কখন lazy করবেন: CLI টুল আর বড় অ্যাপ্লিকেশন, যেখানে অনেক মডিউল import হয় কিন্তু প্রতিবার সব লাগে না। <code>python -X importtime</code> দিয়ে আগে মেপে নিন কোনগুলো ভারী।</p>
+
+<h2 id="hooks">১০. নিজের import hook: মেমরি থেকে মডিউল</h2>
+<p>finder আর loader সাধারণ Python অবজেক্ট, তাই নিজে লিখে <code>sys.meta_path</code>-এ বসানো যায়। এভাবেই কাজ করে pytest-এর assert rewriting, zip থেকে import, ডেটাবেস বা নেটওয়ার্ক থেকে কোড লোড:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys, importlib, importlib.abc, importlib.util
+&gt;&gt;&gt; SOURCES = {"virtual_greet": "def hi(name):\n    return f'হ্যালো, {name}!'\n"}
+&gt;&gt;&gt; class DictLoader(importlib.abc.Loader):
+...     def create_module(self, spec):
+...         return None                                  # None: স্বাভাবিক খালি মডিউল বানাও
+...     def exec_module(self, module):
+...         exec(SOURCES[module.__name__], module.__dict__)
+&gt;&gt;&gt; class DictFinder(importlib.abc.MetaPathFinder):
+...     def find_spec(self, fullname, path, target=None):
+...         if fullname in SOURCES:
+...             return importlib.util.spec_from_loader(fullname, DictLoader())
+...         return None                                  # None: "আমি না, পরেরজনকে জিজ্ঞেস করো"
+&gt;&gt;&gt; sys.meta_path.append(DictFinder())
+&gt;&gt;&gt; import virtual_greet
+&gt;&gt;&gt; virtual_greet.hi("রহিম")
+'হ্যালো, রহিম!'
+&gt;&gt;&gt; SOURCES["virtual_greet"] = "def hi(name):\n    return f'আবার হ্যালো, {name}!'\n"
+&gt;&gt;&gt; _ = importlib.reload(virtual_greet)                   # আবার exec_module চলে
+&gt;&gt;&gt; virtual_greet.hi("রহিম")
+'আবার হ্যালো, রহিম!'</code></pre></div>
+<p><code>meta_path</code>-এর শুরুতে বসানো finder <code>ImportError</code> তুলে কোনো মডিউল নিষিদ্ধও করতে পারে। সাধারণ ফাইল খোঁজার ধরন বদলাতে (নতুন ফাইল এক্সটেনশন) বরং <code>sys.path_hooks</code>।</p>
+
+<h2 id="main">১১. <code>__main__</code>-এর বিশেষত্ব</h2>
+<table>
+<thead><tr><th>কীভাবে চালানো</th><th><code>__name__</code></th><th><code>__spec__</code></th><th>relative import</th></tr></thead>
+<tbody>
+<tr><td><code>python app.py</code></td><td><code>"__main__"</code></td><td><code>None</code></td><td>চলে না</td></tr>
+<tr><td><code>python -m shop.cart</code></td><td><code>"__main__"</code></td><td><code>shop.cart</code>-এর spec</td><td>চলে</td></tr>
+<tr><td><code>python -c "…"</code>, REPL, stdin</td><td><code>"__main__"</code></td><td><code>None</code></td><td>চলে না</td></tr>
+<tr><td>প্যাকেজ: <code>python -m shop</code></td><td><code>shop/__main__.py</code> চলে</td><td>spec আছে</td><td>চলে</td></tr>
+</tbody>
+</table>
+<p>একটা সূক্ষ্ম ফাঁদ: <code>python app.py</code> চালালে ফাইলটা <code>__main__</code> নামে লোড হয়। এখন অন্য কোনো মডিউল <code>import app</code> করলে, sys.modules-এ <code>"app"</code> নেই, তাই একই ফাইল <strong>দ্বিতীয়বার</strong> আলাদা মডিউল হিসেবে লোড হয়: দুটো কপি, দুই সেট গ্লোবাল। <code>if __name__ == "__main__":</code> গার্ড আর আলাদা <code>main.py</code> এজন্যই।</p>
+
+<h2 id="many-ways">১২. একই কাজ, অনেক উপায়: প্যাকেজের ভেতরের ডেটা ফাইল পড়া</h2>
+<div class="highlight"><pre><code>import json
+from pathlib import Path
+from importlib import resources
+
+# ১. __file__ থেকে পথ: সহজ, কিন্তু zip/wheel থেকে চালালে ভাঙে
+def load1():
+    path = Path(__file__).parent / "data" / "rates.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+# ২. importlib.resources: প্যাকেজ যেখানেই থাকুক (ফোল্ডার, zip) কাজ করে, এটাই সঠিক উপায়
+def load2():
+    text = resources.files("shop").joinpath("data/rates.json").read_text(encoding="utf-8")
+    return json.loads(text)
+
+# ৩. সত্যিকারের ফাইল পথ লাগলে (অন্য প্রোগ্রামকে দিতে)
+def load3():
+    ref = resources.files("shop") / "data" / "rates.json"
+    with resources.as_file(ref) as real_path:     # দরকারে অস্থায়ী ফাইলে বের করে
+        return real_path.stat().st_size
+
+# ৪. ইনস্টল করা প্যাকেজের মেটাডেটা (ভার্শন, entry point)
+from importlib.metadata import version, entry_points
+# version("requests"), entry_points(group="console_scripts")</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>import = খোঁজা/লোড (<code>__import__</code>) + নাম বাঁধা।</li>
+<li><code>import a.b</code> শুধু <code>a</code> বাঁধে; সাবমডিউল প্যারেন্টের অ্যাট্রিবিউট হয়।</li>
+<li><code>sys.modules</code> ক্যাশ: মডিউলের কোড একবারই চলে।</li>
+<li>finder spec দেয়, loader তৈরি করে আর চালায়; finder-রা থাকে <code>sys.meta_path</code>-এ।</li>
+<li>মডিউল কোড চালানোর <em>আগে</em> sys.modules-এ বসে: circular import-এ অর্ধেক-তৈরি মডিউল।</li>
+<li>circular: <code>import m</code> রূপ, ফাংশনের ভেতরে ব্যবহার, বা নকশা বদল; 3.15-এ lazy import।</li>
+<li>অ্যাপের প্যাকেজে <code>__init__.py</code> রাখুন; relative import চালাতে <code>python -m</code>।</li>
+<li>নিজের ফাইলের নাম stdlib মডিউলের নামে রাখবেন না।</li>
+<li>lazy import শুধু মডিউল স্তরে; এরর আসে প্রথম ব্যবহারে।</li>
+<li>প্যাকেজের ডেটা ফাইল: <code>importlib.resources</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/reference/expressions">এক্সপ্রেশন</a>, অপারেটরের অগ্রাধিকার আর মূল্যায়নের ক্রম।</p>
