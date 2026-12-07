@@ -1,0 +1,252 @@
+<!-- {"title": "উদাহরণ সংগ্রহ (Core ও ORM Examples)", "description": "SQLAlchemy-র সোর্সে থাকা examples/ ফোল্ডারের প্রতিটি রেসিপি সহজ বাংলায়: adjacency list, association, asyncio, directed graph, generic association, materialized path, nested set, performance suite, versioning, vertical attribute, inheritance, instrumentation, horizontal sharding, QUALIFY, ORM query events আর dogpile caching।", "group": "SQLAlchemy 2.1: গাইড ও রেফারেন্স", "order": 5} -->
+<div class="admonition note">
+<p class="admonition-title">উদাহরণগুলো কোথায়</p>
+<p>এগুলো <code>pip install</code>-এ আসে না; থাকে SQLAlchemy-র সোর্স রিপোজিটরির <code>examples/</code> ফোল্ডারে (<a href="https://github.com/sqlalchemy/sqlalchemy/tree/main/examples" target="_blank" rel="noopener noreferrer">GitHub</a>)। চালাতে রিপো ক্লোন করে রুট থেকে <code>python -m examples.&lt;নাম&gt;</code>। অফিসিয়াল তালিকা: <a href="https://docs.sqlalchemy.org/en/21/orm/examples.html" target="_blank" rel="noopener noreferrer">Core and ORM Examples</a>। এই পোস্ট প্রতিটি রেসিপি কী শেখায় আর কখন কাজে লাগে তা বলে, সাথে মূল ধারণার ছোট নিজস্ব উদাহরণ।</p>
+</div>
+<div class="highlight"><pre><code class="language-bash">git clone https://github.com/sqlalchemy/sqlalchemy.git
+cd sqlalchemy
+python -m examples.adjacency_list.adjacency_list</code></pre></div>
+
+<h2 id="mapping-recipes">১. Mapping রেসিপি</h2>
+
+<h3 id="adjacency-list">১.১ Adjacency List: গাছের মতো ডেটা</h3>
+<p><strong>ফাইল</strong>: <code>adjacency_list.py</code>। প্রতিটি রো-তে parent-এর id, অর্থাৎ self-referential one-to-many। ক্যাটাগরি, কমেন্ট-থ্রেড, অফিসের পদক্রম রাখার সবচেয়ে সহজ উপায়।</p>
+<div class="highlight"><pre><code>class Category(Base):
+    __tablename__ = "category"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("category.id"))
+    name: Mapped[str]
+    children: Mapped[dict[str, "Category"]] = relationship(
+        cascade="all, delete-orphan",
+        back_populates="parent",
+        collection_class=attribute_keyed_dict("name"),   # নাম দিয়ে সন্তান খোঁজা
+    )
+    parent: Mapped[Optional["Category"]] = relationship(
+        back_populates="children", remote_side=id
+    )
+
+books = Category(name="বই")
+books.children["উপন্যাস"] = Category(name="উপন্যাস")</code></pre></div>
+<p>উদাহরণটা দেখায় <code>remote_side</code>, dict collection, আর পুরো গাছ eager load করতে <code>joinedload(..., join_depth=N)</code>।</p>
+
+<h3 id="associations">১.২ Associations: মাঝের টেবিলে বাড়তি ডেটা</h3>
+<ul>
+<li><code>basic_association.py</code>: association object প্যাটার্ন। অর্ডার আর আইটেমের মাঝে <code>OrderItem</code>, তাতে সেই অর্ডারের দাম।</li>
+<li><code>proxied_association.py</code>: একই জিনিস, সাথে <code>association_proxy</code>, যাতে <code>order.items</code> সরাসরি আইটেমের লিস্টের মতো লাগে।</li>
+<li><code>dict_of_sets_with_default.py</code>: association proxy দিয়ে "dict, যার প্রতিটি মান একটি set" কাঠামো, ডিফল্ট মানসহ।</li>
+</ul>
+<div class="highlight"><pre><code>class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lines: Mapped[list["OrderLine"]] = relationship(cascade="all, delete-orphan")
+    products: AssociationProxy[list["Product"]] = association_proxy(
+        "lines", "product", creator=lambda p: OrderLine(product=p, price=p.price)
+    )
+
+
+class OrderLine(Base):
+    __tablename__ = "order_line"
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("product.id"), primary_key=True)
+    price: Mapped[Decimal]                 # অর্ডারের সময়ের দাম
+    product: Mapped["Product"] = relationship()
+
+order.products.append(tea)                 # OrderLine নিজে তৈরি হয়</code></pre></div>
+<p>আরও: <a href="/blog/sqlalchemy/basic-relationships#association-object">association object</a>, <a href="/blog/sqlalchemy/api/association-proxy">Association Proxy</a>।</p>
+
+<h3 id="asyncio">১.৩ Asyncio</h3>
+<ul>
+<li><code>basic.py</code>: Core-এ <code>create_async_engine</code>, <code>AsyncConnection</code>, স্ট্রিমিং রেজাল্ট।</li>
+<li><code>async_orm.py</code>: <code>AsyncSession</code> দিয়ে ORM, eager loading।</li>
+<li><code>async_orm_writeonly.py</code>: একই, কিন্তু <code>WriteOnlyMapped</code> collection (async-এ lazy load নেই বলে)।</li>
+<li><code>gather_orm_statements.py</code>: <code>asyncio.gather()</code> দিয়ে অনেক ORM কুয়েরি সমান্তরালে (প্রতিটির আলাদা Session)।</li>
+<li><code>greenlet_orm.py</code>: <code>run_sync()</code> দিয়ে পুরোনো sync ORM কোড, lazy load সহ, async অ্যাপের ভেতরে চালানো।</li>
+</ul>
+<div class="highlight"><pre><code>async def load_all(ids):
+    async def one(i):
+        async with async_session() as s:          # প্রতিটি টাস্কে নিজের Session
+            return await s.get(Book, i)
+    return await asyncio.gather(*(one(i) for i in ids))</code></pre></div>
+
+<h3 id="directed-graphs">১.৪ Directed Graphs</h3>
+<p><strong>ফাইল</strong>: <code>directed_graph.py</code>। নোড আর এজ টেবিল, এজে দুটি FK (উৎস, গন্তব্য), দুই দিকে relationship: রাস্তার নেটওয়ার্ক, নির্ভরতার গ্রাফ।</p>
+<div class="highlight"><pre><code>class Edge(Base):
+    __tablename__ = "edge"
+    src_id: Mapped[int] = mapped_column(ForeignKey("node.id"), primary_key=True)
+    dst_id: Mapped[int] = mapped_column(ForeignKey("node.id"), primary_key=True)
+    src: Mapped["Node"] = relationship(foreign_keys=[src_id], back_populates="out_edges")
+    dst: Mapped["Node"] = relationship(foreign_keys=[dst_id], back_populates="in_edges")</code></pre></div>
+
+<h3 id="dynamic-dict">১.৫ Dynamic Relations as Dictionaries</h3>
+<p><strong>ফাইল</strong>: <code>dynamic_dict.py</code>। বিশাল collection পুরোটা লোড না করে dict-এর মতো key দিয়ে একটি করে আনা: একটা proxy ক্লাস <code>__getitem__</code>-এ ফিল্টার-কুয়েরি চালায়। আধুনিক রূপে write-only collection-এর <code>.select().where(...)</code> দিয়ে একই কাজ।</p>
+
+<h3 id="generic-associations">১.৬ Generic Associations: এক টেবিল, অনেক parent</h3>
+<p>যেমন <code>Address</code> একবার বানিয়ে <code>Customer</code>, <code>Supplier</code>, <code>Warehouse</code> সবাই ব্যবহার করবে। চারটি পদ্ধতি, প্রতিটি আলাদা ফাইলে:</p>
+<table>
+<thead><tr><th>ফাইল</th><th>পদ্ধতি</th><th>সুবিধা / অসুবিধা</th></tr></thead>
+<tbody>
+<tr><td><code>table_per_related.py</code></td><td>প্রতিটি parent-এর জন্য আলাদা address টেবিল (<code>customer_address</code>, <code>supplier_address</code>)</td><td>পূর্ণ FK integrity; টেবিল বেশি</td></tr>
+<tr><td><code>table_per_association.py</code></td><td>একটি address টেবিল, প্রতিটি parent-এর আলাদা association টেবিল</td><td>FK integrity আছে; JOIN বেশি</td></tr>
+<tr><td><code>discriminator_on_association.py</code></td><td>একটি association টেবিল, তাতে parent-এর ধরন লেখা (discriminator)</td><td>টেবিল কম; নির্দিষ্ট parent-এর FK নেই</td></tr>
+<tr><td><code>generic_fk.py</code></td><td>"generic foreign key": <code>parent_type</code> + <code>parent_id</code> কলাম (Rails/Django ধাঁচ)</td><td>সবচেয়ে সহজ; ডেটাবেস FK নেই, তাই integrity অ্যাপের দায়িত্ব</td></tr>
+</tbody>
+</table>
+<p>প্রতিটিতে একটি mixin (<code>HasAddresses</code>) আছে, যা <code>declared_attr</code> দিয়ে relationship বানায়।</p>
+
+<h3 id="materialized-paths">১.৭ Materialized Paths</h3>
+<p><strong>ফাইল</strong>: <code>materialized_paths.py</code>। প্রতিটি নোডে পুরো পথ স্ট্রিং হিসেবে (<code>"1.4.9"</code>)। একটা <code>LIKE '1.4.%'</code> দিয়েই সব বংশধর, তাই পড়া দ্রুত; সরাতে পথ আবার লিখতে হয়। উদাহরণটা custom <code>primaryjoin</code> দিয়ে বংশধর-relationship বানায়।</p>
+<div class="highlight"><pre><code>class Node(Base):
+    __tablename__ = "node"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    path: Mapped[str] = mapped_column(String(500), index=True)
+
+descendants = select(Node).where(Node.path.like(f"{root.path}.%"))</code></pre></div>
+
+<h3 id="nested-sets">১.৮ Nested Sets</h3>
+<p><strong>ফাইল</strong>: <code>nested_sets.py</code>। প্রতিটি নোডে <code>left</code>/<code>right</code> সংখ্যা। বংশধর মানে যাদের সংখ্যা এই সীমার ভেতরে। পড়া খুব দ্রুত, যোগ করা ব্যয়বহুল। উদাহরণটা <code>before_insert</code> mapper event দিয়ে নতুন নোডের জায়গা করে।</p>
+
+<h3 id="performance">১.৯ Performance: benchmark স্যুট</h3>
+<p><code>examples/performance/</code>-এ একই কাজের বিভিন্ন পদ্ধতির (ORM, ORM bulk, Core, কাঁচা DBAPI) গতি তুলনা:</p>
+<div class="highlight"><pre><code class="language-bash">python -m examples.performance --help
+python -m examples.performance bulk_inserts --num 100000
+python -m examples.performance large_resultsets --dburl postgresql+psycopg://scott:tiger@localhost/test
+python -m examples.performance single_inserts --test test_core_insert --profile
+python -m examples.performance short_selects --echo</code></pre></div>
+<ul>
+<li><strong>স্যুট</strong>: <code>bulk_inserts</code> (অনেক রো একসাথে), <code>bulk_updates</code>, <code>large_resultsets</code> (লাখো রো পড়া), <code>short_selects</code> (PK দিয়ে ছোট কুয়েরি বারবার), <code>single_inserts</code> (প্রতিটি রো আলাদা ট্রানজ্যাকশনে)।</li>
+<li><strong>অপশন</strong>: <code>--dburl</code> (ডেটাবেস), <code>--num</code> (কতবার/কত রো), <code>--test</code> (একটি নির্দিষ্ট টেস্ট), <code>--profile</code> (cProfile ফল), <code>--dump</code> (প্রোফাইল বিস্তারিত), <code>--echo</code> (SQL দেখানো)।</li>
+<li>নিজের স্যুট বানাতে <code>Profiler</code> ক্লাস আর <code>@Profiler.profile</code> ডেকোরেটর।</li>
+</ul>
+<p>সাধারণ শিক্ষা: অবজেক্ট যত কম বানাবেন আর রো যত বেশি ব্যাচে পাঠাবেন, তত দ্রুত। বিস্তারিত: <a href="/blog/sqlalchemy/performance">পারফরম্যান্স</a>।</p>
+
+<h3 id="space-invaders">১.১০ Space Invaders</h3>
+<p><strong>ফাইল</strong>: <code>space_invaders.py</code>। SQLite আর ORM দিয়ে টার্মিনালে (curses) চলা আস্ত একটা খেলা: গ্লিফ, স্কোর, অবস্থান সব টেবিলে। গুরুতর কাজের নয়; দেখায় ORM কত দ্রুত ছোট ছোট আপডেট সামলায় আর inheritance ও hybrid কীভাবে মেশে।</p>
+
+<h3 id="versioning">১.১১ Versioning: পরিবর্তনের ইতিহাস রাখা</h3>
+<p><strong>(ক) History টেবিল</strong>: <code>history_meta.py</code> (সাথে <code>test_versioning.py</code>)। <code>Versioned</code> mixin দিলে প্রতিটি টেবিলের একটি <code>*_history</code> কপি তৈরি হয়। UPDATE/DELETE-এর আগে পুরোনো রো সেখানে লেখা হয়, সাথে <code>version</code> নম্বর। কাজটা <code>before_flush</code> ইভেন্টে।</p>
+<div class="highlight"><pre><code>from history_meta import Versioned, versioned_session
+
+
+class Price(Versioned, Base):
+    __tablename__ = "price"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    amount: Mapped[Decimal]
+
+versioned_session(session)      # ইভেন্ট যুক্ত করে
+# price.amount বদলে commit → price_history-তে পুরোনো amount, version=1</code></pre></div>
+<p><strong>(খ) Temporal rows</strong>: আলাদা টেবিল নয়, UPDATE-এর বদলে নতুন রো INSERT:</p>
+<ul>
+<li><code>versioned_rows.py</code>: বদলালে অবজেক্টটা নতুন রো হিসেবে ঢোকে (পুরোনোটা থাকে)।</li>
+<li><code>versioned_rows_w_versionid.py</code>: একই, composite key (id, version) আর "এটাই সর্বশেষ" চিহ্নসহ।</li>
+<li><code>versioned_map.py</code>: key/value dict-এর প্রতিটি পরিবর্তন নতুন ভার্সন।</li>
+<li><code>versioned_update_old_row.py</code>: নতুন রো ঢোকানোর সাথে পুরোনো রো-র "শেষ সময়" UPDATE (valid-from/valid-to)।</li>
+</ul>
+<p>আরেকটি সহজ বিকল্প, ইতিহাস নয় শুধু দ্বন্দ্ব ধরা: <code>version_id_col</code> (<a href="/blog/sqlalchemy/concurrency">কনকারেন্সি</a>)।</p>
+
+<h3 id="vertical-attributes">১.১২ Vertical Attribute Mapping (EAV)</h3>
+<p><strong>ফাইল</strong>: <code>dictlike.py</code>, <code>dictlike-polymorphic.py</code>। কলামের বদলে key/value রো: পণ্যের "বৈশিষ্ট্য" যা পণ্যভেদে আলাদা (রং, ওজন, RAM)। অবজেক্টে dict-এর মতো ইন্টারফেস (<code>product.facts["color"] = "red"</code>)। polymorphic ভার্সনে মানের টাইপ অনুযায়ী আলাদা কলাম (<code>int_value</code>, <code>char_value</code>, <code>bool_value</code>), আর hybrid দিয়ে কুয়েরি।</p>
+<div class="highlight"><pre><code>class ProductFact(Base):
+    __tablename__ = "product_fact"
+    product_id: Mapped[int] = mapped_column(ForeignKey("product.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[str]
+
+
+class Product(Base):
+    __tablename__ = "product"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    _facts: Mapped[dict[str, ProductFact]] = relationship(
+        collection_class=attribute_keyed_dict("key"), cascade="all, delete-orphan"
+    )
+    facts = association_proxy("_facts", "value",
+                              creator=lambda k, v: ProductFact(key=k, value=v))</code></pre></div>
+
+<h2 id="inheritance">২. Inheritance mapping রেসিপি</h2>
+<p><code>examples/inheritance/</code>-এ একই ডোমেইন (Company → Person → Engineer/Manager) তিনভাবে:</p>
+<ul>
+<li><code>joined.py</code>: <strong>joined table</strong>: প্রতিটি ক্লাসের নিজের টেবিল, সাবক্লাসের টেবিল parent-কে FK দিয়ে ধরে।</li>
+<li><code>single.py</code>: <strong>single table</strong>: সব একটি টেবিলে, <code>type</code> discriminator কলাম।</li>
+<li><code>concrete.py</code>: <strong>concrete table</strong>: প্রতিটি সাবক্লাসের পূর্ণ, স্বাধীন টেবিল।</li>
+</ul>
+<p>প্রতিটিতে polymorphic কুয়েরি, <code>with_polymorphic()</code> আর <code>of_type()</code>। বিস্তারিত: <a href="/blog/sqlalchemy/advanced-mapping">অ্যাডভান্সড ম্যাপিং</a>।</p>
+
+<h2 id="special-apis">৩. বিশেষ API</h2>
+<h3 id="attribute-instrumentation">৩.১ Attribute Instrumentation</h3>
+<ul>
+<li><code>listen_for_events.py</code>: সব mapped ক্লাসের অ্যাট্রিবিউটে <code>set</code>/<code>append</code>/<code>remove</code> ইভেন্ট শোনা (যেমন অডিট লগ)।</li>
+<li><code>active_column_defaults.py</code>: <code>init_scalar</code> ইভেন্ট দিয়ে কলামের ডিফল্ট মান অবজেক্ট বানানোর সাথে সাথেই অ্যাট্রিবিউটে দেখানো (flush-এর আগে)।</li>
+<li><code>custom_management.py</code>: ORM-এর নিজের instrumentation বদলে নিজের ব্যবস্থা (<code>sqlalchemy.ext.instrumentation</code>), যেমন অন্য ফ্রেমওয়ার্কের অবজেক্ট-মডেলের সাথে মেলাতে।</li>
+</ul>
+<div class="highlight"><pre><code>@event.listens_for(Base, "attribute_instrument", propagate=True)
+def _audit(cls, key, inst):
+    @event.listens_for(inst, "set", propagate=True)
+    def _on_set(target, value, oldvalue, initiator):
+        print(f"{cls.__name__}.{key}: {oldvalue!r} → {value!r}")</code></pre></div>
+<p>API: <a href="/blog/sqlalchemy/api/orm-events">ORM ইভেন্ট</a>, <a href="/blog/sqlalchemy/api/orm-state">ORM state ও instrumentation</a>।</p>
+<h3 id="horizontal-sharding">৩.২ Horizontal Sharding</h3>
+<p>একই মডেলের রো একাধিক ডেটাবেস/স্কিমা/টেবিলে ভাগ করা (যেমন মহাদেশ অনুযায়ী আবহাওয়া-রিপোর্ট)। <code>ShardedSession</code> তিনটি ফাংশন নেয়: নতুন অবজেক্ট কোন shard-এ যাবে, PK দেখে কোন shard-এ খুঁজবে, কুয়েরি কোন কোন shard-এ চালাবে।</p>
+<ul>
+<li><code>separate_databases.py</code>: প্রতিটি shard আলাদা ডেটাবেস (আলাদা Engine)।</li>
+<li><code>separate_schema_translates.py</code>: এক ডেটাবেস, আলাদা schema; <code>schema_translate_map</code> দিয়ে।</li>
+<li><code>separate_tables.py</code>: এক ডেটাবেস, আলাদা টেবিল-নাম; ইভেন্টে টেবিলের নাম বদলে।</li>
+<li><code>asyncio.py</code>: async-এ sharding।</li>
+</ul>
+<div class="highlight"><pre><code>from sqlalchemy.ext.horizontal_shard import ShardedSession
+
+session = ShardedSession(
+    shards={"asia": asia_engine, "europe": europe_engine},
+    shard_chooser=lambda mapper, instance, clause=None: instance.region,
+    identity_chooser=lambda mapper, pk, *, lazy_loaded_from, execution_options, bind_arguments, **kw: ["asia", "europe"],
+    execute_chooser=lambda ctx: ["asia", "europe"],     # সব shard-এ চালাও
+)</code></pre></div>
+<p>(বাস্তবে <code>execute_chooser</code> কুয়েরির WHERE দেখে shard ছোট করে; উদাহরণে সেই কৌশলও আছে।) API: <a href="/blog/sqlalchemy/api/ext-misc">অন্যান্য এক্সটেনশন</a>।</p>
+
+<h2 id="extending-core">৪. Core বাড়ানো</h2>
+<h3 id="qualify">৪.১ <code>SyntaxExtension</code> দিয়ে QUALIFY</h3>
+<p><strong>ফাইল</strong>: <code>qualify.py</code>। 2.1-এর নতুন <code>SyntaxExtension</code> দিয়ে <code>select()</code>-এ নতুন clause যোগ: <code>QUALIFY</code> (window function-এর ফলের উপর ফিল্টার, Snowflake/DuckDB/BigQuery-তে আছে)। এক্সটেনশনটা নিজের রেন্ডারিং ঠিক করে আর জানায় SELECT-এর কোন জায়গায় বসবে।</p>
+<div class="highlight"><pre><code>rank = func.row_number().over(partition_by=Sale.region, order_by=Sale.amount.desc())
+stmt = select(Sale).ext(qualify(rank == 1))       # প্রতিটি অঞ্চলের সবচেয়ে বড় বিক্রি</code></pre></div>
+<p>আরও: <a href="/blog/sqlalchemy/guide/whats-new-21#syntax-extension">2.1-এ নতুন: SyntaxExtension</a>, <a href="/blog/sqlalchemy/api/compiler">Custom compiler</a>।</p>
+
+<h2 id="extending-orm">৫. ORM বাড়ানো</h2>
+<h3 id="orm-query-events">৫.১ ORM Query Events</h3>
+<ul>
+<li><code>filter_public.py</code>: প্রতিটি কুয়েরিতে স্বয়ংক্রিয়ভাবে "শুধু public রো" ফিল্টার, relationship lazy load সহ। কৌশল: <code>do_orm_execute</code> ইভেন্টে <code>with_loader_criteria()</code>। কেউ সব দেখতে চাইলে execution option দিয়ে বন্ধ।</li>
+<li><code>temporal_range.py</code>: একইভাবে প্রতিটি কুয়েরিতে সময়-সীমা (<code>valid_from</code>/<code>valid_to</code>) ফিল্টার, বর্তমান সময় অনুযায়ী।</li>
+</ul>
+<p>কোড: <a href="/blog/sqlalchemy/guide/faq#faq-always-filter">FAQ: প্রতিটি কুয়েরিতে স্বয়ংক্রিয় ফিল্টার</a>।</p>
+<h3 id="dogpile-caching">৫.২ Dogpile Caching</h3>
+<p>ORM কুয়েরির ফলাফল <a href="https://dogpilecache.sqlalchemy.org/" target="_blank" rel="noopener noreferrer">dogpile.cache</a>-এ রাখা, যাতে একই কুয়েরি বারবার ডেটাবেসে না যায়। <code>do_orm_execute</code> ইভেন্ট cache-এ খোঁজে; পেলে ডেটাবেস না ছুঁয়ে <code>FrozenResult</code> থেকে ফলাফল ফেরত দেয়। ফাইলগুলো:</p>
+<table>
+<thead><tr><th>ফাইল</th><th>কী আছে</th></tr></thead>
+<tbody>
+<tr><td><code>environment.py</code></td><td>cache region সেটআপ, Session, ডেটাবেস</td></tr>
+<tr><td><code>caching_query.py</code></td><td>মূল কৌশল: <code>ORMCache</code> (ইভেন্ট হ্যান্ডলার), <code>FromCache</code> আর <code>RelationshipCache</code> option</td></tr>
+<tr><td><code>model.py</code></td><td>উদাহরণের মডেল (Person, Address, PostalCode, City, Country)</td></tr>
+<tr><td><code>fixture_data.py</code></td><td>নমুনা ডেটা</td></tr>
+<tr><td><code>helloworld.py</code></td><td>প্রথম পাঠ: কুয়েরি cache থেকে, cache invalidate</td></tr>
+<tr><td><code>relationship_caching.py</code></td><td>lazy load-এর ফলাফলও cache-এ</td></tr>
+<tr><td><code>advanced.py</code></td><td>বিভিন্ন region, কুয়েরি-নির্দিষ্ট key, invalidate</td></tr>
+<tr><td><code>local_session_caching.py</code></td><td>নিজের cache backend: Session-এর আয়ু পর্যন্ত থাকা cache</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>from environment import Session, cache        # cache = ORMCache(regions), Session-এ যুক্ত
+
+stmt = select(Person).filter(Person.name == "Karim").options(FromCache("default"))
+people = Session().scalars(stmt).all()        # প্রথমবার ডেটাবেস, পরে cache
+cache.invalidate(stmt, {}, FromCache("default"))   # এই কুয়েরির cache মুছুন</code></pre></div>
+<p>পুরোনো 1.x রেসিপি <code>Query</code> সাবক্লাস করত; এখন সব ইভেন্টভিত্তিক (<a href="/blog/sqlalchemy/guide/migration-20#extensions">মাইগ্রেশন নোট</a>)।</p>
+
+<div class="admonition check">
+<p class="admonition-title">কোন সমস্যায় কোন উদাহরণ</p>
+<ul>
+<li>গাছ/শ্রেণিবিন্যাস → adjacency list (সহজ), materialized path (দ্রুত পড়া), nested sets (খুব দ্রুত পড়া, ধীর লেখা)।</li>
+<li>এক টেবিল অনেক parent-এর → generic associations।</li>
+<li>পরিবর্তনের ইতিহাস → versioning (history table বা temporal rows)।</li>
+<li>পণ্যভেদে আলাদা বৈশিষ্ট্য → vertical attribute mapping।</li>
+<li>সব কুয়েরিতে soft delete / tenant ফিল্টার → ORM query events।</li>
+<li>পড়া-ভারী অ্যাপে cache → dogpile caching।</li>
+<li>অনেক ডেটাবেসে ভাগ → horizontal sharding।</li>
+<li>গতি মাপা → <code>python -m examples.performance</code>।</li>
+</ul>
+</div>

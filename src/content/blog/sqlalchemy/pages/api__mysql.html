@@ -1,0 +1,1251 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p><code>sqlalchemy.dialects.mysql</code>-এর সব পাবলিক API (MariaDB-ও এই একই মডিউল ব্যবহার করে):</p>
+<ul>
+<li><strong>Upsert:</strong> <code>insert()</code> আর <code>Insert</code>-এর <code>on_duplicate_key_update()</code>, <code>inserted</code>।</li>
+<li><strong>২.১-এর নতুন <code>limit()</code>:</strong> <code>UPDATE ... LIMIT</code> / <code>DELETE ... LIMIT</code>।</li>
+<li><strong>ফুল-টেক্সট:</strong> <code>match()</code> (<code>MATCH (...) AGAINST (...)</code>)।</li>
+<li><strong>টাইপ:</strong> পূর্ণসংখ্যা (<code>TINYINT</code> … <code>BIGINT</code>, <code>UNSIGNED</code>/<code>ZEROFILL</code>সহ), দশমিক, স্ট্রিং (<code>CHARACTER SET</code>/<code>COLLATE</code>সহ, <code>TINYTEXT</code> … <code>LONGTEXT</code>), <code>ENUM</code>, <code>SET</code>, <code>YEAR</code>, <code>BIT</code>, তারিখ-সময় (<code>fsp</code>), BLOB, <code>JSON</code>, MariaDB-র <code>INET4</code>/<code>INET6</code>।</li>
+<li><code>dialect</code> আর সাধারণ টাইপের তালিকা পেজের শেষে।</li>
+</ul>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects</span><span class="w"> </span><span class="kn">import</span> <span class="n">mysql</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">products</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"products"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span>
+                 <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+                 <span class="n">Column</span><span class="p">(</span><span class="s2">"sku"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+                 <span class="n">Column</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">)),</span>
+                 <span class="n">Column</span><span class="p">(</span><span class="s2">"stock"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">))</span>
+</code></pre></div>
+<ul>
+<li><code>my(stmt)</code>: MySQL-এর জন্য তৈরি SQL দেখায় (মানসহ)। <code>myt(টাইপ)</code>: <code>CREATE TABLE</code>-এ টাইপটি কী নামে বসে।</li>
+<li>এই পেজের উদাহরণ <strong>কম্পাইল করে</strong> দেখানো (পরীক্ষার পরিবেশে MySQL সার্ভার নেই); যে SQL ছাপা হয়েছে, সেটাই সার্ভারে যায়। সংযোগ: <code>create_engine("mysql+pymysql://user:pass@host/db?charset=utf8mb4")</code>, MariaDB হলে <code>"mariadb+pymysql://..."</code>।</li>
+</ul>
+</div>
+<h2 id="insert-fn-group">Upsert (INSERT ... ON DUPLICATE KEY UPDATE)</h2>
+<h2 id="insert-fn"><code>insert()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">insert</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">insert</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>MySQL-এর <code>INSERT</code> বানায়: সাধারণ <code>insert()</code>-এর সব কিছু, সাথে <code>ON DUPLICATE KEY UPDATE</code>। <strong>সাধারণ <code>sqlalchemy.insert</code> নয়, এটা ইমপোর্ট করুন।</strong> PostgreSQL/SQLite-এর মতো কোন কলামে কনফ্লিক্ট তা বলা যায় না: <strong>যেকোনো</strong> PRIMARY KEY বা UNIQUE কনফ্লিক্টে আপডেট হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P1"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"লাল কলম"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">my</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">on_duplicate_key_update</span><span class="p">(</span><span class="n">stock</span><span class="o">=</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span> <span class="o">+</span> <span class="n">stmt</span><span class="o">.</span><span class="n">inserted</span><span class="o">.</span><span class="n">stock</span><span class="p">))</span>
+<span class="c1"># INSERT INTO products (sku, name, stock) VALUES ('P1', 'লাল কলম', 3) ON DUPLICATE KEY UPDATE stock = (products.stock + VALUES(stock))</span>
+</code></pre></div>
+<h3 id="insert-fn-params"><code>insert()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>table</code></td>
+<td style="text-align: left;">টেবিল বা মডেল।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="insert"><code>Insert</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">Insert</span>
+</code></pre></div>
+<p>MySQL <code>insert()</code>-এর ফল। সাধারণ <code>Insert</code>-এর সব মেথড আছে (ভাঁজ করা বক্সে <a href="/blog/sqlalchemy/api/dml">DML পেজের</a> লিংক), সাথে নিচের তিনটি নিজস্ব।</p>
+<p><strong>MySQL ৮.০.২০+</strong>: <code>VALUES(col)</code> ফাংশন সেখানে বাতিলের পথে। সার্ভারের ভার্সন ৮.০.২০ বা তার বেশি হলে SQLAlchemy নিজে থেকেই নতুন রূপ লেখে: <code>INSERT ... VALUES (...) AS new ON DUPLICATE KEY UPDATE stock = new.stock</code>। আপনার কোড একই থাকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">([{</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"P1"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"কলম"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"P2"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"খাতা"</span><span class="p">}])</span>
+<span class="n">my</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">on_duplicate_key_update</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">stmt</span><span class="o">.</span><span class="n">inserted</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="c1"># INSERT INTO products (sku, name) VALUES ('P1', 'কলম'), ('P2', 'খাতা') ON DUPLICATE KEY UPDATE name = VALUES(name)</span>
+</code></pre></div>
+<h3 id="insert-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#insert-inserted"><code>inserted</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">"যে রো ঢোকাতে চেয়েছিলাম" তার কলামগুলো (<code>ColumnCollection</code>): <code>stmt.inserted.stock</code> SQL-এ হয় <code>VALUES(stock)</code> (৮.০.২০+-এ <code>new.stock</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#insert-inserted-alias"><code>inserted_alias</code></a></td>
+<td style="text-align: left;">প্রপার্টি (internal)</td>
+<td style="text-align: left;"><code>inserted</code>-এর পেছনের alias (টেবিলের <code>inserted</code> নামের alias)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#insert-on-duplicate-key-update"><code>on_duplicate_key_update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ON DUPLICATE KEY UPDATE</code> অংশ যোগ করে।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫৫টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Insert</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-add-cte"><code>add_cte()</code></a> · <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-apply-syntax-extension-point"><code>apply_syntax_extension_point()</code></a> · <a href="/blog/sqlalchemy/api/select#select-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-corresponding-column"><code>corresponding_column()</code></a> · <a href="/blog/sqlalchemy/api/select#select-cte"><code>cte()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/select#select-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-ext"><code>ext()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-derived-from"><code>is_derived_from()</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-name-cte-columns"><code>name_cte_columns</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-prefix-with"><code>prefix_with()</code></a> · <a href="/blog/sqlalchemy/api/select#select-reflect-only-elements"><code>reflect_only_elements</code></a> · <a href="/blog/sqlalchemy/api/select#select-selectable"><code>selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a> · <a href="/blog/sqlalchemy/api/select#select-with-hint"><code>with_hint()</code></a></p>
+<p><strong><code>Insert</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/dml#insert-entity-description"><code>entity_description</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-exported-columns"><code>exported_columns</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-from-select"><code>from_select()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-include-insert-from-select-defaults"><code>include_insert_from_select_defaults</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-inline"><code>inline()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-named-with-column"><code>named_with_column</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-return-defaults"><code>return_defaults()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-returning"><code>returning()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-returning-column-descriptions"><code>returning_column_descriptions</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-select"><code>select</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-values"><code>values()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-with-dialect-options"><code>with_dialect_options()</code></a></p>
+</details>
+<h3 id="insert-inserted"><code>Insert.inserted</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>"যে রো ঢোকাতে চেয়েছিলাম" তার কলামগুলো (<code>ColumnCollection</code>): <code>stmt.inserted.stock</code> SQL-এ হয় <code>VALUES(stock)</code> (৮.০.২০+-এ <code>new.stock</code>)। নাম <code>values</code> নয় যাতে <code>Insert.values()</code> মেথডের সাথে না মেলে; অদ্ভুত নামের কলাম <code>stmt.inserted["col name"]</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P1"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"নতুন নাম"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">inserted</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">inserted</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>   <span class="c1"># inserted ['id', 'sku', 'name', 'stock']</span>
+</code></pre></div>
+<h3 id="insert-inserted-alias"><code>Insert.inserted_alias</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>inserted</code>-এর পেছনের alias (টেবিলের <code>inserted</code> নামের alias)। কম্পাইলার এটি দেখে চেনে কোন কলাম <code>VALUES()</code>/<code>new.</code> হিসেবে লিখতে হবে; সাধারণত <code>inserted</code> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">inserted_alias</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">stmt</span><span class="o">.</span><span class="n">inserted_alias</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">sku</span> <span class="ow">is</span> <span class="n">stmt</span><span class="o">.</span><span class="n">inserted</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span>   <span class="c1"># inserted True</span>
+</code></pre></div>
+<h3 id="insert-on-duplicate-key-update"><code>Insert.on_duplicate_key_update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Insert</span><span class="o">.</span><span class="n">on_duplicate_key_update</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ON DUPLICATE KEY UPDATE</code> অংশ যোগ করে। তিনভাবে মান দিন: কীওয়ার্ড (<code>stock=...</code>), একটি dict (কলামের নাম ফাঁকা/অদ্ভুত হলে), বা <code>(কলাম, মান)</code> জোড়ার <strong>তালিকা</strong> (SET-এর ক্রম ঠিক রাখতে)। একটি স্টেটমেন্টে একবারই দেওয়া যায়।</p>
+<p><strong>সাবধান:</strong> কলামের <code>onupdate=</code> (যেমন <code>updated_at</code>) এখানে নিজে থেকে চলে না; দরকার হলে নিজে লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P1"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"কলম"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">my</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">on_duplicate_key_update</span><span class="p">({</span><span class="s2">"stock"</span><span class="p">:</span> <span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span> <span class="o">+</span> <span class="n">stmt</span><span class="o">.</span><span class="n">inserted</span><span class="o">.</span><span class="n">stock</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="n">stmt</span><span class="o">.</span><span class="n">inserted</span><span class="o">.</span><span class="n">name</span><span class="p">}))</span>
+<span class="c1"># INSERT INTO products (sku, name, stock) VALUES ('P1', 'কলম', 1) ON DUPLICATE KEY UPDATE name = VALUES(name), stock = (products.stock + VALUES(stock))</span>
+<span class="c1"># (SET-এর ক্রম টেবিলের কলামের ক্রমে)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">on_duplicate_key_update</span><span class="p">([(</span><span class="s2">"stock"</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">)])</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>
+<span class="c1"># INSERT INTO products (sku, name, stock) VALUES (%s, %s, %s) ON DUPLICATE KEY UPDATE stock = %s, name = %s</span>
+</code></pre></div>
+<h2 id="limit-group">UPDATE/DELETE-এ LIMIT ও ফুল-টেক্সট MATCH</h2>
+<h2 id="limit"><code>limit()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">limit</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>(২.১-এ নতুন) MySQL/MariaDB-র <code>UPDATE ... LIMIT n</code> আর <code>DELETE ... LIMIT n</code>। <code>.ext(limit(n))</code> দিয়ে যোগ করুন। আগের <code>mysql_limit=</code> কীওয়ার্ডের জায়গায়। বড় টেবিল ছোট ছোট ব্যাচে মুছতে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">my</span><span class="p">(</span><span class="n">update</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">stock</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">ext</span><span class="p">(</span><span class="n">limit</span><span class="p">(</span><span class="mi">5</span><span class="p">)))</span>
+<span class="c1"># UPDATE products SET stock=0 WHERE products.stock &lt; 0 LIMIT 5</span>
+<span class="n">my</span><span class="p">(</span><span class="n">delete</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">ext</span><span class="p">(</span><span class="n">limit</span><span class="p">(</span><span class="mi">1000</span><span class="p">)))</span>
+<span class="c1"># DELETE FROM products WHERE products.stock = 0 LIMIT 1000</span>
+</code></pre></div>
+<h3 id="limit-params"><code>limit()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>limit</code></td>
+<td style="text-align: left;">সর্বোচ্চ কতটি রো (সংখ্যা বা SQL এক্সপ্রেশন)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="match"><code>match</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">match</span>
+</code></pre></div>
+<p><code>MATCH (col1, col2) AGAINST ('শব্দ')</code>: MySQL-এর ফুল-টেক্সট সার্চ (কলামগুলোতে <code>FULLTEXT</code> ইনডেক্স লাগবে)। সাধারণ <code>col.match("...")</code>-এর মতো, কিন্তু <strong>একাধিক কলাম</strong> নেয় আর মোড বেছে নেওয়া যায়। ফল একটি সংখ্যা (প্রাসঙ্গিকতা), তাই <code>ORDER BY</code>-তেও দেওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m_expr</span> <span class="o">=</span> <span class="n">match</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">sku</span><span class="p">,</span> <span class="n">against</span><span class="o">=</span><span class="s2">"কলম"</span><span class="p">)</span>
+<span class="n">my</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">m_expr</span><span class="o">.</span><span class="n">in_boolean_mode</span><span class="p">())</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">desc</span><span class="p">(</span><span class="n">m_expr</span><span class="p">)))</span>
+<span class="c1"># SELECT products.id</span>
+<span class="c1"># FROM products</span>
+<span class="c1"># WHERE MATCH (products.name, products.sku) AGAINST ('কলম' IN BOOLEAN MODE) ORDER BY MATCH (products.name, products.sku) AGAINST ('কলম') DESC</span>
+</code></pre></div>
+<h3 id="match-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="k">match</span><span class="p">(</span><span class="o">*</span><span class="n">cols</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>cols</code></td>
+<td style="text-align: left;">যে কলামগুলোতে খুঁজবে (FULLTEXT ইনডেক্সের কলামগুলো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;">• <code>against</code> (বাধ্যতামূলক): খোঁজার টেক্সট বা এক্সপ্রেশন।<br/>• <code>in_boolean_mode</code>, <code>in_natural_language_mode</code>, <code>with_query_expansion</code>: <code>True</code> দিলে সেই মোড (নিচের মেথডগুলোর মতো)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="match-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#match-in-boolean-mode"><code>in_boolean_mode()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>IN BOOLEAN MODE</code>: <code>+শব্দ</code> (থাকতেই হবে), <code>-শব্দ</code> (থাকবে না), <code>শব্দ*</code> (শুরু) ইত্যাদি অপারেটর চলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#match-in-natural-language-mode"><code>in_natural_language_mode()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>IN NATURAL LANGUAGE MODE</code> (MySQL-এর ডিফল্ট মোড, স্পষ্ট করে লিখতে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#match-with-query-expansion"><code>with_query_expansion()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>WITH QUERY EXPANSION</code>: প্রথম ফলের শব্দ দিয়ে আবার খোঁজে (কম শব্দের প্রশ্নে বেশি ফল)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৮০টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>match</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-contains"><code>contains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-anon-key-label"><code>anon_key_label</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-anon-label"><code>anon_label</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-base-columns"><code>base_columns</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-cast"><code>cast()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-comparator"><code>comparator</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-expression"><code>expression</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-foreign-keys"><code>foreign_keys</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-key"><code>key</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-label"><code>label()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-primary-key"><code>primary_key</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-proxy-set"><code>proxy_set</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-shares-lineage"><code>shares_lineage()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-type"><code>type</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>BinaryExpression</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#binaryexpression-group"><code>group</code></a> · <a href="/blog/sqlalchemy/api/elements#binaryexpression-is-comparison"><code>is_comparison</code></a></p>
+</details>
+<h3 id="match-in-boolean-mode"><code>match.in_boolean_mode()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="k">match</span><span class="o">.</span><span class="n">in_boolean_mode</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>IN BOOLEAN MODE</code>: <code>+শব্দ</code> (থাকতেই হবে), <code>-শব্দ</code> (থাকবে না), <code>শব্দ*</code> (শুরু) ইত্যাদি অপারেটর চলে। নতুন <code>match</code> অবজেক্ট দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">my</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">match</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">against</span><span class="o">=</span><span class="s2">"+কলম -লাল"</span><span class="p">)</span><span class="o">.</span><span class="n">in_boolean_mode</span><span class="p">()))</span>
+<span class="c1"># SELECT MATCH (products.name) AGAINST ('+কলম -লাল' IN BOOLEAN MODE) AS anon_1</span>
+<span class="c1"># FROM products</span>
+</code></pre></div>
+<h3 id="match-in-natural-language-mode"><code>match.in_natural_language_mode()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="k">match</span><span class="o">.</span><span class="n">in_natural_language_mode</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>IN NATURAL LANGUAGE MODE</code> (MySQL-এর ডিফল্ট মোড, স্পষ্ট করে লিখতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">my</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">match</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">against</span><span class="o">=</span><span class="s2">"কলম"</span><span class="p">)</span><span class="o">.</span><span class="n">in_natural_language_mode</span><span class="p">()))</span>
+<span class="c1"># SELECT MATCH (products.name) AGAINST ('কলম' IN NATURAL LANGUAGE MODE) AS anon_1</span>
+<span class="c1"># FROM products</span>
+</code></pre></div>
+<h3 id="match-with-query-expansion"><code>match.with_query_expansion()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="k">match</span><span class="o">.</span><span class="n">with_query_expansion</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>WITH QUERY EXPANSION</code>: প্রথম ফলের শব্দ দিয়ে আবার খোঁজে (কম শব্দের প্রশ্নে বেশি ফল)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">my</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">match</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">against</span><span class="o">=</span><span class="s2">"কলম"</span><span class="p">)</span><span class="o">.</span><span class="n">with_query_expansion</span><span class="p">()))</span>
+<span class="c1"># SELECT MATCH (products.name) AGAINST ('কলম' WITH QUERY EXPANSION) AS anon_1</span>
+<span class="c1"># FROM products</span>
+</code></pre></div>
+<h2 id="tinyint-group">পূর্ণসংখ্যার টাইপ</h2>
+<h2 id="tinyint"><code>TINYINT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">TINYINT</span>
+</code></pre></div>
+<p>১ বাইটের পূর্ণসংখ্যা (−১২৮ থেকে ১২৭, <code>unsigned=True</code> হলে ০–২৫৫)। MySQL-এ <code>BOOL</code> আসলে <code>TINYINT(1)</code>।</p>
+<p><strong>সব MySQL পূর্ণসংখ্যা টাইপের সাধারণ কীওয়ার্ড:</strong> <code>unsigned=True</code> → <code>UNSIGNED</code> (শুধু ধনাত্মক, সীমা দ্বিগুণ), <code>zerofill=True</code> → <code>ZEROFILL</code> (<code>display_width</code> পর্যন্ত বাঁয়ে শূন্য; MySQL ৮-এ বাতিলের পথে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">TINYINT</span><span class="p">()),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">TINYINT</span><span class="p">(</span><span class="n">unsigned</span><span class="o">=</span><span class="kc">True</span><span class="p">)),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">TINYINT</span><span class="p">(</span><span class="mi">1</span><span class="p">)))</span>   <span class="c1"># TINYINT | TINYINT UNSIGNED | TINYINT(1)</span>
+</code></pre></div>
+<h3 id="tinyint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">TINYINT</span><span class="p">(</span><span class="n">display_width</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>display_width</code></td>
+<td style="text-align: left;">প্রদর্শনের প্রস্থ, যেমন <code>TINYINT(1)</code> (মান সংরক্ষণে প্রভাব নেই; MySQL ৮.০.১৭+-এ বাতিলের পথে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#integer"><code>Integer</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="smallint"><code>SMALLINT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">SMALLINT</span>
+</code></pre></div>
+<p>২ বাইটের পূর্ণসংখ্যা (−৩২,৭৬৮ থেকে ৩২,৭৬৭)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">SMALLINT</span><span class="p">(</span><span class="n">unsigned</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>   <span class="c1"># SMALLINT UNSIGNED</span>
+</code></pre></div>
+<h3 id="smallint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">SMALLINT</span><span class="p">(</span><span class="n">display_width</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>display_width</code></td>
+<td style="text-align: left;">প্রদর্শনের প্রস্থ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#smallint"><code>SMALLINT</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="mediumint"><code>MEDIUMINT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">MEDIUMINT</span>
+</code></pre></div>
+<p>৩ বাইটের পূর্ণসংখ্যা (প্রায় ±৮৪ লাখ), শুধু MySQL/MariaDB-তে আছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">MEDIUMINT</span><span class="p">()))</span>   <span class="c1"># MEDIUMINT</span>
+</code></pre></div>
+<h3 id="mediumint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">MEDIUMINT</span><span class="p">(</span><span class="n">display_width</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>display_width</code></td>
+<td style="text-align: left;">প্রদর্শনের প্রস্থ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#integer"><code>Integer</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="integer"><code>INTEGER</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">INTEGER</span>
+</code></pre></div>
+<p>৪ বাইটের পূর্ণসংখ্যা। সাধারণ <code>Integer</code> MySQL-এ এটাই হয়; <code>UNSIGNED</code> বা <code>ZEROFILL</code> লাগলে এটা নিন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">INTEGER</span><span class="p">(</span><span class="n">display_width</span><span class="o">=</span><span class="mi">11</span><span class="p">,</span> <span class="n">unsigned</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">zerofill</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>   <span class="c1"># INTEGER(11) UNSIGNED ZEROFILL</span>
+</code></pre></div>
+<h3 id="integer-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">INTEGER</span><span class="p">(</span><span class="n">display_width</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>display_width</code></td>
+<td style="text-align: left;">প্রদর্শনের প্রস্থ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#sql-integer"><code>INTEGER</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="bigint"><code>BIGINT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">BIGINT</span>
+</code></pre></div>
+<p>৮ বাইটের পূর্ণসংখ্যা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">BIGINT</span><span class="p">(</span><span class="n">unsigned</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>   <span class="c1"># BIGINT UNSIGNED</span>
+</code></pre></div>
+<h3 id="bigint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">BIGINT</span><span class="p">(</span><span class="n">display_width</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>display_width</code></td>
+<td style="text-align: left;">প্রদর্শনের প্রস্থ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#bigint"><code>BIGINT</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="bit"><code>BIT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">BIT</span>
+</code></pre></div>
+<p>MySQL-এর <code>BIT(n)</code> (১–৬৪ বিট)। ডেটাবেস থেকে আসা বাইটগুলো SQLAlchemy <strong>পূর্ণসংখ্যায়</strong> বদলে দেয় (PostgreSQL-এর <code>BIT</code>-এর মতো <code>BitString</code> নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">BIT</span><span class="p">(</span><span class="mi">8</span><span class="p">)),</span> <span class="n">BIT</span><span class="p">(</span><span class="mi">8</span><span class="p">)</span><span class="o">.</span><span class="n">result_processor</span><span class="p">(</span><span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">(),</span> <span class="kc">None</span><span class="p">)(</span><span class="sa">b</span><span class="s2">"</span><span class="se">\x05</span><span class="s2">"</span><span class="p">))</span>   <span class="c1"># BIT(8) 5</span>
+</code></pre></div>
+<h3 id="bit-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">BIT</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">বিটের সংখ্যা (ডিফল্ট ১)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="decimal-group">দশমিক সংখ্যার টাইপ</h2>
+<h2 id="decimal"><code>DECIMAL</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">DECIMAL</span>
+</code></pre></div>
+<p>নির্দিষ্ট দশমিকের সংখ্যা (<code>Decimal</code>), টাকা-পয়সার জন্য। সাধারণ <code>Numeric</code>-এর মতো, সাথে <code>unsigned</code>/<code>zerofill</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">DECIMAL</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">unsigned</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>   <span class="c1"># DECIMAL(10, 2) UNSIGNED</span>
+</code></pre></div>
+<h3 id="decimal-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DECIMAL</span><span class="p">(</span><span class="n">precision</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">scale</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">asdecimal</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>precision</code></td>
+<td style="text-align: left;">মোট অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>scale</code></td>
+<td style="text-align: left;">দশমিকের পরের অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>asdecimal</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট): Python <code>Decimal</code> ফেরত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#sql-numeric"><code>NUMERIC</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#numeric-summary"><code>Numeric</code></a>-এর মতো।</p>
+<h2 id="numeric"><code>NUMERIC</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">NUMERIC</span>
+</code></pre></div>
+<p>MySQL-এ <code>DECIMAL</code>-এর আরেক নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">NUMERIC</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># NUMERIC(10, 2)</span>
+</code></pre></div>
+<h3 id="numeric-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">NUMERIC</span><span class="p">(</span><span class="n">precision</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">scale</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">asdecimal</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>precision</code></td>
+<td style="text-align: left;">মোট অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>scale</code></td>
+<td style="text-align: left;">দশমিকের পরের অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>asdecimal</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট): <code>Decimal</code> ফেরত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#sql-numeric"><code>NUMERIC</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#numeric-summary"><code>Numeric</code></a>-এর মতো।</p>
+<h2 id="double"><code>DOUBLE</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">DOUBLE</span>
+</code></pre></div>
+<p>৮ বাইটের floating-point। MySQL-এ <code>DOUBLE(M, D)</code> রূপও আছে (বাতিলের পথে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">DOUBLE</span><span class="p">()),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">DOUBLE</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># DOUBLE | DOUBLE(10, 2)</span>
+</code></pre></div>
+<h3 id="double-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DOUBLE</span><span class="p">(</span><span class="n">precision</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">scale</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">asdecimal</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>precision</code></td>
+<td style="text-align: left;">মোট অঙ্ক (<code>scale</code>-এর সাথে দিতে হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>scale</code></td>
+<td style="text-align: left;">দশমিকের পরের অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>asdecimal</code></td>
+<td style="text-align: left;"><code>True</code> (এখানে ডিফল্ট): <code>Decimal</code> ফেরত; <code>float</code> চাইলে <code>False</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#sql-double"><code>DOUBLE</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#numeric-summary"><code>Numeric</code></a>-এর মতো।</p>
+<h2 id="float"><code>FLOAT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">FLOAT</span>
+</code></pre></div>
+<p>৪ বাইটের floating-point (<code>float</code> ফেরত)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">FLOAT</span><span class="p">()),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">FLOAT</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># FLOAT | FLOAT(10, 2)</span>
+</code></pre></div>
+<h3 id="float-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">FLOAT</span><span class="p">(</span><span class="n">precision</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">scale</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">asdecimal</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>precision</code></td>
+<td style="text-align: left;">মোট অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>scale</code></td>
+<td style="text-align: left;">দশমিকের পরের অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>asdecimal</code></td>
+<td style="text-align: left;"><code>False</code> (ডিফল্ট): <code>float</code> ফেরত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#sql-float"><code>FLOAT</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#numeric-summary"><code>Numeric</code></a>-এর মতো।</p>
+<h2 id="real"><code>REAL</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">REAL</span>
+</code></pre></div>
+<p>MySQL-এ সাধারণত <code>DOUBLE</code>-এর আরেক নাম (<code>REAL_AS_FLOAT</code> মোড চালু থাকলে <code>FLOAT</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">REAL</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># REAL(10, 2)</span>
+</code></pre></div>
+<h3 id="real-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">REAL</span><span class="p">(</span><span class="n">precision</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">scale</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">asdecimal</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>precision</code></td>
+<td style="text-align: left;">মোট অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>scale</code></td>
+<td style="text-align: left;">দশমিকের পরের অঙ্ক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>asdecimal</code></td>
+<td style="text-align: left;"><code>True</code> (এখানে ডিফল্ট): <code>Decimal</code> ফেরত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>unsigned</code>, <code>zerofill</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#real"><code>REAL</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#numeric-summary"><code>Numeric</code></a>-এর মতো।</p>
+<h2 id="varchar-group">স্ট্রিং টাইপ</h2>
+<h2 id="varchar"><code>VARCHAR</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">VARCHAR</span>
+</code></pre></div>
+<p>পরিবর্তনশীল দৈর্ঘ্যের স্ট্রিং; <strong>MySQL-এ দৈর্ঘ্য দিতেই হবে</strong> (<code>String()</code> দৈর্ঘ্য ছাড়া দিলে <code>CREATE TABLE</code>-এ এরর)।</p>
+<p><strong>সব MySQL স্ট্রিং টাইপের সাধারণ কীওয়ার্ড:</strong></p>
+<ul>
+<li><code>charset</code>: কলামের character set, যেমন <code>"utf8mb4"</code> (বাংলা/ইমোজির জন্য এটাই দিন)।</li>
+<li><code>collation</code>: যেমন <code>"utf8mb4_bin"</code> (ছোট-বড় হাতের পার্থক্য করে), <code>"utf8mb4_unicode_ci"</code>।</li>
+<li><code>ascii=True</code>: <code>latin1</code>-এর সংক্ষেপ (<code>ASCII</code>); <code>unicode=True</code>: <code>ucs2</code>-এর সংক্ষেপ (<code>UNICODE</code>)।</li>
+<li><code>binary=True</code>: character set-এর binary collation (<code>BINARY</code>); ডেটা টাইপ বদলায় না।</li>
+<li><code>national=True</code>: <code>NATIONAL VARCHAR</code> (সার্ভারের ডিফল্ট national character set)।</li>
+</ul>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">VARCHAR</span><span class="p">(</span><span class="mi">50</span><span class="p">,</span> <span class="n">charset</span><span class="o">=</span><span class="s2">"utf8mb4"</span><span class="p">,</span> <span class="n">collation</span><span class="o">=</span><span class="s2">"utf8mb4_bin"</span><span class="p">)))</span>   <span class="c1"># VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">VARCHAR</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="n">binary</span><span class="o">=</span><span class="kc">True</span><span class="p">)),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">10</span><span class="p">)))</span>   <span class="c1"># VARCHAR(10) BINARY | VARCHAR(10)</span>
+</code></pre></div>
+<h3 id="varchar-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">VARCHAR</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">সর্বোচ্চ অক্ষর (বাধ্যতামূলক)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>charset</code>, <code>collation</code>, <code>ascii</code>, <code>unicode</code>, <code>binary</code>, <code>national</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#varchar"><code>VARCHAR</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="char"><code>CHAR</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">CHAR</span>
+</code></pre></div>
+<p>নির্দিষ্ট দৈর্ঘ্যের স্ট্রিং (ডান দিকে ফাঁকা দিয়ে পূর্ণ; পড়ার সময় MySQL ফাঁকা কেটে দেয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">CHAR</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">charset</span><span class="o">=</span><span class="s2">"latin1"</span><span class="p">)))</span>   <span class="c1"># CHAR(3) CHARACTER SET latin1</span>
+</code></pre></div>
+<h3 id="char-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CHAR</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">দৈর্ঘ্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>charset</code>, <code>collation</code>, <code>ascii</code>, <code>unicode</code>, <code>binary</code>, <code>national</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#char"><code>CHAR</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="nchar"><code>NCHAR</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">NCHAR</span>
+</code></pre></div>
+<p><code>NATIONAL CHAR(n)</code>: সার্ভারের national character set-এ নির্দিষ্ট দৈর্ঘ্যের স্ট্রিং।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">NCHAR</span><span class="p">(</span><span class="mi">5</span><span class="p">)))</span>   <span class="c1"># NATIONAL CHAR(5)</span>
+</code></pre></div>
+<h3 id="nchar-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">NCHAR</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">দৈর্ঘ্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>collation</code>, <code>binary</code> (character set সবসময় national)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#nchar"><code>NCHAR</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="nvarchar"><code>NVARCHAR</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">NVARCHAR</span>
+</code></pre></div>
+<p><code>NATIONAL VARCHAR(n)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">NVARCHAR</span><span class="p">(</span><span class="mi">10</span><span class="p">)))</span>   <span class="c1"># NATIONAL VARCHAR(10)</span>
+</code></pre></div>
+<h3 id="nvarchar-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">NVARCHAR</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">সর্বোচ্চ দৈর্ঘ্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>collation</code>, <code>binary</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#nvarchar"><code>NVARCHAR</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="tinytext"><code>TINYTEXT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">TINYTEXT</span>
+</code></pre></div>
+<p>সর্বোচ্চ ২৫৫ বাইটের টেক্সট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">TINYTEXT</span><span class="p">()))</span>   <span class="c1"># TINYTEXT</span>
+</code></pre></div>
+<h3 id="tinytext-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">TINYTEXT</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>charset</code>, <code>collation</code>, <code>ascii</code>, <code>unicode</code>, <code>binary</code>, <code>national</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#text"><code>Text</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="text"><code>TEXT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">TEXT</span>
+</code></pre></div>
+<p>সর্বোচ্চ ৬৪ KB-র টেক্সট। <code>length</code> দিলে MySQL ঐ দৈর্ঘ্য ধরতে পারে এমন সবচেয়ে ছোট TEXT টাইপ বেছে নেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">TEXT</span><span class="p">()),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">TEXT</span><span class="p">(</span><span class="mi">1000</span><span class="p">)))</span>   <span class="c1"># TEXT | TEXT(1000)</span>
+</code></pre></div>
+<h3 id="text-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">TEXT</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">আনুমানিক সর্বোচ্চ দৈর্ঘ্য (ঐচ্ছিক)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>charset</code>, <code>collation</code>, <code>ascii</code>, <code>unicode</code>, <code>binary</code>, <code>national</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#sql-text"><code>TEXT</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="mediumtext"><code>MEDIUMTEXT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">MEDIUMTEXT</span>
+</code></pre></div>
+<p>সর্বোচ্চ ১৬ MB-র টেক্সট (লম্বা আর্টিকেল, HTML)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">MEDIUMTEXT</span><span class="p">(</span><span class="n">charset</span><span class="o">=</span><span class="s2">"utf8mb4"</span><span class="p">)))</span>   <span class="c1"># MEDIUMTEXT CHARACTER SET utf8mb4</span>
+</code></pre></div>
+<h3 id="mediumtext-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">MEDIUMTEXT</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>charset</code>, <code>collation</code>, <code>ascii</code>, <code>unicode</code>, <code>binary</code>, <code>national</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#text"><code>Text</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="longtext"><code>LONGTEXT</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">LONGTEXT</span>
+</code></pre></div>
+<p>সর্বোচ্চ ৪ GB-র টেক্সট। ORM-এ বড় টেক্সটের জন্য: <code>mapped_column(Text().with_variant(LONGTEXT, "mysql"))</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">Text</span><span class="p">()</span><span class="o">.</span><span class="n">with_variant</span><span class="p">(</span><span class="n">LONGTEXT</span><span class="p">(),</span> <span class="s2">"mysql"</span><span class="p">)))</span>   <span class="c1"># LONGTEXT</span>
+</code></pre></div>
+<h3 id="longtext-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">LONGTEXT</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>charset</code>, <code>collation</code>, <code>ascii</code>, <code>unicode</code>, <code>binary</code>, <code>national</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#text"><code>Text</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="enum-group">ENUM, SET ও YEAR</h2>
+<h2 id="enum"><code>ENUM</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">ENUM</span>
+</code></pre></div>
+<p>MySQL-এর কলাম-ভিত্তিক <code>ENUM('a','b')</code> (PostgreSQL-এর মতো আলাদা <code>CREATE TYPE</code> নেই, তাই <code>name</code> লাগে না)। সাধারণ <code>Enum</code> MySQL-এ এটাই হয়; সরাসরি নিলে <code>charset</code>/<code>collation</code> দেওয়া যায়। Python <code>enum.Enum</code> ক্লাসও দেওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Size</span><span class="p">(</span><span class="n">enum</span><span class="o">.</span><span class="n">Enum</span><span class="p">):</span>
+    <span class="n">S</span> <span class="o">=</span> <span class="s2">"small"</span>
+    <span class="n">L</span> <span class="o">=</span> <span class="s2">"large"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">ENUM</span><span class="p">(</span><span class="s2">"S"</span><span class="p">,</span> <span class="s2">"M"</span><span class="p">,</span> <span class="s2">"L"</span><span class="p">)),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">ENUM</span><span class="p">(</span><span class="n">Size</span><span class="p">)),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">Enum</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ab"</span><span class="p">)))</span>
+<span class="c1"># ENUM('S','M','L') | ENUM('S','L') | ENUM('a','b')</span>
+</code></pre></div>
+<h3 id="enum-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">ENUM</span><span class="p">(</span><span class="o">*</span><span class="n">enums</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>enums</code></td>
+<td style="text-align: left;">অনুমোদিত মানগুলো (স্ট্রিং বা Python enum ক্লাস)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>charset</code>, <code>collation</code>, <code>ascii</code>, <code>unicode</code>, <code>binary</code> (স্ট্রিং টাইপের মতো), <code>strict</code> (এখন কোনো প্রভাব নেই), আর সাধারণ <a href="/blog/sqlalchemy/api/types#enum-params"><code>Enum</code></a>-এর প্যারামিটার (<code>values_callable</code>, <code>validate_strings</code> …)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="enum-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#enum-adapt-emulated-to-native"><code>adapt_emulated_to_native()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">(ক্লাস মেথড) সাধারণ <code>Enum</code> থেকে MySQL <code>ENUM</code> বানায়; MySQL ডায়ালেক্ট <code>Enum</code> কলাম কম্পাইল করার সময় এটি ব্যবহার হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#enum-adapt-native-to-emulated"><code>adapt_native_to_emulated()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">(ক্লাস মেথড) native থেকে emulated টাইপে অভিযোজন; ভেতরের ব্যবহারের জন্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#enum-native-enum"><code>native_enum</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">native ENUM কি না: MySQL <code>ENUM</code>-এ সবসময় <code>True</code>।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ENUM</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+<p><strong><code>Boolean</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#boolean-adapt-to-emulated"><code>adapt_to_emulated()</code></a> · <a href="/blog/sqlalchemy/api/types#boolean-create"><code>create()</code></a> · <a href="/blog/sqlalchemy/api/types#boolean-drop"><code>drop()</code></a> · <a href="/blog/sqlalchemy/api/types#boolean-inherit-schema"><code>inherit_schema</code></a> · <a href="/blog/sqlalchemy/api/types#boolean-native"><code>native</code></a></p>
+</details>
+<h3 id="enum-adapt-emulated-to-native"><code>ENUM.adapt_emulated_to_native()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ENUM</span><span class="o">.</span><span class="n">adapt_emulated_to_native</span><span class="p">(</span><span class="n">impl</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>(ক্লাস মেথড) সাধারণ <code>Enum</code> থেকে MySQL <code>ENUM</code> বানায়; MySQL ডায়ালেক্ট <code>Enum</code> কলাম কম্পাইল করার সময় এটি ব্যবহার হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">Enum</span><span class="p">(</span><span class="s2">"S"</span><span class="p">,</span> <span class="s2">"M"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"size_t"</span><span class="p">)</span><span class="o">.</span><span class="n">dialect_impl</span><span class="p">(</span><span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)[</span><span class="mi">2</span><span class="p">],</span> <span class="nb">type</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">enums</span><span class="p">)</span>   <span class="c1"># mysql ENUM ['S', 'M']</span>
+</code></pre></div>
+<h3 id="enum-adapt-native-to-emulated"><code>ENUM.adapt_native_to_emulated()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ENUM</span><span class="o">.</span><span class="n">adapt_native_to_emulated</span><span class="p">(</span><span class="n">impl</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>(ক্লাস মেথড) native থেকে emulated টাইপে অভিযোজন; ভেতরের ব্যবহারের জন্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">ENUM</span><span class="o">.</span><span class="n">adapt_native_to_emulated</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="enum-native-enum"><code>ENUM.native_enum</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>native ENUM কি না: MySQL <code>ENUM</code>-এ সবসময় <code>True</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">ENUM</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">)</span><span class="o">.</span><span class="n">native_enum</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="set"><code>SET</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">SET</span>
+</code></pre></div>
+<p>MySQL-এর <code>SET('a','b','c')</code>: তালিকা থেকে <strong>শূন্য বা একাধিক</strong> মান একসাথে (যেমন একটি পণ্যের রঙ "লাল,নীল")। Python-এ মান <code>set</code> (<code>{"a", "c"}</code>); ডেটাবেসে কমা দিয়ে জোড়া স্ট্রিং।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">tags</span> <span class="o">=</span> <span class="n">SET</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">,</span> <span class="s2">"c"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">tags</span><span class="p">),</span> <span class="n">tags</span><span class="o">.</span><span class="n">result_processor</span><span class="p">(</span><span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">(),</span> <span class="kc">None</span><span class="p">)(</span><span class="s2">"a,c"</span><span class="p">)</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"c"</span><span class="p">})</span>   <span class="c1"># SET('a','b','c') True</span>
+</code></pre></div>
+<p><strong>retrieve_as_bitwise: সেট → সংখ্যা</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">bits</span> <span class="o">=</span> <span class="n">SET</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">,</span> <span class="s2">"c"</span><span class="p">,</span> <span class="n">retrieve_as_bitwise</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">bits</span><span class="o">.</span><span class="n">bind_processor</span><span class="p">(</span><span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">())({</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"c"</span><span class="p">}))</span>   <span class="c1"># 5  (১ + ৪)</span>
+</code></pre></div>
+<h3 id="set-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">SET</span><span class="p">(</span><span class="o">*</span><span class="n">values</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>values</code></td>
+<td style="text-align: left;">অনুমোদিত মানগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;">• <code>retrieve_as_bitwise=True</code>: মান <strong>সংখ্যা</strong> হিসেবে আদান-প্রদান (বিট-মাস্ক: a=১, b=২, c=৪)। ফাঁকা স্ট্রিং মান থাকলে বা নির্ভুলতার জন্য সুপারিশকৃত।<br/>• <code>charset</code>, <code>collation</code>, <code>ascii</code>, <code>unicode</code>, <code>binary</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#string-summary"><code>String</code></a>-এর মতো।</p>
+<h2 id="year"><code>YEAR</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">YEAR</span>
+</code></pre></div>
+<p>শুধু বছর (১৯০১–২১৫৫), ১ বাইটে। Python-এ <code>int</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">YEAR</span><span class="p">()),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">YEAR</span><span class="p">(</span><span class="mi">4</span><span class="p">)))</span>   <span class="c1"># YEAR | YEAR(4)</span>
+</code></pre></div>
+<h3 id="year-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">YEAR</span><span class="p">(</span><span class="n">display_width</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>display_width</code></td>
+<td style="text-align: left;">প্রদর্শনের প্রস্থ (পুরোনো <code>YEAR(2)</code>/<code>YEAR(4)</code>; MySQL ৮-এ শুধু ৪)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="datetime-group">তারিখ-সময় ও বাইনারি টাইপ</h2>
+<h2 id="datetime"><code>DATETIME</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">DATETIME</span>
+</code></pre></div>
+<p>MySQL <code>DATETIME</code>, বাড়তি <code>fsp</code> (fractional seconds precision, ০–৬): <code>DATETIME(6)</code> দিলে মাইক্রোসেকেন্ড পর্যন্ত থাকে, <strong>না দিলে MySQL সেকেন্ডের ভগ্নাংশ ফেলে দেয়</strong>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">DATETIME</span><span class="p">(</span><span class="n">fsp</span><span class="o">=</span><span class="mi">6</span><span class="p">)),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">DateTime</span><span class="p">()))</span>   <span class="c1"># DATETIME(6) | DATETIME</span>
+</code></pre></div>
+<h3 id="datetime-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DATETIME</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">fsp</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>timezone</code></td>
+<td style="text-align: left;">MySQL-এ কোনো প্রভাব নেই (DATETIME টাইমজোন রাখে না)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fsp</code></td>
+<td style="text-align: left;">সেকেন্ডের দশমিক অঙ্ক (০–৬)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#sql-datetime"><code>DATETIME</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#datetime-summary"><code>DateTime</code></a>-এর মতো।</p>
+<h2 id="timestamp"><code>TIMESTAMP</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">TIMESTAMP</span>
+</code></pre></div>
+<p>MySQL <code>TIMESTAMP</code> (UTC-তে জমা, সংযোগের টাইমজোনে দেখায়; সীমা ২০৩৮ সাল পর্যন্ত), বাড়তি <code>fsp</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">TIMESTAMP</span><span class="p">(</span><span class="n">fsp</span><span class="o">=</span><span class="mi">6</span><span class="p">)))</span>   <span class="c1"># TIMESTAMP(6)</span>
+</code></pre></div>
+<h3 id="timestamp-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">TIMESTAMP</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">fsp</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>timezone</code></td>
+<td style="text-align: left;">MySQL-এ কোনো প্রভাব নেই।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fsp</code></td>
+<td style="text-align: left;">সেকেন্ডের দশমিক অঙ্ক।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#timestamp"><code>TIMESTAMP</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#datetime-summary"><code>DateTime</code></a>-এর মতো।</p>
+<h2 id="time"><code>TIME</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">TIME</span>
+</code></pre></div>
+<p>MySQL <code>TIME</code>, বাড়তি <code>fsp</code>। MySQL-এর TIME ২৪ ঘণ্টার বেশিও রাখতে পারে (সময়কাল হিসেবে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">TIME</span><span class="p">(</span><span class="n">fsp</span><span class="o">=</span><span class="mi">3</span><span class="p">)))</span>   <span class="c1"># TIME(3)</span>
+</code></pre></div>
+<h3 id="time-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">TIME</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">fsp</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>timezone</code></td>
+<td style="text-align: left;">MySQL-এ কোনো প্রভাব নেই।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fsp</code></td>
+<td style="text-align: left;">সেকেন্ডের দশমিক অঙ্ক।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#sql-time"><code>TIME</code></a>-এর মতো, অর্থাৎ <a href="/blog/sqlalchemy/api/types#datetime-summary"><code>DateTime</code></a>-এর মতো।</p>
+<h2 id="tinyblob"><code>TINYBLOB</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">TINYBLOB</span>
+</code></pre></div>
+<p>সর্বোচ্চ ২৫৫ বাইটের বাইনারি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">TINYBLOB</span><span class="p">()))</span>   <span class="c1"># TINYBLOB</span>
+</code></pre></div>
+<h3 id="tinyblob-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">TINYBLOB</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">দৈর্ঘ্য (এখানে উপেক্ষিত)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#largebinary-summary"><code>LargeBinary</code></a>-এর মতো।</p>
+<h2 id="mediumblob"><code>MEDIUMBLOB</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">MEDIUMBLOB</span>
+</code></pre></div>
+<p>সর্বোচ্চ ১৬ MB-র বাইনারি। সাধারণ <code>LargeBinary</code> MySQL-এ <code>BLOB</code> (৬৪ KB) হয়, তাই বড় ফাইলে এটা বা <code>LONGBLOB</code> নিন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">LargeBinary</span><span class="p">()),</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">myt</span><span class="p">(</span><span class="n">MEDIUMBLOB</span><span class="p">()))</span>   <span class="c1"># BLOB | MEDIUMBLOB</span>
+</code></pre></div>
+<h3 id="mediumblob-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">MEDIUMBLOB</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">দৈর্ঘ্য (এখানে উপেক্ষিত)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#largebinary-summary"><code>LargeBinary</code></a>-এর মতো।</p>
+<h2 id="longblob"><code>LONGBLOB</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">LONGBLOB</span>
+</code></pre></div>
+<p>সর্বোচ্চ ৪ GB-র বাইনারি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">myt</span><span class="p">(</span><span class="n">LONGBLOB</span><span class="p">()))</span>   <span class="c1"># LONGBLOB</span>
+</code></pre></div>
+<h3 id="longblob-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">LONGBLOB</span><span class="p">(</span><span class="n">length</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>length</code></td>
+<td style="text-align: left;">দৈর্ঘ্য (এখানে উপেক্ষিত)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#largebinary-summary"><code>LargeBinary</code></a>-এর মতো।</p>
+<h2 id="json-group">JSON ও MariaDB টাইপ</h2>
+<h2 id="json"><code>JSON</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSON</span>
+</code></pre></div>
+<p>MySQL ৫.৭+ / MariaDB ১০.২+-এর <code>JSON</code>। সাধারণ <code>sqlalchemy.JSON</code> MySQL-এ এটাই হয়, তাই সাধারণত সেটাই ব্যবহার করুন। <code>col["key"]</code> SQL-এ হয় <code>JSON_EXTRACT(col, '$."key"')</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"docs"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"data"</span><span class="p">,</span> <span class="n">JSON</span><span class="p">))</span>
+<span class="n">my</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]))</span>
+<span class="c1"># SELECT JSON_EXTRACT(docs.data, '$."name"') AS anon_1</span>
+<span class="c1"># FROM docs</span>
+<span class="n">my</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span><span class="o">.</span><span class="n">as_string</span><span class="p">()))</span>   <span class="c1"># JSON null হলে SQL NULL, নইলে উদ্ধৃতি-ছাড়া টেক্সট</span>
+<span class="c1"># SELECT CASE JSON_EXTRACT(docs.data, '$."name"') WHEN 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(docs.data, '$."name"')) END AS anon_1</span>
+<span class="c1"># FROM docs</span>
+</code></pre></div>
+<h3 id="json-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSON</span><span class="p">(</span><span class="n">none_as_null</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>none_as_null</code></td>
+<td style="text-align: left;"><code>True</code> দিলে Python <code>None</code> SQL <code>NULL</code> হিসেবে যায় (ডিফল্টে JSON <code>null</code>)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#json-summary"><code>JSON</code></a>-এর মতো।</p>
+<h2 id="inet4"><code>INET4</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">INET4</span>
+</code></pre></div>
+<p>(২.০.৩৭) <strong>MariaDB</strong>-র <code>INET4</code> টাইপ (১০.১০+): IPv4 ঠিকানা। MySQL-এ নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">INET4</span><span class="p">()</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">(</span><span class="n">is_mariadb</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>   <span class="c1"># INET4</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="inet6"><code>INET6</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">INET6</span>
+</code></pre></div>
+<p>(২.০.৩৭) <strong>MariaDB</strong>-র <code>INET6</code> টাইপ (১০.৫+): IPv6 (আর IPv4) ঠিকানা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">INET6</span><span class="p">()</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">(</span><span class="n">is_mariadb</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>   <span class="c1"># INET6</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#typeengine-summary"><code>TypeEngine</code></a>-এর মতো।</p>
+<h2 id="dialect-group">ডায়ালেক্ট</h2>
+<h2 id="dialect"><code>dialect</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.mysql</span><span class="w"> </span><span class="kn">import</span> <span class="n">dialect</span>
+</code></pre></div>
+<p>MySQL-এর ডিফল্ট ডায়ালেক্ট ক্লাস (<code>mysqlclient</code> / MySQLdb ড্রাইভার)। SQL কম্পাইল করে দেখতে <code>stmt.compile(dialect=mysql.dialect())</code>; MariaDB-র SQL দেখতে <code>dialect(is_mariadb=True)</code>। এর সদস্যগুলো সবই SQLAlchemy-র ভেতরের ডায়ালেক্ট-ইন্টারফেস (নতুন ডায়ালেক্ট লেখকদের জন্য), তাই আলাদা তালিকা দেওয়া হয়নি। অন্য ড্রাইভার: <code>mysql+pymysql://</code>, <code>mysql+asyncmy://</code> (async), <code>mysql+aiomysql://</code> (async), <code>mysql+mysqlconnector://</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">d</span> <span class="o">=</span> <span class="n">dialect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">d</span><span class="o">.</span><span class="n">driver</span><span class="p">,</span> <span class="n">dialect</span><span class="p">(</span><span class="n">is_mariadb</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">is_mariadb</span><span class="p">)</span>   <span class="c1"># mysql mysqldb True</span>
+</code></pre></div>
+<h2 id="generic-reexports">সাধারণ টাইপ, MySQL মডিউল থেকে</h2>
+<p>নিচের নামগুলো <code>from sqlalchemy.dialects.mysql import ...</code> দিয়েও পাওয়া যায়, কিন্তু এগুলো <strong>হুবহু একই</strong> সাধারণ টাইপ; ব্যাখ্যা <a href="/blog/sqlalchemy/api/types">টাইপ পেজে</a>:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">নাম</th>
+<th style="text-align: left;">কোথায় দেখবেন</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>BOOLEAN</code></td>
+<td style="text-align: left;"><a href="/blog/sqlalchemy/api/types#sql-boolean"><code>BOOLEAN</code></a> (MySQL-এ <code>BOOL</code>, আসলে <code>TINYINT(1)</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>DATE</code></td>
+<td style="text-align: left;"><a href="/blog/sqlalchemy/api/types#sql-date"><code>DATE</code></a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>BINARY</code>, <code>VARBINARY</code>, <code>BLOB</code></td>
+<td style="text-align: left;"><a href="/blog/sqlalchemy/api/types#binary"><code>BINARY</code></a>, <a href="/blog/sqlalchemy/api/types#varbinary"><code>VARBINARY</code></a>, <a href="/blog/sqlalchemy/api/types#blob"><code>BLOB</code></a></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>upsert: <code>from sqlalchemy.dialects.mysql import insert</code> → <code>.on_duplicate_key_update(col=stmt.inserted.col)</code>; যেকোনো unique কনফ্লিক্টে চলে।</li>
+<li>স্ট্রিংয়ে দৈর্ঘ্য দিতেই হবে; বাংলার জন্য <code>charset="utf8mb4"</code> (বা সংযোগ URL-এ <code>?charset=utf8mb4</code>)।</li>
+<li>মাইক্রোসেকেন্ড রাখতে <code>DATETIME(fsp=6)</code>।</li>
+<li>ব্যাচে মুছতে/আপডেটে <code>.ext(limit(n))</code> (২.১)।</li>
+</ul>
+</div>

@@ -1,0 +1,1182 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p><code>sqlalchemy.dialects.postgresql</code>-এর কুয়েরি-সংক্রান্ত অংশ:</p>
+<ul>
+<li><strong>Upsert:</strong> <code>insert()</code> আর <code>Insert</code>-এর <code>on_conflict_do_update()</code>, <code>on_conflict_do_nothing()</code>, <code>excluded</code>।</li>
+<li><strong>২.১-এর <code>distinct_on()</code></strong>, <code>aggregate_order_by</code>, <code>array_agg()</code>, <code>Any()</code> / <code>All()</code>।</li>
+<li><strong>JSON / JSONB</strong> (আর তাদের অপারেটর: <code>has_key()</code>, <code>contains()</code>, <code>path_exists()</code> …), <code>JSONPATH</code>।</li>
+<li><strong>ARRAY</strong> আর <code>array[...]</code> লিটারাল (অপারেটর: <code>contains()</code>, <code>contained_by()</code>, <code>overlap()</code> …)।</li>
+<li><strong>HSTORE</strong> আর <code>hstore()</code>।</li>
+<li><strong>ফুল-টেক্সট সার্চ:</strong> <code>to_tsvector()</code>, <code>to_tsquery()</code>, <code>plainto_tsquery()</code>, <code>phraseto_tsquery()</code>, <code>websearch_to_tsquery()</code>, <code>ts_headline()</code>।</li>
+<li><code>ExcludeConstraint</code> আর <code>dialect</code>।</li>
+</ul>
+<p>PostgreSQL-এর <strong>টাইপগুলো</strong> (range, ENUM, DOMAIN, INET, CITEXT …) আছে <a href="/blog/sqlalchemy/api/postgresql-types">PostgreSQL টাইপ পেজে</a>।</p>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">insert</span><span class="p">,</span> <span class="n">JSONB</span><span class="p">,</span> <span class="n">ARRAY</span><span class="p">,</span> <span class="n">HSTORE</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Product</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"products"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">sku</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">stock</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">tags</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ARRAY</span><span class="p">(</span><span class="n">String</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+    <span class="n">attrs</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">JSONB</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span>
+    <span class="n">extra</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">HSTORE</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span>
+</code></pre></div>
+<p>ডেটা: <code>P1</code> "লাল কলম" (stock ১০, tags <code>[pen, red]</code>, attrs <code>{"color": "red", "size": {"cm": 14}}</code>), <code>P2</code> "নীল খাতা" (stock ৫, tags <code>[book]</code>, attrs <code>{"pages": 100}</code>)। <code>pg(stmt)</code> PostgreSQL SQL দেখায়। PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="insert-fn-group">Upsert (INSERT ... ON CONFLICT)</h2>
+<h2 id="insert-fn"><code>insert()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">insert</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">insert</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>PostgreSQL-এর <code>INSERT</code> বানায়: সাধারণ <code>insert()</code>-এর সব কিছু, সাথে <code>ON CONFLICT</code> (upsert)। <strong>সাধারণ <code>sqlalchemy.insert</code> নয়, এটা ইমপোর্ট করুন</strong>, নইলে <code>on_conflict_*</code> মেথড পাবেন না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">Product</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P1"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"লাল কলম"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="p">[</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">],</span> <span class="n">set_</span><span class="o">=</span><span class="p">{</span><span class="s2">"stock"</span><span class="p">:</span> <span class="n">Product</span><span class="o">.</span><span class="n">stock</span> <span class="o">+</span> <span class="n">stmt</span><span class="o">.</span><span class="n">excluded</span><span class="o">.</span><span class="n">stock</span><span class="p">})</span>
+<span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">stock</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span> <span class="o">==</span> <span class="s2">"P1"</span><span class="p">)))</span>   <span class="c1"># 13  (১০ + ৩, নতুন রো নয়)</span>
+</code></pre></div>
+<h3 id="insert-fn-params"><code>insert()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>table</code></td>
+<td style="text-align: left;">টেবিল বা মডেল।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="insert"><code>Insert</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">Insert</span>
+</code></pre></div>
+<p>PostgreSQL <code>insert()</code>-এর ফল। সাধারণ <code>Insert</code>-এর সব মেথড (<code>values()</code>, <code>returning()</code> …) আছে (ভাঁজ করা বক্সে <a href="/blog/sqlalchemy/api/dml">DML পেজের</a> লিংক), সাথে নিচের তিনটি নিজস্ব।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">Product</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P3"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"পেন্সিল"</span><span class="p">)</span><span class="o">.</span><span class="n">on_conflict_do_nothing</span><span class="p">()</span><span class="o">.</span><span class="n">returning</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="insert-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#insert-excluded"><code>excluded</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>ON CONFLICT ... DO UPDATE</code>-এর ভেতরে "যে রো ঢোকাতে চেয়েছিলাম" তার কলাম: <code>stmt.excluded.stock</code> (SQL-এ <code>excluded.stock</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#insert-on-conflict-do-nothing"><code>on_conflict_do_nothing()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ON CONFLICT DO NOTHING</code>: কনফ্লিক্ট হলে চুপচাপ বাদ (ডুপ্লিকেট এড়িয়ে বাল্ক insert)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#insert-on-conflict-do-update"><code>on_conflict_do_update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ON CONFLICT (...) DO UPDATE SET ...</code>: কনফ্লিক্ট হলে বিদ্যমান রো হালনাগাদ।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫৫টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Insert</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-add-cte"><code>add_cte()</code></a> · <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-apply-syntax-extension-point"><code>apply_syntax_extension_point()</code></a> · <a href="/blog/sqlalchemy/api/select#select-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-corresponding-column"><code>corresponding_column()</code></a> · <a href="/blog/sqlalchemy/api/select#select-cte"><code>cte()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/select#select-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-ext"><code>ext()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-derived-from"><code>is_derived_from()</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-name-cte-columns"><code>name_cte_columns</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-prefix-with"><code>prefix_with()</code></a> · <a href="/blog/sqlalchemy/api/select#select-reflect-only-elements"><code>reflect_only_elements</code></a> · <a href="/blog/sqlalchemy/api/select#select-selectable"><code>selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a> · <a href="/blog/sqlalchemy/api/select#select-with-hint"><code>with_hint()</code></a></p>
+<p><strong><code>Insert</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/dml#insert-entity-description"><code>entity_description</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-exported-columns"><code>exported_columns</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-from-select"><code>from_select()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-include-insert-from-select-defaults"><code>include_insert_from_select_defaults</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-inline"><code>inline()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-named-with-column"><code>named_with_column</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-return-defaults"><code>return_defaults()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-returning"><code>returning()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-returning-column-descriptions"><code>returning_column_descriptions</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-select"><code>select</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-values"><code>values()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-with-dialect-options"><code>with_dialect_options()</code></a></p>
+</details>
+<h3 id="insert-excluded"><code>Insert.excluded</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>ON CONFLICT ... DO UPDATE</code>-এর ভেতরে "যে রো ঢোকাতে চেয়েছিলাম" তার কলাম: <code>stmt.excluded.stock</code> (SQL-এ <code>excluded.stock</code>)। নতুন মান দিয়ে পুরোনো বদলাতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">Product</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P2"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"নীল খাতা (নতুন সংস্করণ)"</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="p">[</span><span class="s2">"sku"</span><span class="p">],</span> <span class="n">set_</span><span class="o">=</span><span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="n">stmt</span><span class="o">.</span><span class="n">excluded</span><span class="o">.</span><span class="n">name</span><span class="p">})</span>
+<span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span> <span class="o">==</span> <span class="s2">"P2"</span><span class="p">)))</span>   <span class="c1"># নীল খাতা (নতুন সংস্করণ)</span>
+</code></pre></div>
+<h3 id="insert-on-conflict-do-nothing"><code>Insert.on_conflict_do_nothing()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Insert</span><span class="o">.</span><span class="n">on_conflict_do_nothing</span><span class="p">(</span><span class="n">constraint</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_elements</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_where</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ON CONFLICT DO NOTHING</code>: কনফ্লিক্ট হলে চুপচাপ বাদ (ডুপ্লিকেট এড়িয়ে বাল্ক insert)। <code>index_elements</code>/<code>constraint</code> না দিলে যেকোনো unique কনফ্লিক্টে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">r</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">Product</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">([{</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"P1"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"x"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"P9"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"নতুন"</span><span class="p">}])</span>
+                    <span class="o">.</span><span class="n">on_conflict_do_nothing</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="p">[</span><span class="s2">"sku"</span><span class="p">]))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">rowcount</span><span class="p">)</span>   <span class="c1"># 1  (P1 আগেই ছিল, শুধু P9 ঢুকল)</span>
+</code></pre></div>
+<h3 id="insert-on-conflict-do-update"><code>Insert.on_conflict_do_update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Insert</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span><span class="n">constraint</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_elements</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">set_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ON CONFLICT (...) DO UPDATE SET ...</code>: কনফ্লিক্ট হলে বিদ্যমান রো হালনাগাদ। কনফ্লিক্টের লক্ষ্য দিন <code>index_elements</code> (কলাম) বা <code>constraint</code> (কনস্ট্রেইন্টের নাম); partial index হলে <code>index_where</code>; কী বসবে <code>set_</code>; শর্তসাপেক্ষ আপডেটে <code>where</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">Product</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P1"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"লাল কলম"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span>
+    <span class="n">constraint</span><span class="o">=</span><span class="s2">"products_sku_key"</span><span class="p">,</span>
+    <span class="n">set_</span><span class="o">=</span><span class="p">{</span><span class="s2">"stock"</span><span class="p">:</span> <span class="n">stmt</span><span class="o">.</span><span class="n">excluded</span><span class="o">.</span><span class="n">stock</span><span class="p">},</span>
+    <span class="n">where</span><span class="o">=</span><span class="n">Product</span><span class="o">.</span><span class="n">stock</span> <span class="o">&lt;</span> <span class="mi">100</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+<span class="c1"># INSERT INTO products (sku, name, stock, tags, attrs, extra) VALUES ('P1', 'লাল কলম', 1, NULL, NULL, NULL)</span>
+<span class="c1"># ON CONFLICT ON CONSTRAINT products_sku_key DO UPDATE SET stock = excluded.stock WHERE products.stock &lt; 100</span>
+<span class="c1"># RETURNING products.id</span>
+</code></pre></div>
+<h2 id="distinct-on-group">কুয়েরি সহায়ক</h2>
+<h2 id="distinct-on"><code>distinct_on()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">distinct_on</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">distinct_on</span><span class="p">(</span><span class="o">*</span><span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>(২.১-এ নতুন) PostgreSQL-এর <code>SELECT DISTINCT ON (...)</code>: প্রতিটি দলের <strong>প্রথম</strong> রো (ORDER BY অনুযায়ী)। ব্যবহার <code>select(...).ext(distinct_on(col))</code>; পুরোনো <code>select().distinct(col)</code> ২.১-এ বাতিলের পথে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">Product</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">sku</span><span class="o">=</span><span class="s2">"P5"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"লাল খাতা"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">7</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"book"</span><span class="p">,</span> <span class="s2">"red"</span><span class="p">]));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">Product</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">ext</span><span class="p">(</span><span class="n">distinct_on</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="mi">1</span><span class="p">]))</span>
+        <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">Product</span><span class="o">.</span><span class="n">stock</span><span class="o">.</span><span class="n">desc</span><span class="p">()))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span>   <span class="c1"># [('book', 'লাল খাতা'), ('pen', 'লাল কলম')]  (প্রতিটি প্রথম-ট্যাগে সবচেয়ে বেশি stock)</span>
+</code></pre></div>
+<h3 id="distinct-on-params"><code>distinct_on()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>expr</code></td>
+<td style="text-align: left;">যে কলাম(গুলো) অনুযায়ী অনন্য।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="aggregate-order-by"><code>aggregate_order_by</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">aggregate_order_by</span>
+</code></pre></div>
+<p>aggregate-এর ভেতরে <code>ORDER BY</code>: <code>array_agg(name ORDER BY stock)</code>। <strong>২.১-এ</strong> এটি সাধারণ <code>sqlalchemy.aggregate_order_by</code> / <code>func.xxx().aggregate_order_by()</code> হয়ে গেছে (সব ডেটাবেসে); PostgreSQL-এর এই রূপ পুরোনো কোডের জন্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">array_agg</span><span class="p">(</span><span class="n">aggregate_order_by</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">Product</span><span class="o">.</span><span class="n">stock</span><span class="o">.</span><span class="n">desc</span><span class="p">())))))</span>   <span class="c1"># ['লাল কলম', 'নীল খাতা']</span>
+</code></pre></div>
+<h3 id="aggregate-order-by-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">aggregate_order_by</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="o">*</span><span class="n">order_by</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>target</code></td>
+<td style="text-align: left;">যে এক্সপ্রেশন জড়ো হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>order_by</code></td>
+<td style="text-align: left;">ভেতরের ORDER BY।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="aggregate-order-by-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৭৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>aggregate_order_by</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-contains"><code>contains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-anon-key-label"><code>anon_key_label</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-anon-label"><code>anon_label</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-base-columns"><code>base_columns</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-cast"><code>cast()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-comparator"><code>comparator</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-expression"><code>expression</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-foreign-keys"><code>foreign_keys</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-key"><code>key</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-label"><code>label()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-primary-key"><code>primary_key</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-proxy-set"><code>proxy_set</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-shares-lineage"><code>shares_lineage()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-type"><code>type</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h2 id="array-agg"><code>array_agg()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">array_agg</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">array_agg</span><span class="p">(</span><span class="o">*</span><span class="n">arg</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>func.array_agg()</code>-এর PostgreSQL রূপ: ফলের টাইপ <code>postgresql.ARRAY</code>, তাই <code>contains()</code>, <code>overlap()</code>-এর মতো PostgreSQL অপারেটর ফলের ওপর চলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">agg</span> <span class="o">=</span> <span class="n">array_agg</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">agg</span><span class="o">.</span><span class="n">type</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)[</span><span class="o">-</span><span class="mi">2</span><span class="p">],</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">agg</span><span class="p">)))</span>   <span class="c1"># postgresql ['P1', 'P2']</span>
+</code></pre></div>
+<h3 id="array-agg-params"><code>array_agg()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>arg</code></td>
+<td style="text-align: left;">আর্গুমেন্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>type_=</code> ইত্যাদি।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="any"><code>Any()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">Any</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">arrexpr</span><span class="p">,</span> <span class="n">operator</span><span class="o">=&lt;</span><span class="n">built</span><span class="o">-</span><span class="ow">in</span> <span class="n">function</span> <span class="n">eq</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(পুরোনো) <code>মান &lt;op&gt; ANY (array)</code>। নতুন কোডে <code>col.any_()</code> বা <code>any_(col)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">tags</span> <span class="o">=</span> <span class="n">Product</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">tags</span>          <span class="c1"># ORM অ্যাট্রিবিউট নয়, টেবিলের কলাম দিন</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Any</span><span class="p">(</span><span class="s2">"red"</span><span class="p">,</span> <span class="n">tags</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="any-params"><code>Any()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>other</code></td>
+<td style="text-align: left;">তুলনার মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>arrexpr</code></td>
+<td style="text-align: left;">অ্যারে এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>operator</code></td>
+<td style="text-align: left;">অপারেটর (ডিফল্ট <code>==</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="all"><code>All()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">All</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">All</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">arrexpr</span><span class="p">,</span> <span class="n">operator</span><span class="o">=&lt;</span><span class="n">built</span><span class="o">-</span><span class="ow">in</span> <span class="n">function</span> <span class="n">eq</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(পুরোনো) <code>মান &lt;op&gt; ALL (array)</code>। নতুন কোডে <code>col.all_()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">operator</span>
+<span class="n">tags</span> <span class="o">=</span> <span class="n">Product</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">tags</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">All</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="n">tags</span><span class="p">,</span> <span class="n">operator</span><span class="o">=</span><span class="n">operator</span><span class="o">.</span><span class="n">lt</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1', 'P2']</span>
+</code></pre></div>
+<h3 id="all-params"><code>All()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>other</code></td>
+<td style="text-align: left;">তুলনার মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>arrexpr</code></td>
+<td style="text-align: left;">অ্যারে এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>operator</code></td>
+<td style="text-align: left;">অপারেটর।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="array-group">ARRAY</h2>
+<h2 id="array"><code>ARRAY</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">ARRAY</span>
+</code></pre></div>
+<p>PostgreSQL অ্যারে টাইপ (generic <code>ARRAY</code>-এর মতো), সাথে PostgreSQL-এর অ্যারে-অপারেটর: <code>contains()</code> (<code>@&gt;</code>), <code>contained_by()</code> (<code>&lt;@</code>), <code>overlap()</code> (<code>&amp;&amp;</code>)। GIN ইনডেক্স দিয়ে এই কুয়েরি দ্রুত হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">contains</span><span class="p">([</span><span class="s2">"red"</span><span class="p">])))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">overlap</span><span class="p">([</span><span class="s2">"book"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">])))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P2']</span>
+</code></pre></div>
+<h3 id="array-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">ARRAY</span><span class="p">(</span><span class="n">item_type</span><span class="p">,</span> <span class="n">as_tuple</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">dimensions</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">zero_indexes</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>item_type</code></td>
+<td style="text-align: left;">উপাদানের টাইপ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>as_tuple</code></td>
+<td style="text-align: left;">tuple ফেরত দেবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dimensions</code></td>
+<td style="text-align: left;">মাত্রা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>zero_indexes</code></td>
+<td style="text-align: left;">০-ভিত্তিক index।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#array-summary"><code>ARRAY</code></a>-এর মতো।</p>
+<h2 id="pg-array-comparator"><code>postgresql.ARRAY.Comparator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">ARRAY</span>
+</code></pre></div>
+<p>PostgreSQL ARRAY কলামের অপারেটর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">contained_by</span><span class="p">([</span><span class="s2">"pen"</span><span class="p">,</span> <span class="s2">"red"</span><span class="p">,</span> <span class="s2">"blue"</span><span class="p">]))</span>   <span class="c1"># products.tags &lt;@ ARRAY['pen', 'red', 'blue']</span>
+</code></pre></div>
+<h3 id="pg-array-comparator-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#pg-array-comparator-all"><code>all()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>মান &lt;op&gt; ALL (col)</code>; নতুন কোডে <code>col.all_()</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#pg-array-comparator-any"><code>any()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>মান = ANY (col)</code>; নতুন কোডে <code>col.any_()</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#pg-array-comparator-contained-by"><code>contained_by()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>&lt;@</code>: কলামের সব উপাদান দেওয়া অ্যারের ভেতরে আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#pg-array-comparator-contains"><code>contains()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>@&gt;</code>: কলামে দেওয়া সব উপাদান আছে কি না (স্ট্রিংয়ের <code>LIKE</code> নয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#pg-array-comparator-overlap"><code>overlap()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>&amp;&amp;</code>: অন্তত একটি উপাদান মিলে কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>postgresql.ARRAY.Comparator</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>TypeEngine.Comparator</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/custom-types#typeengine-comparator-expr"><code>expr</code></a> · <a href="/blog/sqlalchemy/api/custom-types#typeengine-comparator-type"><code>type</code></a></p>
+</details>
+<h3 id="pg-array-comparator-all"><code>postgresql.ARRAY.Comparator.all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">postgresql</span><span class="o">.</span><span class="n">ARRAY</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">operator</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>মান &lt;op&gt; ALL (col)</code>; নতুন কোডে <code>col.all_()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="s2">"book"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P2']</span>
+</code></pre></div>
+<h3 id="pg-array-comparator-any"><code>postgresql.ARRAY.Comparator.any()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">postgresql</span><span class="o">.</span><span class="n">ARRAY</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">operator</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>মান = ANY (col)</code>; নতুন কোডে <code>col.any_()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="s2">"pen"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="pg-array-comparator-contained-by"><code>postgresql.ARRAY.Comparator.contained_by()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">postgresql</span><span class="o">.</span><span class="n">ARRAY</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">contained_by</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>&lt;@</code>: কলামের সব উপাদান দেওয়া অ্যারের ভেতরে আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">contained_by</span><span class="p">([</span><span class="s2">"pen"</span><span class="p">,</span> <span class="s2">"red"</span><span class="p">,</span> <span class="s2">"book"</span><span class="p">])))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1', 'P2']</span>
+</code></pre></div>
+<h3 id="pg-array-comparator-contains"><code>postgresql.ARRAY.Comparator.contains()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">postgresql</span><span class="o">.</span><span class="n">ARRAY</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>@&gt;</code>: কলামে দেওয়া সব উপাদান আছে কি না (স্ট্রিংয়ের <code>LIKE</code> নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">contains</span><span class="p">([</span><span class="s2">"pen"</span><span class="p">,</span> <span class="s2">"red"</span><span class="p">])))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="pg-array-comparator-overlap"><code>postgresql.ARRAY.Comparator.overlap()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">postgresql</span><span class="o">.</span><span class="n">ARRAY</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">overlap</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>&amp;&amp;</code>: অন্তত একটি উপাদান মিলে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">overlap</span><span class="p">([</span><span class="s2">"red"</span><span class="p">,</span> <span class="s2">"book"</span><span class="p">]))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1', 'P2']</span>
+</code></pre></div>
+<h2 id="array-literal"><code>array</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">array</span>
+</code></pre></div>
+<p>একটি অ্যারে <strong>লিটারাল</strong> <code>ARRAY[a, b, c]</code> (কলাম নয়, মান থেকে)। অ্যারে-কলামের সাথে তুলনা বা ফাংশনে দিতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">array</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]))</span>                                                 <span class="c1"># ARRAY[1, 2, 3]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">array</span><span class="p">([</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">])[</span><span class="mi">2</span><span class="p">])))</span>                 <span class="c1"># b</span>
+</code></pre></div>
+<h3 id="array-literal-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">array</span><span class="p">(</span><span class="n">clauses</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">type_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>clauses</code></td>
+<td style="text-align: left;">উপাদানগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>type_</code></td>
+<td style="text-align: left;">উপাদানের টাইপ (খালি অ্যারে বা অস্পষ্ট মানের জন্য)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;">বাড়তি অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="array-literal-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৮০টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>array</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-contains"><code>contains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-anon-key-label"><code>anon_key_label</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-anon-label"><code>anon_label</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-base-columns"><code>base_columns</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-cast"><code>cast()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-comparator"><code>comparator</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-expression"><code>expression</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-foreign-keys"><code>foreign_keys</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-key"><code>key</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-label"><code>label()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-primary-key"><code>primary_key</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-proxy-set"><code>proxy_set</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-shares-lineage"><code>shares_lineage()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-type"><code>type</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>BinaryExpression</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#binaryexpression-group"><code>group</code></a> · <a href="/blog/sqlalchemy/api/elements#binaryexpression-is-comparison"><code>is_comparison</code></a></p>
+</details>
+<h2 id="jsonb-group">JSON ও JSONB</h2>
+<h2 id="jsonb"><code>JSONB</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONB</span>
+</code></pre></div>
+<p>বাইনারি JSON (PostgreSQL-এ সাধারণত <strong>JSON-এর চেয়ে ভালো</strong>): ইনডেক্স করা যায় (GIN), key-ক্রম/ফাঁকা জায়গা রাখে না, আর <code>?</code>, <code>@&gt;</code>, <code>@?</code> ইত্যাদি অপারেটর। <code>col["key"]</code> → JSON মান, <code>col["key"].astext</code> → টেক্সট (<code>-&gt;&gt;</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"color"</span><span class="p">]</span><span class="o">.</span><span class="n">astext</span> <span class="o">==</span> <span class="s2">"red"</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="p">[(</span><span class="s2">"size"</span><span class="p">,</span> <span class="s2">"cm"</span><span class="p">)]</span><span class="o">.</span><span class="n">as_integer</span><span class="p">())</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># 14</span>
+</code></pre></div>
+<h3 id="jsonb-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="p">(</span><span class="n">none_as_null</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">astext_type</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>none_as_null</code></td>
+<td style="text-align: left;"><code>None</code> → SQL NULL (ডিফল্টে JSON null)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>astext_type</code></td>
+<td style="text-align: left;"><code>.astext</code>-এর ফলের টাইপ (ডিফল্ট <code>Text</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="jsonb-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-astext-type"><code>astext_type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>.astext</code>-এর ফলের টাইপ।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>JSONB</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+<p><strong><code>JSON</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#json-JSONElementType"><code>JSONElementType</code></a> · <a href="/blog/sqlalchemy/api/types#json-JSONIndexType"><code>JSONIndexType</code></a> · <a href="/blog/sqlalchemy/api/types#json-JSONIntIndexType"><code>JSONIntIndexType</code></a> · <a href="/blog/sqlalchemy/api/types#json-JSONPathType"><code>JSONPathType</code></a> · <a href="/blog/sqlalchemy/api/types#json-JSONStrIndexType"><code>JSONStrIndexType</code></a> · <a href="/blog/sqlalchemy/api/types#json-NULL"><code>NULL</code></a></p>
+</details>
+<h3 id="jsonb-astext-type"><code>JSONB.astext_type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>.astext</code>-এর ফলের টাইপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">JSONB</span><span class="p">()</span><span class="o">.</span><span class="n">astext_type</span><span class="p">)</span>   <span class="c1"># TEXT</span>
+</code></pre></div>
+<h2 id="jsonb-comparator"><code>JSONB.Comparator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONB</span>
+</code></pre></div>
+<p>JSONB কলামের অপারেটর: key আছে কি না, ধারণ, JSONPath, path মোছা; আর generic JSON-এর <code>as_string()</code>, <code>as_integer()</code> …</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">has_key</span><span class="p">(</span><span class="s2">"pages"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P2']</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-astext"><code>astext</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">index করা মানকে টেক্সট হিসেবে (<code>-&gt;&gt;</code>; path হলে <code>#&gt;&gt;</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-contained-by"><code>contained_by()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>&lt;@</code>: কলামের JSON দেওয়া JSON-এর ভেতরে আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-contains"><code>contains()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>@&gt;</code>: কলামের JSON দেওয়া অংশটি ধারণ করে কি না (GIN ইনডেক্স-বান্ধব)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-delete-path"><code>delete_path()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>#-</code>: নির্দিষ্ট path-এর মান মুছে নতুন JSON দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-has-all"><code>has_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>?&amp;</code>: সব key আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-has-any"><code>has_any()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>?|</code>: যেকোনো একটি key আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-has-key"><code>has_key()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>?</code>: একটি key আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-path-exists"><code>path_exists()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>@?</code>: JSONPath দিয়ে কোনো item আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonb-comparator-path-match"><code>path_match()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>@@</code>: JSONPath শর্ত (predicate) মেলে কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>JSONB.Comparator</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>JSON.Comparator</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#json-comparator-as-boolean"><code>as_boolean()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-float"><code>as_float()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-integer"><code>as_integer()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-json"><code>as_json()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-numeric"><code>as_numeric()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-string"><code>as_string()</code></a></p>
+<p><strong><code>TypeEngine.Comparator</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/custom-types#typeengine-comparator-expr"><code>expr</code></a> · <a href="/blog/sqlalchemy/api/custom-types#typeengine-comparator-type"><code>type</code></a></p>
+</details>
+<h3 id="jsonb-comparator-astext"><code>JSONB.Comparator.astext</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>index করা মানকে টেক্সট হিসেবে (<code>-&gt;&gt;</code>; path হলে <code>#&gt;&gt;</code>)। তুলনা/সাজানোর আগে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"color"</span><span class="p">]</span><span class="o">.</span><span class="n">astext</span><span class="p">)</span>   <span class="c1"># products.attrs -&gt;&gt; 'color'</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-contained-by"><code>JSONB.Comparator.contained_by()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">contained_by</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>&lt;@</code>: কলামের JSON দেওয়া JSON-এর ভেতরে আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">contained_by</span><span class="p">({</span><span class="s2">"pages"</span><span class="p">:</span> <span class="mi">100</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">:</span> <span class="mi">1</span><span class="p">})))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P2']</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-contains"><code>JSONB.Comparator.contains()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>@&gt;</code>: কলামের JSON দেওয়া অংশটি ধারণ করে কি না (GIN ইনডেক্স-বান্ধব)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">contains</span><span class="p">({</span><span class="s2">"color"</span><span class="p">:</span> <span class="s2">"red"</span><span class="p">})))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-delete-path"><code>JSONB.Comparator.delete_path()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">delete_path</span><span class="p">(</span><span class="n">array</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>#-</code>: নির্দিষ্ট path-এর মান মুছে নতুন JSON দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">delete_path</span><span class="p">([</span><span class="s2">"size"</span><span class="p">,</span> <span class="s2">"cm"</span><span class="p">]))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># {'size': {}, 'color': 'red'}</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-has-all"><code>JSONB.Comparator.has_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">has_all</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>?&amp;</code>: সব key আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">has_all</span><span class="p">(</span><span class="n">array</span><span class="p">([</span><span class="s2">"color"</span><span class="p">,</span> <span class="s2">"size"</span><span class="p">]))))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-has-any"><code>JSONB.Comparator.has_any()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">has_any</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>?|</code>: যেকোনো একটি key আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">has_any</span><span class="p">(</span><span class="n">array</span><span class="p">([</span><span class="s2">"pages"</span><span class="p">,</span> <span class="s2">"zz"</span><span class="p">]))))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P2']</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-has-key"><code>JSONB.Comparator.has_key()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">has_key</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>?</code>: একটি key আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">has_key</span><span class="p">(</span><span class="s2">"color"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-path-exists"><code>JSONB.Comparator.path_exists()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">path_exists</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>@?</code>: JSONPath দিয়ে কোনো item আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">path_exists</span><span class="p">(</span><span class="s2">"$.size.cm"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="jsonb-comparator-path-match"><code>JSONB.Comparator.path_match()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">path_match</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>@@</code>: JSONPath শর্ত (predicate) মেলে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">path_match</span><span class="p">(</span><span class="s2">"$.pages &gt; 50"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P2']</span>
+</code></pre></div>
+<h2 id="json"><code>JSON</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSON</span>
+</code></pre></div>
+<p>PostgreSQL-এর টেক্সট-ভিত্তিক <code>JSON</code> (ইনপুট হুবহু রাখে)। সাধারণত <code>JSONB</code> ভালো; JSON-এ <code>has_key()</code> ইত্যাদি নেই, তবে <code>.astext</code> আছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">JSON</span><span class="p">()</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()),</span> <span class="n">JSON</span><span class="p">()</span><span class="o">.</span><span class="n">astext_type</span><span class="p">)</span>   <span class="c1"># JSON TEXT</span>
+</code></pre></div>
+<h3 id="json-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSON</span><span class="p">(</span><span class="n">none_as_null</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">astext_type</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>none_as_null</code></td>
+<td style="text-align: left;"><code>None</code> → SQL NULL।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>astext_type</code></td>
+<td style="text-align: left;"><code>.astext</code>-এর টাইপ।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="json-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩৩টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>JSON</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+<p><strong><code>JSON</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#json-JSONElementType"><code>JSONElementType</code></a> · <a href="/blog/sqlalchemy/api/types#json-JSONIndexType"><code>JSONIndexType</code></a> · <a href="/blog/sqlalchemy/api/types#json-JSONIntIndexType"><code>JSONIntIndexType</code></a> · <a href="/blog/sqlalchemy/api/types#json-JSONPathType"><code>JSONPathType</code></a> · <a href="/blog/sqlalchemy/api/types#json-JSONStrIndexType"><code>JSONStrIndexType</code></a> · <a href="/blog/sqlalchemy/api/types#json-NULL"><code>NULL</code></a></p>
+<p><strong><code>JSONB</code> থেকে:</strong> <a href="#jsonb-astext-type"><code>astext_type</code></a></p>
+</details>
+<h2 id="pg-json-comparator"><code>postgresql.JSON.Comparator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSON</span>
+</code></pre></div>
+<p>PostgreSQL JSON কলামের অপারেটর: generic JSON-এর সব, সাথে <code>astext</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">JSON</span><span class="o">.</span><span class="n">comparator_factory</span><span class="o">.</span><span class="vm">__qualname__</span><span class="p">)</span>   <span class="c1"># JSON.Comparator</span>
+</code></pre></div>
+<h3 id="pg-json-comparator-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>postgresql.JSON.Comparator</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>JSON.Comparator</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#json-comparator-as-boolean"><code>as_boolean()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-float"><code>as_float()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-integer"><code>as_integer()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-json"><code>as_json()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-numeric"><code>as_numeric()</code></a> · <a href="/blog/sqlalchemy/api/types#json-comparator-as-string"><code>as_string()</code></a></p>
+<p><strong><code>JSONB.Comparator</code> থেকে:</strong> <a href="#jsonb-comparator-astext"><code>astext</code></a> · <a href="#jsonb-comparator-contains"><code>contains()</code></a></p>
+<p><strong><code>TypeEngine.Comparator</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/custom-types#typeengine-comparator-expr"><code>expr</code></a> · <a href="/blog/sqlalchemy/api/custom-types#typeengine-comparator-type"><code>type</code></a></p>
+</details>
+<h2 id="jsonpath"><code>JSONPATH</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONPATH</span>
+</code></pre></div>
+<p>JSONPath মানের টাইপ (<code>jsonpath</code>); <code>path_exists()</code>/<code>path_match()</code>-এর আর্গুমেন্টে নিজে থেকে ব্যবহৃত হয়। ফাংশনে স্পষ্টভাবে দিতে <code>cast("$.a", JSONPATH)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">jsonb_path_query_first</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">attrs</span><span class="p">,</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"$.size.cm"</span><span class="p">,</span> <span class="n">JSONPATH</span><span class="p">)))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># 14</span>
+</code></pre></div>
+<h3 id="jsonpath-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#jsonpath-string-bind-processor"><code>string_bind_processor()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">path-স্ট্রিং প্যারামিটার রূপান্তরের ভেতরের ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#jsonpath-string-literal-processor"><code>string_literal_processor()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">path-স্ট্রিং literal রূপান্তরের ভেতরের ফাংশন।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>JSONPATH</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+</details>
+<h3 id="jsonpath-string-bind-processor"><code>JSONPATH.string_bind_processor()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONPATH</span><span class="o">.</span><span class="n">string_bind_processor</span><span class="p">(</span><span class="n">dialect</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>path-স্ট্রিং প্যারামিটার রূপান্তরের ভেতরের ফাংশন।</p>
+<h3 id="jsonpath-string-literal-processor"><code>JSONPATH.string_literal_processor()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONPATH</span><span class="o">.</span><span class="n">string_literal_processor</span><span class="p">(</span><span class="n">dialect</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>path-স্ট্রিং literal রূপান্তরের ভেতরের ফাংশন।</p>
+<h2 id="hstore-group">HSTORE</h2>
+<h2 id="hstore"><code>HSTORE</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSTORE</span>
+</code></pre></div>
+<p>PostgreSQL-এর key → value (দুটোই স্ট্রিং) টাইপ (<code>hstore</code> extension লাগে)। Python-এ dict। এখন সাধারণত JSONB বেশি ব্যবহৃত হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="p">[</span><span class="s2">"brand"</span><span class="p">])</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># Matador</span>
+</code></pre></div>
+<h3 id="hstore-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="p">(</span><span class="n">text_type</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>text_type</code></td>
+<td style="text-align: left;"><code>col[key]</code>-এর ফলের টাইপ (ডিফল্ট <code>Text</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hstore-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#hstore-text-type"><code>text_type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">মানগুলোর টাইপ।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>HSTORE</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+</details>
+<h3 id="hstore-text-type"><code>HSTORE.text_type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>মানগুলোর টাইপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">HSTORE</span><span class="p">()</span><span class="o">.</span><span class="n">text_type</span><span class="p">)</span>   <span class="c1"># TEXT</span>
+</code></pre></div>
+<h2 id="hstore-comparator"><code>HSTORE.Comparator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSTORE</span>
+</code></pre></div>
+<p>HSTORE কলামের অপারেটর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">has_key</span><span class="p">(</span><span class="s2">"brand"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="hstore-comparator-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-array"><code>array()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>%%</code>: key আর value পালাক্রমে একটি অ্যারেতে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-contained-by"><code>contained_by()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>&lt;@</code>: দেওয়া hstore-এর ভেতরে আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-contains"><code>contains()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>@&gt;</code>: দেওয়া জোড়াগুলো আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-defined"><code>defined()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">key-টির মান NULL নয় কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-delete"><code>delete()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">key মুছে নতুন hstore দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-has-all"><code>has_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>?&amp;</code>: সব key আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-has-any"><code>has_any()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>?|</code>: যেকোনো key আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-has-key"><code>has_key()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>?</code>: key আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-keys"><code>keys()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সব key-এর অ্যারে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-matrix"><code>matrix()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>[[key, value], ...]</code> অ্যারে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-slice"><code>slice()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নির্দিষ্ট key-গুলোর উপ-hstore।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#hstore-comparator-vals"><code>vals()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সব value-এর অ্যারে।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>HSTORE.Comparator</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/operators#columnoperators-all-"><code>all_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-any-"><code>any_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-asc"><code>asc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-between"><code>between()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-collate"><code>collate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-concat"><code>concat()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-desc"><code>desc()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-endswith"><code>endswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-icontains"><code>icontains()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-ilike"><code>ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-in-"><code>in_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-"><code>is_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not"><code>is_not()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot"><code>isnot()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-like"><code>like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-match"><code>match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-in"><code>not_in()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-not-like"><code>not_like()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notilike"><code>notilike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notin-"><code>notin_()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-notlike"><code>notlike()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-op"><code>op()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-operate"><code>operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-startswith"><code>startswith()</code></a> · <a href="/blog/sqlalchemy/api/operators#columnoperators-timetuple"><code>timetuple</code></a></p>
+<p><strong><code>TypeEngine.Comparator</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/custom-types#typeengine-comparator-expr"><code>expr</code></a> · <a href="/blog/sqlalchemy/api/custom-types#typeengine-comparator-type"><code>type</code></a></p>
+</details>
+<h3 id="hstore-comparator-array"><code>HSTORE.Comparator.array()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">array</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>%%</code>: key আর value পালাক্রমে একটি অ্যারেতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">array</span><span class="p">())</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># ['brand', 'Matador']</span>
+</code></pre></div>
+<h3 id="hstore-comparator-contained-by"><code>HSTORE.Comparator.contained_by()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">contained_by</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>&lt;@</code>: দেওয়া hstore-এর ভেতরে আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">contained_by</span><span class="p">({</span><span class="s2">"brand"</span><span class="p">:</span> <span class="s2">"Matador"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">:</span> <span class="s2">"1"</span><span class="p">})))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1', 'P2']</span>
+</code></pre></div>
+<h3 id="hstore-comparator-contains"><code>HSTORE.Comparator.contains()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>@&gt;</code>: দেওয়া জোড়াগুলো আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">contains</span><span class="p">({</span><span class="s2">"brand"</span><span class="p">:</span> <span class="s2">"Matador"</span><span class="p">})))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="hstore-comparator-defined"><code>HSTORE.Comparator.defined()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">defined</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>key-টির মান NULL নয় কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">defined</span><span class="p">(</span><span class="s2">"brand"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="hstore-comparator-delete"><code>HSTORE.Comparator.delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>key মুছে নতুন hstore দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"brand"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))))</span>   <span class="c1"># ''  (খালি hstore, টেক্সট রূপে)</span>
+</code></pre></div>
+<h3 id="hstore-comparator-has-all"><code>HSTORE.Comparator.has_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">has_all</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>?&amp;</code>: সব key আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">has_all</span><span class="p">(</span><span class="n">array</span><span class="p">([</span><span class="s2">"brand"</span><span class="p">]))))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="hstore-comparator-has-any"><code>HSTORE.Comparator.has_any()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">has_any</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>?|</code>: যেকোনো key আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">has_any</span><span class="p">(</span><span class="n">array</span><span class="p">([</span><span class="s2">"brand"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">]))))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['P1']</span>
+</code></pre></div>
+<h3 id="hstore-comparator-has-key"><code>HSTORE.Comparator.has_key()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">has_key</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>?</code>: key আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">sku</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">has_key</span><span class="p">(</span><span class="s2">"x"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="hstore-comparator-keys"><code>HSTORE.Comparator.keys()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সব key-এর অ্যারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># ['brand']</span>
+</code></pre></div>
+<h3 id="hstore-comparator-matrix"><code>HSTORE.Comparator.matrix()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">matrix</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>[[key, value], ...]</code> অ্যারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">matrix</span><span class="p">())</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># [['brand', 'Matador']]</span>
+</code></pre></div>
+<h3 id="hstore-comparator-slice"><code>HSTORE.Comparator.slice()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">slice</span><span class="p">(</span><span class="n">array</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নির্দিষ্ট key-গুলোর উপ-hstore।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">slice</span><span class="p">(</span><span class="n">array</span><span class="p">([</span><span class="s2">"brand"</span><span class="p">])))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># "brand"=&gt;"Matador"  (hstore টেক্সট রূপে)</span>
+</code></pre></div>
+<h3 id="hstore-comparator-vals"><code>HSTORE.Comparator.vals()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">HSTORE</span><span class="o">.</span><span class="n">Comparator</span><span class="o">.</span><span class="n">vals</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সব value-এর অ্যারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">extra</span><span class="o">.</span><span class="n">vals</span><span class="p">())</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Product</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># ['Matador']</span>
+</code></pre></div>
+<h2 id="hstore-func"><code>hstore()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">hstore</span>
+</code></pre></div>
+<p>SQL ফাংশন <code>hstore(...)</code>: key আর value (বা দুটি অ্যারে) থেকে hstore মান বানায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">hstore</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"1"</span><span class="p">))))</span>   <span class="c1"># "a"=&gt;"1"  (ফাংশনের ফল hstore-টেক্সট রূপে আসে; কলামে রাখলে dict)</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/functions#genericfunction-summary"><code>GenericFunction</code></a>-এর মতো।</p>
+<h2 id="to-tsvector-group">ফুল-টেক্সট সার্চ</h2>
+<h2 id="to-tsvector"><code>to_tsvector()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">to_tsvector</span>
+</code></pre></div>
+<p>লেখাকে সার্চযোগ্য <code>tsvector</code>-এ রূপান্তর (শব্দমূল, stop-word বাদ)। প্রথম আর্গুমেন্টে ভাষা-কনফিগ (<code>"english"</code>, <code>"simple"</code>) দেওয়া সুপারিশকৃত। <code>col.match(...)</code> বা <code>@@</code> দিয়ে <code>tsquery</code>-র সাথে মেলান। বিস্তারিত: <a href="/blog/sqlalchemy/advanced-queries#s31-2">অ্যাডভান্সড কুয়েরি §৩১.২</a>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">vec</span> <span class="o">=</span> <span class="n">to_tsvector</span><span class="p">(</span><span class="s2">"english"</span><span class="p">,</span> <span class="s2">"The quick brown foxes jumped"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">vec</span><span class="p">)))</span>   <span class="c1"># 'brown':3 'fox':4 'jump':5 'quick':2</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/functions#genericfunction-summary"><code>GenericFunction</code></a>-এর মতো।</p>
+<h2 id="to-tsquery"><code>to_tsquery()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">to_tsquery</span>
+</code></pre></div>
+<p>tsquery বানায় অপারেটরসহ (<code>&amp;</code>, <code>|</code>, <code>!</code>, <code>:*</code> prefix)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">to_tsquery</span><span class="p">(</span><span class="s2">"english"</span><span class="p">,</span> <span class="s2">"fox &amp; !cat"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">to_tsvector</span><span class="p">(</span><span class="s2">"english"</span><span class="p">,</span> <span class="s2">"red fox"</span><span class="p">)</span><span class="o">.</span><span class="n">bool_op</span><span class="p">(</span><span class="s2">"@@"</span><span class="p">)(</span><span class="n">q</span><span class="p">))))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/functions#genericfunction-summary"><code>GenericFunction</code></a>-এর মতো।</p>
+<h2 id="plainto-tsquery"><code>plainto_tsquery()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">plainto_tsquery</span>
+</code></pre></div>
+<p>সাধারণ লেখা থেকে tsquery (সব শব্দ AND)। <code>col.match("...")</code> ভেতরে এটি ব্যবহার করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">plainto_tsquery</span><span class="p">(</span><span class="s2">"english"</span><span class="p">,</span> <span class="s2">"quick foxes"</span><span class="p">))))</span>   <span class="c1"># 'quick' &amp; 'fox'</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/functions#genericfunction-summary"><code>GenericFunction</code></a>-এর মতো।</p>
+<h2 id="phraseto-tsquery"><code>phraseto_tsquery()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">phraseto_tsquery</span>
+</code></pre></div>
+<p>শব্দগুলো <strong>ক্রম অনুযায়ী পাশাপাশি</strong> থাকতে হবে এমন tsquery (<code>&lt;-&gt;</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">phraseto_tsquery</span><span class="p">(</span><span class="s2">"english"</span><span class="p">,</span> <span class="s2">"brown fox"</span><span class="p">))))</span>   <span class="c1"># 'brown' &lt;-&gt; 'fox'</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/functions#genericfunction-summary"><code>GenericFunction</code></a>-এর মতো।</p>
+<h2 id="websearch-to-tsquery"><code>websearch_to_tsquery()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">websearch_to_tsquery</span>
+</code></pre></div>
+<p>সার্চ-বক্সের মতো সিনট্যাক্স থেকে tsquery: <code>"phrase"</code>, <code>or</code>, <code>-বাদ</code>। ইউজারের ইনপুট সরাসরি দেওয়ার জন্য নিরাপদ (সিনট্যাক্স-এরর হয় না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">websearch_to_tsquery</span><span class="p">(</span><span class="s2">"english"</span><span class="p">,</span> <span class="s1">'"brown fox" -cat'</span><span class="p">))))</span>   <span class="c1"># 'brown' &lt;-&gt; 'fox' &amp; !'cat'</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/functions#genericfunction-summary"><code>GenericFunction</code></a>-এর মতো।</p>
+<h2 id="ts-headline"><code>ts_headline()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">ts_headline</span>
+</code></pre></div>
+<p>সার্চ-ফলে মেলা শব্দগুলো হাইলাইট করা অংশ (<code>&lt;b&gt;...&lt;/b&gt;</code>) দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">ts_headline</span><span class="p">(</span><span class="s2">"english"</span><span class="p">,</span> <span class="s2">"The quick brown fox"</span><span class="p">,</span> <span class="n">to_tsquery</span><span class="p">(</span><span class="s2">"english"</span><span class="p">,</span> <span class="s2">"fox"</span><span class="p">)))))</span>   <span class="c1"># The quick brown &lt;b&gt;fox&lt;/b&gt;</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/functions#genericfunction-summary"><code>GenericFunction</code></a>-এর মতো।</p>
+<h2 id="excludeconstraint-group">অন্যান্য</h2>
+<h2 id="excludeconstraint"><code>ExcludeConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExcludeConstraint</span>
+</code></pre></div>
+<p>PostgreSQL-এর <code>EXCLUDE</code> কনস্ট্রেইন্ট: UNIQUE-এর সাধারণীকৃত রূপ, যেকোনো অপারেটর দিয়ে। ক্লাসিক উদাহরণ: একই রুমে <strong>সময় ওভারল্যাপ করা দুটি বুকিং নিষেধ</strong> (range + <code>&amp;&amp;</code>; <code>btree_gist</code> extension লাগে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">TSRANGE</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">exc</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">booking</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"booking"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"room"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"during"</span><span class="p">,</span> <span class="n">TSRANGE</span><span class="p">),</span>
+                <span class="n">ExcludeConstraint</span><span class="p">((</span><span class="s2">"room"</span><span class="p">,</span> <span class="s2">"="</span><span class="p">),</span> <span class="p">(</span><span class="s2">"during"</span><span class="p">,</span> <span class="s2">"&amp;&amp;"</span><span class="p">),</span> <span class="n">using</span><span class="o">=</span><span class="s2">"gist"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"no_overlap"</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">booking</span><span class="o">.</span><span class="n">insert</span><span class="p">()</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">room</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">during</span><span class="o">=</span><span class="n">text</span><span class="p">(</span><span class="s2">"'[2025-01-01 10:00, 2025-01-01 12:00)'"</span><span class="p">)))</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">booking</span><span class="o">.</span><span class="n">insert</span><span class="p">()</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">room</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">during</span><span class="o">=</span><span class="n">text</span><span class="p">(</span><span class="s2">"'[2025-01-01 11:00, 2025-01-01 13:00)'"</span><span class="p">)))</span>
+    <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># ExclusionViolation</span>
+</code></pre></div>
+<h3 id="excludeconstraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">ExcludeConstraint</span><span class="p">(</span><span class="o">*</span><span class="n">elements</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>elements</code></td>
+<td style="text-align: left;"><code>(কলাম বা এক্সপ্রেশন, অপারেটর)</code> জোড়াগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>name</code>, <code>using</code> (<code>"gist"</code> ইত্যাদি), <code>where</code> (partial), <code>deferrable</code>, <code>initially</code>, <code>ops</code> (operator class), <code>info</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="excludeconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#excludeconstraint-inherit-cache"><code>inherit_cache</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ক্যাশ-key ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#excludeconstraint-where"><code>where</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">partial কনস্ট্রেইন্টের শর্ত (না দিলে <code>None</code>)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ExcludeConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>ColumnCollectionConstraint</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/constraints#columncollectionconstraint-c"><code>c</code></a> · <a href="/blog/sqlalchemy/api/constraints#columncollectionconstraint-columns"><code>columns</code></a> · <a href="/blog/sqlalchemy/api/constraints#columncollectionconstraint-contains-column"><code>contains_column()</code></a></p>
+<p><strong><code>Constraint</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/constraints#constraint-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/constraints#constraint-ddl-if"><code>ddl_if()</code></a> · <a href="/blog/sqlalchemy/api/constraints#constraint-table"><code>table</code></a></p>
+</details>
+<h3 id="excludeconstraint-inherit-cache"><code>ExcludeConstraint.inherit_cache</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ক্যাশ-key ফ্ল্যাগ।</p>
+<h3 id="excludeconstraint-where"><code>ExcludeConstraint.where</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>partial কনস্ট্রেইন্টের শর্ত (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">ExcludeConstraint</span><span class="p">((</span><span class="s2">"room"</span><span class="p">,</span> <span class="s2">"="</span><span class="p">),</span> <span class="n">where</span><span class="o">=</span><span class="n">text</span><span class="p">(</span><span class="s2">"active"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">where</span><span class="p">)</span>   <span class="c1"># active</span>
+</code></pre></div>
+<h2 id="dialect"><code>dialect</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">dialect</span>
+</code></pre></div>
+<p>PostgreSQL-এর ডিফল্ট ডায়ালেক্ট ক্লাস (<strong>২.১-এ psycopg 3-ভিত্তিক</strong>; ২.০-তে ছিল psycopg2)। SQL কম্পাইল করে দেখতে <code>stmt.compile(dialect=postgresql.dialect())</code>। এর ১৭৯টি সদস্য সবই SQLAlchemy-র ভেতরের ডায়ালেক্ট-ইন্টারফেস (নতুন ডায়ালেক্ট লেখকদের জন্য), তাই আলাদা তালিকা দেওয়া হয়নি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">d</span> <span class="o">=</span> <span class="n">dialect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">d</span><span class="o">.</span><span class="n">driver</span><span class="p">)</span>   <span class="c1"># postgresql psycopg</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>upsert: <code>from sqlalchemy.dialects.postgresql import insert</code> → <code>.on_conflict_do_update(index_elements=[...], set_={... stmt.excluded.col})</code>।</li>
+<li>JSONB-এ key আছে কি না <code>has_key()</code>, অংশ ধারণ <code>contains({...})</code>, টেক্সট মান <code>col["k"].astext</code>।</li>
+<li>ARRAY: <code>contains([...])</code>, <code>overlap([...])</code>, <code>col.any_()</code>।</li>
+<li>ফুল-টেক্সট: <code>to_tsvector("english", col).bool_op("@@")(websearch_to_tsquery("english", q))</code> বা <code>col.match(q)</code>।</li>
+<li>প্রতিটি দলের প্রথম রো: <code>select(...).ext(distinct_on(col))</code> (২.১)।</li>
+</ul>
+</div>

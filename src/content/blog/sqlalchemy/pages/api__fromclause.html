@@ -1,0 +1,725 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p><code>FROM</code>-এ বসতে পারে এমন সব কিছুর ক্লাস ও <strong>সব</strong> সদস্য:</p>
+<ul>
+<li><code>FromClause</code> (সবার মূল): <code>c</code>, <code>join()</code>, <code>outerjoin()</code>, <code>alias()</code>, <code>select()</code>, <code>lateral()</code>, <code>tablesample()</code>, <code>primary_key</code>, <code>foreign_keys</code> …</li>
+<li><code>Selectable</code>, <code>TableClause</code> (<code>table()</code>-এর ফল), <code>Join</code>, <code>Alias</code>, <code>Lateral</code>, <code>TableSample</code>, <code>TableValuedAlias</code>।</li>
+<li><code>ColumnCollection</code>: <code>table.c</code>-এর ক্লাস (<code>keys()</code>, <code>get()</code>, <code>contains_column()</code> …)।</li>
+</ul>
+</div>
+<p><code>Table</code>, সাবকুয়েরি, CTE, JOIN, alias: সবাই <code>FromClause</code>। তাই <code>users.join(...)</code>, <code>subq.c.name</code>, <code>cte.alias()</code> একইভাবে কাজ করে। ORM মডেলে এগুলো সাধারণত ভেতরে ঘটে (<code>select(User).join(...)</code>); Core কোডে সরাসরি ব্যবহার হয়।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<p><a href="/blog/sqlalchemy/api/schema">Table API পেজের</a> মতোই <code>users</code> (<code>id</code>, <code>name</code>, <code>email</code>, <code>created_at</code>) আর <code>addresses</code> (<code>id</code>, <code>user_id</code>, <code>city</code>) টেবিল; ডেটা: রহিম (দুটি ঠিকানা: ঢাকা, চট্টগ্রাম), করিম (কোনো ঠিকানা নেই), সুমি (ঢাকা)। <code>rows(স্টেটমেন্ট)</code> চালিয়ে রো দেয়। PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="fromclause"><code>FromClause</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">FromClause</span>
+</code></pre></div>
+<p><code>SELECT ... FROM</code>-এর <code>FROM</code>-এ বসতে পারে এমন যেকোনো কিছুর মূল ক্লাস: <code>Table</code>, <code>TableClause</code>, <code>Join</code>, <code>Alias</code>, <code>Subquery</code>, <code>CTE</code>, table-valued ফাংশন। সবার একটি কলাম-সংগ্রহ (<code>.c</code>) আছে, আর সবাইকে join, alias বা select করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">subq</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">subquery</span><span class="p">(</span><span class="s2">"s"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">FromClause</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">[</span><span class="n">users</span><span class="p">,</span> <span class="n">subq</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">)]))</span>   <span class="c1"># True</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">subq</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">subq</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>                                 <span class="c1"># [('করিম',), ('সুমি',)]</span>
+</code></pre></div>
+<h3 id="fromclause-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-alias"><code>alias()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ছদ্মনাম (<code>AS নাম</code>) দেয়, যাতে একই FROM কুয়েরিতে দুবার ব্যবহার করা যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-c"><code>c</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>columns</code>-এর ছোট নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-columns"><code>columns</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">এই FROM-এর কলামগুলোর নামভিত্তিক সংগ্রহ (<code>ColumnCollection</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-corresponding-column"><code>corresponding_column()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">মূল টেবিলের একটি কলাম দিলে, এই FROM (যেমন alias বা সাবকুয়েরি)-এর ভেতরের অনুরূপ কলামটি দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-description"><code>description</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">ছোট বর্ণনামূলক নাম (টেবিল/alias-এর নাম; JOIN-এ দুই দিকের নাম)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-entity-namespace"><code>entity_namespace</code></a></td>
+<td style="text-align: left;">প্রপার্টি (internal)</td>
+<td style="text-align: left;"><code>filter_by()</code>-এ নাম দিয়ে কলাম খোঁজার নাম-ভান্ডার (এখানে <code>c</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-exported-columns"><code>exported_columns</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বাইরে থেকে দেখা যায় এমন কলামের সংগ্রহ (<code>FromClause</code>-এ <code>c</code>-এর সমান)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-foreign-keys"><code>foreign_keys</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">এই FROM যেসব <code>ForeignKey</code> দিয়ে অন্য টেবিলকে রেফার করে তার সেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-is-derived-from"><code>is_derived_from()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এটি দেওয়া FROM থেকে তৈরি কি না (যেমন alias বা join যার ভেতরে টেবিলটি আছে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-join"><code>join()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">আরেকটি FROM-এর সাথে <code>JOIN</code> বানায় (<code>Join</code> অবজেক্ট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-lateral"><code>lateral()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>LATERAL</code> alias বানায় (সাধারণত সাবকুয়েরিতে ব্যবহৃত)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-named-with-column"><code>named_with_column</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">কলামগুলো <code>নাম.কলাম</code> রূপে উল্লেখ হবে কি না (টেবিল/alias-এ <code>True</code>, JOIN-এ <code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-outerjoin"><code>outerjoin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>LEFT OUTER JOIN</code> (<code>full=True</code> দিলে FULL OUTER)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-primary-key"><code>primary_key</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">primary key কলামগুলোর সংগ্রহ (JOIN-এ দুই দিকের মিলিত রূপ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-replace-selectable"><code>replace_selectable()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">ভেতরের একটি FROM-কে alias দিয়ে বদলে কপি দেয় (পুরোনো adaptation API)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-schema"><code>schema</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">FROM-এর স্কিমা (টেবিলে টেবিলের স্কিমা; অন্যগুলোতে সাধারণত <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-select"><code>select()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই FROM-এর সব কলাম নিয়ে একটি <code>SELECT</code> বানায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-selectable"><code>selectable</code></a></td>
+<td style="text-align: left;">প্রপার্টি (internal)</td>
+<td style="text-align: left;">এর selectable রূপ (FROM-এ নিজেকেই দেয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-tablesample"><code>tablesample()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>TABLESAMPLE</code> alias: বড় টেবিলের র‍্যান্ডম অংশ থেকে পড়া।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fromclause-with-cols"><code>with_cols()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) শুধু টাইপ চেকারের জন্য: এই FROM-এর <code>.c</code>-কে একটি <code>TypedColumns</code> ক্লাসের টাইপ দেয়।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>FromClause</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h3 id="fromclause-alias"><code>FromClause.alias()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">flat</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ছদ্মনাম (<code>AS নাম</code>) দেয়, যাতে একই FROM কুয়েরিতে দুবার ব্যবহার করা যায়। <code>flat=True</code> (join-এ) প্রতিটি টেবিলকে আলাদা alias দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a1</span><span class="p">,</span> <span class="n">a2</span> <span class="o">=</span> <span class="n">addresses</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"a1"</span><span class="p">),</span> <span class="n">addresses</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"a2"</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">a1</span><span class="p">,</span> <span class="n">a1</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">a2</span><span class="p">,</span> <span class="n">a2</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">a1</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span> <span class="o">==</span> <span class="s2">"ঢাকা"</span><span class="p">,</span> <span class="n">a2</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span> <span class="o">==</span> <span class="s2">"চট্টগ্রাম"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span>   <span class="c1"># [('রহিম',)]</span>
+</code></pre></div>
+<h3 id="fromclause-c"><code>FromClause.c</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>columns</code>-এর ছোট নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">addresses_city</span><span class="p">)</span>   <span class="c1"># addresses.city</span>
+</code></pre></div>
+<h3 id="fromclause-columns"><code>FromClause.columns</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>এই FROM-এর কলামগুলোর নামভিত্তিক সংগ্রহ (<code>ColumnCollection</code>)। JOIN-এ নামগুলো <code>টেবিল_কলাম</code> রূপে থাকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">keys</span><span class="p">())[:</span><span class="mi">3</span><span class="p">])</span>   <span class="c1"># ['users_id', 'users_name', 'users_email']</span>
+</code></pre></div>
+<h3 id="fromclause-corresponding-column"><code>FromClause.corresponding_column()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">corresponding_column</span><span class="p">(</span><span class="n">column</span><span class="p">,</span> <span class="n">require_embedded</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>মূল টেবিলের একটি কলাম দিলে, এই FROM (যেমন alias বা সাবকুয়েরি)-এর ভেতরের অনুরূপ কলামটি দেয়। একটি কুয়েরি alias-এ "অনুবাদ" করার সময় কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span> <span class="o">=</span> <span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u2"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">corresponding_column</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>   <span class="c1"># u2.name</span>
+</code></pre></div>
+<h3 id="fromclause-description"><code>FromClause.description</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>ছোট বর্ণনামূলক নাম (টেবিল/alias-এর নাম; JOIN-এ দুই দিকের নাম)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u2"</span><span class="p">)</span><span class="o">.</span><span class="n">description</span><span class="p">)</span>   <span class="c1"># users u2</span>
+</code></pre></div>
+<h3 id="fromclause-entity-namespace"><code>FromClause.entity_namespace</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>filter_by()</code>-এ নাম দিয়ে কলাম খোঁজার নাম-ভান্ডার (এখানে <code>c</code>)।</p>
+<h3 id="fromclause-exported-columns"><code>FromClause.exported_columns</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বাইরে থেকে দেখা যায় এমন কলামের সংগ্রহ (<code>FromClause</code>-এ <code>c</code>-এর সমান)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">exported_columns</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span> <span class="o">==</span> <span class="nb">list</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="fromclause-foreign-keys"><code>FromClause.foreign_keys</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>এই FROM যেসব <code>ForeignKey</code> দিয়ে অন্য টেবিলকে রেফার করে তার সেট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">fk</span><span class="o">.</span><span class="n">target_fullname</span> <span class="k">for</span> <span class="n">fk</span> <span class="ow">in</span> <span class="n">addresses</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">])</span>   <span class="c1"># ['users.id']</span>
+</code></pre></div>
+<h3 id="fromclause-is-derived-from"><code>FromClause.is_derived_from()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">is_derived_from</span><span class="p">(</span><span class="n">fromclause</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এটি দেওয়া FROM থেকে তৈরি কি না (যেমন alias বা join যার ভেতরে টেবিলটি আছে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">()</span><span class="o">.</span><span class="n">is_derived_from</span><span class="p">(</span><span class="n">users</span><span class="p">),</span> <span class="n">users</span><span class="o">.</span><span class="n">is_derived_from</span><span class="p">(</span><span class="n">addresses</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="fromclause-join"><code>FromClause.join()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">right</span><span class="p">,</span> <span class="n">onclause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">isouter</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>আরেকটি FROM-এর সাথে <code>JOIN</code> বানায় (<code>Join</code> অবজেক্ট)। ON শর্ত না দিলে ফরেন কি থেকে বোঝে; <code>isouter=True</code> → LEFT OUTER, <code>full=True</code> → FULL OUTER।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">j</span> <span class="o">=</span> <span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>
+<span class="c1"># [('রহিম', 'ঢাকা'), ('রহিম', 'চট্টগ্রাম'), ('সুমি', 'ঢাকা')]</span>
+</code></pre></div>
+<h3 id="fromclause-lateral"><code>FromClause.lateral()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">lateral</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>LATERAL</code> alias বানায় (সাধারণত সাবকুয়েরিতে ব্যবহৃত)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">lat</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">lateral</span><span class="p">(</span><span class="s2">"one"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">lat</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">lat</span><span class="p">,</span> <span class="n">true</span><span class="p">())</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>   <span class="c1"># [('রহিম', 'ঢাকা'), ('সুমি', 'ঢাকা')]</span>
+</code></pre></div>
+<h3 id="fromclause-named-with-column"><code>FromClause.named_with_column</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>কলামগুলো <code>নাম.কলাম</code> রূপে উল্লেখ হবে কি না (টেবিল/alias-এ <code>True</code>, JOIN-এ <code>False</code>)।</p>
+<h3 id="fromclause-outerjoin"><code>FromClause.outerjoin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">outerjoin</span><span class="p">(</span><span class="n">right</span><span class="p">,</span> <span class="n">onclause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>LEFT OUTER JOIN</code> (<code>full=True</code> দিলে FULL OUTER)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">j</span> <span class="o">=</span> <span class="n">users</span><span class="o">.</span><span class="n">outerjoin</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">None</span><span class="p">))))</span>   <span class="c1"># [('করিম',)]</span>
+</code></pre></div>
+<h3 id="fromclause-primary-key"><code>FromClause.primary_key</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>primary key কলামগুলোর সংগ্রহ (JOIN-এ দুই দিকের মিলিত রূপ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">()</span><span class="o">.</span><span class="n">primary_key</span><span class="p">])</span>   <span class="c1"># ['id']</span>
+</code></pre></div>
+<h3 id="fromclause-replace-selectable"><code>FromClause.replace_selectable()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">replace_selectable</span><span class="p">(</span><span class="n">old</span><span class="p">,</span> <span class="n">alias</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের একটি FROM-কে alias দিয়ে বদলে কপি দেয় (পুরোনো adaptation API)।</p>
+<h3 id="fromclause-schema"><code>FromClause.schema</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>FROM-এর স্কিমা (টেবিলে টেবিলের স্কিমা; অন্যগুলোতে সাধারণত <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">schema</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="fromclause-select"><code>FromClause.select()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">select</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই FROM-এর সব কলাম নিয়ে একটি <code>SELECT</code> বানায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">select</span><span class="p">()</span><span class="o">.</span><span class="n">with_only_columns</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>
+<span class="c1"># [('রহিম', 'চট্টগ্রাম')]</span>
+</code></pre></div>
+<h3 id="fromclause-selectable"><code>FromClause.selectable</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>এর selectable রূপ (FROM-এ নিজেকেই দেয়)।</p>
+<h3 id="fromclause-tablesample"><code>FromClause.tablesample()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">tablesample</span><span class="p">(</span><span class="n">sampling</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>TABLESAMPLE</code> alias: বড় টেবিলের র‍্যান্ডম অংশ থেকে পড়া।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">users</span><span class="o">.</span><span class="n">tablesample</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">bernoulli</span><span class="p">(</span><span class="mi">100</span><span class="p">),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"s"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">s</span><span class="p">)))</span>   <span class="c1"># [(3,)]</span>
+</code></pre></div>
+<h3 id="fromclause-with-cols"><code>FromClause.with_cols()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromClause</span><span class="o">.</span><span class="n">with_cols</span><span class="p">(</span><span class="n">type_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.১-এ নতুন) শুধু টাইপ চেকারের জন্য: এই FROM-এর <code>.c</code>-কে একটি <code>TypedColumns</code> ক্লাসের টাইপ দেয়। রানটাইমে নিজেকেই ফেরত দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">with_cols</span><span class="p">(</span><span class="nb">object</span><span class="p">)</span> <span class="ow">is</span> <span class="n">users</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="selectable"><code>Selectable</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">Selectable</span>
+</code></pre></div>
+<p>"কলামের সারি দেয়" এমন সব কিছুর আরও সাধারণ মূল ক্লাস: <code>FromClause</code>, আর <code>Select</code> / <code>CompoundSelect</code>-ও (<code>SelectBase</code>-এর মাধ্যমে)। এর নিজস্ব নতুন সদস্য নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="p">),</span> <span class="n">Selectable</span><span class="p">),</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">users</span><span class="p">,</span> <span class="n">Selectable</span><span class="p">))</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="selectable-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Selectable</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>FromClause</code> থেকে:</strong> <a href="#fromclause-corresponding-column"><code>corresponding_column()</code></a> · <a href="#fromclause-description"><code>description</code></a> · <a href="#fromclause-entity-namespace"><code>entity_namespace</code></a> · <a href="#fromclause-exported-columns"><code>exported_columns</code></a> · <a href="#fromclause-is-derived-from"><code>is_derived_from()</code></a> · <a href="#fromclause-lateral"><code>lateral()</code></a> · <a href="#fromclause-replace-selectable"><code>replace_selectable()</code></a> · <a href="#fromclause-selectable"><code>selectable</code></a></p>
+</details>
+<h2 id="tableclause"><code>TableClause</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">TableClause</span>
+</code></pre></div>
+<p><code>table("নাম", column(...))</code>-এর ফল: <code>MetaData</code> ছাড়া "হালকা" টেবিল (কনস্ট্রেইন্ট, টাইপ-ডিফল্ট ইত্যাদি নেই)। <code>Table</code> এরই সাবক্লাস, তাই নিচের সব সদস্য <code>Table</code>-এর মতো কাজ করে; Alembic মাইগ্রেশনে ডেটা বদলাতে খুব প্রচলিত।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">,</span> <span class="n">column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">),</span> <span class="n">column</span><span class="p">(</span><span class="s2">"name"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">u</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">)))</span>   <span class="c1"># TableClause [('সুমি',)]</span>
+</code></pre></div>
+<h3 id="tableclause-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪৫টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>TableClause</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-alias"><code>alias()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-append-column"><code>append_column()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-c"><code>c</code></a> · <a href="/blog/sqlalchemy/api/schema#table-columns"><code>columns</code></a> · <a href="/blog/sqlalchemy/api/schema#table-delete"><code>delete()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/schema#table-foreign-keys"><code>foreign_keys</code></a> · <a href="/blog/sqlalchemy/api/schema#table-fullname"><code>fullname</code></a> · <a href="/blog/sqlalchemy/api/schema#table-implicit-returning"><code>implicit_returning</code></a> · <a href="/blog/sqlalchemy/api/schema#table-insert"><code>insert()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-insert-column"><code>insert_column()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-join"><code>join()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-name"><code>name</code></a> · <a href="/blog/sqlalchemy/api/schema#table-outerjoin"><code>outerjoin()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-primary-key"><code>primary_key</code></a> · <a href="/blog/sqlalchemy/api/schema#table-schema"><code>schema</code></a> · <a href="/blog/sqlalchemy/api/schema#table-select"><code>select()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-table-valued"><code>table_valued()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-update"><code>update()</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>FromClause</code> থেকে:</strong> <a href="#fromclause-corresponding-column"><code>corresponding_column()</code></a> · <a href="#fromclause-entity-namespace"><code>entity_namespace</code></a> · <a href="#fromclause-exported-columns"><code>exported_columns</code></a> · <a href="#fromclause-is-derived-from"><code>is_derived_from()</code></a> · <a href="#fromclause-lateral"><code>lateral()</code></a> · <a href="#fromclause-named-with-column"><code>named_with_column</code></a> · <a href="#fromclause-replace-selectable"><code>replace_selectable()</code></a> · <a href="#fromclause-selectable"><code>selectable</code></a> · <a href="#fromclause-tablesample"><code>tablesample()</code></a> · <a href="#fromclause-with-cols"><code>with_cols()</code></a></p>
+</details>
+<h2 id="join"><code>Join</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">Join</span>
+</code></pre></div>
+<p><code>a.join(b)</code> / <code>join(a, b)</code>-এর ফল: দুটি FROM আর তাদের ON শর্ত। নিজেও একটি FROM, তাই আরও join চেইন করা যায়: <code>users.join(addresses).join(orders)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">j</span> <span class="o">=</span> <span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">j</span><span class="o">.</span><span class="n">onclause</span><span class="p">)</span>   <span class="c1"># Join users.id = addresses.user_id</span>
+</code></pre></div>
+<h3 id="join-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#join-full"><code>full</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">FULL OUTER JOIN কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#join-isouter"><code>isouter</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">OUTER JOIN কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#join-left"><code>left</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">বাম দিকের FROM।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#join-onclause"><code>onclause</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ON শর্ত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#join-right"><code>right</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডান দিকের FROM।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Join</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>FromClause</code> থেকে:</strong> <a href="#fromclause-alias"><code>alias()</code></a> · <a href="#fromclause-c"><code>c</code></a> · <a href="#fromclause-columns"><code>columns</code></a> · <a href="#fromclause-corresponding-column"><code>corresponding_column()</code></a> · <a href="#fromclause-description"><code>description</code></a> · <a href="#fromclause-entity-namespace"><code>entity_namespace</code></a> · <a href="#fromclause-exported-columns"><code>exported_columns</code></a> · <a href="#fromclause-foreign-keys"><code>foreign_keys</code></a> · <a href="#fromclause-is-derived-from"><code>is_derived_from()</code></a> · <a href="#fromclause-join"><code>join()</code></a> · <a href="#fromclause-lateral"><code>lateral()</code></a> · <a href="#fromclause-named-with-column"><code>named_with_column</code></a> · <a href="#fromclause-outerjoin"><code>outerjoin()</code></a> · <a href="#fromclause-primary-key"><code>primary_key</code></a> · <a href="#fromclause-replace-selectable"><code>replace_selectable()</code></a> · <a href="#fromclause-schema"><code>schema</code></a> · <a href="#fromclause-select"><code>select()</code></a> · <a href="#fromclause-selectable"><code>selectable</code></a> · <a href="#fromclause-tablesample"><code>tablesample()</code></a> · <a href="#fromclause-with-cols"><code>with_cols()</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h3 id="join-full"><code>Join.full</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>FULL OUTER JOIN কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">full</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="join-isouter"><code>Join.isouter</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>OUTER JOIN কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">outerjoin</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">isouter</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="join-left"><code>Join.left</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>বাম দিকের FROM।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">left</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h3 id="join-onclause"><code>Join.onclause</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ON শর্ত।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="p">)</span><span class="o">.</span><span class="n">onclause</span><span class="p">)</span>   <span class="c1"># users.id = addresses.user_id</span>
+</code></pre></div>
+<h3 id="join-right"><code>Join.right</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডান দিকের FROM।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">right</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># addresses</span>
+</code></pre></div>
+<h2 id="alias"><code>Alias</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">Alias</span>
+</code></pre></div>
+<p><code>table.alias("নাম")</code>-এর ফল: একটি FROM-এর নামযুক্ত রূপ (<code>users AS u2</code>)। কলামগুলো <code>u2.c.name</code> রূপে পাওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u2</span> <span class="o">=</span> <span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u2"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">u2</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">select</span><span class="p">(</span><span class="n">u2</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">u2</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span>   <span class="c1"># Alias SELECT u2.name FROM users AS u2 WHERE u2.id = :id_1</span>
+</code></pre></div>
+<h3 id="alias-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#alias-element"><code>element</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে মূল FROM-এর alias।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#alias-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">alias-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#alias-original"><code>original</code></a></td>
+<td style="text-align: left;">প্রপার্টি (legacy)</td>
+<td style="text-align: left;">পুরোনো ডায়ালেক্টের জন্য রাখা: alias-এর মূল FROM (<code>element</code>-এর মতো)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Alias</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-alias"><code>alias()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-c"><code>c</code></a> · <a href="/blog/sqlalchemy/api/schema#table-columns"><code>columns</code></a> · <a href="/blog/sqlalchemy/api/schema#table-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/schema#table-foreign-keys"><code>foreign_keys</code></a> · <a href="/blog/sqlalchemy/api/schema#table-implicit-returning"><code>implicit_returning</code></a> · <a href="/blog/sqlalchemy/api/schema#table-join"><code>join()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-outerjoin"><code>outerjoin()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-primary-key"><code>primary_key</code></a> · <a href="/blog/sqlalchemy/api/schema#table-schema"><code>schema</code></a> · <a href="/blog/sqlalchemy/api/schema#table-select"><code>select()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-table-valued"><code>table_valued()</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>FromClause</code> থেকে:</strong> <a href="#fromclause-corresponding-column"><code>corresponding_column()</code></a> · <a href="#fromclause-entity-namespace"><code>entity_namespace</code></a> · <a href="#fromclause-exported-columns"><code>exported_columns</code></a> · <a href="#fromclause-is-derived-from"><code>is_derived_from()</code></a> · <a href="#fromclause-lateral"><code>lateral()</code></a> · <a href="#fromclause-named-with-column"><code>named_with_column</code></a> · <a href="#fromclause-replace-selectable"><code>replace_selectable()</code></a> · <a href="#fromclause-selectable"><code>selectable</code></a> · <a href="#fromclause-tablesample"><code>tablesample()</code></a> · <a href="#fromclause-with-cols"><code>with_cols()</code></a></p>
+</details>
+<h3 id="alias-element"><code>Alias.element</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে মূল FROM-এর alias।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u2"</span><span class="p">)</span><span class="o">.</span><span class="n">element</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h3 id="alias-name"><code>Alias.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>alias-এর নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u2"</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># u2</span>
+</code></pre></div>
+<h3 id="alias-original"><code>Alias.original</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>পুরোনো ডায়ালেক্টের জন্য রাখা: alias-এর মূল FROM (<code>element</code>-এর মতো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u2"</span><span class="p">)</span><span class="o">.</span><span class="n">original</span> <span class="ow">is</span> <span class="n">users</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="lateral"><code>Lateral</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">Lateral</span>
+</code></pre></div>
+<p><code>lateral()</code> / <code>.lateral()</code>-এর ফল: <code>LATERAL (SELECT ...) AS নাম</code>। বাইরের কুয়েরির আগের FROM-এর কলাম ভেতরে ব্যবহার করা যায়। নিজস্ব নতুন সদস্য নেই; সব <code>Alias</code>-এর মতো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">lat</span> <span class="o">=</span> <span class="n">lateral</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">desc</span><span class="p">())</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"last"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">lat</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">lat</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">lat</span><span class="p">,</span> <span class="n">true</span><span class="p">())</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>
+<span class="c1"># Lateral [('রহিম', 'চট্টগ্রাম'), ('সুমি', 'ঢাকা')]</span>
+</code></pre></div>
+<h3 id="lateral-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Lateral</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-alias"><code>alias()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-c"><code>c</code></a> · <a href="/blog/sqlalchemy/api/schema#table-columns"><code>columns</code></a> · <a href="/blog/sqlalchemy/api/schema#table-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/schema#table-foreign-keys"><code>foreign_keys</code></a> · <a href="/blog/sqlalchemy/api/schema#table-implicit-returning"><code>implicit_returning</code></a> · <a href="/blog/sqlalchemy/api/schema#table-join"><code>join()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-outerjoin"><code>outerjoin()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-primary-key"><code>primary_key</code></a> · <a href="/blog/sqlalchemy/api/schema#table-schema"><code>schema</code></a> · <a href="/blog/sqlalchemy/api/schema#table-select"><code>select()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-table-valued"><code>table_valued()</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>FromClause</code> থেকে:</strong> <a href="#fromclause-corresponding-column"><code>corresponding_column()</code></a> · <a href="#fromclause-entity-namespace"><code>entity_namespace</code></a> · <a href="#fromclause-exported-columns"><code>exported_columns</code></a> · <a href="#fromclause-is-derived-from"><code>is_derived_from()</code></a> · <a href="#fromclause-lateral"><code>lateral()</code></a> · <a href="#fromclause-named-with-column"><code>named_with_column</code></a> · <a href="#fromclause-replace-selectable"><code>replace_selectable()</code></a> · <a href="#fromclause-selectable"><code>selectable</code></a> · <a href="#fromclause-tablesample"><code>tablesample()</code></a> · <a href="#fromclause-with-cols"><code>with_cols()</code></a></p>
+<p><strong><code>Alias</code> থেকে:</strong> <a href="#alias-element"><code>element</code></a> · <a href="#alias-name"><code>name</code></a> · <a href="#alias-original"><code>original</code></a></p>
+</details>
+<h2 id="tablesample"><code>TableSample</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">TableSample</span>
+</code></pre></div>
+<p><code>tablesample()</code> / <code>.tablesample()</code>-এর ফল: <code>টেবিল AS নাম TABLESAMPLE পদ্ধতি(শতাংশ) REPEATABLE (seed)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">tablesample</span><span class="p">(</span><span class="n">users</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">system</span><span class="p">(</span><span class="mi">100</span><span class="p">),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"s"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">s</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">s</span><span class="p">)))</span>   <span class="c1"># TableSample [(3,)]</span>
+</code></pre></div>
+<h3 id="tablesample-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#tablesample-sampling"><code>sampling</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">নমুনার শতাংশ বা নমুনা-পদ্ধতির ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#tablesample-seed"><code>seed</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>REPEATABLE</code>-এর seed (না দিলে <code>None</code>)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>TableSample</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-alias"><code>alias()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-c"><code>c</code></a> · <a href="/blog/sqlalchemy/api/schema#table-columns"><code>columns</code></a> · <a href="/blog/sqlalchemy/api/schema#table-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/schema#table-foreign-keys"><code>foreign_keys</code></a> · <a href="/blog/sqlalchemy/api/schema#table-implicit-returning"><code>implicit_returning</code></a> · <a href="/blog/sqlalchemy/api/schema#table-join"><code>join()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-outerjoin"><code>outerjoin()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-primary-key"><code>primary_key</code></a> · <a href="/blog/sqlalchemy/api/schema#table-schema"><code>schema</code></a> · <a href="/blog/sqlalchemy/api/schema#table-select"><code>select()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-table-valued"><code>table_valued()</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>FromClause</code> থেকে:</strong> <a href="#fromclause-corresponding-column"><code>corresponding_column()</code></a> · <a href="#fromclause-entity-namespace"><code>entity_namespace</code></a> · <a href="#fromclause-exported-columns"><code>exported_columns</code></a> · <a href="#fromclause-is-derived-from"><code>is_derived_from()</code></a> · <a href="#fromclause-lateral"><code>lateral()</code></a> · <a href="#fromclause-named-with-column"><code>named_with_column</code></a> · <a href="#fromclause-replace-selectable"><code>replace_selectable()</code></a> · <a href="#fromclause-selectable"><code>selectable</code></a> · <a href="#fromclause-tablesample"><code>tablesample()</code></a> · <a href="#fromclause-with-cols"><code>with_cols()</code></a></p>
+<p><strong><code>Alias</code> থেকে:</strong> <a href="#alias-element"><code>element</code></a> · <a href="#alias-name"><code>name</code></a> · <a href="#alias-original"><code>original</code></a></p>
+</details>
+<h3 id="tablesample-sampling"><code>TableSample.sampling</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>নমুনার শতাংশ বা নমুনা-পদ্ধতির ফাংশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">tablesample</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span><span class="o">.</span><span class="n">sampling</span><span class="p">)</span>   <span class="c1"># system(:system_1)</span>
+</code></pre></div>
+<h3 id="tablesample-seed"><code>TableSample.seed</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>REPEATABLE</code>-এর seed (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">tablesample</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span><span class="o">.</span><span class="n">seed</span><span class="p">)</span>   <span class="c1"># 42</span>
+</code></pre></div>
+<h2 id="tablevaluedalias"><code>TableValuedAlias</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">TableValuedAlias</span>
+</code></pre></div>
+<p><code>func.xxx().table_valued(...)</code>-এর ফল: যে SQL ফাংশন একাধিক রো/কলাম দেয় (<code>generate_series</code>, <code>json_each</code>, <code>unnest</code>), তাকে FROM হিসেবে ব্যবহারের রূপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">gs</span> <span class="o">=</span> <span class="n">func</span><span class="o">.</span><span class="n">generate_series</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">table_valued</span><span class="p">(</span><span class="s2">"n"</span><span class="p">)</span><span class="o">.</span><span class="n">render_derived</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">gs</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">gs</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">n</span><span class="p">)))</span>   <span class="c1"># TableValuedAlias [(1,), (2,), (3,)]</span>
+</code></pre></div>
+<h3 id="tablevaluedalias-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#tablevaluedalias-column"><code>column</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">পুরো table-valued মানটিকে একটি কলাম হিসেবে দেয় (প্রতিটি রো একটি মান)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#tablevaluedalias-joins-implicitly"><code>joins_implicitly</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>True</code> হলে এই ফাংশন অন্য টেবিলের সাথে স্পষ্ট JOIN ছাড়াই FROM-এ থাকতে পারে, "cartesian product" সতর্কবার্তা ছাড়া (যেমন <code>json_each(t.data)</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#tablevaluedalias-render-derived"><code>render_derived()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">alias-এর পরে কলামের নাম (আর <code>with_types=True</code> দিলে টাইপও) SQL-এ বসায়: <code>AS anon_1(n)</code> বা <code>AS x(a INTEGER, b TEXT)</code>।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>TableValuedAlias</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-alias"><code>alias()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-c"><code>c</code></a> · <a href="/blog/sqlalchemy/api/schema#table-columns"><code>columns</code></a> · <a href="/blog/sqlalchemy/api/schema#table-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/schema#table-foreign-keys"><code>foreign_keys</code></a> · <a href="/blog/sqlalchemy/api/schema#table-implicit-returning"><code>implicit_returning</code></a> · <a href="/blog/sqlalchemy/api/schema#table-join"><code>join()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-outerjoin"><code>outerjoin()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-primary-key"><code>primary_key</code></a> · <a href="/blog/sqlalchemy/api/schema#table-schema"><code>schema</code></a> · <a href="/blog/sqlalchemy/api/schema#table-select"><code>select()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-table-valued"><code>table_valued()</code></a></p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>FromClause</code> থেকে:</strong> <a href="#fromclause-corresponding-column"><code>corresponding_column()</code></a> · <a href="#fromclause-entity-namespace"><code>entity_namespace</code></a> · <a href="#fromclause-exported-columns"><code>exported_columns</code></a> · <a href="#fromclause-is-derived-from"><code>is_derived_from()</code></a> · <a href="#fromclause-lateral"><code>lateral()</code></a> · <a href="#fromclause-named-with-column"><code>named_with_column</code></a> · <a href="#fromclause-replace-selectable"><code>replace_selectable()</code></a> · <a href="#fromclause-selectable"><code>selectable</code></a> · <a href="#fromclause-tablesample"><code>tablesample()</code></a> · <a href="#fromclause-with-cols"><code>with_cols()</code></a></p>
+<p><strong><code>Alias</code> থেকে:</strong> <a href="#alias-element"><code>element</code></a> · <a href="#alias-name"><code>name</code></a> · <a href="#alias-original"><code>original</code></a></p>
+</details>
+<h3 id="tablevaluedalias-column"><code>TableValuedAlias.column</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>পুরো table-valued মানটিকে একটি কলাম হিসেবে দেয় (প্রতিটি রো একটি মান)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">gs</span> <span class="o">=</span> <span class="n">func</span><span class="o">.</span><span class="n">generate_series</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">table_valued</span><span class="p">(</span><span class="s2">"n"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">r</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">gs</span><span class="o">.</span><span class="n">column</span><span class="p">))])</span>   <span class="c1"># [1, 2, 3]</span>
+</code></pre></div>
+<h3 id="tablevaluedalias-joins-implicitly"><code>TableValuedAlias.joins_implicitly</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>True</code> হলে এই ফাংশন অন্য টেবিলের সাথে স্পষ্ট JOIN ছাড়াই FROM-এ থাকতে পারে, "cartesian product" সতর্কবার্তা ছাড়া (যেমন <code>json_each(t.data)</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">generate_series</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">table_valued</span><span class="p">(</span><span class="s2">"n"</span><span class="p">,</span> <span class="n">joins_implicitly</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">joins_implicitly</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="tablevaluedalias-render-derived"><code>TableValuedAlias.render_derived()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TableValuedAlias</span><span class="o">.</span><span class="n">render_derived</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_types</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>alias-এর পরে কলামের নাম (আর <code>with_types=True</code> দিলে টাইপও) SQL-এ বসায়: <code>AS anon_1(n)</code> বা <code>AS x(a INTEGER, b TEXT)</code>। PostgreSQL-এ রেকর্ড-ফেরত ফাংশনে প্রায়ই দরকার।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">gs</span> <span class="o">=</span> <span class="n">func</span><span class="o">.</span><span class="n">generate_series</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">table_valued</span><span class="p">(</span><span class="s2">"n"</span><span class="p">)</span><span class="o">.</span><span class="n">render_derived</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"g"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">gs</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">n</span><span class="p">))</span>   <span class="c1"># SELECT g.n FROM generate_series(:generate_series_1, :generate_series_2) AS g(n)</span>
+</code></pre></div>
+<h2 id="columncollection"><code>ColumnCollection</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.expression</span><span class="w"> </span><span class="kn">import</span> <span class="n">ColumnCollection</span>
+</code></pre></div>
+<p><code>table.c</code> / <code>subquery.c</code>-এর ক্লাস: কলামগুলোর একটি ক্রমযুক্ত, নামভিত্তিক সংগ্রহ। অ্যাট্রিবিউট (<code>c.name</code>), key (<code>c["name"]</code>) বা index (<code>c[0]</code>) দিয়ে পাওয়া যায়; <code>in</code> দিয়ে নাম যাচাই; লুপে কলাম অবজেক্ট আসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">cc</span> <span class="o">=</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">cc</span><span class="o">.</span><span class="n">name</span> <span class="ow">is</span> <span class="n">cc</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">cc</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="s2">"email"</span> <span class="ow">in</span> <span class="n">cc</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">cc</span><span class="p">))</span>   <span class="c1"># True True 4</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cc</span> <span class="k">if</span> <span class="n">c</span><span class="o">.</span><span class="n">nullable</span><span class="p">])</span>                      <span class="c1"># ['email', 'created_at']</span>
+</code></pre></div>
+<h3 id="columncollection-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#columncollection-compare"><code>compare()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অন্য একটি সংগ্রহের সাথে key আর কলাম অবজেক্ট হুবহু এক কি না তুলনা করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columncollection-contains-column"><code>contains_column()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নির্দিষ্ট <strong>কলাম অবজেক্টটি</strong> এই সংগ্রহে আছে কি না (<code>in</code> নাম যাচাই করে, এটি অবজেক্ট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columncollection-corresponding-column"><code>corresponding_column()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি কলাম দিলে এই সংগ্রহের অনুরূপ কলাম দেয় (alias/সাবকুয়েরিতে মূল কলামের প্রতিরূপ খুঁজতে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columncollection-get"><code>get()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নাম দিয়ে কলাম; না থাকলে <code>default</code> (dict-এর <code>get()</code>-এর মতো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columncollection-items"><code>items()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>(নাম, কলাম)</code> জোড়ার তালিকা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columncollection-keys"><code>keys()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কলামের নামগুলোর তালিকা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columncollection-values"><code>values()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কলাম অবজেক্টগুলোর তালিকা।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="columncollection-compare"><code>ColumnCollection.compare()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollection</span><span class="o">.</span><span class="n">compare</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অন্য একটি সংগ্রহের সাথে key আর কলাম অবজেক্ট হুবহু এক কি না তুলনা করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">compare</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="p">),</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">compare</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="columncollection-contains-column"><code>ColumnCollection.contains_column()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollection</span><span class="o">.</span><span class="n">contains_column</span><span class="p">(</span><span class="n">col</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নির্দিষ্ট <strong>কলাম অবজেক্টটি</strong> এই সংগ্রহে আছে কি না (<code>in</code> নাম যাচাই করে, এটি অবজেক্ট)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">contains_column</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">contains_column</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="columncollection-corresponding-column"><code>ColumnCollection.corresponding_column()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollection</span><span class="o">.</span><span class="n">corresponding_column</span><span class="p">(</span><span class="n">column</span><span class="p">,</span> <span class="n">require_embedded</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি কলাম দিলে এই সংগ্রহের অনুরূপ কলাম দেয় (alias/সাবকুয়েরিতে মূল কলামের প্রতিরূপ খুঁজতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">subquery</span><span class="p">(</span><span class="s2">"s"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">corresponding_column</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">email</span><span class="p">))</span>   <span class="c1"># s.email</span>
+</code></pre></div>
+<h3 id="columncollection-get"><code>ColumnCollection.get()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollection</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নাম দিয়ে কলাম; না থাকলে <code>default</code> (dict-এর <code>get()</code>-এর মতো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"name"</span><span class="p">),</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"phone"</span><span class="p">,</span> <span class="s2">"নেই"</span><span class="p">))</span>   <span class="c1"># users.name নেই</span>
+</code></pre></div>
+<h3 id="columncollection-items"><code>ColumnCollection.items()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollection</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>(নাম, কলাম)</code> জোড়ার তালিকা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">items</span><span class="p">()])</span>   <span class="c1"># ['id', 'user_id', 'city']</span>
+</code></pre></div>
+<h3 id="columncollection-keys"><code>ColumnCollection.keys()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollection</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কলামের নামগুলোর তালিকা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span>   <span class="c1"># ['id', 'user_id', 'city']</span>
+</code></pre></div>
+<h3 id="columncollection-values"><code>ColumnCollection.values()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollection</span><span class="o">.</span><span class="n">values</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কলাম অবজেক্টগুলোর তালিকা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">type</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">addresses</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">values</span><span class="p">()])</span>   <span class="c1"># ['INTEGER', 'INTEGER', 'VARCHAR(50)']</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>যেকোনো FROM-এর কলাম: <code>.c.নাম</code>; সাবকুয়েরিতেও একই।</li>
+<li>JOIN: <code>a.join(b)</code> (ON নিজে থেকে ফরেন কি থেকে), LEFT: <code>a.outerjoin(b)</code>।</li>
+<li>একই টেবিল দুবার: <code>t.alias("x")</code>।</li>
+<li>alias/সাবকুয়েরিতে মূল কলামের প্রতিরূপ: <code>.corresponding_column(col)</code>।</li>
+<li>MetaData ছাড়া দ্রুত টেবিল: <code>table("নাম", column("a"), ...)</code>।</li>
+</ul>
+</div>

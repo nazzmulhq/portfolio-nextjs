@@ -1,0 +1,126 @@
+<div class="page-meta"><span>⏱ ২০ মিনিট</span> · <span>মূল পাতা: <a href="https://developers.google.com/machine-learning/crash-course/linear-regression/programming-exercise" rel="noopener" target="_blank">Linear regression: Programming exercise</a></span></div><p>এই অনুশীলনীতে আপনি <strong>Keras</strong> library ব্যবহার করে নিজের একটা linear regression model বানাবেন। অনুশীলনীটা চলে <strong>Google Colaboratory (Colab)</strong>-এ। Colab হলো Google-এর Jupyter Notebook, যেটা browser-এই চলে, কম্পিউটারে কিছু install করতে হয় না। Chrome আর Firefox-এর desktop সংস্করণে এটা সবচেয়ে ভালোভাবে পরীক্ষিত, তবে বেশিরভাগ বড় browser-এই চলে।</p>
+<p><strong>অনুশীলনী খুলুন:</strong> <a href="https://colab.research.google.com/github/google/eng-edu/blob/main/ml/cc/exercises/linear_regression_taxi.ipynb" rel="noopener noreferrer" target="_blank">Linear regression exercise (Colab)</a></p>
+<p>সমস্যা হলে সাহায্যের জন্য আছে <a href="https://support.google.com/machinelearningeducation" rel="noopener noreferrer" target="_blank">Help Center</a>।</p>
+<p>নিচে notebook-এর প্রতিটা অংশ, কাজ আর প্রশ্নের উত্তর বাংলায় দেওয়া হলো, যাতে Colab খোলার আগেই বুঝতে পারেন কী করতে যাচ্ছেন।</p>
+<h2 id="m2-p7-1">এই Colab-এ যা শিখবেন</h2>
+<p>এখানে আসল একটা dataset দিয়ে model train করে <strong>Chicago (Illinois) শহরের taxi ভাড়া</strong> অনুমান করবেন। শেষে আপনি পারবেন:</p>
+<ul>
+<li>একটা <code>.csv</code> ফাইল <strong>pandas DataFrame</strong>-এ পড়তে।</li>
+<li>Python-এর visualization library দিয়ে <strong>dataset</strong> ঘুরে দেখতে।</li>
+<li>বিভিন্ন <strong>feature</strong> নিয়ে পরীক্ষা করে linear regression model বানাতে।</li>
+<li>Model-এর <strong>hyperparameter</strong> tune করতে।</li>
+<li><strong>Root mean squared error (RMSE)</strong> আর <strong>loss curve</strong> দিয়ে বিভিন্ন training run তুলনা করতে।</li>
+</ul>
+<p><strong>Dataset:</strong> City of Chicago-র Taxi Trips dataset থেকে নেওয়া একটা অংশ, যেখানে 2022 সালের মে মাসের দুই দিনের taxi যাত্রার তথ্য আছে।</p>
+<h2 id="m2-p7-2">অংশ ১: সেটআপ</h2>
+<p><strong>প্রয়োজনীয় module লোড করা:</strong> এই অনুশীলনীতে data সামলানো, ML আর visualization-এর জন্য কয়েকটা Python library লাগে। প্রথমে <strong>Install required libraries</strong> cell, তারপর <strong>Load dependencies</strong> cell চালান।</p>
+<pre class="code"><code># data
+import numpy as np
+import pandas as pd
+# machine learning
+import keras
+import ml_edu.experiment
+import ml_edu.results
+# data visualization
+import plotly.express as px</code></pre>
+<p><strong>Dataset লোড করা:</strong> নিচের code dataset লোড করে একটা pandas DataFrame বানায়। DataFrame-কে একটা spreadsheet-এর মতো ভাবুন: প্রতিটা <strong>row</strong> একটা example (একটা taxi যাত্রা), আর প্রতিটা <strong>column</strong> ওই example-এর একটা বৈশিষ্ট্য।</p>
+<pre class="code"><code>chicago_taxi_dataset = pd.read_csv("https://download.mlcc.google.com/mledu-datasets/chicago_taxi_train.csv")</code></pre>
+<p><strong>DataFrame আপডেট করা:</strong> শুধু দরকারি column-গুলো রাখা হয়:</p>
+<pre class="code"><code>training_df = chicago_taxi_dataset.loc[:, ('TRIP_MILES', 'TRIP_SECONDS', 'FARE', 'COMPANY', 'PAYMENT_TYPE', 'TIP_RATE')]</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Column</th>
+<th>মানে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TRIP_MILES</code></td>
+<td>যাত্রার দূরত্ব (mile)</td>
+</tr>
+<tr>
+<td><code>TRIP_SECONDS</code></td>
+<td>যাত্রার সময় (সেকেন্ড)</td>
+</tr>
+<tr>
+<td><code>FARE</code></td>
+<td>ভাড়া (dollar), এটাই আমাদের <strong>label</strong></td>
+</tr>
+<tr>
+<td><code>COMPANY</code></td>
+<td>Taxi কোম্পানি (categorical)</td>
+</tr>
+<tr>
+<td><code>PAYMENT_TYPE</code></td>
+<td>কীভাবে টাকা দেওয়া হয়েছে (categorical)</td>
+</tr>
+<tr>
+<td><code>TIP_RATE</code></td>
+<td>Tip-এর হার</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="m2-p7-3">অংশ ২: Dataset ঘুরে দেখা</h2>
+<h3>Dataset-এর statistics দেখা</h3>
+<p>বেশিরভাগ ML প্রকল্পের বড় একটা অংশ হলো নিজের data ভালোভাবে চেনা। <code>DataFrame.describe</code> method দিয়ে dataset-এর বর্ণনামূলক statistics দেখুন:</p>
+<pre class="code"><code>training_df.describe(include='all')</code></pre>
+<p>আউটপুটে কিছু জায়গায় <code>NaN</code> (not a number) দেখবেন। কোনো হিসাব করা না গেলে বা তথ্য না থাকলে Python এটা দেখায়। যেমন <code>PAYMENT_TYPE</code> আর <code>COMPANY</code> সংখ্যা নয়, categorical feature; এদের গড় বা সর্বোচ্চ মানের কোনো মানে নেই, তাই সেখানে <code>NaN</code> আসে।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> Statistics-এর table দেখে উত্তর দিন: সর্বোচ্চ ভাড়া কত? সব যাত্রার গড় দূরত্ব কত? Dataset-এ কতগুলো taxi কোম্পানি আছে? সবচেয়ে বেশি ব্যবহৃত payment type কোনটা? কোনো feature-এ কি data অনুপস্থিত (missing)?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>সর্বোচ্চ ভাড়া <strong>$159.25</strong>। গড় দূরত্ব <strong>8.2895 mile</strong>। কোম্পানির সংখ্যা <strong>31</strong>। সবচেয়ে বেশি ব্যবহৃত payment type <strong>Credit Card</strong>। কোনো feature-এ data অনুপস্থিত <strong>নেই</strong>।</p></details></div></div>
+<h3>Correlation matrix তৈরি</h3>
+<p>ML-এর একটা গুরুত্বপূর্ণ কাজ হলো খুঁজে বের করা কোন <strong>feature</strong>-গুলো <strong>label</strong>-এর সাথে সম্পর্কিত (correlated)। আপনি taxi-তে চড়ে থাকলে অভিজ্ঞতা থেকেই জানেন, ভাড়া সাধারণত দূরত্ব আর সময়ের উপর নির্ভর করে। কিন্তু এই সম্পর্ক কতটা জোরালো, তা সংখ্যায় মাপার উপায় হলো <strong>correlation matrix</strong>। Correlation-এর মানগুলোর অর্থ:</p>
+<ul>
+<li><strong>1.0:</strong> পুরোপুরি ধনাত্মক সম্পর্ক; একটা বাড়লে অন্যটাও বাড়ে।</li>
+<li><strong>−1.0:</strong> পুরোপুরি ঋণাত্মক সম্পর্ক; একটা বাড়লে অন্যটা কমে।</li>
+<li><strong>0.0:</strong> কোনো সম্পর্ক নেই; দুটো column-এর মধ্যে linear সম্পর্ক নেই।</li>
+</ul>
+<p>সাধারণভাবে, correlation-এর <strong>absolute value যত বেশি</strong>, feature-টার অনুমান করার ক্ষমতা (predictive power) তত বেশি।</p>
+<pre class="code"><code>training_df.corr(numeric_only = True)</code></pre>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> কোন feature-টা label FARE-এর সাথে সবচেয়ে জোরালোভাবে সম্পর্কিত? আর কোনটা সবচেয়ে দুর্বলভাবে?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>সবচেয়ে জোরালো সম্পর্ক <strong>TRIP_MILES</strong>-এর। তাই model train শুরু করার জন্য TRIP_MILES একটা ভালো feature। খেয়াল করুন, <strong>TRIP_SECONDS</strong>-এরও FARE-এর সাথে জোরালো সম্পর্ক আছে। সবচেয়ে দুর্বল সম্পর্ক <strong>TIP_RATE</strong>-এর।</p></details></div></div>
+<h3>Dataset-এর সম্পর্কগুলো ছবিতে দেখা</h3>
+<p><strong>Pair plot</strong> প্রতিটা feature-এর সাথে বাকি প্রতিটা feature-এর সম্পর্ক একসাথে একটা grid-এ দেখায়:</p>
+<pre class="code"><code>px.scatter_matrix(training_df, dimensions=["FARE", "TRIP_MILES", "TRIP_SECONDS"])</code></pre>
+<h2 id="m2-p7-4">অংশ ৩: Model train করা</h2>
+<h3>Model বানানো আর train করার function</h3>
+<p>Model বানানো আর train করার code আছে <strong>Define ML functions</strong> cell-এ। একটা সরল linear regression model-এর গঠন হলো <strong>একটা layer-এ একটা মাত্র node</strong>। মূল অংশটা এমন:</p>
+<pre class="code"><code>inputs = {name: keras.Input(shape=(1,), name=name) for name in settings.input_features}
+concatenated_inputs = keras.layers.Concatenate()(list(inputs.values()))
+outputs = keras.layers.Dense(units=1)(concatenated_inputs)</code></pre>
+<h3>এক feature দিয়ে model train</h3>
+<p>শুরুতে একটা মাত্র feature দিয়ে ভাড়া অনুমান করবেন। আগেই দেখেছি <code>TRIP_MILES</code> (দূরত্ব) FARE-এর সাথে সবচেয়ে বেশি সম্পর্কিত, তাই প্রথম training run-এ সেটাই feature। Experiment 1-এর hyperparameter:</p>
+<pre class="code"><code>settings_1 = ml_edu.experiment.ExperimentSettings(
+    learning_rate = 0.001,
+    number_epochs = 20,
+    batch_size = 50,
+    input_features = ['TRIP_MILES']
+)
+metrics = [keras.metrics.RootMeanSquaredError(name='rmse')]</code></pre>
+<p>Training-এর সময় আউটপুটে <strong>RMSE</strong> দেখবেন। RMSE-র একক আর label-এর একক (dollar) একই। মানে RMSE দেখে বলা যায়, গড়ে model-এর অনুমান করা ভাড়া আসল ভাড়া থেকে কত dollar দূরে।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> চূড়ান্ত model-এ converge করতে কত epoch লাগল? Model sample data-র সাথে কতটা ভালো মেলে?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>Loss curve দেখে বুঝুন কোথায় loss সমতল হতে শুরু করে। learning_rate = 0.001, epochs = 20, batch_size = 50 দিয়ে training run-টা প্রায় <strong>5 epoch-এ</strong> চূড়ান্ত model-এ converge করে। Model-এর plot দেখে মনে হয়, model sample data-র সাথে <strong>মোটামুটি ভালোই মেলে</strong>।</p></details></div></div>
+<h3>Hyperparameter নিয়ে পরীক্ষা</h3>
+<p>ML-এ সবচেয়ে ভালো hyperparameter খুঁজতে একাধিক পরীক্ষা চালানো খুব সাধারণ ব্যাপার। একবারে একটা hyperparameter বদলে এই পরীক্ষাগুলো চালান:</p>
+<ul>
+<li><strong>পরীক্ষা ১:</strong> learning rate <strong>বাড়িয়ে 1.0</strong> করুন (batch size 50)।</li>
+<li><strong>পরীক্ষা ২:</strong> learning rate <strong>কমিয়ে 0.0001</strong> করুন (batch size 50)।</li>
+<li><strong>পরীক্ষা ৩:</strong> batch size <strong>বাড়িয়ে 500</strong> করুন (learning rate 0.001)।</li>
+</ul>
+<p>প্রতিবার <strong>Experiment 2</strong> cell-এ মান বদলে চালান, তারপর loss curve আর model-এর আউটপুটে কী পার্থক্য দেখছেন খেয়াল করুন।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন ১</span> Learning rate বাড়ালে model train করায় কী প্রভাব পড়ল?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>Learning rate খুব বেশি হলে loss curve <strong>লাফালাফি করে</strong>, আর প্রতিটা iteration-এ converge-এর দিকে এগোচ্ছে বলে মনে হয় না। Model-এর অনুমানও data-র সাথে ভালো মেলে না। অতিরিক্ত বড় learning rate দিয়ে ভালো ফলাফলের model train করা প্রায় অসম্ভব।</p></details></div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন ২</span> Learning rate কমালে কী প্রভাব পড়ল?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>Learning rate খুব ছোট হলে loss curve-এর converge করতে <strong>বেশি সময়</strong> লাগতে পারে। Loss ধীরে ধীরে কমে, কিন্তু হঠাৎ বড় পতন বা সমতল হয়ে যাওয়া দেখা যায় না। ছোট learning rate-এর সাথে epoch-এর সংখ্যা বাড়ালে model শেষ পর্যন্ত converge করবে, কিন্তু সময় বেশি লাগবে।</p></details></div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন ৩</span> Batch size বদলালে কি training-এর ফলাফলে প্রভাব পড়ল?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>Batch size বাড়ালে প্রতিটা epoch <strong>দ্রুত</strong> চলে। কিন্তু ছোট learning rate-এর মতোই, মাত্র 20 epoch-এ model converge করে না। সময় থাকলে epoch-এর সংখ্যা বাড়িয়ে দেখুন, একসময় model converge করবে।</p></details></div></div>
+<h3>দুই feature দিয়ে model train</h3>
+<p><code>TRIP_MILES</code> দিয়ে বানানো model-এর অনুমান-ক্ষমতা বেশ ভালো, কিন্তু আরও ভালো করা যায় কি? এবার দুটো feature, <code>TRIP_MILES</code> আর <code>TRIP_MINUTES</code> দিয়ে চেষ্টা করুন। মূল dataset-এ <code>TRIP_MINUTES</code> নেই, কিন্তু <code>TRIP_SECONDS</code> থেকে সহজেই বানানো যায়:</p>
+<pre class="code"><code>training_df['TRIP_MINUTES'] = training_df['TRIP_SECONDS']/60
+settings_3 = ml_edu.experiment.ExperimentSettings(
+    learning_rate = 0.001,
+    number_epochs = 20,
+    batch_size = 50,
+    input_features = ['TRIP_MILES', 'TRIP_MINUTES']
+)</code></pre>
+<p>খেয়াল করুন, feature বনাম label-এর scatter plot-টা এবার <strong>ত্রিমাত্রিক (3-D)</strong>: দুটো feature (TRIP_MILES আর TRIP_MINUTES) x আর y অক্ষে, আর label (FARE) z অক্ষে। প্রতিটা example একটা বৃত্ত, আর model একটা সমতল (plane)। Model ভালো হলে বেশিরভাগ example ওই সমতলের উপর বা কাছে থাকবে। Plot-টা interactive, click বা drag করে ঘুরিয়ে দেখা যায়।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন ১</span> দুই feature-এর model কি এক feature-এর model-এর চেয়ে ভালো ফলাফল দেয়?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>আপনার training run-এর জন্য উত্তর পেতে দুই model-এর <strong>RMSE তুলনা</strong> করুন। যেমন, এক feature-এর model-এর RMSE 3.7457 আর দুই feature-এর model-এর RMSE 3.4787 হলে, গড়ে দুই feature-এর model-এর অনুমান আসল ভাড়ার প্রায় <strong>$0.27 বেশি কাছাকাছি</strong>।</p></details></div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন ২</span> TRIP_MINUTES-এর বদলে TRIP_SECONDS ব্যবহার করলে কি কোনো পার্থক্য হয়?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>একাধিক feature দিয়ে model train করার সময় সব সংখ্যাভিত্তিক মান মোটামুটি <strong>একই scale-এ</strong> থাকা জরুরি। এখানে TRIP_SECONDS আর TRIP_MILES এই শর্ত মানে না: TRIP_MILES-এর গড় 8.3, আর TRIP_SECONDS-এর গড় 1,320; পার্থক্য প্রায় <strong>দুই order of magnitude</strong> (100 গুণ)। অন্যদিকে TRIP_MINUTES-এর গড় 22, যা TRIP_MILES-এর (8.3) scale-এর অনেক কাছাকাছি। অবশ্য train-এর আগে মানগুলো scale করার এটাই একমাত্র উপায় নয়; আরও উপায় পরের মডিউলে (Normalization) শিখবেন।</p></details></div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন ৩</span> Chicago taxi ভাড়া হিসাবের আসল (ground truth) সূত্রের কতটা কাছাকাছি model পৌঁছায় বলে মনে করেন?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>বাস্তবে Chicago-র taxi একটা প্রকাশিত সূত্র দিয়ে ভাড়া ঠিক করে। একজন যাত্রী নগদে টাকা দিলে ভাড়া হিসাব হয় এভাবে: <strong>FARE = 2.25 × TRIP_MILES + 0.12 × TRIP_MINUTES + 3.25</strong>। সাধারণত ML সমস্যায় আমরা "সঠিক" সূত্র জানি না, কিন্তু এখানে জানি বলে model যাচাই করতে পারি। আপনার model-এর weight আর bias দেখুন আর এই সূত্রের সাথে মেলান। দেখবেন model এই সূত্রের <strong>মোটামুটি কাছাকাছি</strong>।</p></details></div></div>
+<h3>পরীক্ষাগুলো তুলনা করা</h3>
+<pre class="code"><code>ml_edu.results.compare_experiment([experiment_1, experiment_3], ['rmse'], training_df, training_df['FARE'].values)</code></pre>
+<h2 id="m2-p7-5">অংশ ৪: Model যাচাই (Validate)</h2>
+<h3>Model দিয়ে prediction করা</h3>
+<p>এবার train করা model দিয়ে prediction করবেন। বাস্তবে prediction করা উচিত এমন example-এ, যেগুলো training-এ <strong>ব্যবহার হয়নি</strong>। তবে এই অনুশীলনীতে সহজ রাখতে training dataset-এরই একটা অংশ ব্যবহার করা হয়েছে। Training-এ না দেখা example-এ prediction কীভাবে করতে হয়, তা পরের একটা Colab-এ শিখবেন।</p>
+<p><strong>Define functions to make predictions</strong> আর <strong>Make predictions</strong> cell চালান। আউটপুটে 50টা random যাত্রার জন্য <code>PREDICTED_FARE</code>, <code>OBSERVED_FARE</code> আর <code>L1_LOSS</code> = |observed − predicted| দেখাবে।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> অনুমান করা মান label-এর কতটা কাছাকাছি? মানে, model কি taxi ভাড়া নিখুঁতভাবে অনুমান করছে?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>Random-ভাবে নেওয়া example দেখে মনে হয়, model taxi ভাড়া <strong>বেশ ভালোই</strong> অনুমান করছে। বেশিরভাগ অনুমান আসল মান থেকে খুব বেশি আলাদা নয়। <code>L1_LOSS = |observed − predicted|</code> column দেখলেই এটা বোঝা যায়।</p></details></div></div>

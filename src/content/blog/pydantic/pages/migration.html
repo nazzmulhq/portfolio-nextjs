@@ -1,0 +1,1184 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা জানবেন</p>
+<ul>
+<li>পুরনো Pydantic V1 থেকে নতুন Pydantic V2-তে কোড সরানোর (মাইগ্রেশন) ধাপগুলো।</li>
+<li><code>bump-pydantic</code> টুল দিয়ে স্বয়ংক্রিয়ভাবে বেশিরভাগ কোড বদলানো।</li>
+<li>মেথডের নতুন নাম (<code>dict()</code> → <code>model_dump()</code> ইত্যাদি), config আর validator-এর পরিবর্তন।</li>
+<li><code>Optional</code> ফিল্ড, union, float→int রূপান্তর, URL ইত্যাদির আচরণে কী বদলেছে।</li>
+<li>কোন জিনিস কোথায় সরে গেছে বা বাদ পড়েছে।</li>
+</ul>
+<p>নতুন করে Pydantic শিখছেন আর পুরনো কোড নেই? তাহলে এই পেজ এড়িয়ে <a href="/blog/pydantic/concepts/models">মডেল</a> পেজে চলে যেতে পারেন।</p>
+</div>
+<p>Pydantic V2-তে API-তে বেশ কিছু পরিবর্তন এসেছে, যার কিছু breaking change (এমন পরিবর্তন যা পুরনো কোড ভেঙে দিতে পারে)।</p>
+<p>এই পেজটি আপনার কোড Pydantic V1 থেকে Pydantic V2-তে সরাতে সাহায্য করার জন্য সবচেয়ে
+গুরুত্বপূর্ণ পরিবর্তনগুলো তুলে ধরে একটি গাইড দেয়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>মাইগ্রেশন অনেকটা নতুন বাসায় ওঠার মতো। আসবাব (আপনার কোডের যুক্তি) একই থাকে, কিন্তু কিছু জিনিসের জায়গা বদলেছে (<code>pydantic.BaseSettings</code> এখন আলাদা প্যাকেজে), কিছুর নাম বদলেছে (<code>dict()</code> এখন <code>model_dump()</code>), আর কিছু পুরনো জিনিস ফেলে দেওয়া হয়েছে। এই পেজ হলো সেই নতুন বাসার মানচিত্র।</p>
+</div>
+<h2 id="install-pydantic-v2">Pydantic V2 ইনস্টল করুন</h2>
+<p>Pydantic V2 এখন Pydantic-এর বর্তমান প্রোডাকশন রিলিজ।
+PyPI থেকে Pydantic V2 ইনস্টল করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </span>pydantic
+</code></pre></div>
+<p>কোনো সমস্যায় পড়লে, অনুগ্রহ করে <code>bug V2</code> লেবেল দিয়ে <a href="https://github.com/pydantic/pydantic/issues" rel="noopener noreferrer" target="_blank">GitHub-এ একটি issue তৈরি করুন</a>।
+এতে আমরা সক্রিয়ভাবে এরর পর্যবেক্ষণ আর ট্র্যাক করতে পারব, আর লাইব্রেরির পারফরম্যান্স উন্নত করে যেতে পারব।</p>
+<p>যদি কোনো কারণে সর্বশেষ Pydantic V1 ব্যবহার করতে হয়, তাহলে ইনস্টলেশন আর <code>pydantic.v1</code> থেকে ইমপোর্টের বিস্তারিত জানতে নিচের <a href="#continue-using-pydantic-v1-features">Pydantic V1-এর ফিচার ব্যবহার চালিয়ে যাওয়া</a> অংশ দেখুন।</p>
+<h2 id="code-transformation-tool">কোড রূপান্তরের টুল</h2>
+<p>আপনার কোড মাইগ্রেট করতে সাহায্যের জন্য আমরা একটি টুল তৈরি করেছি। টুলটি এখনো বেটা পর্যায়ে, তবে আশা করি এটি আপনাকে
+আরও দ্রুত কোড মাইগ্রেট করতে সাহায্য করবে।</p>
+<p>PyPI থেকে টুলটি ইনস্টল করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>bump-pydantic
+</code></pre></div>
+<p>ব্যবহার খুবই সহজ। যদি আপনার প্রজেক্টের কাঠামো এমন হয়:</p>
+<div class="highlight"><pre><span></span><code>* repo_folder
+    * my_package
+        * &lt;python source files&gt; ...
+</code></pre></div>
+<p>তাহলে আপনাকে এটি করতে হবে:</p>
+<div class="highlight"><pre><span></span><code>cd /path/to/repo_folder
+bump-pydantic my_package
+</code></pre></div>
+<p>এ সম্পর্কে আরও দেখুন <a href="https://github.com/pydantic/bump-pydantic" rel="noopener noreferrer" target="_blank">Bump Pydantic</a> রিপোজিটরিতে।</p>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p><code>bump-pydantic</code> চালানোর আগে কোড git-এ commit করে রাখুন, যাতে কী কী বদলাল তা দেখতে আর দরকার হলে ফিরিয়ে আনতে পারেন। টুলটি সব কিছু বদলাতে পারে না, তাই শেষে টেস্ট চালিয়ে আর এই পেজ মিলিয়ে বাকিটা নিজে ঠিক করুন।</p>
+</div>
+<h2 id="continue-using-pydantic-v1-features">Pydantic V1-এর ফিচার ব্যবহার চালিয়ে যাওয়া</h2>
+<p>দরকার হলে Pydantic V1 এখনো পাওয়া যায়, যদিও এর উন্নতি আর নতুন ফিচারের জন্য আমরা
+Pydantic V2-তে মাইগ্রেট করার পরামর্শ দিই।</p>
+<p>যদি সর্বশেষ Pydantic V1 ব্যবহার করতে হয়, এভাবে ইনস্টল করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"pydantic==1.*"</span>
+</code></pre></div>
+<p>Pydantic V2 প্যাকেজ <code>pydantic.v1</code>-এর মাধ্যমে ইমপোর্ট করে Pydantic V1 API ব্যবহারের সুযোগও দিয়ে যাচ্ছে।</p>
+<p>যেমন, Pydantic V2-এর <code>pydantic.BaseModel</code> ক্লাসের বদলে Pydantic V1-এর
+<code>BaseModel</code> ক্লাস ব্যবহার করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.v1</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+</code></pre></div>
+<p>Pydantic V2 থেকে সরিয়ে দেওয়া ফাংশনও ইমপোর্ট করতে পারেন, যেমন <code>lenient_isinstance</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.v1.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">lenient_isinstance</span>
+</code></pre></div>
+<p>দেখুন <a href="https://pydantic.dev/docs/validation/1.10/overview/" rel="noopener noreferrer" target="_blank">Pydantic V1 ডকুমেন্টেশন</a>।</p>
+<h3 id="using-pydantic-v1-features-in-a-v1v2-environment">v1/v2 পরিবেশে Pydantic v1-এর ফিচার ব্যবহার</h3>
+<p><code>pydantic&gt;=1.10.17</code> থেকে, <code>pydantic.v1</code> নেমস্পেস V1-এর ভেতরেও ব্যবহার করা যায়।
+এতে V2-তে মাইগ্রেট করা সহজ হয়, কারণ V2-ও <code>pydantic.v1</code>
+নেমস্পেস সমর্থন করে। একটি <code>pydantic&lt;2</code> ডিপেন্ডেন্সি খুলে দিয়ে (unpin করে) V1-এর
+ফিচার ব্যবহার চালিয়ে যেতে, নিচের ধাপগুলো অনুসরণ করুন:</p>
+<ol>
+<li><code>pydantic&lt;2</code>-এর জায়গায় <code>pydantic&gt;=1.10.17</code> লিখুন</li>
+<li>এর সব জায়গা খুঁজে বদলে দিন:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.</span><span class="o">&lt;</span><span class="n">module</span><span class="o">&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="o">&lt;</span><span class="nb">object</span><span class="o">&gt;</span>
+</code></pre></div>
+<p>এটি দিয়ে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.v1.</span><span class="o">&lt;</span><span class="n">module</span><span class="o">&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="o">&lt;</span><span class="nb">object</span><span class="o">&gt;</span>
+</code></pre></div>
+<p>আপনার <code>pydantic</code> সংস্করণ অনুযায়ী <code>pydantic</code>-এর v1 ফিচার এভাবে ইমপোর্ট করতে পারেন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><input id="__tabbed_1_2" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1"><code>pydantic&gt;=1.10.17,&lt;3</code></label><label for="__tabbed_1_2"><code>pydantic&lt;3</code></label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<p><code>v1.10.17</code> থেকে V1-এ <code>.v1</code> নেমস্পেস পাওয়া যায়, তাই নিচের মতো ইমপোর্ট করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.v1.fields</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelField</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<p>Pydantic V1 আর V2-এর সব সংস্করণ নিচের ইমপোর্ট পদ্ধতি সমর্থন করে, যদি আপনি না জানেন
+কোন Pydantic সংস্করণ ব্যবহার করছেন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">try</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.v1.fields</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelField</span>
+<span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.fields</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelField</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p><code>.v1</code> নেমস্পেস দিয়ে <code>pydantic&gt;=1.10.17,&lt;2</code>-এ মডিউল ইমপোর্ট করলে,
+সেই মডিউলগুলো <code>.v1</code> ছাড়া একই ইমপোর্টের <strong>একই</strong> মডিউল <em>হবে না</em>, কিন্তু ইমপোর্ট করা জিনিসগুলো (class, function) একই <em>হবে</em>।
+যেমন <code>pydantic.v1.fields is not pydantic.fields</code>,
+কিন্তু <code>pydantic.v1.fields.ModelField is pydantic.fields.ModelField</code>। সৌভাগ্যক্রমে, বেশিরভাগ ক্ষেত্রে এটি প্রাসঙ্গিক হওয়ার সম্ভাবনা কম।
+এটি শুধু মাইগ্রেশনের অভিজ্ঞতা মসৃণ করার একটি অনিবার্য পার্শ্বফল।</p>
+</div>
+<h2 id="migration-guide_1">মাইগ্রেশন গাইড</h2>
+<p>নিচের অংশগুলোতে Pydantic V2-এর সবচেয়ে গুরুত্বপূর্ণ পরিবর্তনগুলোর বিস্তারিত দেওয়া হলো।</p>
+<h3 id="changes-to-pydanticbasemodel"><code>pydantic.BaseModel</code>-এর পরিবর্তন</h3>
+<p>বিভিন্ন মেথডের নাম বদলেছে; deprecated নয় এমন সব <code>BaseModel</code> মেথডের নাম এখন হয়
+<code>model_.*</code> ধাঁচের, নয়তো <code>__.*pydantic.*__</code> ধাঁচের। যেখানে সম্ভব, মাইগ্রেশন সহজ করতে আমরা পুরনো নামের deprecated মেথডগুলো রেখে দিয়েছি,
+কিন্তু সেগুলো কল করলে <code>DeprecationWarning</code> দেখাবে।</p>
+<table>
+<thead>
+<tr>
+<th>Pydantic V1</th>
+<th>Pydantic V2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>__fields__</code></td>
+<td><code>model_fields</code></td>
+</tr>
+<tr>
+<td><code>__private_attributes__</code></td>
+<td><code>__pydantic_private__</code></td>
+</tr>
+<tr>
+<td><code>__validators__</code></td>
+<td><code>__pydantic_validator__</code></td>
+</tr>
+<tr>
+<td><code>construct()</code></td>
+<td><code>model_construct()</code></td>
+</tr>
+<tr>
+<td><code>copy()</code></td>
+<td><code>model_copy()</code></td>
+</tr>
+<tr>
+<td><code>dict()</code></td>
+<td><code>model_dump()</code></td>
+</tr>
+<tr>
+<td><code>json_schema()</code></td>
+<td><code>model_json_schema()</code></td>
+</tr>
+<tr>
+<td><code>json()</code></td>
+<td><code>model_dump_json()</code></td>
+</tr>
+<tr>
+<td><code>parse_obj()</code></td>
+<td><code>model_validate()</code></td>
+</tr>
+<tr>
+<td><code>update_forward_refs()</code></td>
+<td><code>model_rebuild()</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার সহজ উপায়</p>
+<p>V2-তে প্রায় সব মেথডের নাম <code>model_</code> দিয়ে শুরু। এর কারণ: আপনার মডেলে <code>dict</code> বা <code>json</code> নামে কোনো ফিল্ড থাকলে আগে মেথডের নামের সাথে সংঘর্ষ হতো। এখন <code>model_</code> উপসর্গ থাকায় সেই ঝামেলা নেই। FastAPI কোডে <code>item.dict()</code> লিখে থাকলে এখন লিখুন <code>item.model_dump()</code>।</p>
+</div>
+<ul>
+<li>ডেটা লোড করার কিছু বিল্ট-ইন সুবিধা সরিয়ে ফেলার পরিকল্পনা আছে। বিশেষ করে,
+    <code>parse_raw</code> আর <code>parse_file</code> এখন deprecated। Pydantic V2-তে <code>model_validate_json</code> কাজ করে <code>parse_raw</code>-এর মতো। অন্যথায়, আগে ডেটা লোড করে তারপর <code>model_validate</code>-এ দিন।</li>
+<li><code>from_orm</code> মেথড deprecated হয়েছে; এখন মডেলের config-এ <code>from_attributes=True</code> সেট করা থাকলে, শুধু <code>model_validate</code> (যা
+  Pydantic V1-এর <code>parse_obj</code>-এর সমতুল্য) ব্যবহার করেই একই রকম কাজ করা যায়।</li>
+<li>মডেলের <code>__eq__</code> (সমতা তুলনা) মেথড বদলেছে।<ul>
+<li>মডেল শুধু অন্য <code>BaseModel</code> ইনস্ট্যান্সের সমান হতে পারে।</li>
+<li>দুটি মডেল ইনস্ট্যান্স সমান হতে হলে, এগুলোর মিল থাকতে হবে:<ul>
+<li>টাইপে (অথবা generic মডেলের ক্ষেত্রে, প্যারামিটার ছাড়া মূল generic টাইপে)</li>
+<li>ফিল্ডের মানে</li>
+<li>বাড়তি (extra) মানে (শুধু যখন <code>model_config['extra'] == 'allow'</code>)</li>
+<li>private অ্যাট্রিবিউটের মানে; private অ্যাট্রিবিউটের মান ভিন্ন হলে মডেলগুলো আর সমান নয়।</li>
+<li>মডেল আর তাদের ডেটা থাকা dict-এর সমান নয়।</li>
+<li>ভিন্ন টাইপের non-generic মডেল কখনো সমান নয়।</li>
+<li>ভিন্ন মূল টাইপের generic মডেল কখনো সমান নয়। আমরা <em>হুবহু</em> টাইপের সমতা দাবি করি না, যাতে,
+    যেমন, <code>MyGenericModel[Any]</code>-এর ইনস্ট্যান্স <code>MyGenericModel[int]</code>-এর ইনস্ট্যান্সের সমান হতে পারে।</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>একটি "কাস্টম রুট মডেল" নির্দিষ্ট করতে <code>__root__</code> ফিল্ড ব্যবহারের বদলে আমরা এনেছি নতুন একটি টাইপ
+    <a href="/blog/pydantic/concepts/models#rootmodel-and-custom-root-types"><code>RootModel</code></a>, যা Pydantic V1-এ
+    <code>__root__</code> নামের ফিল্ড ব্যবহারের কার্যকারিতার বদলে এসেছে। লক্ষ্য করুন, <code>RootModel</code> টাইপ আর <code>arbitrary_types_allowed</code>
+    config সেটিং সমর্থন করে না। ব্যাখ্যার জন্য <a href="https://github.com/pydantic/pydantic/issues/6710#issuecomment-1700948167" rel="noopener noreferrer" target="_blank">এই issue মন্তব্য</a> দেখুন।</li>
+<li>সিরিয়ালাইজেশন নিজের মতো করার সক্ষমতা আমরা অনেক বাড়িয়েছি। বিশেষ করে, আমরা যোগ করেছি
+    <a href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.field_serializer"><code>@field_serializer</code></a>,
+    <a href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.model_serializer"><code>@model_serializer</code></a>, আর
+    <a href="/blog/pydantic/api/fields#pydantic.fields.computed_field"><code>@computed_field</code></a> ডেকোরেটর, যেগুলো Pydantic V1-এর বিভিন্ন
+    ঘাটতি পূরণ করে।<ul>
+<li>এই নতুন ডেকোরেটরগুলোর ব্যবহারের ডকস দেখুন <a href="/blog/pydantic/concepts/serialization#serializers">কাস্টম serializer</a>-এ।</li>
+<li>পারফরম্যান্সের বাড়তি খরচ আর বাস্তবায়নের জটিলতার কারণে, model config-এ
+    <code>json_encoders</code> নির্দিষ্ট করার সমর্থন এখন deprecated। এই সুবিধা মূলত কাস্টম
+    সিরিয়ালাইজেশনের যুক্তির জন্য যোগ করা হয়েছিল, আর আমরা মনে করি বেশিরভাগ প্রচলিত ক্ষেত্রে নতুন সিরিয়ালাইজেশন ডেকোরেটরই ভালো পছন্দ।</li>
+</ul>
+</li>
+<li>প্যারেন্ট মডেলের নেস্টেড ফিল্ড হিসেবে থাকা মডেলের সাব-ক্লাস সিরিয়ালাইজ করার আচরণ আমরা বদলেছি।
+  V1-এ, আমরা সবসময় সাব-ক্লাস ইনস্ট্যান্সের সব ফিল্ড অন্তর্ভুক্ত করতাম। V2-তে, মডেল dump করার সময় শুধু
+  ফিল্ডের অ্যানোটেট করা টাইপে সংজ্ঞায়িত ফিল্ডগুলোই অন্তর্ভুক্ত করি। এতে কিছু দুর্ঘটনাবশত নিরাপত্তা
+  ত্রুটি এড়ানো যায় (যেমন সাব-ক্লাসের <code>password</code> ফিল্ড ভুলে বেরিয়ে যাওয়া)। এ নিয়ে আরও পড়তে পারেন (এই আচরণ বন্ধ করার উপায়সহ)
+  মডেল এক্সপোর্টের ডকসের <a href="/blog/pydantic/concepts/serialization#subclasses-of-model-like-types">সংশ্লিষ্ট অংশে</a>।</li>
+<li><code>GetterDict</code> সরিয়ে দেওয়া হয়েছে, কারণ এটি ছিল শুধু <code>orm_mode</code>-এর একটি ভেতরের বাস্তবায়ন, আর <code>orm_mode</code> সরিয়ে দেওয়া হয়েছে।</li>
+<li>অনেক ক্ষেত্রে, যাচাই আর প্রয়োজনে রূপান্তর করতে constructor-এ দেওয়া আর্গুমেন্ট <strong>কপি</strong> করা হবে
+  (<a href="/blog/pydantic/concepts/models#attribute-copies">ডকুমেন্টেশন</a> দেখুন)।
+  constructor-এ পরিবর্তনযোগ্য (mutable) অবজেক্ট, যেমন list, আর্গুমেন্ট হিসেবে দেওয়ার ক্ষেত্রে এটি লক্ষণীয়।</li>
+<li><code>.json()</code> মেথড deprecated, আর এই deprecated মেথডে <code>indent</code> বা <code>ensure_ascii</code>-এর মতো আর্গুমেন্ট
+দিয়ে ব্যবহার করলে বিভ্রান্তিকর এরর হতে পারে। সেরা ফলাফলের জন্য V2-এর সমতুল্য <code>model_dump_json()</code>-এ চলে যান।
+যদি তবুও ওই আর্গুমেন্টগুলো ব্যবহার করতে চান, তাহলে <a href="https://github.com/pydantic/pydantic/issues/8825#issuecomment-1946206415" rel="noopener noreferrer" target="_blank">এই বিকল্প উপায়</a> ব্যবহার করতে পারেন।</li>
+<li>স্ট্রিং নয় এমন key-এর JSON সিরিয়ালাইজেশন সাধারণত <code>str(key)</code> দিয়ে করা হয়, ফলে আচরণে কিছু পরিবর্তন হয়, যেমন:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span> <span class="k">as</span> <span class="n">V2BaseModel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.v1</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span> <span class="k">as</span> <span class="n">V1BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">V1Model</span><span class="p">(</span><span class="n">V1BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">V2Model</span><span class="p">(</span><span class="n">V2BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>
+<span class="n">v1_model</span> <span class="o">=</span> <span class="n">V1Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="p">{</span><span class="kc">None</span><span class="p">:</span> <span class="mi">123</span><span class="p">})</span>
+<span class="n">v2_model</span> <span class="o">=</span> <span class="n">V2Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="p">{</span><span class="kc">None</span><span class="p">:</span> <span class="mi">123</span><span class="p">})</span>
+<span class="c1"># V1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">v1_model</span><span class="o">.</span><span class="n">json</span><span class="p">())</span>
+<span class="c1">#&gt; {"a": {"null": 123}}</span>
+<span class="c1"># V2</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">v2_model</span><span class="o">.</span><span class="n">model_dump_json</span><span class="p">())</span>
+<span class="c1">#&gt; {"a":{"None":123}}</span>
+</code></pre></div>
+<ul>
+<li>জায়গা বাঁচাতে <code>model_dump_json()</code>-এর ফলাফল সংক্ষিপ্ত (ফাঁকা স্থান ছাড়া) করা হয়, আর সবসময় হুবহু <code>json.dumps()</code>-এর আউটপুটের সাথে মেলে না।
+তবে <code>json.dumps()</code>-এর ফলাফলে ব্যবহৃত বিভাজক (separator) সহজেই বদলে দুটি আউটপুট মিলিয়ে নিতে পারেন:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span> <span class="k">as</span> <span class="n">V2BaseModel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.v1</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span> <span class="k">as</span> <span class="n">V1BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">V1Model</span><span class="p">(</span><span class="n">V1BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">V2Model</span><span class="p">(</span><span class="n">V2BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+<span class="n">v1_model</span> <span class="o">=</span> <span class="n">V1Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="p">[</span><span class="s1">'fancy'</span><span class="p">,</span> <span class="s1">'sushi'</span><span class="p">])</span>
+<span class="n">v2_model</span> <span class="o">=</span> <span class="n">V2Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="p">[</span><span class="s1">'fancy'</span><span class="p">,</span> <span class="s1">'sushi'</span><span class="p">])</span>
+<span class="c1"># V1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">v1_model</span><span class="o">.</span><span class="n">json</span><span class="p">())</span>
+<span class="c1">#&gt; {"a": ["fancy", "sushi"]}</span>
+<span class="c1"># V2</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">v2_model</span><span class="o">.</span><span class="n">model_dump_json</span><span class="p">())</span>
+<span class="c1">#&gt; {"a":["fancy","sushi"]}</span>
+<span class="c1"># Plain json.dumps</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">v2_model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">()))</span>
+<span class="c1">#&gt; {"a": ["fancy", "sushi"]}</span>
+<span class="c1"># Modified json.dumps</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">v2_model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(),</span> <span class="n">separators</span><span class="o">=</span><span class="p">(</span><span class="s1">','</span><span class="p">,</span> <span class="s1">':'</span><span class="p">)))</span>
+<span class="c1">#&gt; {"a":["fancy","sushi"]}</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোড দুটি সহজ ভাষায়</p>
+<ul>
+<li>প্রথম উদাহরণ: dict-এর key <code>None</code> হলে V1-এ JSON-এ লিখত <code>"null"</code>, V2-তে লেখে <code>"None"</code> (কারণ <code>str(None)</code> = <code>'None'</code>)।</li>
+<li>দ্বিতীয় উদাহরণ: V2-এর <code>model_dump_json()</code> কমা আর কোলনের পরে স্পেস রাখে না (<code>{"a":["fancy","sushi"]}</code>)। <code>json.dumps(..., separators=(',', ':'))</code> দিলে সাধারণ <code>json.dumps</code>-ও একই রকম আউটপুট দেয়।</li>
+</ul>
+</div>
+<h3 id="changes-to-pydanticgenericsgenericmodel"><code>pydantic.generics.GenericModel</code>-এর পরিবর্তন</h3>
+<p><code>pydantic.generics.GenericModel</code> ক্লাসের আর দরকার নেই, আর এটি সরিয়ে দেওয়া হয়েছে। এর বদলে, এখন
+সরাসরি একটি <code>BaseModel</code> সাব-ক্লাসে প্যারেন্ট ক্লাস হিসেবে <code>Generic</code> যোগ করেই generic <code>BaseModel</code> সাব-ক্লাস তৈরি করতে পারেন।
+দেখতে এমন: <code>class MyGenericModel(BaseModel, Generic[T]): ...</code>।</p>
+<p>V1 আর V2 মডেল মেশানো সমর্থিত নয়, অর্থাৎ এমন generic <code>BaseModel</code> (V2)-এর টাইপ প্যারামিটার
+V1 মডেল হতে পারবে না।</p>
+<p>এটি এরর না দিলেও, <code>isinstance</code> যাচাইয়ে <em>প্যারামিটারযুক্ত</em> generic ব্যবহার না করার জোর পরামর্শ দিই।</p>
+<ul>
+<li>যেমন, <code>isinstance(my_model, MyGenericModel[int])</code> করা উচিত নয়।
+    তবে <code>isinstance(my_model, MyGenericModel)</code> করা ঠিক আছে। (লক্ষ্য করুন, স্ট্যান্ডার্ড generic-এর ক্ষেত্রে প্যারামিটারযুক্ত generic দিয়ে
+    সাব-ক্লাস যাচাই করলে এরর হতো।)</li>
+<li>যদি প্যারামিটারযুক্ত generic-এর বিপরীতে <code>isinstance</code> যাচাই করতেই হয়, তাহলে প্যারামিটারযুক্ত generic ক্লাসের সাব-ক্লাস
+    বানিয়ে তা করতে পারেন। দেখতে এমন: <code>class MyIntModel(MyGenericModel[int]): ...</code> আর
+    <code>isinstance(my_model, MyIntModel)</code>।</li>
+</ul>
+<p>আরও তথ্য পাবেন <a href="/blog/pydantic/concepts/models#generic-models">Generic মডেল</a> ডকুমেন্টেশনে।</p>
+<h3 id="changes-to-pydanticfield"><code>pydantic.Field</code>-এর পরিবর্তন</h3>
+<p><code>Field</code> আর JSON schema-তে যোগ করার জন্য ইচ্ছামতো keyword argument সমর্থন করে না। এর বদলে, JSON schema-তে
+যে বাড়তি ডেটা যোগ করতে চান তা <code>json_schema_extra</code> keyword argument-এ একটি ডিকশনারি হিসেবে দিতে হবে।</p>
+<p>Pydantic V1-এ, কোনো alias সেট করা না থাকলে <code>alias</code> প্রপার্টি ফিল্ডের নাম ফেরত দিত।
+Pydantic V2-তে এই আচরণ বদলে, কোনো alias সেট করা না থাকলে <code>None</code> ফেরত দেয়।</p>
+<p><code>Field</code> থেকে নিচের প্রপার্টিগুলো সরানো হয়েছে বা বদলেছে:</p>
+<ul>
+<li><code>const</code></li>
+<li><code>min_items</code> (এর বদলে <code>min_length</code> ব্যবহার করুন)</li>
+<li><code>max_items</code> (এর বদলে <code>max_length</code> ব্যবহার করুন)</li>
+<li><code>unique_items</code></li>
+<li><code>allow_mutation</code> (এর বদলে <code>frozen</code> ব্যবহার করুন)</li>
+<li><code>regex</code> (এর বদলে <code>pattern</code> ব্যবহার করুন)</li>
+<li><code>final</code> (এর বদলে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Final" rel="noopener noreferrer" target="_blank">typing.Final</a> টাইপ হিন্ট ব্যবহার করুন)</li>
+</ul>
+<p>ফিল্ডের শর্ত আর স্বয়ংক্রিয়ভাবে generic-এর প্যারামিটারে নিচে নামানো হয় না। যেমন, <code>my_list: list[str] = Field(pattern=".*")</code> দিয়ে আর তালিকার প্রতিটি উপাদান একটি regex-এর সাথে মেলে কিনা যাচাই করা যায় না। এর বদলে, <code>str</code>-এর নিজের ওপরেই একটি অ্যানোটেশন দিতে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>typing.Annotated</code></a> ব্যবহার করুন: <code>my_list: list[Annotated[str, Field(pattern=".*")]]</code></p>
+<h3 id="changes-to-dataclasses">dataclass-এর পরিবর্তন</h3>
+<p><code>BaseModel</code>-এর সাব-ক্লাস না বানিয়েই স্ট্যান্ডার্ড dataclass-এ ডেটা যাচাই চালু করতে Pydantic <a href="/blog/pydantic/concepts/dataclasses">dataclass</a> এখনো
+কাজের। Pydantic V2 এই dataclass-এর আচরণে নিচের পরিবর্তনগুলো এনেছে:</p>
+<ul>
+<li>ফিল্ড হিসেবে ব্যবহার করলে, dataclass (Pydantic বা সাধারণ) আর যাচাইয়ের ইনপুট হিসেবে tuple গ্রহণ করে না; এর বদলে dict
+  ব্যবহার করতে হবে।</li>
+<li>Pydantic dataclass-এর <code>__post_init__</code> এখন যাচাইয়ের আগে নয়, যাচাইয়ের <em>পরে</em> কল হবে।<ul>
+<li>ফলে <code>__post_init_post_parse__</code> মেথড অপ্রয়োজনীয় হয়ে পড়ত, তাই সরিয়ে দেওয়া হয়েছে।</li>
+</ul>
+</li>
+<li>Pydantic আর Pydantic dataclass-এর জন্য <code>extra='allow'</code> সমর্থন করে না, যেখানে initializer-এ দেওয়া বাড়তি ফিল্ড
+    dataclass-এ বাড়তি অ্যাট্রিবিউট হিসেবে রাখা হতো। ডেটা পার্স করার সময় অপ্রত্যাশিত ফিল্ড উপেক্ষা করার জন্য
+    <code>extra='ignore'</code> এখনো সমর্থিত, শুধু সেগুলো ইনস্ট্যান্সে রাখা হবে না।</li>
+<li>Pydantic dataclass-এ আর <code>__pydantic_model__</code> অ্যাট্রিবিউট নেই, আর যাচাই বা অন্য সুবিধার জন্য ভেতরে একটি <code>BaseModel</code>
+    ব্যবহার করে না।<ul>
+<li>যাচাই করতে, একটি JSON schema তৈরি করতে, বা V1-এ <code>__pydantic_model__</code> দরকার হতো এমন
+    অন্য যেকোনো সুবিধা ব্যবহার করতে, এখন dataclass-টিকে একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a> দিয়ে মুড়ে (<a href="#introduction-of-typeadapter">নিচে আরও আলোচনা করা হয়েছে</a>)
+    তার মেথডগুলো ব্যবহার করতে হবে।</li>
+</ul>
+</li>
+<li>Pydantic V1-এ, যদি একটি সাধারণ (non-Pydantic) dataclass ফিল্ড হিসেবে ব্যবহার করতেন, তাহলে প্যারেন্ট টাইপের config
+    ওই dataclass-এর নিজের config হিসেবেও ব্যবহার হতো। Pydantic V2-তে আর তা হয় না।<ul>
+<li>Pydantic V2-তে config ওভাররাইড করতে (যেমন <code>BaseModel</code>-এ <code>model_config</code> দিয়ে করতেন),
+    <code>@dataclass</code> ডেকোরেটরের <code>config</code> প্যারামিটার ব্যবহার করতে পারেন।
+    উদাহরণ দেখুন <a href="/blog/pydantic/concepts/dataclasses#dataclass-config">Dataclass Config</a>-এ।</li>
+</ul>
+</li>
+</ul>
+<h3 id="changes-to-config">config-এর পরিবর্তন</h3>
+<ul>
+<li>
+<p>Pydantic V2-তে একটি মডেলে config নির্দিষ্ট করতে, <code>model_config</code> নামের একটি ক্লাস অ্যাট্রিবিউট সেট করতে হবে,
+  যা হবে আপনার চাওয়া config-এর key/value জোড়াসহ একটি dict। প্যারেন্ট <code>BaseModel</code> সাব-ক্লাসের ভেতরে <code>Config</code> নামের ক্লাস তৈরির
+  Pydantic V1-এর পদ্ধতি এখন deprecated।</p>
+</li>
+<li>
+<p>একটি মডেলের সাব-ক্লাস বানালে, <code>model_config</code> অ্যাট্রিবিউট উত্তরাধিকারসূত্রে আসে। অনেক মডেলের জন্য একটি নির্দিষ্ট config-সহ
+একটি বেস ক্লাস ব্যবহার করতে চাইলে এটি কাজের। লক্ষ্য করুন, যদি একাধিক <code>BaseModel</code> সাব-ক্লাস থেকে উত্তরাধিকার নেন,
+যেমন <code>class MyModel(Model1, Model2)</code>, তাহলে দুই মডেলের <code>model_config</code>-এর ডিফল্ট নয় এমন সেটিংসগুলো
+মিলিত হবে, আর দুটিতেই সংজ্ঞায়িত সেটিংসের ক্ষেত্রে <code>Model2</code>-এরগুলো <code>Model1</code>-এরগুলোকে ওভাররাইড করবে।</p>
+</li>
+<li>
+<p>নিচের config সেটিংসগুলো সরিয়ে দেওয়া হয়েছে:</p>
+<ul>
+<li><code>allow_mutation</code> — এটি সরিয়ে দেওয়া হয়েছে। এর সমতুল্য হিসেবে <a href="/blog/pydantic/api/config#pydantic.config.ConfigDict.frozen"><code>frozen</code></a> ব্যবহার করতে পারবেন (বর্তমান ব্যবহারের উল্টো অর্থে)।</li>
+<li><code>error_msg_templates</code></li>
+<li><code>fields</code> — এটি বিভিন্ন বাগের উৎস ছিল, তাই সরিয়ে দেওয়া হয়েছে।
+  ফিল্ডগুলো ইচ্ছামতো বদলাতে ফিল্ডে <code>Annotated</code> ব্যবহার করতে পারবেন।</li>
+<li><code>getter_dict</code> — <code>orm_mode</code> সরিয়ে দেওয়া হয়েছে, আর এই ভেতরের বাস্তবায়ন আর দরকার নেই।</li>
+<li><code>smart_union</code> - Pydantic V2-তে ডিফল্ট <code>union_mode</code> হলো <code>'smart'</code>।</li>
+<li><code>underscore_attrs_are_private</code> — Pydantic V2-এর আচরণ এখন এমন, যেন Pydantic V1-এ এটি সবসময়
+  <code>True</code> সেট করা ছিল।</li>
+<li><code>json_loads</code></li>
+<li><code>json_dumps</code></li>
+<li><code>copy_on_model_validation</code></li>
+<li><code>post_init_call</code></li>
+</ul>
+</li>
+<li>
+<p>নিচের config সেটিংসগুলোর নাম বদলেছে:</p>
+<ul>
+<li><code>allow_population_by_field_name</code> → <code>populate_by_name</code> (অথবা v2.11 থেকে <code>validate_by_name</code>)</li>
+<li><code>anystr_lower</code> → <code>str_to_lower</code></li>
+<li><code>anystr_strip_whitespace</code> → <code>str_strip_whitespace</code></li>
+<li><code>anystr_upper</code> → <code>str_to_upper</code></li>
+<li><code>keep_untouched</code> → <code>ignored_types</code></li>
+<li><code>max_anystr_length</code> → <code>str_max_length</code></li>
+<li><code>min_anystr_length</code> → <code>str_min_length</code></li>
+<li><code>orm_mode</code> → <code>from_attributes</code></li>
+<li><code>schema_extra</code> → <code>json_schema_extra</code></li>
+<li><code>validate_all</code> → <code>validate_default</code></li>
+</ul>
+</li>
+</ul>
+<p>আরও বিস্তারিত জানতে দেখুন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict"><code>ConfigDict</code> API রেফারেন্স</a>।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>V1-এ লিখতেন:
+<code>class Config: orm_mode = True</code></p>
+<p>V2-তে লিখুন:
+<code>model_config = ConfigDict(from_attributes=True)</code></p>
+<p>FastAPI-তে SQLAlchemy-র মতো ORM অবজেক্ট থেকে মডেল বানাতে আগে <code>orm_mode</code> দিতেন, এখন <code>from_attributes</code>।</p>
+</div>
+<h3 id="changes-to-validators">validator-এর পরিবর্তন</h3>
+<h4 id="validator-and-root_validator-are-deprecated"><code>@validator</code> আর <code>@root_validator</code> deprecated</h4>
+<ul>
+<li><code>@validator</code> deprecated হয়েছে, আর এর বদলে <a href="/blog/pydantic/concepts/validators"><code>@field_validator</code></a> ব্যবহার করা উচিত, যাতে বিভিন্ন নতুন ফিচার
+    আর উন্নতি আছে।<ul>
+<li>নতুন <code>@field_validator</code> ডেকোরেটরে <code>each_item</code> keyword argument নেই; একটি generic container-এর ভেতরের আইটেমগুলোতে যে validator
+    প্রয়োগ করতে চান, সেগুলো টাইপ আর্গুমেন্টে অ্যানোটেশন দিয়ে যোগ করতে হবে। বিস্তারিত দেখুন
+    <a href="/blog/pydantic/concepts/types#using-the-annotated-pattern">Annotated metadata-তে validator</a>।
+    দেখতে এমন: <code>list[Annotated[int, Field(ge=0)]]</code></li>
+<li>এমনকি deprecated <code>@validator</code> ডেকোরেটর ব্যবহার চালিয়ে গেলেও, validator ফাংশনের signature-এ আর <code>field</code> বা
+    <code>config</code> আর্গুমেন্ট যোগ করতে পারবেন না। এগুলো দরকার হলে, আপনাকে
+    <code>@field_validator</code>-এ মাইগ্রেট করতে হবে — বিস্তারিত দেখুন <a href="#changes-to-validators-allowed-signatures">পরের অংশে</a>।</li>
+<li>যদি একটি validator ফাংশনে <code>always=True</code> keyword argument ব্যবহার করেন, তাহলে খেয়াল রাখুন যে অ্যানোটেট করা টাইপের
+    স্ট্যান্ডার্ড validator-ও ডিফল্ট মানের ওপর প্রয়োগ হবে, শুধু কাস্টম validator নয়। যেমন,
+    নিচের validator কখনো এরর না দিলেও, নিচের কোড একটি <code>ValidationError</code> দেয় (কারণ ডিফল্ট <code>1</code> একটি <code>str</code> নয়):</li>
+</ul>
+</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>এটি এড়াতে <code>Field</code> ফাংশনের <code>validate_default</code> আর্গুমেন্ট ব্যবহার করতে পারেন। <code>True</code> সেট করলে এটি Pydantic v1-এর <code>always=True</code>-এর আচরণ অনুকরণ করে। তবে <code>validate_default</code> ব্যবহারের নতুন পদ্ধতিই উৎসাহিত করা হয়, কারণ এতে বেশি নমনীয়তা আর নিয়ন্ত্রণ পাওয়া যায়।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="mi">1</span>
+    <span class="nd">@validator</span><span class="p">(</span><span class="s1">'x'</span><span class="p">,</span> <span class="n">always</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_x</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="n">Model</span><span class="p">()</span>
+</code></pre></div>
+<ul>
+<li><code>@root_validator</code> deprecated হয়েছে, আর এর বদলে
+    <a href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.model_validator"><code>@model_validator</code></a> ব্যবহার করা উচিত, যাতেও নতুন ফিচার আর উন্নতি আছে।
+    খেয়াল রাখুন যে অনুমোদিত signature বদলেছে (<a href="/blog/pydantic/concepts/validators#model-validators">সংশ্লিষ্ট ডকুমেন্টেশন</a> দেখুন)।<ul>
+<li>কিছু পরিস্থিতিতে (যেমন যখন <code>model_config['validate_assignment'] is True</code> আর মান বসানো হয়),
+    <code>@model_validator</code> ডেকোরেটর মানের একটি dict নয়, মডেলের একটি ইনস্ট্যান্স পাবে। এই ক্ষেত্রটি
+    সামলাতে সতর্ক থাকতে হতে পারে।</li>
+<li>এমনকি deprecated <code>@root_validator</code> ডেকোরেটর ব্যবহার চালিয়ে গেলেও, যাচাইয়ের যুক্তিতে রিফ্যাক্টরের কারণে,
+    আর <code>skip_on_failure=False</code> দিয়ে চালাতে পারবেন না (যা এই keyword argument-এর ডিফল্ট মান,
+    তাই একে স্পষ্টভাবে <code>True</code> সেট করতে হবে)।</li>
+</ul>
+</li>
+</ul>
+<h4 id="changes-to-validators-allowed-signatures"><code>@validator</code>-এর অনুমোদিত signature-এর পরিবর্তন</h4>
+<p>Pydantic V1-এ, <code>@validator</code> দিয়ে মোড়ানো ফাংশনগুলো কী যাচাই হচ্ছে সে সম্পর্কে মেটাডেটাসহ keyword argument
+পেতে পারত। Pydantic V2-এর <code>@field_validator</code> থেকে এর কিছু আর্গুমেন্ট সরিয়ে দেওয়া হয়েছে:</p>
+<ul>
+<li><code>config</code>: Pydantic V2-এর config এখন একটি ক্লাসের বদলে একটি ডিকশনারি, অর্থাৎ এই আর্গুমেন্ট আর পুরনো কোডের সাথে
+    সামঞ্জস্যপূর্ণ নয়। config ব্যবহার করতে হলে আপনাকে <code>@field_validator</code>-এ মাইগ্রেট করে
+    <code>info.config</code> ব্যবহার করতে হবে।</li>
+<li><code>field</code>: এই আর্গুমেন্ট আগে ছিল একটি <code>ModelField</code> অবজেক্ট, যা ছিল প্রায়-অভ্যন্তরীণ একটি ক্লাস আর Pydantic V2-তে
+    আর নেই। এর বেশিরভাগ তথ্য এখনো <code>info.field_name</code> থেকে ফিল্ডের নাম নিয়ে
+    <code>cls.model_fields</code>-এ খুঁজে পাওয়া যায়।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationInfo</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">val_x</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">ValidationInfo</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">assert</span> <span class="n">info</span><span class="o">.</span><span class="n">config</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">info</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'title'</span><span class="p">))</span>
+        <span class="c1">#&gt; Model</span>
+        <span class="nb">print</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">model_fields</span><span class="p">[</span><span class="n">info</span><span class="o">.</span><span class="n">field_name</span><span class="p">]</span><span class="o">.</span><span class="n">is_required</span><span class="p">())</span>
+        <span class="c1">#&gt; True</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="n">Model</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>info: ValidationInfo</code> প্যারামিটার দিয়ে validator-এর ভেতরে প্রসঙ্গের তথ্য পাওয়া যায়: <code>info.config</code> হলো মডেলের config (এখানে title <code>Model</code>), আর <code>info.field_name</code> হলো কোন ফিল্ড যাচাই হচ্ছে (<code>'x'</code>)। সেই নাম দিয়ে <code>cls.model_fields['x']</code> থেকে ফিল্ডের তথ্য (যেমন এটি বাধ্যতামূলক কিনা) পাওয়া যায়।</p>
+</div>
+<h4 id="typeerror-is-no-longer-converted-to-validationerror-in-validators">validator-এ <code>TypeError</code> আর <code>ValidationError</code>-এ রূপান্তরিত হয় না</h4>
+<p>আগে, একটি validator ফাংশনের ভেতরে <code>TypeError</code> হলে, সেই এররটি একটি <code>ValidationError</code>-এ মুড়ে দেওয়া হতো,
+আর কিছু ক্ষেত্রে (যেমন FastAPI-তে) এই এররগুলো শেষ ব্যবহারকারীকে দেখানো হতো। এতে নানা
+অনাকাঙ্ক্ষিত আচরণ হতো — যেমন, ভুল signature দিয়ে একটি ফাংশন কল করলে ব্যবহারকারীর সামনে একটি
+<code>ValidationError</code> দেখা যেতে পারত।</p>
+<p>তবে Pydantic V2-তে, একটি validator-এ <code>TypeError</code> হলে তা আর
+<code>ValidationError</code>-এ রূপান্তরিত হয় না:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">val_x</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">str</span><span class="o">.</span><span class="n">lower</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>  <span class="c1"># raises a TypeError</span>
+<span class="k">with</span> <span class="n">pytest</span><span class="o">.</span><span class="n">raises</span><span class="p">(</span><span class="ne">TypeError</span><span class="p">):</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</code></pre></div>
+<p>এটি সব যাচাইয়ের ডেকোরেটরের ক্ষেত্রে প্রযোজ্য।</p>
+<p>(অর্থাৎ validator-এ আপনার কোডের বাগ এখন বাগ হিসেবেই দেখা যাবে, ব্যবহারকারীর ভুল ইনপুট হিসেবে লুকিয়ে থাকবে না। ইনপুট ভুল বোঝাতে চাইলে validator-এ <code>ValueError</code> raise করুন।)</p>
+<h4 id="validator-behavior-changes">validator-এর আচরণের পরিবর্তন</h4>
+<p>Pydantic V2-তে টাইপ রূপান্তরে কিছু পরিবর্তন এসেছে। যেমন:</p>
+<ul>
+<li><code>int</code>, <code>float</code> আর <code>Decimal</code> মানকে স্ট্রিংয়ে রূপান্তর এখন ঐচ্ছিক আর ডিফল্টভাবে বন্ধ, দেখুন
+  <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict.coerce_numbers_to_str">সংখ্যাকে স্ট্রিংয়ে রূপান্তর</a>।</li>
+<li>জোড়ার iterable (যেমন <code>[('a', 1)]</code>) আর dict-এ রূপান্তরিত হয় না।</li>
+</ul>
+<p>Pydantic V2-এর টাইপ রূপান্তরের ডিফল্ট সম্পর্কে বিস্তারিত দেখুন <a href="/blog/pydantic/concepts/conversion_table">রূপান্তর সারণি</a>-তে।</p>
+<h4 id="the-allow_reuse-keyword-argument-is-no-longer-necessary"><code>allow_reuse</code> keyword argument আর দরকার নেই</h4>
+<p>আগে, Pydantic ডেকোরেটরে "পুনরায় ব্যবহৃত" ফাংশন ট্র্যাক করত, কারণ এটি ভুলের একটি প্রচলিত উৎস ছিল।
+আমরা এটি করতাম ফাংশনের পূর্ণ নাম (মডিউলের নাম + ফাংশনের নাম) তুলনা করে, যাতে ভুল ইতিবাচক ফল
+আসতে পারত। ইচ্ছাকৃত হলে এটি বন্ধ করতে <code>allow_reuse</code> keyword argument ব্যবহার করা যেত।</p>
+<p>বারবার সংজ্ঞায়িত ফাংশন শনাক্ত করার আমাদের পদ্ধতি নতুন করে সাজানো হয়েছে, এখন শুধু একটি ক্লাসের ভেতরে পুনঃসংজ্ঞার
+ক্ষেত্রেই এরর দেয়, ফলে ভুল ইতিবাচক ফল কমে, আর আচরণটি একটি ক্লাসে একই নামে একাধিকবার মেথড সংজ্ঞায়িত করলে
+টাইপ চেকার আর linter যে এরর দেয় তার আরও কাছাকাছি হয়।</p>
+<p>প্রায় সব ক্ষেত্রেই, যদি <code>allow_reuse=True</code> ব্যবহার করে থাকেন, তাহলে শুধু সেই keyword argument মুছে দিলেই
+সবকিছু প্রত্যাশামতো কাজ করতে থাকবে।</p>
+<h4 id="validate_arguments-has-been-renamed-to-validate_call"><code>@validate_arguments</code>-এর নাম বদলে হয়েছে <code>@validate_call</code></h4>
+<p>Pydantic V2-তে <code>@validate_arguments</code> ডেকোরেটরের নাম বদলে <code>@validate_call</code> করা হয়েছে।</p>
+<p>Pydantic V1-এ, ডেকোরেট করা ফাংশনে বিভিন্ন অ্যাট্রিবিউট যোগ হতো, যেমন <code>raw_function</code>, আর <code>validate</code>
+(যা দিয়ে ডেকোরেট করা ফাংশন আসলে কল না করেই আর্গুমেন্ট যাচাই করা যেত)। এই অ্যাট্রিবিউটগুলোর সীমিত
+ব্যবহার আর বাস্তবায়নে পারফরম্যান্স-কেন্দ্রিক পরিবর্তনের কারণে, <code>@validate_call</code>-এ আমরা এই সুবিধা রাখিনি।</p>
+<h3 id="input-types-are-not-preserved">ইনপুটের টাইপ রাখা হয় না</h3>
+<p>Pydantic V1-এ আমরা generic collection-এর ক্ষেত্রে সব ফিল্ডের ইনপুটের টাইপ রেখে দিতে অনেক চেষ্টা করতাম, যখন সেগুলো
+ফিল্ডের অ্যানোটেশনের সঠিক সাব-টাইপ হতো। যেমন, অ্যানোটেশন <code>Mapping[str, int]</code> হলে যদি একটি
+<code>collection.Counter()</code> দিতেন, তাহলে মান হিসেবে একটি <code>collection.Counter()</code>-ই পেতেন।</p>
+<p>V2-তে এই আচরণ সমর্থন করলে সাধারণ ক্ষেত্রে পারফরম্যান্সে নেতিবাচক প্রভাব পড়ত
+(প্রতিবার টাইপ যাচাই করতে হতো) আর যাচাইয়ে অনেক জটিলতা যোগ হতো। তা ছাড়া, V1-এও এই আচরণ
+অসংগত আর আংশিক ভাঙা ছিল: এটি অনেক টাইপের (<code>str</code>, <code>UUID</code> ইত্যাদি) ক্ষেত্রে কাজ করত না, আর generic
+collection-এর ক্ষেত্রে অনেক বিশেষ ব্যবস্থা ছাড়া মূল ইনপুট সঠিকভাবে আবার তৈরি করা অসম্ভব
+(<code>ChainMap</code>-এর কথা ভাবুন; ইনপুট আবার তৈরি করা দরকার কারণ যাচাইয়ের পরে মানগুলো বদলাতে হয়, যেমন
+স্ট্রিংকে int-এ রূপান্তর করলে)।</p>
+<p>Pydantic V2-তে আমরা আর সব ক্ষেত্রে ইনপুটের টাইপ রাখার চেষ্টা করি না; বরং শুধু প্রতিশ্রুতি দিই যে আউটপুটের
+টাইপ টাইপ অ্যানোটেশনের সাথে মিলবে।</p>
+<p><code>Mapping</code>-এর উদাহরণে ফিরে গেলে, আমরা প্রতিশ্রুতি দিই যে আউটপুট একটি বৈধ <code>Mapping</code> হবে, আর বাস্তবে এটি হবে একটি
+সাধারণ <code>dict</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyDict</span><span class="p">(</span><span class="nb">dict</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">])</span>
+<span class="n">v</span> <span class="o">=</span> <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">MyDict</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">v</span><span class="p">))</span>
+<span class="c1">#&gt; &lt;class 'dict'&gt;</span>
+</code></pre></div>
+<p>যদি আউটপুট একটি নির্দিষ্ট টাইপের হতে হয়, তাহলে সেভাবে অ্যানোটেট করার বা একটি কাস্টম validator বাস্তবায়নের কথা ভাবুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">TypeVar</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">TypeAdapter</span><span class="p">,</span>
+    <span class="n">ValidationInfo</span><span class="p">,</span>
+    <span class="n">ValidatorFunctionWrapHandler</span><span class="p">,</span>
+    <span class="n">WrapValidator</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">restore_input_type</span><span class="p">(</span>
+    <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">ValidatorFunctionWrapHandler</span><span class="p">,</span> <span class="n">_info</span><span class="p">:</span> <span class="n">ValidationInfo</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+    <span class="k">return</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)(</span><span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
+<span class="n">T</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s1">'T'</span><span class="p">)</span>
+<span class="n">PreserveType</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">T</span><span class="p">,</span> <span class="n">WrapValidator</span><span class="p">(</span><span class="n">restore_input_type</span><span class="p">)]</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">PreserveType</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]])</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyDict</span><span class="p">(</span><span class="nb">dict</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="n">v</span> <span class="o">=</span> <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">MyDict</span><span class="p">())</span>
+<span class="k">assert</span> <span class="nb">type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="ow">is</span> <span class="n">MyDict</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>restore_input_type</code> একটি wrap validator: আগে <code>handler(value)</code> দিয়ে Pydantic-এর স্বাভাবিক যাচাই চালায় (যা একটি সাধারণ <code>dict</code> দেয়), তারপর <code>type(value)(...)</code> দিয়ে ফলাফলটিকে আবার ইনপুটের মূল টাইপে (এখানে <code>MyDict</code>) বানিয়ে দেয়। <code>PreserveType[...]</code> হলো এই আচরণসহ একটি পুনরায় ব্যবহারযোগ্য টাইপ।</p>
+</div>
+<p>যদিও আমরা সব জায়গায় ইনপুটের টাইপ রাখার প্রতিশ্রুতি দিই না, <code>BaseModel</code>-এর সাব-ক্লাস আর dataclass-এর ক্ষেত্রে আমরা <em>ঠিকই</em>
+সেগুলো রাখি:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pydantic.dataclasses</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InnerModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OuterModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">inner</span><span class="p">:</span> <span class="n">InnerModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">SubInnerModel</span><span class="p">(</span><span class="n">InnerModel</span><span class="p">):</span>
+    <span class="n">y</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">OuterModel</span><span class="p">(</span><span class="n">inner</span><span class="o">=</span><span class="n">SubInnerModel</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; inner=SubInnerModel(x=1, y=2)</span>
+<span class="nd">@pydantic</span><span class="o">.</span><span class="n">dataclasses</span><span class="o">.</span><span class="n">dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InnerDataclass</span><span class="p">:</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+<span class="nd">@pydantic</span><span class="o">.</span><span class="n">dataclasses</span><span class="o">.</span><span class="n">dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">SubInnerDataclass</span><span class="p">(</span><span class="n">InnerDataclass</span><span class="p">):</span>
+    <span class="n">y</span><span class="p">:</span> <span class="nb">int</span>
+<span class="nd">@pydantic</span><span class="o">.</span><span class="n">dataclasses</span><span class="o">.</span><span class="n">dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OuterDataclass</span><span class="p">:</span>
+    <span class="n">inner</span><span class="p">:</span> <span class="n">InnerDataclass</span>
+<span class="n">d</span> <span class="o">=</span> <span class="n">OuterDataclass</span><span class="p">(</span><span class="n">inner</span><span class="o">=</span><span class="n">SubInnerDataclass</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">d</span><span class="p">)</span>
+<span class="c1">#&gt; OuterDataclass(inner=SubInnerDataclass(x=1, y=2))</span>
+</code></pre></div>
+<h3 id="changes-to-handling-of-standard-types">স্ট্যান্ডার্ড টাইপ সামলানোর পরিবর্তন</h3>
+<h4 id="dicts">Dict</h4>
+<p><code>dict</code> টাইপের ফিল্ডে জোড়ার iterable (খালি iterable-সহ) আর যাচাইয়ে উত্তীর্ণ হয় না।</p>
+<h4 id="unions">Union</h4>
+<p>Union টাইপ এখনো বাঁ থেকে ডানে প্রতিটি বিকল্প দিয়ে যাচাইয়ের চেষ্টা করলেও, এখন যখনই সম্ভব ইনপুটের টাইপ রেখে দেয়,
+এমনকি যদি সঠিক টাইপটি প্রথম বিকল্প না হয় যার জন্য ইনপুটটি যাচাইয়ে উত্তীর্ণ হতো।
+উদাহরণ হিসেবে, নিচেরটি দেখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="s1">'1'</span><span class="p">))</span>
+<span class="c1">#&gt; x='1'</span>
+</code></pre></div>
+<p>Pydantic V1-এ ছাপা ফলাফল হতো <code>x=1</code>, কারণ মানটি <code>int</code> হিসেবে যাচাইয়ে উত্তীর্ণ হতো।
+Pydantic V2-তে আমরা চিনতে পারি যে মানটি বিকল্পগুলোর একটির হুবহু ইনস্ট্যান্স (<code>'1'</code> আসলেই একটি <code>str</code>), তাই স্ট্যান্ডার্ড union যাচাই সংক্ষেপে শেষ করি।</p>
+<p>V1-এর মতো বাঁ-থেকে-ডানে আচরণে ফিরে যেতে, union-কে <code>Field(union_mode='left_to_right')</code> দিয়ে অ্যানোটেট করুন।
+আরও বিস্তারিত দেখুন <a href="/blog/pydantic/concepts/unions#union-modes">Union মোড</a>-এ।</p>
+<h4 id="required-optional-and-nullable-fields">বাধ্যতামূলক, ঐচ্ছিক আর nullable ফিল্ড</h4>
+<p><code>Optional</code> হিসেবে অ্যানোটেট করা একটি ফিল্ড বাধ্যতামূলক (কোনো ডিফল্ট মান নেই) নাকি নয় (ডিফল্ট মান <code>None</code> বা সংশ্লিষ্ট টাইপের অন্য কোনো মান আছে),
+তা নির্ধারণের কিছু যুক্তি Pydantic V2 বদলেছে, আর এখন এটি <code>dataclasses</code>-এর আচরণের
+আরও কাছাকাছি। একইভাবে, <code>Any</code> হিসেবে অ্যানোটেট করা ফিল্ডের ডিফল্ট মান আর <code>None</code> নয়।</p>
+<p>নিচের সারণিতে V2-তে ফিল্ড অ্যানোটেশনের আচরণ দেখানো হলো:</p>
+<table>
+<thead>
+<tr>
+<th>অবস্থা</th>
+<th>ফিল্ডের সংজ্ঞা</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>বাধ্যতামূলক, <code>None</code> হতে পারে না</td>
+<td><code>f1: str</code></td>
+</tr>
+<tr>
+<td>বাধ্যতামূলক নয়, <code>None</code> হতে পারে না, ডিফল্টভাবে <code>'abc'</code></td>
+<td><code>f2: str = 'abc'</code></td>
+</tr>
+<tr>
+<td>বাধ্যতামূলক, <code>None</code> হতে পারে</td>
+<td><code>f3: Optional[str]</code></td>
+</tr>
+<tr>
+<td>বাধ্যতামূলক নয়, <code>None</code> হতে পারে, ডিফল্টভাবে <code>None</code></td>
+<td><code>f4: Optional[str] = None</code></td>
+</tr>
+<tr>
+<td>বাধ্যতামূলক নয়, <code>None</code> হতে পারে, ডিফল্টভাবে <code>'abc'</code></td>
+<td><code>f5: Optional[str] = 'abc'</code></td>
+</tr>
+<tr>
+<td>বাধ্যতামূলক, যেকোনো টাইপ হতে পারে (<code>None</code>-সহ)</td>
+<td><code>f6: Any</code></td>
+</tr>
+<tr>
+<td>বাধ্যতামূলক নয়, যেকোনো টাইপ হতে পারে (<code>None</code>-সহ)</td>
+<td><code>f7: Any = None</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p><code>typing.Optional[T]</code> হিসেবে অ্যানোটেট করা একটি ফিল্ড বাধ্যতামূলক হবে, আর <code>None</code> মান গ্রহণ করবে।
+এর মানে এই নয় যে ফিল্ডটির ডিফল্ট মান <code>None</code>। <em>(এটি V1 থেকে একটি breaking change।)</em></p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>কোনো ডিফল্ট মান দিলেই ফিল্ডটি বাধ্যতামূলক থাকে না।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p>V1-এ <code>name: Optional[str]</code> লিখলে ফিল্ডটি ঐচ্ছিক হতো (ডিফল্ট <code>None</code>)। V2-তে একই লেখায় ফিল্ডটি <strong>বাধ্যতামূলক</strong>, শুধু <code>None</code> দেওয়ার অনুমতি আছে। পুরনো আচরণ চাইলে স্পষ্ট করে <code>= None</code> লিখুন: <code>name: Optional[str] = None</code> (বা <code>name: str | None = None</code>)। এই একটি পরিবর্তনই মাইগ্রেশনের সময় সবচেয়ে বেশি এরর তৈরি করে।</p>
+</div>
+<p>ওপরের বিষয়টি দেখানো একটি কোড উদাহরণ:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">f1</span><span class="p">:</span> <span class="nb">str</span>  <span class="c1"># required, cannot be None</span>
+    <span class="n">f2</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>  <span class="c1"># required, can be None - same as str | None</span>
+    <span class="n">f3</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>  <span class="c1"># not required, can be None</span>
+    <span class="n">f4</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'Foobar'</span>  <span class="c1"># not required, but cannot be None</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Foo</span><span class="p">(</span><span class="n">f1</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">f2</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">f4</span><span class="o">=</span><span class="s1">'b'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Foo</span>
+<span class="sd">    f1</span>
+<span class="sd">      Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<h4 id="patterns-regex-on-strings">স্ট্রিংয়ে pattern / regex</h4>
+<p>Pydantic V1 Python-এর regex লাইব্রেরি ব্যবহার করত। Pydantic V2 ব্যবহার করে Rust-এর <a href="https://github.com/rust-lang/regex" rel="noopener noreferrer" target="_blank">regex crate</a>।
+এই crate শুধু "রেগুলার এক্সপ্রেশনের একটি Rust সংস্করণ" নয়, এটি রেগুলার এক্সপ্রেশনের সম্পূর্ণ ভিন্ন একটি পদ্ধতি।
+বিশেষ করে, এটি কয়েকটি ফিচার (যেমন look around আর backreference) বাদ দেওয়ার বিনিময়ে স্ট্রিংয়ে রৈখিক সময়ে (linear time) খোঁজার প্রতিশ্রুতি দেয়।
+আমরা মনে করি এই বিনিময় যুক্তিসঙ্গত, বিশেষ করে কারণ Pydantic অবিশ্বস্ত ইনপুট যাচাইয়ে ব্যবহার হয়, যেখানে নিশ্চিত করা গুরুত্বপূর্ণ যে অবিশ্বস্ত ইনপুটের ওপর নির্ভর করে কোনো কিছু দুর্ঘটনাবশত সূচকীয় (exponential) সময় নিয়ে চলবে না।
+অন্যদিকে, যারা এই ফিচারগুলো ব্যবহার করেন না, তাদের জন্য জটিল regex যাচাই অনেক গুণ দ্রুত হওয়া উচিত, কারণ এটি Rust-এ আর রৈখিক সময়ে হয়।</p>
+<p>(এর ফলে "ReDoS" নামের আক্রমণ, যেখানে বিশেষভাবে তৈরি একটি লম্বা স্ট্রিং পাঠিয়ে সার্ভারকে আটকে দেওয়া হয়, তা থেকে আপনার API সুরক্ষিত থাকে।)</p>
+<p>যদি তবুও Python-এর regex লাইব্রেরি ব্যবহার করতে চান, তাহলে <a href="/blog/pydantic/api/config#pydantic.config.ConfigDict.regex_engine"><code>regex_engine</code></a> config সেটিং ব্যবহার করতে পারেন।</p>
+<h3 id="type-conversion-from-floats-to-integers">float থেকে integer-এ টাইপ রূপান্তর</h3>
+<p>V1-এ, যখনই একটি ফিল্ড <code>int</code> হিসেবে অ্যানোটেট করা থাকত, যেকোনো float মান গ্রহণ করা হতো, ফলে float মানের দশমিক অংশ শূন্য না হলে
+ডেটা হারানোর সম্ভাবনা ছিল। V2-তে, float থেকে integer-এ রূপান্তর শুধু তখনই অনুমোদিত
+যখন দশমিক অংশ শূন্য:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="mf">10.0</span><span class="p">))</span>
+<span class="c1">#&gt; x=10</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="mf">10.2</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    x</span>
+<span class="sd">      Input should be a valid integer, got a number with a fractional part [type=int_from_float, input_value=10.2, input_type=float]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>(অর্থাৎ <code>10.0</code> → <code>10</code> চলবে, কিন্তু <code>10.2</code> দিলে এরর, কারণ <code>.2</code> চুপচাপ হারিয়ে যাওয়া উচিত নয়।)</p>
+<h3 id="introduction-of-typeadapter"><code>TypeAdapter</code>-এর আগমন</h3>
+<p>Pydantic V1-এ <code>BaseModel</code> নয় এমন টাইপ যাচাই বা সিরিয়ালাইজ করার সমর্থন দুর্বল ছিল।</p>
+<p>এগুলো নিয়ে কাজ করতে, আপনাকে হয় একটি "root" মডেল তৈরি করতে হতো, নয়তো <code>pydantic.tools</code>-এর ইউটিলিটি ফাংশন
+(যেমন <code>parse_obj_as</code> আর <code>schema_of</code>) ব্যবহার করতে হতো।</p>
+<p>Pydantic V2-তে এটি <em>অনেক</em> সহজ: <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a> ক্লাস দিয়ে আপনি যেকোনো টাইপের জন্য
+যাচাই, সিরিয়ালাইজ আর JSON schema তৈরির মেথডসহ একটি অবজেক্ট তৈরি করতে পারেন।
+এটি <code>parse_obj_as</code> আর <code>schema_of</code>-এর (যা এখন deprecated) সম্পূর্ণ বিকল্প,
+আর "root" মডেলের কিছু ব্যবহারের ক্ষেত্রও কভার করে। (<a href="/blog/pydantic/concepts/models#rootmodel-and-custom-root-types"><code>RootModel</code></a>,
+<a href="#changes-to-pydanticbasemodel">যা ওপরে আলোচনা করা হয়েছে</a>, বাকিগুলো কভার করে।)</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="n">adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span>
+<span class="k">assert</span> <span class="n">adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="s1">'1'</span><span class="p">,</span> <span class="s1">'2'</span><span class="p">,</span> <span class="s1">'3'</span><span class="p">])</span> <span class="o">==</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">adapter</span><span class="o">.</span><span class="n">json_schema</span><span class="p">())</span>
+<span class="c1">#&gt; {'items': {'type': 'integer'}, 'type': 'array'}</span>
+</code></pre></div>
+<p>প্রচলিত টাইপ চেকারগুলোর generic টাইপ অনুমানের সীমাবদ্ধতার কারণে, কিছু পরিস্থিতিতে সঠিক টাইপিং পেতে
+আপনাকে generic প্যারামিটার স্পষ্টভাবে নির্দিষ্ট করতে হতে পারে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="n">adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="nb">int</span><span class="p">](</span><span class="nb">str</span> <span class="o">|</span> <span class="nb">int</span><span class="p">)</span>
+<span class="o">...</span>
+</code></pre></div>
+<p>আরও তথ্যের জন্য দেখুন <a href="/blog/pydantic/concepts/type_adapter">Type Adapter</a>।</p>
+<h3 id="defining-custom-types">কাস্টম টাইপ সংজ্ঞায়িত করা</h3>
+<p>Pydantic-এ কাস্টম টাইপ সংজ্ঞায়িত করার পদ্ধতি আমরা সম্পূর্ণ নতুন করে সাজিয়েছি।</p>
+<p><code>pydantic-core</code> আর JSON schema দুটোই তৈরির জন্য আমরা hook উন্মুক্ত করেছি, যাতে নিজের কাস্টম টাইপ ব্যবহার করলেও
+Pydantic V2-এর পারফরম্যান্সের সব সুবিধা পান।</p>
+<p>নিজের টাইপে কাস্টম যাচাই যোগ করতে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>typing.Annotated</code></a> ব্যবহারের উপায়ও আমরা এনেছি।</p>
+<p>প্রধান পরিবর্তনগুলো হলো:</p>
+<ul>
+<li><code>__get_validators__</code>-এর বদলে <code>__get_pydantic_core_schema__</code> ব্যবহার করতে হবে।
+  আরও তথ্যের জন্য দেখুন <a href="/blog/pydantic/concepts/types#customizing_validation_with_get_pydantic_core_schema">কাস্টম ডেটা টাইপ</a>।</li>
+<li><code>__modify_schema__</code> হয়েছে <code>__get_pydantic_json_schema__</code>।
+  আরও তথ্যের জন্য দেখুন <a href="/blog/pydantic/concepts/json_schema#customizing-json-schema">JSON Schema কাস্টমাইজেশন</a>।</li>
+</ul>
+<p>তা ছাড়া, একটি টাইপের <code>__get_pydantic_core_schema__</code> আর <code>__get_pydantic_json_schema__</code> ফাংশন বদলাতে বা দিতে,
+টাইপটি নিজে না বদলে, সেটিকে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>typing.Annotated</code></a> দিয়ে অ্যানোটেট করতে পারেন।
+এটি তৃতীয় পক্ষের টাইপ Pydantic-এর সাথে যুক্ত করার একটি শক্তিশালী আর নমনীয় ব্যবস্থা দেয়, আর কিছু ক্ষেত্রে
+কাস্টম টাইপের সীমাবদ্ধতা এড়াতে Pydantic V1-এ যোগ করা জোড়াতালি সরিয়ে ফেলতে সাহায্য করতে পারে।</p>
+<p>আরও তথ্যের জন্য দেখুন <a href="/blog/pydantic/concepts/types#custom-types">কাস্টম ডেটা টাইপ</a>।</p>
+<h3 id="changes-to-json-schema-generation">JSON schema তৈরির পরিবর্তন</h3>
+<p>বছরের পর বছর ধরে pydantic যে JSON schema তৈরি করে, তাতে পরিবর্তনের অনেক অনুরোধ আমরা পেয়েছি।</p>
+<p>Pydantic V2-তে, আমরা অনেক প্রচলিত অনুরোধ পূরণের চেষ্টা করেছি:</p>
+<ul>
+<li><code>Optional</code> ফিল্ডের JSON schema এখন দেখায় যে <code>null</code> মান অনুমোদিত।</li>
+<li><code>Decimal</code> টাইপ এখন JSON schema-তে একটি স্ট্রিং হিসেবে দেখানো (আর সিরিয়ালাইজ করা) হয়।</li>
+<li>JSON schema আর namedtuple-কে namedtuple হিসেবে রাখে না।</li>
+<li>আমরা ডিফল্টভাবে যে JSON schema তৈরি করি তা এখন draft 2020-12 লক্ষ্য করে (কিছু OpenAPI সম্প্রসারণসহ)।</li>
+<li>যখন দুটি ভিন্ন হয়, এখন নির্দিষ্ট করতে পারেন যে JSON schema যাচাইয়ের ইনপুট বোঝাবে,
+    নাকি সিরিয়ালাইজেশনের আউটপুট।</li>
+</ul>
+<p>তবে বছরের পর বছর ধরে পরিবর্তনের অনেক যুক্তিসঙ্গত অনুরোধ ছিল যা আমরা বাস্তবায়ন না করার সিদ্ধান্ত নিয়েছি।</p>
+<p>Pydantic V1-এ, এমনকি আপনি নিজে পরিবর্তন বাস্তবায়ন করতে রাজি থাকলেও, তা খুব কঠিন ছিল, কারণ JSON schema
+তৈরির প্রক্রিয়ায় বিভিন্ন পুনরাবৃত্ত (recursive) ফাংশন কল জড়িত ছিল; একটি ওভাররাইড করতে, পুরো
+বাস্তবায়ন কপি করে বদলাতে হতো।</p>
+<p>Pydantic V2-তে, আমাদের ডিজাইনের একটি লক্ষ্য ছিল JSON schema তৈরি নিজের মতো করা সহজ করা। এজন্য আমরা
+<a href="/blog/pydantic/api/json_schema#pydantic.json_schema.GenerateJsonSchema"><code>GenerateJsonSchema</code></a> ক্লাস এনেছি,
+যা একটি টাইপের pydantic-core schema-কে একটি JSON schema-তে
+রূপান্তর বাস্তবায়ন করে। নকশা অনুযায়ী, এই ক্লাস JSON schema তৈরির প্রক্রিয়াকে ছোট ছোট মেথডে ভাগ করে, যেগুলো
+সাব-ক্লাসে সহজে ওভাররাইড করে JSON schema তৈরির "সার্বিক" পদ্ধতি বদলানো যায়।</p>
+<p>JSON schema তৈরির বিভিন্ন মেথড (যেমন <code>BaseModel.model_json_schema</code> বা
+<code>TypeAdapter.json_schema</code>) একটি keyword argument <code>schema_generator: type[GenerateJsonSchema] = GenerateJsonSchema</code> গ্রহণ করে,
+আর JSON schema তৈরিতে নিজের পদ্ধতি ব্যবহার করতে এই মেথডগুলোতে আপনার কাস্টম সাব-ক্লাস দিতে পারেন।</p>
+<p>আশা করি এর মানে, যদি আমাদের কোনো সিদ্ধান্তের সাথে আপনি একমত না হন, বা যদি আপনি Pydantic V1-এর এমন আচরণের ওপর নির্ভরশীল হন
+যা Pydantic V2-তে বদলেছে, তাহলে একটি কাস্টম <code>schema_generator</code> ব্যবহার করে, আপনার অ্যাপ্লিকেশনের প্রয়োজনমতো
+<code>GenerateJsonSchema</code> ক্লাস বদলে নিতে পারবেন।</p>
+<h3 id="basesettings-has-moved-to-pydantic-settings"><code>BaseSettings</code> সরে গেছে <code>pydantic-settings</code>-এ</h3>
+<p>Pydantic-এর <a href="/blog/pydantic/concepts/pydantic_settings">সেটিংস ব্যবস্থাপনার</a> মূল অবজেক্ট <a href="/blog/pydantic/api/pydantic_settings#pydantic_settings.BaseSettings"><code>BaseSettings</code></a>
+একটি আলাদা প্যাকেজে সরানো হয়েছে,
+<a href="https://github.com/pydantic/pydantic-settings" rel="noopener noreferrer" target="_blank"><code>pydantic-settings</code></a>।</p>
+<p>তা ছাড়া, <code>parse_env_var</code> classmethod সরিয়ে দেওয়া হয়েছে। তাই নিজের পার্সিং ফাংশন রাখতে আপনাকে
+<a href="/blog/pydantic/concepts/pydantic_settings#customise-settings-sources">সেটিংসের উৎস নিজের মতো করতে</a> হবে।</p>
+<p>(FastAPI-র <a href="/blog/fastapi/advanced/settings">সেটিংস এবং এনভায়রনমেন্ট ভেরিয়েবল</a> পেজে যে <code>pip install pydantic-settings</code> করেছিলেন, তার কারণ এটাই।)</p>
+<h3 id="color-and-payment-card-numbers-moved-to-pydantic-extra-types">Color আর Payment Card Number সরে গেছে <code>pydantic-extra-types</code>-এ</h3>
+<p>নিচের বিশেষ ব্যবহারের টাইপগুলো
+<a href="https://github.com/pydantic/pydantic-extra-types" rel="noopener noreferrer" target="_blank">Pydantic Extra Types</a> প্যাকেজে সরানো হয়েছে,
+যা দরকার হলে আলাদাভাবে ইনস্টল করা যায়।</p>
+<ul>
+<li><a href="/blog/pydantic/api/pydantic_extra_types_color">Color টাইপ</a></li>
+<li><a href="/blog/pydantic/api/pydantic_extra_types_payment">পেমেন্ট কার্ড নম্বর</a></li>
+</ul>
+<h3 id="url-and-dsn-types-in-pydanticnetworks-no-longer-inherit-from-str"><code>pydantic.networks</code>-এর Url আর Dsn টাইপ আর <code>str</code> থেকে উত্তরাধিকার পায় না</h3>
+<p>Pydantic V1-এ <a class="autorefs autorefs-internal" href="/blog/pydantic/api/networks#pydantic.networks.AnyUrl"><code>AnyUrl</code></a> টাইপ <code>str</code> থেকে উত্তরাধিকার পেত, আর অন্য সব
+<code>Url</code> আর <code>Dsn</code> টাইপ এগুলো থেকে উত্তরাধিকার পেত। Pydantic V2-তে এই টাইপগুলো তৈরি হয়েছে দুটি নতুন <code>Url</code> আর <code>MultiHostUrl</code>
+ক্লাসের ওপর, <code>Annotated</code> ব্যবহার করে।</p>
+<p><code>str</code> থেকে উত্তরাধিকার পাওয়ার সুবিধা-অসুবিধা দুটোই ছিল, আর V2-এর জন্য আমরা ঠিক করেছি এটি সরিয়ে ফেলাই ভালো। <code>str</code> আশা করে
+এমন API-তে এই টাইপগুলো ব্যবহার করতে এখন আপনাকে এগুলো রূপান্তর করতে হবে (<code>str(url)</code> দিয়ে)।</p>
+<p>Pydantic V2 URL যাচাইয়ে Rust-এর <a href="https://crates.io/crates/url" rel="noopener noreferrer" target="_blank">Url</a> crate ব্যবহার করে।
+কিছু URL যাচাই V1-এর আগের আচরণ থেকে সামান্য ভিন্ন।
+একটি উল্লেখযোগ্য পার্থক্য হলো, কোনো path না থাকলে নতুন <code>Url</code> টাইপগুলো যাচাই করা সংস্করণের শেষে স্ল্যাশ যোগ করে,
+এমনকি যদি <code>Url</code> টাইপের constructor-এর আর্গুমেন্টে স্ল্যাশ না দেওয়া থাকে। এই আচরণ দেখুন নিচের উদাহরণে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AnyUrl</span>
+<span class="k">assert</span> <span class="nb">str</span><span class="p">(</span><span class="n">AnyUrl</span><span class="p">(</span><span class="n">url</span><span class="o">=</span><span class="s1">'https://google.com'</span><span class="p">))</span> <span class="o">==</span> <span class="s1">'https://google.com/'</span>
+<span class="k">assert</span> <span class="nb">str</span><span class="p">(</span><span class="n">AnyUrl</span><span class="p">(</span><span class="n">url</span><span class="o">=</span><span class="s1">'https://google.com/'</span><span class="p">))</span> <span class="o">==</span> <span class="s1">'https://google.com/'</span>
+<span class="k">assert</span> <span class="nb">str</span><span class="p">(</span><span class="n">AnyUrl</span><span class="p">(</span><span class="n">url</span><span class="o">=</span><span class="s1">'https://google.com/api'</span><span class="p">))</span> <span class="o">==</span> <span class="s1">'https://google.com/api'</span>
+<span class="k">assert</span> <span class="nb">str</span><span class="p">(</span><span class="n">AnyUrl</span><span class="p">(</span><span class="n">url</span><span class="o">=</span><span class="s1">'https://google.com/api/'</span><span class="p">))</span> <span class="o">==</span> <span class="s1">'https://google.com/api/'</span>
+</code></pre></div>
+<p>যদি তবুও শেষে স্ল্যাশ যোগ না করার পুরনো আচরণ চান, তাহলে এই <a href="https://github.com/pydantic/pydantic/issues/7186#issuecomment-1690235887" rel="noopener noreferrer" target="_blank">সমাধান</a> দেখুন।</p>
+<h3 id="constrained-types">শর্তযুক্ত (Constrained) টাইপ</h3>
+<p><code>Constrained*</code> ক্লাসগুলো <em>সরিয়ে দেওয়া</em> হয়েছে, আর এগুলোর বদলে <code>Annotated[&lt;type&gt;, Field(...)]</code> ব্যবহার করা উচিত, যেমন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConstrainedInt</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyInt</span><span class="p">(</span><span class="n">ConstrainedInt</span><span class="p">):</span>
+    <span class="n">ge</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="n">MyInt</span>
+</code></pre></div>
+<p>...হয়ে যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="n">MyInt</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="n">MyInt</span>
+</code></pre></div>
+<p>এ সম্পর্কে আরও পড়ুন <a href="/blog/pydantic/concepts/types#using-the-annotated-pattern"><code>Annotated</code> দিয়ে টাইপ গঠন</a>
+ডকসে।</p>
+<p><code>ConstrainedStr</code>-এর বদলে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.StringConstraints"><code>StringConstraints</code></a> ব্যবহার করতে পারেন।</p>
+<h3 id="mypy-plugins">Mypy plugin</h3>
+<p>Pydantic V2-তে <code>pydantic.mypy</code>-তে একটি <a href="https://mypy.readthedocs.io/en/stable/extending_mypy.html#configuring-mypy-to-use-plugins" rel="noopener noreferrer" target="_blank">mypy</a> plugin আছে।</p>
+<p><a href="/blog/pydantic/migration#continue-using-pydantic-v1-features">V1 ফিচার</a> ব্যবহার করলে
+<code>pydantic.v1.mypy</code> plugin-ও চালু করতে হতে পারে।</p>
+<p>mypy plugin কনফিগার করতে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><input id="__tabbed_2_2" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1"><code>mypy.ini</code></label><label for="__tabbed_2_2"><code>pyproject.toml</code></label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="k">[mypy]</span>
+<span class="na">plugins</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">pydantic.mypy, pydantic.v1.mypy</span><span class="w">  </span><span class="c1"># include `.v1.mypy` if required.</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="k">[tool.mypy]</span>
+<span class="n">plugins</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="s2">"pydantic.mypy"</span><span class="p">,</span>
+<span class="w">    </span><span class="s2">"pydantic.v1.mypy"</span><span class="p">,</span><span class="w">  </span><span class="c1"># include `.v1.mypy` if required.</span>
+<span class="p">]</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h2 id="other-changes">অন্যান্য পরিবর্তন</h2>
+<ul>
+<li><a href="https://github.com/JoshData/python-email-validator" rel="noopener noreferrer" target="_blank"><code>email-validator&lt;2.0.0</code></a>-এর সমর্থন বাদ দেওয়া হয়েছে। <code>pip install -U email-validator</code>
+  দিয়ে আপডেট করে নিন।</li>
+</ul>
+<h2 id="moved-in-pydantic-v2">Pydantic V2-তে সরানো জিনিস</h2>
+<table>
+<thead>
+<tr>
+<th>Pydantic V1</th>
+<th>Pydantic V2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pydantic.BaseSettings</code></td>
+<td><a href="#basesettings-has-moved-to-pydantic-settings"><code>pydantic_settings.BaseSettings</code></a></td>
+</tr>
+<tr>
+<td><code>pydantic.color</code></td>
+<td><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_extra_types_color#pydantic_extra_types.color"><code>pydantic_extra_types.color</code></a></td>
+</tr>
+<tr>
+<td><code>pydantic.types.PaymentCardBrand</code></td>
+<td><a href="#color-and-payment-card-numbers-moved-to-pydantic-extra-types"><code>pydantic_extra_types.PaymentCardBrand</code></a></td>
+</tr>
+<tr>
+<td><code>pydantic.types.PaymentCardNumber</code></td>
+<td><a href="#color-and-payment-card-numbers-moved-to-pydantic-extra-types"><code>pydantic_extra_types.PaymentCardNumber</code></a></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.version_info</code></td>
+<td><a class="autorefs autorefs-internal" href="/blog/pydantic/api/version#pydantic.version.version_info"><code>pydantic.version.version_info</code></a></td>
+</tr>
+<tr>
+<td><code>pydantic.error_wrappers.ValidationError</code></td>
+<td><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>pydantic.ValidationError</code></a></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.to_camel</code></td>
+<td><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.alias_generators.to_pascal"><code>pydantic.alias_generators.to_pascal</code></a></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.to_lower_camel</code></td>
+<td><a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.alias_generators.to_camel"><code>pydantic.alias_generators.to_camel</code></a></td>
+</tr>
+<tr>
+<td><code>pydantic.PyObject</code></td>
+<td><a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.ImportString"><code>pydantic.ImportString</code></a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="deprecated-and-moved-in-pydantic-v2">Pydantic V2-তে deprecated আর সরানো জিনিস</h2>
+<p>এগুলো এখনো নতুন জায়গা থেকে ইমপোর্ট করে ব্যবহার করা যায়, কিন্তু deprecated; নতুন কোডে এড়িয়ে চলুন।</p>
+<table>
+<thead>
+<tr>
+<th>Pydantic V1</th>
+<th>Pydantic V2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pydantic.tools.schema_of</code></td>
+<td><code>pydantic.deprecated.tools.schema_of</code></td>
+</tr>
+<tr>
+<td><code>pydantic.tools.parse_obj_as</code></td>
+<td><code>pydantic.deprecated.tools.parse_obj_as</code></td>
+</tr>
+<tr>
+<td><code>pydantic.tools.schema_json_of</code></td>
+<td><code>pydantic.deprecated.tools.schema_json_of</code></td>
+</tr>
+<tr>
+<td><code>pydantic.json.pydantic_encoder</code></td>
+<td><code>pydantic.deprecated.json.pydantic_encoder</code></td>
+</tr>
+<tr>
+<td><code>pydantic.validate_arguments</code></td>
+<td><code>pydantic.deprecated.decorator.validate_arguments</code></td>
+</tr>
+<tr>
+<td><code>pydantic.json.custom_pydantic_encoder</code></td>
+<td><code>pydantic.deprecated.json.custom_pydantic_encoder</code></td>
+</tr>
+<tr>
+<td><code>pydantic.json.ENCODERS_BY_TYPE</code></td>
+<td><code>pydantic.deprecated.json.ENCODERS_BY_TYPE</code></td>
+</tr>
+<tr>
+<td><code>pydantic.json.timedelta_isoformat</code></td>
+<td><code>pydantic.deprecated.json.timedelta_isoformat</code></td>
+</tr>
+<tr>
+<td><code>pydantic.decorator.validate_arguments</code></td>
+<td><code>pydantic.deprecated.decorator.validate_arguments</code></td>
+</tr>
+<tr>
+<td><code>pydantic.class_validators.validator</code></td>
+<td><code>pydantic.deprecated.class_validators.validator</code></td>
+</tr>
+<tr>
+<td><code>pydantic.class_validators.root_validator</code></td>
+<td><code>pydantic.deprecated.class_validators.root_validator</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.deep_update</code></td>
+<td><code>pydantic.v1.utils.deep_update</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.GetterDict</code></td>
+<td><code>pydantic.v1.utils.GetterDict</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.lenient_issubclass</code></td>
+<td><code>pydantic.v1.utils.lenient_issubclass</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.lenient_isinstance</code></td>
+<td><code>pydantic.v1.utils.lenient_isinstance</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.is_valid_field</code></td>
+<td><code>pydantic.v1.utils.is_valid_field</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.update_not_none</code></td>
+<td><code>pydantic.v1.utils.update_not_none</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.import_string</code></td>
+<td><code>pydantic.v1.utils.import_string</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.Representation</code></td>
+<td><code>pydantic.v1.utils.Representation</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.ROOT_KEY</code></td>
+<td><code>pydantic.v1.utils.ROOT_KEY</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.smart_deepcopy</code></td>
+<td><code>pydantic.v1.utils.smart_deepcopy</code></td>
+</tr>
+<tr>
+<td><code>pydantic.utils.sequence_like</code></td>
+<td><code>pydantic.v1.utils.sequence_like</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="removed-in-pydantic-v2">Pydantic V2-তে বাদ পড়া জিনিস</h2>
+<p>নিচের জিনিসগুলো Pydantic V2-তে আর নেই। ("This was an alias to ..." মানে "এটি ছিল ...-এর আরেকটি নাম"; এখন সরাসরি সেই টাইপটিই লিখুন, যেমন <code>NoneStr</code>-এর বদলে <code>str | None</code>।)</p>
+<ul>
+<li><code>pydantic.ConstrainedBytes</code></li>
+<li><code>pydantic.ConstrainedDate</code></li>
+<li><code>pydantic.ConstrainedDecimal</code></li>
+<li><code>pydantic.ConstrainedFloat</code></li>
+<li><code>pydantic.ConstrainedFrozenSet</code></li>
+<li><code>pydantic.ConstrainedInt</code></li>
+<li><code>pydantic.ConstrainedList</code></li>
+<li><code>pydantic.ConstrainedSet</code></li>
+<li><code>pydantic.ConstrainedStr</code></li>
+<li><code>pydantic.JsonWrapper</code></li>
+<li><code>pydantic.NoneBytes</code><ul>
+<li>This was an alias to <code>None | bytes</code>.</li>
+</ul>
+</li>
+<li><code>pydantic.NoneStr</code><ul>
+<li>This was an alias to <code>None | str</code>.</li>
+</ul>
+</li>
+<li><code>pydantic.NoneStrBytes</code><ul>
+<li>This was an alias to <code>None | str | bytes</code>.</li>
+</ul>
+</li>
+<li><code>pydantic.Protocol</code></li>
+<li><code>pydantic.Required</code></li>
+<li><code>pydantic.StrBytes</code><ul>
+<li>This was an alias to <code>str | bytes</code>.</li>
+</ul>
+</li>
+<li><code>pydantic.compiled</code></li>
+<li><code>pydantic.config.get_config</code></li>
+<li><code>pydantic.config.inherit_config</code></li>
+<li><code>pydantic.config.prepare_config</code></li>
+<li><code>pydantic.create_model_from_namedtuple</code></li>
+<li><code>pydantic.create_model_from_typeddict</code></li>
+<li><code>pydantic.dataclasses.create_pydantic_model_from_dataclass</code></li>
+<li><code>pydantic.dataclasses.make_dataclass_validator</code></li>
+<li><code>pydantic.dataclasses.set_validation</code></li>
+<li><code>pydantic.datetime_parse.parse_date</code></li>
+<li><code>pydantic.datetime_parse.parse_time</code></li>
+<li><code>pydantic.datetime_parse.parse_datetime</code></li>
+<li><code>pydantic.datetime_parse.parse_duration</code></li>
+<li><code>pydantic.error_wrappers.ErrorWrapper</code></li>
+<li><code>pydantic.errors.AnyStrMaxLengthError</code></li>
+<li><code>pydantic.errors.AnyStrMinLengthError</code></li>
+<li><code>pydantic.errors.ArbitraryTypeError</code></li>
+<li><code>pydantic.errors.BoolError</code></li>
+<li><code>pydantic.errors.BytesError</code></li>
+<li><code>pydantic.errors.CallableError</code></li>
+<li><code>pydantic.errors.ClassError</code></li>
+<li><code>pydantic.errors.ColorError</code></li>
+<li><code>pydantic.errors.ConfigError</code></li>
+<li><code>pydantic.errors.DataclassTypeError</code></li>
+<li><code>pydantic.errors.DateError</code></li>
+<li><code>pydantic.errors.DateNotInTheFutureError</code></li>
+<li><code>pydantic.errors.DateNotInThePastError</code></li>
+<li><code>pydantic.errors.DateTimeError</code></li>
+<li><code>pydantic.errors.DecimalError</code></li>
+<li><code>pydantic.errors.DecimalIsNotFiniteError</code></li>
+<li><code>pydantic.errors.DecimalMaxDigitsError</code></li>
+<li><code>pydantic.errors.DecimalMaxPlacesError</code></li>
+<li><code>pydantic.errors.DecimalWholeDigitsError</code></li>
+<li><code>pydantic.errors.DictError</code></li>
+<li><code>pydantic.errors.DurationError</code></li>
+<li><code>pydantic.errors.EmailError</code></li>
+<li><code>pydantic.errors.EnumError</code></li>
+<li><code>pydantic.errors.EnumMemberError</code></li>
+<li><code>pydantic.errors.ExtraError</code></li>
+<li><code>pydantic.errors.FloatError</code></li>
+<li><code>pydantic.errors.FrozenSetError</code></li>
+<li><code>pydantic.errors.FrozenSetMaxLengthError</code></li>
+<li><code>pydantic.errors.FrozenSetMinLengthError</code></li>
+<li><code>pydantic.errors.HashableError</code></li>
+<li><code>pydantic.errors.IPv4AddressError</code></li>
+<li><code>pydantic.errors.IPv4InterfaceError</code></li>
+<li><code>pydantic.errors.IPv4NetworkError</code></li>
+<li><code>pydantic.errors.IPv6AddressError</code></li>
+<li><code>pydantic.errors.IPv6InterfaceError</code></li>
+<li><code>pydantic.errors.IPv6NetworkError</code></li>
+<li><code>pydantic.errors.IPvAnyAddressError</code></li>
+<li><code>pydantic.errors.IPvAnyInterfaceError</code></li>
+<li><code>pydantic.errors.IPvAnyNetworkError</code></li>
+<li><code>pydantic.errors.IntEnumError</code></li>
+<li><code>pydantic.errors.IntegerError</code></li>
+<li><code>pydantic.errors.InvalidByteSize</code></li>
+<li><code>pydantic.errors.InvalidByteSizeUnit</code></li>
+<li><code>pydantic.errors.InvalidDiscriminator</code></li>
+<li><code>pydantic.errors.InvalidLengthForBrand</code></li>
+<li><code>pydantic.errors.JsonError</code></li>
+<li><code>pydantic.errors.JsonTypeError</code></li>
+<li><code>pydantic.errors.ListError</code></li>
+<li><code>pydantic.errors.ListMaxLengthError</code></li>
+<li><code>pydantic.errors.ListMinLengthError</code></li>
+<li><code>pydantic.errors.ListUniqueItemsError</code></li>
+<li><code>pydantic.errors.LuhnValidationError</code></li>
+<li><code>pydantic.errors.MissingDiscriminator</code></li>
+<li><code>pydantic.errors.MissingError</code></li>
+<li><code>pydantic.errors.NoneIsAllowedError</code></li>
+<li><code>pydantic.errors.NoneIsNotAllowedError</code></li>
+<li><code>pydantic.errors.NotDigitError</code></li>
+<li><code>pydantic.errors.NotNoneError</code></li>
+<li><code>pydantic.errors.NumberNotGeError</code></li>
+<li><code>pydantic.errors.NumberNotGtError</code></li>
+<li><code>pydantic.errors.NumberNotLeError</code></li>
+<li><code>pydantic.errors.NumberNotLtError</code></li>
+<li><code>pydantic.errors.NumberNotMultipleError</code></li>
+<li><code>pydantic.errors.PathError</code></li>
+<li><code>pydantic.errors.PathNotADirectoryError</code></li>
+<li><code>pydantic.errors.PathNotAFileError</code></li>
+<li><code>pydantic.errors.PathNotExistsError</code></li>
+<li><code>pydantic.errors.PatternError</code></li>
+<li><code>pydantic.errors.PyObjectError</code></li>
+<li><code>pydantic.errors.PydanticTypeError</code></li>
+<li><code>pydantic.errors.PydanticValueError</code></li>
+<li><code>pydantic.errors.SequenceError</code></li>
+<li><code>pydantic.errors.SetError</code></li>
+<li><code>pydantic.errors.SetMaxLengthError</code></li>
+<li><code>pydantic.errors.SetMinLengthError</code></li>
+<li><code>pydantic.errors.StrError</code></li>
+<li><code>pydantic.errors.StrRegexError</code></li>
+<li><code>pydantic.errors.StrictBoolError</code></li>
+<li><code>pydantic.errors.SubclassError</code></li>
+<li><code>pydantic.errors.TimeError</code></li>
+<li><code>pydantic.errors.TupleError</code></li>
+<li><code>pydantic.errors.TupleLengthError</code></li>
+<li><code>pydantic.errors.UUIDError</code></li>
+<li><code>pydantic.errors.UUIDVersionError</code></li>
+<li><code>pydantic.errors.UrlError</code></li>
+<li><code>pydantic.errors.UrlExtraError</code></li>
+<li><code>pydantic.errors.UrlHostError</code></li>
+<li><code>pydantic.errors.UrlHostTldError</code></li>
+<li><code>pydantic.errors.UrlPortError</code></li>
+<li><code>pydantic.errors.UrlSchemeError</code></li>
+<li><code>pydantic.errors.UrlSchemePermittedError</code></li>
+<li><code>pydantic.errors.UrlUserInfoError</code></li>
+<li><code>pydantic.errors.WrongConstantError</code></li>
+<li><code>pydantic.main.validate_model</code></li>
+<li><code>pydantic.networks.stricturl</code></li>
+<li><code>pydantic.parse_file_as</code></li>
+<li><code>pydantic.parse_raw_as</code></li>
+<li><code>pydantic.stricturl</code></li>
+<li><code>pydantic.tools.parse_file_as</code></li>
+<li><code>pydantic.tools.parse_raw_as</code></li>
+<li><code>pydantic.types.JsonWrapper</code></li>
+<li><code>pydantic.types.NoneBytes</code></li>
+<li><code>pydantic.types.NoneStr</code></li>
+<li><code>pydantic.types.NoneStrBytes</code></li>
+<li><code>pydantic.types.PyObject</code></li>
+<li><code>pydantic.types.StrBytes</code></li>
+<li><code>pydantic.typing.evaluate_forwardref</code></li>
+<li><code>pydantic.typing.AbstractSetIntStr</code></li>
+<li><code>pydantic.typing.AnyCallable</code></li>
+<li><code>pydantic.typing.AnyClassMethod</code></li>
+<li><code>pydantic.typing.CallableGenerator</code></li>
+<li><code>pydantic.typing.DictAny</code></li>
+<li><code>pydantic.typing.DictIntStrAny</code></li>
+<li><code>pydantic.typing.DictStrAny</code></li>
+<li><code>pydantic.typing.IntStr</code></li>
+<li><code>pydantic.typing.ListStr</code></li>
+<li><code>pydantic.typing.MappingIntStrAny</code></li>
+<li><code>pydantic.typing.NoArgAnyCallable</code></li>
+<li><code>pydantic.typing.NoneType</code></li>
+<li><code>pydantic.typing.ReprArgs</code></li>
+<li><code>pydantic.typing.SetStr</code></li>
+<li><code>pydantic.typing.StrPath</code></li>
+<li><code>pydantic.typing.TupleGenerator</code></li>
+<li><code>pydantic.typing.WithArgsTypes</code></li>
+<li><code>pydantic.typing.all_literal_values</code></li>
+<li><code>pydantic.typing.display_as_type</code></li>
+<li><code>pydantic.typing.get_all_type_hints</code></li>
+<li><code>pydantic.typing.get_args</code></li>
+<li><code>pydantic.typing.get_origin</code></li>
+<li><code>pydantic.typing.get_sub_types</code></li>
+<li><code>pydantic.typing.is_callable_type</code></li>
+<li><code>pydantic.typing.is_classvar</code></li>
+<li><code>pydantic.typing.is_finalvar</code></li>
+<li><code>pydantic.typing.is_literal_type</code></li>
+<li><code>pydantic.typing.is_namedtuple</code></li>
+<li><code>pydantic.typing.is_new_type</code></li>
+<li><code>pydantic.typing.is_none_type</code></li>
+<li><code>pydantic.typing.is_typeddict</code></li>
+<li><code>pydantic.typing.is_typeddict_special</code></li>
+<li><code>pydantic.typing.is_union</code></li>
+<li><code>pydantic.typing.new_type_supertype</code></li>
+<li><code>pydantic.typing.resolve_annotations</code></li>
+<li><code>pydantic.typing.typing_base</code></li>
+<li><code>pydantic.typing.update_field_forward_refs</code></li>
+<li><code>pydantic.typing.update_model_forward_refs</code></li>
+<li><code>pydantic.utils.ClassAttribute</code></li>
+<li><code>pydantic.utils.DUNDER_ATTRIBUTES</code></li>
+<li><code>pydantic.utils.PyObjectStr</code></li>
+<li><code>pydantic.utils.ValueItems</code></li>
+<li><code>pydantic.utils.almost_equal_floats</code></li>
+<li><code>pydantic.utils.get_discriminator_alias_and_values</code></li>
+<li><code>pydantic.utils.get_model</code></li>
+<li><code>pydantic.utils.get_unique_discriminator_alias</code></li>
+<li><code>pydantic.utils.in_ipython</code></li>
+<li><code>pydantic.utils.is_valid_identifier</code></li>
+<li><code>pydantic.utils.path_type</code></li>
+<li><code>pydantic.utils.validate_field_name</code></li>
+<li><code>pydantic.validate_model</code></li>
+</ul>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>আগে <code>bump-pydantic</code> চালান, তারপর টেস্ট চালিয়ে বাকিটা এই পেজ দেখে ঠিক করুন।</li>
+<li>মেথডের নাম: <code>dict()</code> → <code>model_dump()</code>, <code>json()</code> → <code>model_dump_json()</code>, <code>parse_obj()</code> → <code>model_validate()</code>।</li>
+<li>config: <code>class Config</code> → <code>model_config = ConfigDict(...)</code>, <code>orm_mode</code> → <code>from_attributes</code>।</li>
+<li>validator: <code>@validator</code> → <code>@field_validator</code>, <code>@root_validator</code> → <code>@model_validator</code>।</li>
+<li><code>Optional[str]</code> এখন বাধ্যতামূলক; ঐচ্ছিক করতে <code>= None</code> লিখুন।</li>
+<li><code>BaseSettings</code> এখন <code>pydantic-settings</code> প্যাকেজে।</li>
+</ul>
+</div>

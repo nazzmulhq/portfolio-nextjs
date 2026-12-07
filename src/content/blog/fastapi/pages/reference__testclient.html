@@ -1,0 +1,727 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা পাবেন</p>
+<ul>
+<li><code>TestClient</code> দিয়ে সার্ভার না চালিয়েই অ্যাপ টেস্ট করা।</li>
+<li>constructor-এর প্যারামিটার (<code>base_url</code>, <code>raise_server_exceptions</code>, <code>headers</code>, <code>cookies</code>, <code>follow_redirects</code> ইত্যাদি)।</li>
+<li>রিকোয়েস্ট মেথড (<code>get</code>, <code>post</code>, <code>put</code>, <code>patch</code>, <code>delete</code>...) আর তাদের সাধারণ আর্গুমেন্ট (<code>params</code>, <code>json</code>, <code>data</code>, <code>files</code>, <code>headers</code>, <code>cookies</code>)।</li>
+<li>lifespan চালাতে <code>with</code> ব্লক, WebSocket টেস্ট, ডিপেন্ডেন্সি বদলে টেস্ট।</li>
+<li>সবশেষে স্বয়ংক্রিয়ভাবে তৈরি পূর্ণ API তালিকা।</li>
+</ul>
+</div>
+<p>আসল HTTP আর সকেট সংযোগ তৈরি না করে, শুধু সরাসরি FastAPI কোডের সাথে যোগাযোগ করে FastAPI অ্যাপ্লিকেশন টেস্ট করতে <code>TestClient</code> ক্লাস ব্যবহার করতে পারেন।</p>
+<p>এ সম্পর্কে আরও পড়ুন <a href="/blog/fastapi/tutorial/testing">টেস্টিং নিয়ে FastAPI ডকসে</a>।</p>
+<p>আপনি এটি সরাসরি <code>fastapi.testclient</code> থেকে ইম্পোর্ট করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+</code></pre></div>
+<h2 id="bn-overview">এক নজরে</h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>TestClient</code> হলো একজন নকল গ্রাহক যে দোকানের ভেতরেই থাকে। দরজা খুলে রাস্তায় যেতে হয় না (নেটওয়ার্ক নেই), তাই কেনাকাটা (রিকোয়েস্ট) খুব দ্রুত হয়, আর আপনি দেখে নিতে পারেন দোকানদার ঠিক জিনিস দিচ্ছে কিনা।</p>
+</div>
+<p><code>pip install httpx</code> করে নিন (<code>TestClient</code> এর ওপর ভিত্তি করে তৈরি), আর টেস্ট চালাতে <code>pytest</code>।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">home</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"msg"</span><span class="p">:</span> <span class="s2">"Hello"</span><span class="p">}</span>
+<span class="n">client</span> <span class="o">=</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_home</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"msg"</span><span class="p">:</span> <span class="s2">"Hello"</span><span class="p">}</span>
+</code></pre></div>
+<h2 id="bn-constructor">constructor প্যারামিটার</h2>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>ডিফল্ট</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>app</code></td>
+<td>(বাধ্যতামূলক)</td>
+<td>যে অ্যাপ টেস্ট করবেন</td>
+</tr>
+<tr>
+<td><code>base_url</code></td>
+<td><code>"http://testserver"</code></td>
+<td>রিকোয়েস্টের মূল ঠিকানা</td>
+</tr>
+<tr>
+<td><code>raise_server_exceptions</code></td>
+<td><code>True</code></td>
+<td>অ্যাপের ভেতরে এক্সেপশন হলে টেস্টেই সেটি raise হয়; <code>False</code> দিলে বদলে <code>500</code> রেসপন্স পাবেন</td>
+</tr>
+<tr>
+<td><code>root_path</code></td>
+<td><code>""</code></td>
+<td>প্রক্সির পেছনে চলার মতো root path</td>
+</tr>
+<tr>
+<td><code>backend</code></td>
+<td><code>"asyncio"</code></td>
+<td>async ব্যাকএন্ড: <code>"asyncio"</code> বা <code>"trio"</code></td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td><code>None</code></td>
+<td>প্রতিটি রিকোয়েস্টে যাবে এমন হেডার</td>
+</tr>
+<tr>
+<td><code>cookies</code></td>
+<td><code>None</code></td>
+<td>প্রতিটি রিকোয়েস্টে যাবে এমন কুকি</td>
+</tr>
+<tr>
+<td><code>follow_redirects</code></td>
+<td><code>True</code></td>
+<td>রিডাইরেক্ট এলে নিজে থেকে অনুসরণ করবে কিনা</td>
+</tr>
+<tr>
+<td><code>client</code></td>
+<td><code>("testclient", 50000)</code></td>
+<td><code>request.client</code>-এ দেখানো host আর port</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bn-requests">রিকোয়েস্ট মেথড আর আর্গুমেন্ট</h2>
+<p><code>client.get()</code>, <code>client.post()</code>, <code>client.put()</code>, <code>client.patch()</code>, <code>client.delete()</code>, <code>client.head()</code>, <code>client.options()</code>, আর সাধারণ <code>client.request(method, url)</code>। গুরুত্বপূর্ণ আর্গুমেন্ট:</p>
+<table>
+<thead>
+<tr>
+<th>আর্গুমেন্ট</th>
+<th>কী পাঠায়</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>params</code></td>
+<td>কোয়েরি প্যারামিটার, যেমন <code>{"q": "বই"}</code></td>
+</tr>
+<tr>
+<td><code>json</code></td>
+<td>JSON বডি</td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td>ফর্ম ডেটা</td>
+</tr>
+<tr>
+<td><code>files</code></td>
+<td>আপলোড ফাইল, যেমন <code>{"file": ("a.txt", b"hello", "text/plain")}</code></td>
+</tr>
+<tr>
+<td><code>headers</code>, <code>cookies</code></td>
+<td>এই রিকোয়েস্টের হেডার/কুকি</td>
+</tr>
+</tbody>
+</table>
+<p>রেসপন্স অবজেক্টে: <code>status_code</code>, <code>json()</code>, <code>text</code>, <code>content</code>, <code>headers</code>, <code>cookies</code>।</p>
+<p>নিচের উদাহরণগুলোতে ধরে নিচ্ছি অ্যাপে <code>/items/</code> আর <code>/upload/</code> রাউট আছে (যেমন <a href="/blog/fastapi/reference/uploadfile"><code>UploadFile</code></a> পেজের উদাহরণ)।</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">test_create_item</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+        <span class="s2">"/items/"</span><span class="p">,</span>
+        <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"কলম"</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">:</span> <span class="mi">10</span><span class="p">},</span>
+        <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"X-Token"</span><span class="p">:</span> <span class="s2">"secret"</span><span class="p">},</span>
+    <span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">201</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s2">"name"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"কলম"</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_upload</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/upload/"</span><span class="p">,</span> <span class="n">files</span><span class="o">=</span><span class="p">{</span><span class="s2">"file"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"hello.txt"</span><span class="p">,</span> <span class="sa">b</span><span class="s2">"hello"</span><span class="p">,</span> <span class="s2">"text/plain"</span><span class="p">)})</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s2">"filename"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"hello.txt"</span>
+</code></pre></div>
+<h2 id="bn-lifespan"><code>with</code> ব্লক: lifespan চালানো</h2>
+<p>অ্যাপের <code>lifespan</code> (শুরু/বন্ধের কোড, যেমন ডেটাবেস সংযোগ) চালাতে client-কে <code>with</code> ব্লকে ব্যবহার করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">test_with_startup</span><span class="p">():</span>
+    <span class="k">with</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>  <span class="c1"># এখানে lifespan-এর শুরুর অংশ চলে</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+        <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="c1"># ব্লক শেষে বন্ধের অংশ চলে</span>
+</code></pre></div>
+<h2 id="bn-websocket">WebSocket টেস্ট</h2>
+<p>ধরে নিচ্ছি অ্যাপে <a href="/blog/fastapi/reference/websockets">WebSockets</a> পেজের echo রাউটটি আছে:</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">test_ws</span><span class="p">():</span>
+    <span class="k">with</span> <span class="n">client</span><span class="o">.</span><span class="n">websocket_connect</span><span class="p">(</span><span class="s2">"/ws"</span><span class="p">)</span> <span class="k">as</span> <span class="n">websocket</span><span class="p">:</span>
+        <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="s2">"হ্যালো"</span><span class="p">)</span>
+        <span class="k">assert</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"আপনি লিখেছেন: হ্যালো"</span>
+</code></pre></div>
+<h2 id="bn-overrides">ডিপেন্ডেন্সি বদলে টেস্ট</h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_current_user</span><span class="p">():</span>
+    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"আসল লগইন সার্ভার লাগবে"</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/me"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">me</span><span class="p">(</span><span class="n">user</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_current_user</span><span class="p">)):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"user"</span><span class="p">:</span> <span class="n">user</span><span class="p">}</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_me</span><span class="p">():</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">get_current_user</span><span class="p">]</span> <span class="o">=</span> <span class="k">lambda</span><span class="p">:</span> <span class="s2">"test-user"</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/me"</span><span class="p">)</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"user"</span><span class="p">:</span> <span class="s2">"test-user"</span><span class="p">}</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+</code></pre></div>
+<p>বিস্তারিত: <a href="/blog/fastapi/advanced/testing-dependencies">ডিপেন্ডেন্সি ওভাররাইড দিয়ে টেস্টিং</a>।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>client = TestClient(app)</code>, তারপর <code>client.get(...)</code>, <code>client.post(..., json=...)</code>।</li>
+<li>lifespan চালাতে <code>with TestClient(app) as client:</code>।</li>
+<li>WebSocket: <code>client.websocket_connect("/ws")</code>; ডিপেন্ডেন্সি বদলাতে <code>app.dependency_overrides</code>।</li>
+</ul>
+</div>
+<h2 id="bn-full-api">পূর্ণ API তালিকা</h2>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.testclient.TestClient">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.testclient.TestClient</span>
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">TestClient</span><span class="p">(</span>
+    <span class="n">app</span><span class="p">,</span>
+    <span class="n">base_url</span><span class="o">=</span><span class="s2">"http://testserver"</span><span class="p">,</span>
+    <span class="n">raise_server_exceptions</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">root_path</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span>
+    <span class="n">backend</span><span class="o">=</span><span class="s2">"asyncio"</span><span class="p">,</span>
+    <span class="n">backend_options</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">client</span><span class="o">=</span><span class="p">(</span><span class="s2">"testclient"</span><span class="p">,</span> <span class="mi">50000</span><span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p class="doc doc-class-bases">
+              Bases: <code><span title="httpx.Client">Client</span></code></p>
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/testclient.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/testclient.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.headers">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">headers</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+<small class="doc doc-label doc-label-writable"><code>writable</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">headers</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>রিকোয়েস্ট পাঠানোর সময় অন্তর্ভুক্ত করার HTTP হেডার।</p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.follow_redirects">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">follow_redirects</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">follow_redirects</span> <span class="o">=</span> <span class="n"><span title="httpx._client.BaseClient(follow_redirects)">follow_redirects</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.max_redirects">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">max_redirects</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">max_redirects</span> <span class="o">=</span> <span class="n"><span title="httpx._client.BaseClient(max_redirects)">max_redirects</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.is_closed">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">is_closed</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">is_closed</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>ক্লায়েন্টটি বন্ধ হচ্ছে কিনা যাচাই করুন</p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.trust_env">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">trust_env</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">trust_env</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.timeout">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">timeout</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+<small class="doc doc-label doc-label-writable"><code>writable</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">timeout</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.event_hooks">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">event_hooks</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+<small class="doc doc-label doc-label-writable"><code>writable</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">event_hooks</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.auth">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">auth</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+<small class="doc doc-label doc-label-writable"><code>writable</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">auth</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>রিকোয়েস্ট-লেভেলে কোনোটি দেওয়া না হলে ব্যবহৃত অথেনটিকেশন ক্লাস।</p>
+<p>আরও দেখুন <a href="https://www.python-httpx.org/quickstart/#authentication" rel="noopener noreferrer" target="_blank">Authentication</a>।</p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.base_url">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">base_url</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+<small class="doc doc-label doc-label-writable"><code>writable</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">base_url</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>আপেক্ষিক URL দিয়ে রিকোয়েস্ট পাঠানোর সময় ব্যবহারের বেস URL।</p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.cookies">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">cookies</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+<small class="doc doc-label doc-label-writable"><code>writable</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">cookies</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>রিকোয়েস্ট পাঠানোর সময় অন্তর্ভুক্ত করার কুকি ভ্যালু।</p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.params">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">params</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+<small class="doc doc-label doc-label-writable"><code>writable</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">params</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>রিকোয়েস্ট পাঠানোর সময় URL-এ অন্তর্ভুক্ত করার কুয়েরি প্যারামিটার।</p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.task">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">task</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">task</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.portal">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">portal</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">portal</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.async_backend">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">async_backend</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">async_backend</span> <span class="o">=</span> <span class="n"><span title="starlette.testclient._AsyncBackend">_AsyncBackend</span></span><span class="p">(</span>
+    <span class="n"><span title="starlette.testclient._AsyncBackend(backend)">backend</span></span><span class="o">=</span><span class="n"><span title="starlette.testclient.TestClient(backend)">backend</span></span><span class="p">,</span> <span class="n"><span title="starlette.testclient._AsyncBackend(backend_options)">backend_options</span></span><span class="o">=</span><span class="n"><span title="starlette.testclient.TestClient(backend_options)">backend_options</span></span> <span class="ow">or</span> <span class="p">{}</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.app">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">app</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">app</span> <span class="o">=</span> <span class="n"><span title="asgi_app">asgi_app</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.app_state">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">app_state</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">app_state</span> <span class="o">=</span> <span class="p">{}</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.build_request">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">build_request</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">build_request</span><span class="p">(</span>
+    <span class="n">method</span><span class="p">,</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">content</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">data</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">files</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">json</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি রিকোয়েস্ট ইনস্ট্যান্স তৈরি করে রিটার্ন করুন।</p>
+<ul>
+<li><code>params</code>, <code>headers</code> ও <code>cookies</code> আর্গুমেন্টগুলো ক্লায়েন্টে সেট করা যেকোনো ভ্যালুর সাথে একত্রিত হয়।</li>
+<li><code>url</code> আর্গুমেন্টটি ক্লায়েন্টে সেট করা যেকোনো <code>base_url</code>-এর সাথে একত্রিত হয়।</li>
+</ul>
+<p>আরও দেখুন: <a href="https://www.python-httpx.org/advanced/clients/#request-instances" rel="noopener noreferrer" target="_blank">Request instances</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.stream">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">stream</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">stream</span><span class="p">(</span>
+    <span class="n">method</span><span class="p">,</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">content</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">data</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">files</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">json</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p><code>httpx.request()</code>-এর বিকল্প, যা রেসপন্স বডি একবারে মেমরিতে লোড না করে স্ট্রিম করে।</p>
+<p><strong>প্যারামিটার</strong>: <code>httpx.request</code> দেখুন।</p>
+<p>আরও দেখুন: <a href="https://www.python-httpx.org/quickstart/#streaming-responses" rel="noopener noreferrer" target="_blank">Streaming Responses</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.send">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">send</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">send</span><span class="p">(</span>
+    <span class="n">request</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">stream</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি রিকোয়েস্ট পাঠান।</p>
+<p>রিকোয়েস্টটি যেমন আছে তেমনই, অপরিবর্তিত অবস্থায় পাঠানো হয়।</p>
+<p>সাধারণত আপনি <code>Client.build_request()</code> দিয়ে একটি তৈরি করতে চাইবেন, যাতে ক্লায়েন্ট-লেভেলের যেকোনো কনফিগারেশন রিকোয়েস্টে একত্রিত হয়, তবে একটি স্পষ্ট <code>httpx.Request()</code> দেওয়াও সাপোর্টেড।</p>
+<p>আরও দেখুন: <a href="https://www.python-httpx.org/advanced/clients/#request-instances" rel="noopener noreferrer" target="_blank">Request instances</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.get">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">get</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">get</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি <code>GET</code> রিকোয়েস্ট পাঠান।</p>
+<p><strong>প্যারামিটার</strong>: <code>httpx.request</code> দেখুন।</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.options">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">options</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">options</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি <code>OPTIONS</code> রিকোয়েস্ট পাঠান।</p>
+<p><strong>প্যারামিটার</strong>: <code>httpx.request</code> দেখুন।</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.head">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">head</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">head</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি <code>HEAD</code> রিকোয়েস্ট পাঠান।</p>
+<p><strong>প্যারামিটার</strong>: <code>httpx.request</code> দেখুন।</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.post">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">post</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">post</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">content</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">data</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">files</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">json</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি <code>POST</code> রিকোয়েস্ট পাঠান।</p>
+<p><strong>প্যারামিটার</strong>: <code>httpx.request</code> দেখুন।</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.put">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">put</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">put</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">content</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">data</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">files</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">json</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি <code>PUT</code> রিকোয়েস্ট পাঠান।</p>
+<p><strong>প্যারামিটার</strong>: <code>httpx.request</code> দেখুন।</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.patch">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">patch</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">patch</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">content</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">data</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">files</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">json</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি <code>PATCH</code> রিকোয়েস্ট পাঠান।</p>
+<p><strong>প্যারামিটার</strong>: <code>httpx.request</code> দেখুন।</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.delete">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">delete</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">delete</span><span class="p">(</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি <code>DELETE</code> রিকোয়েস্ট পাঠান।</p>
+<p><strong>প্যারামিটার</strong>: <code>httpx.request</code> দেখুন।</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.close">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">close</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">close</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>ট্রান্সপোর্ট ও প্রক্সি বন্ধ করুন।</p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.request">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">request</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">request</span><span class="p">(</span>
+    <span class="n">method</span><span class="p">,</span>
+    <span class="n">url</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">content</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">data</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">files</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">json</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookies</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">auth</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">follow_redirects</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">timeout</span><span class="o">=</span><span class="n"><span title="httpx._client.USE_CLIENT_DEFAULT">USE_CLIENT_DEFAULT</span></span><span class="p">,</span>
+    <span class="n">extensions</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/testclient.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/testclient.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.websocket_connect">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">websocket_connect</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">websocket_connect</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">subprotocols</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/testclient.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/testclient.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.lifespan">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">lifespan</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">lifespan</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/testclient.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/testclient.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.wait_startup">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">wait_startup</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">wait_startup</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/testclient.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/testclient.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.testclient.TestClient.wait_shutdown">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">wait_shutdown</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">wait_shutdown</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/testclient.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/testclient.py</a></p>
+</div>
+</div>
+</div>
+</div>
+</div>

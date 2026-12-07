@@ -1,0 +1,424 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p><code>sqlalchemy.dialects.sqlite</code>-এর সব পাবলিক API:</p>
+<ul>
+<li><strong>Upsert:</strong> <code>insert()</code> আর <code>Insert</code>-এর <code>on_conflict_do_update()</code>, <code>on_conflict_do_nothing()</code>, <code>excluded</code> (SQLite ৩.২৪+)।</li>
+<li><strong>তারিখ-সময়:</strong> <code>DATETIME</code>, <code>DATE</code>, <code>TIME</code>: SQLite-এ আলাদা তারিখ টাইপ নেই, তাই কীভাবে <strong>স্ট্রিং হিসেবে</strong> জমা হবে তা এরাই ঠিক করে।</li>
+<li><strong>JSON</strong> আর ২.১-এর নতুন <strong>JSONB</strong> (SQLite ৩.৪৫+-এর বাইনারি JSON)।</li>
+<li><code>dialect</code> আর সাধারণ টাইপের তালিকা পেজের শেষে।</li>
+</ul>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"sqlite://"</span><span class="p">)</span>      <span class="c1"># মেমোরিতে, প্রতিটি উদাহরণে নতুন</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">products</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"products"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span>
+                 <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+                 <span class="n">Column</span><span class="p">(</span><span class="s2">"sku"</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+                 <span class="n">Column</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">String</span><span class="p">),</span>
+                 <span class="n">Column</span><span class="p">(</span><span class="s2">"stock"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">))</span>
+</code></pre></div>
+<p>ডেটা: <code>P1</code> "লাল কলম" (stock ১০)। <code>rows(stmt)</code>: ফলের রোগুলো tuple হিসেবে। <code>raw(sql)</code>: ডেটাবেসে আসলে কী জমা আছে (SQLAlchemy-র রূপান্তর ছাড়া)। Python-এর সাথে আসা SQLite ৩.৫৩-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="insert-fn-group">Upsert (INSERT ... ON CONFLICT)</h2>
+<h2 id="insert-fn"><code>insert()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.sqlite</span><span class="w"> </span><span class="kn">import</span> <span class="n">insert</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">insert</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>SQLite-এর <code>INSERT</code> বানায়: সাধারণ <code>insert()</code>-এর সব কিছু, সাথে <code>ON CONFLICT</code> (upsert, SQLite ৩.২৪+)। <strong>সাধারণ <code>sqlalchemy.insert</code> নয়, এটা ইমপোর্ট করুন।</strong> ব্যবহার PostgreSQL-এর <code>insert()</code>-এর প্রায় হুবহু (শুধু <code>constraint=</code> নাম দিয়ে কনফ্লিক্ট বলা যায় না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P1"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"লাল কলম"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="p">[</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">sku</span><span class="p">],</span> <span class="n">set_</span><span class="o">=</span><span class="p">{</span><span class="s2">"stock"</span><span class="p">:</span> <span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span> <span class="o">+</span> <span class="n">stmt</span><span class="o">.</span><span class="n">excluded</span><span class="o">.</span><span class="n">stock</span><span class="p">}))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">sku</span><span class="p">,</span> <span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span><span class="p">)))</span>   <span class="c1"># [('P1', 13)]  (১০ + ৩, নতুন রো নয়)</span>
+</code></pre></div>
+<h3 id="insert-fn-params"><code>insert()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>table</code></td>
+<td style="text-align: left;">টেবিল বা মডেল।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="insert"><code>Insert</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.sqlite</span><span class="w"> </span><span class="kn">import</span> <span class="n">Insert</span>
+</code></pre></div>
+<p>SQLite <code>insert()</code>-এর ফল। সাধারণ <code>Insert</code>-এর সব মেথড (<code>values()</code>, <code>returning()</code> …) আছে (ভাঁজ করা বক্সে <a href="/blog/sqlalchemy/api/dml">DML পেজের</a> লিংক), সাথে নিচের তিনটি নিজস্ব।</p>
+<p><strong>SQLite-এ <code>RETURNING</code>-এর ফল commit-এর আগেই পড়ে ফেলুন।</strong> না পড়ে commit করলে <code>OperationalError: cannot commit transaction - SQL statements in progress</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P2"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"খাতা"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">on_conflict_do_nothing</span><span class="p">()</span><span class="o">.</span><span class="n">returning</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">new_id</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">()</span>      <span class="c1"># transaction-এর ভেতরেই পড়া হলো</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">new_id</span><span class="p">)</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="insert-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#insert-excluded"><code>excluded</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>ON CONFLICT ... DO UPDATE</code>-এর ভেতরে "যে রো ঢোকাতে চেয়েছিলাম" তার কলাম: <code>stmt.excluded.name</code> (SQL-এ <code>excluded.name</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#insert-on-conflict-do-nothing"><code>on_conflict_do_nothing()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ON CONFLICT DO NOTHING</code>: কনফ্লিক্ট হলে চুপচাপ বাদ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#insert-on-conflict-do-update"><code>on_conflict_do_update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ON CONFLICT (...) DO UPDATE SET ...</code>।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫৫টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Insert</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-add-cte"><code>add_cte()</code></a> · <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-apply-syntax-extension-point"><code>apply_syntax_extension_point()</code></a> · <a href="/blog/sqlalchemy/api/select#select-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-corresponding-column"><code>corresponding_column()</code></a> · <a href="/blog/sqlalchemy/api/select#select-cte"><code>cte()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/select#select-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-ext"><code>ext()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-derived-from"><code>is_derived_from()</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-name-cte-columns"><code>name_cte_columns</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-prefix-with"><code>prefix_with()</code></a> · <a href="/blog/sqlalchemy/api/select#select-reflect-only-elements"><code>reflect_only_elements</code></a> · <a href="/blog/sqlalchemy/api/select#select-selectable"><code>selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a> · <a href="/blog/sqlalchemy/api/select#select-with-hint"><code>with_hint()</code></a></p>
+<p><strong><code>Insert</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/dml#insert-entity-description"><code>entity_description</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-exported-columns"><code>exported_columns</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-from-select"><code>from_select()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-include-insert-from-select-defaults"><code>include_insert_from_select_defaults</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-inline"><code>inline()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-named-with-column"><code>named_with_column</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-return-defaults"><code>return_defaults()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-returning"><code>returning()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-returning-column-descriptions"><code>returning_column_descriptions</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-select"><code>select</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-values"><code>values()</code></a> · <a href="/blog/sqlalchemy/api/dml#insert-with-dialect-options"><code>with_dialect_options()</code></a></p>
+</details>
+<h3 id="insert-excluded"><code>Insert.excluded</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>ON CONFLICT ... DO UPDATE</code>-এর ভেতরে "যে রো ঢোকাতে চেয়েছিলাম" তার কলাম: <code>stmt.excluded.name</code> (SQL-এ <code>excluded.name</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P1"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"লাল কলম (নতুন)"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="p">[</span><span class="s2">"sku"</span><span class="p">],</span> <span class="n">set_</span><span class="o">=</span><span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="n">stmt</span><span class="o">.</span><span class="n">excluded</span><span class="o">.</span><span class="n">name</span><span class="p">}))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span><span class="p">)))</span>   <span class="c1"># [('লাল কলম (নতুন)', 10)]</span>
+</code></pre></div>
+<h3 id="insert-on-conflict-do-nothing"><code>Insert.on_conflict_do_nothing()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Insert</span><span class="o">.</span><span class="n">on_conflict_do_nothing</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_where</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ON CONFLICT DO NOTHING</code>: কনফ্লিক্ট হলে চুপচাপ বাদ। <code>index_elements</code> না দিলে যেকোনো unique/PK কনফ্লিক্টে; দিলে শুধু সেই কলামের কনফ্লিক্টে (partial index হলে সাথে <code>index_where</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">r</span> <span class="o">=</span> <span class="n">run</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">([{</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"P1"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"x"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"P9"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"নতুন"</span><span class="p">}])</span>
+        <span class="o">.</span><span class="n">on_conflict_do_nothing</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="p">[</span><span class="s2">"sku"</span><span class="p">]))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">rowcount</span><span class="p">,</span> <span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">sku</span><span class="p">)))</span>   <span class="c1"># 1 [('P1',), ('P9',)]</span>
+</code></pre></div>
+<h3 id="insert-on-conflict-do-update"><code>Insert.on_conflict_do_update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Insert</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">index_where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">set_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ON CONFLICT (...) DO UPDATE SET ...</code>। কনফ্লিক্টের কলাম <code>index_elements</code> (বাধ্যতামূলক), partial index হলে <code>index_where</code>, নতুন মান <code>set_</code> (dict বা কলাম অবজেক্ট-key), শর্তসাপেক্ষ আপডেটে <code>where</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">insert</span><span class="p">(</span><span class="n">products</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">sku</span><span class="o">=</span><span class="s2">"P1"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"লাল কলম"</span><span class="p">,</span> <span class="n">stock</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span><span class="n">index_elements</span><span class="o">=</span><span class="p">[</span><span class="s2">"sku"</span><span class="p">],</span> <span class="n">set_</span><span class="o">=</span><span class="p">{</span><span class="s2">"stock"</span><span class="p">:</span> <span class="n">stmt</span><span class="o">.</span><span class="n">excluded</span><span class="o">.</span><span class="n">stock</span><span class="p">},</span>
+                                  <span class="n">where</span><span class="o">=</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span> <span class="o">&lt;</span> <span class="mi">5</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">sqlite</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>
+<span class="c1"># INSERT INTO products (sku, name, stock) VALUES (?, ?, ?) ON CONFLICT (sku) DO UPDATE SET stock = excluded.stock WHERE products.stock &lt; ?</span>
+<span class="n">run</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">products</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">stock</span><span class="p">)))</span>   <span class="c1"># [(10,)]  (stock ১০, শর্ত মেলেনি, তাই বদলায়নি)</span>
+</code></pre></div>
+<h2 id="datetime-group">তারিখ-সময়ের টাইপ</h2>
+<h2 id="datetime"><code>DATETIME</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.sqlite</span><span class="w"> </span><span class="kn">import</span> <span class="n">DATETIME</span>
+</code></pre></div>
+<p>SQLite-এ <code>datetime</code> জমা হয় <strong>স্ট্রিং</strong> হিসেবে, ডিফল্ট রূপ <code>2025-03-09 14:30:00.000000</code>। পড়ার সময় SQLAlchemy আবার <code>datetime</code> বানায় (ডিফল্টে <code>datetime.fromisoformat()</code> দিয়ে)। সাধারণ <code>DateTime</code> SQLite-এ এটাই হয়; সরাসরি নিলে স্টোরেজের রূপ বদলানো যায়।</p>
+<p><strong>সাবধান:</strong> টাইমজোন জমা হয় না। ISO রূপের স্ট্রিং হিসেবে সাজালে সময়ের ক্রমেই সাজে, তাই রূপ বদলালেও বছর-মাস-দিন ক্রম রাখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">DateTime</span><span class="p">(),</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2025</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">30</span><span class="p">)),</span> <span class="n">raw</span><span class="p">(</span><span class="s2">"SELECT v FROM rt"</span><span class="p">))</span>
+<span class="c1"># 2025-03-09 14:30:00 [('2025-03-09 14:30:00.000000',)]</span>
+</code></pre></div>
+<p><strong>নিজের স্টোরেজ রূপ (storage_format + regexp)</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">compact</span> <span class="o">=</span> <span class="n">DATETIME</span><span class="p">(</span><span class="n">storage_format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(year)04d%(month)02d%(day)02d%(hour)02d%(minute)02d</span><span class="s2">"</span><span class="p">,</span>
+                   <span class="n">regexp</span><span class="o">=</span><span class="sa">r</span><span class="s2">"(\d</span><span class="si">{4}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">compact</span><span class="p">,</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2025</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">30</span><span class="p">)),</span> <span class="n">raw</span><span class="p">(</span><span class="s2">"SELECT v FROM rt"</span><span class="p">))</span>
+<span class="c1"># 2025-03-09 14:30:00 [('202503091430',)]</span>
+</code></pre></div>
+<p><strong>মাইক্রোসেকেন্ড বাদ (truncate_microseconds)</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">DATETIME</span><span class="p">(</span><span class="n">truncate_microseconds</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2025</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">123456</span><span class="p">)))</span>
+<span class="c1"># 2025-03-09 14:30:05</span>
+</code></pre></div>
+<h3 id="datetime-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DATETIME</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>args</code></td>
+<td style="text-align: left;">সাধারণ <code>DateTime</code>-এর অবস্থানগত আর্গুমেন্ট (<code>timezone</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;">• <code>storage_format</code>: ফরম্যাট স্ট্রিং, <code>year</code>, <code>month</code>, <code>day</code>, <code>hour</code>, <code>minute</code>, <code>second</code>, <code>microsecond</code> key-সহ dict-এ প্রয়োগ হয়।<br/>• <code>regexp</code>: পড়ার সময় স্ট্রিং ভাঙার রেগুলার এক্সপ্রেশন। <strong>নামযুক্ত group</strong> (<code>(?P&lt;year&gt;\d+)</code>) হলে নাম ধরে, নইলে <strong>ক্রম ধরে</strong> (বছর, মাস, দিন, ঘণ্টা …) <code>datetime()</code>-এ যায়।<br/>• <code>truncate_microseconds=True</code>: মাইক্রোসেকেন্ড ফেলে দেয় (<code>storage_format</code>/<code>regexp</code>-এর সাথে একসাথে দেওয়া যায় না)।<br/>• <code>timezone</code>: সাধারণ <code>DateTime</code>-এর মতো (SQLite-এ জমা হয় না)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="datetime-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#datetime-format-is-text-affinity"><code>format_is_text_affinity</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">স্টোরেজ রূপটি SQLite-এর <strong>TEXT affinity</strong> পায় কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DATETIME</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+</details>
+<h3 id="datetime-format-is-text-affinity"><code>DATETIME.format_is_text_affinity</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>স্টোরেজ রূপটি SQLite-এর <strong>TEXT affinity</strong> পায় কি না। ডিফল্টে <code>True</code>। শুধু অঙ্ক দিয়ে রূপ বানালে (যেমন <code>20250309143000</code>) <code>False</code>: তখন <code>CREATE TABLE</code>-এ SQLAlchemy কলামের টাইপ <code>DATETIME_CHAR</code> লেখে, যাতে SQLite মানটিকে সংখ্যায় না বদলায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">digits</span> <span class="o">=</span> <span class="n">DATETIME</span><span class="p">(</span><span class="n">storage_format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(year)04d%(month)02d%(day)02d%(hour)02d%(minute)02d%(second)02d</span><span class="s2">"</span><span class="p">,</span>
+                  <span class="n">regexp</span><span class="o">=</span><span class="sa">r</span><span class="s2">"(\d</span><span class="si">{4}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">DATETIME</span><span class="p">()</span><span class="o">.</span><span class="n">format_is_text_affinity</span><span class="p">,</span> <span class="n">digits</span><span class="o">.</span><span class="n">format_is_text_affinity</span><span class="p">)</span>   <span class="c1"># True False</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">digits</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">sqlite</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># DATETIME_CHAR</span>
+</code></pre></div>
+<h2 id="date"><code>DATE</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.sqlite</span><span class="w"> </span><span class="kn">import</span> <span class="n">DATE</span>
+</code></pre></div>
+<p><code>date</code>-কে স্ট্রিং হিসেবে রাখে, ডিফল্ট রূপ <code>2025-03-09</code>। <code>DATETIME</code>-এর মতোই <code>storage_format</code> আর <code>regexp</code> দিয়ে বদলানো যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">bn_date</span> <span class="o">=</span> <span class="n">DATE</span><span class="p">(</span><span class="n">storage_format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(day)02d</span><span class="s2">/</span><span class="si">%(month)02d</span><span class="s2">/</span><span class="si">%(year)04d</span><span class="s2">"</span><span class="p">,</span>
+               <span class="n">regexp</span><span class="o">=</span><span class="sa">r</span><span class="s2">"(?P&lt;day&gt;\d+)/(?P&lt;month&gt;\d+)/(?P&lt;year&gt;\d+)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">bn_date</span><span class="p">,</span> <span class="n">datetime</span><span class="o">.</span><span class="n">date</span><span class="p">(</span><span class="mi">2025</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">9</span><span class="p">)),</span> <span class="n">raw</span><span class="p">(</span><span class="s2">"SELECT v FROM rt"</span><span class="p">))</span>   <span class="c1"># 2025-03-09 [('09/03/2025',)]</span>
+<span class="c1"># সাবধান: dd/mm/yyyy রূপে স্ট্রিং-সাজানো আর তারিখ-সাজানো এক নয়</span>
+</code></pre></div>
+<h3 id="date-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DATE</span><span class="p">(</span><span class="n">storage_format</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">regexp</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>storage_format</code></td>
+<td style="text-align: left;">ফরম্যাট স্ট্রিং (<code>year</code>, <code>month</code>, <code>day</code> key)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>regexp</code></td>
+<td style="text-align: left;">পড়ার রেগুলার এক্সপ্রেশন (নামযুক্ত group হলে নাম ধরে, নইলে বছর-মাস-দিন ক্রমে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;">বাকি সাধারণ <code>Date</code>-এর প্যারামিটার।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="date-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#date-format-is-text-affinity"><code>format_is_text_affinity</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>DATETIME.format_is_text_affinity</code>-এর মতো: শুধু-অঙ্কের রূপে <code>False</code>, তখন কলামের টাইপ হয় <code>DATE_CHAR</code>।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DATE</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+</details>
+<h3 id="date-format-is-text-affinity"><code>DATE.format_is_text_affinity</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>DATETIME.format_is_text_affinity</code>-এর মতো: শুধু-অঙ্কের রূপে <code>False</code>, তখন কলামের টাইপ হয় <code>DATE_CHAR</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">d</span> <span class="o">=</span> <span class="n">DATE</span><span class="p">(</span><span class="n">storage_format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(year)04d%(month)02d%(day)02d</span><span class="s2">"</span><span class="p">,</span> <span class="n">regexp</span><span class="o">=</span><span class="sa">r</span><span class="s2">"(\d</span><span class="si">{4}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">format_is_text_affinity</span><span class="p">,</span> <span class="n">d</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">sqlite</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># False DATE_CHAR</span>
+</code></pre></div>
+<h2 id="time"><code>TIME</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.sqlite</span><span class="w"> </span><span class="kn">import</span> <span class="n">TIME</span>
+</code></pre></div>
+<p><code>time</code>-কে স্ট্রিং হিসেবে রাখে, ডিফল্ট রূপ <code>14:30:05.000000</code>। <code>storage_format</code>, <code>regexp</code>, <code>truncate_microseconds</code> সবই <code>DATETIME</code>-এর মতো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">Time</span><span class="p">(),</span> <span class="n">datetime</span><span class="o">.</span><span class="n">time</span><span class="p">(</span><span class="mi">14</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">5</span><span class="p">)),</span> <span class="n">raw</span><span class="p">(</span><span class="s2">"SELECT v FROM rt"</span><span class="p">))</span>   <span class="c1"># 14:30:05 [('14:30:05.000000',)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rt</span><span class="p">(</span><span class="n">TIME</span><span class="p">(</span><span class="n">truncate_microseconds</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">datetime</span><span class="o">.</span><span class="n">time</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">345678</span><span class="p">)))</span>   <span class="c1"># 10:01:02</span>
+</code></pre></div>
+<h3 id="time-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">TIME</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>args</code></td>
+<td style="text-align: left;">সাধারণ <code>Time</code>-এর অবস্থানগত আর্গুমেন্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>storage_format</code> (key: <code>hour</code>, <code>minute</code>, <code>second</code>, <code>microsecond</code>), <code>regexp</code>, <code>truncate_microseconds</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="time-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#time-format-is-text-affinity"><code>format_is_text_affinity</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">শুধু-অঙ্কের রূপে <code>False</code>, তখন কলামের টাইপ হয় <code>TIME_CHAR</code>।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>TIME</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>TypeEngine</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/types#typeengine-Comparator"><code>Comparator</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-adapt"><code>adapt()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-as-generic"><code>as_generic()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-expression"><code>bind_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-bind-processor"><code>bind_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-coerce-compared-value"><code>coerce_compared_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-column-expression"><code>column_expression()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-comparator-factory"><code>comparator_factory</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compare-values"><code>compare_values()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy"><code>copy()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-copy-value"><code>copy_value()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-dialect-impl"><code>dialect_impl()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-evaluates-none"><code>evaluates_none()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-get-dbapi-type"><code>get_dbapi_type()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-hashable"><code>hashable</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-literal-processor"><code>literal_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-operator-classes"><code>operator_classes</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-python-type"><code>python_type</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-bind-cast"><code>render_bind_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-render-literal-cast"><code>render_literal_cast</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-repr-struct"><code>repr_struct()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-result-processor"><code>result_processor()</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-should-evaluate-none"><code>should_evaluate_none</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-sort-key-function"><code>sort_key_function</code></a> · <a href="/blog/sqlalchemy/api/types#typeengine-with-variant"><code>with_variant()</code></a></p>
+</details>
+<h3 id="time-format-is-text-affinity"><code>TIME.format_is_text_affinity</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>শুধু-অঙ্কের রূপে <code>False</code>, তখন কলামের টাইপ হয় <code>TIME_CHAR</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">TIME</span><span class="p">(</span><span class="n">storage_format</span><span class="o">=</span><span class="s2">"</span><span class="si">%(hour)02d%(minute)02d%(second)02d</span><span class="s2">"</span><span class="p">,</span> <span class="n">regexp</span><span class="o">=</span><span class="sa">r</span><span class="s2">"(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">format_is_text_affinity</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">sqlite</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># False TIME_CHAR</span>
+</code></pre></div>
+<h2 id="json-group">JSON ও JSONB</h2>
+<h2 id="json"><code>JSON</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.sqlite</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSON</span>
+</code></pre></div>
+<p>SQLite-এর JSON (JSON1 এক্সটেনশন, আধুনিক SQLite-এ বিল্ট-ইন)। মান জমা হয় <strong>টেক্সট</strong> হিসেবে। সাধারণ <code>sqlalchemy.JSON</code> SQLite-এ এটাই হয়। <code>col["key"]</code> SQL-এ <code>JSON_QUOTE(JSON_EXTRACT(col, '$."key"'))</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"docs"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"data"</span><span class="p">,</span> <span class="n">JSON</span><span class="p">))</span>
+<span class="n">t</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">sa_insert</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"রহিম"</span><span class="p">,</span> <span class="s2">"age"</span><span class="p">:</span> <span class="mi">30</span><span class="p">}))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span><span class="o">.</span><span class="n">as_string</span><span class="p">(),</span> <span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"age"</span><span class="p">]</span><span class="o">.</span><span class="n">as_integer</span><span class="p">())))</span>   <span class="c1"># [('রহিম', 30)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">raw</span><span class="p">(</span><span class="s2">"SELECT typeof(data) FROM docs"</span><span class="p">))</span>   <span class="c1"># [('text',)]</span>
+</code></pre></div>
+<h3 id="json-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSON</span><span class="p">(</span><span class="n">none_as_null</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>none_as_null</code></td>
+<td style="text-align: left;"><code>True</code> দিলে Python <code>None</code> SQL <code>NULL</code> হিসেবে যায় (ডিফল্টে JSON <code>null</code>)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#json-summary"><code>JSON</code></a>-এর মতো।</p>
+<h2 id="jsonb"><code>JSONB</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.sqlite</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONB</span>
+</code></pre></div>
+<p>(২.১-এ নতুন) SQLite ৩.৪৫+-এর <strong>বাইনারি JSONB</strong> রূপে জমা রাখে: জায়গা কম, পড়া দ্রুত। লেখার সময় <code>jsonb()</code> আর পড়ার সময় <code>json()</code> SQL ফাংশন নিজে থেকে বসে, তাই Python দিক থেকে <code>JSON</code>-এর মতোই কাজ করে (dict দিন, dict পান)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"docs"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"data"</span><span class="p">,</span> <span class="n">JSONB</span><span class="p">))</span>
+<span class="n">t</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">sa_insert</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="p">{</span><span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">]}))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">data</span><span class="p">)),</span> <span class="n">raw</span><span class="p">(</span><span class="s2">"SELECT typeof(data) FROM docs"</span><span class="p">))</span>   <span class="c1"># [({'tags': ['a', 'b']},)] [('blob',)]</span>
+</code></pre></div>
+<h3 id="jsonb-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">JSONB</span><span class="p">(</span><span class="n">none_as_null</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>none_as_null</code></td>
+<td style="text-align: left;"><code>JSON</code>-এর মতো।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="/blog/sqlalchemy/api/types#json-summary"><code>JSON</code></a>-এর মতো।</p>
+<h2 id="dialect-group">ডায়ালেক্ট</h2>
+<h2 id="dialect"><code>dialect</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.sqlite</span><span class="w"> </span><span class="kn">import</span> <span class="n">dialect</span>
+</code></pre></div>
+<p>SQLite-এর ডিফল্ট ডায়ালেক্ট ক্লাস (Python-এর বিল্ট-ইন <code>sqlite3</code>, নাম <code>pysqlite</code>)। SQL কম্পাইল করে দেখতে <code>stmt.compile(dialect=sqlite.dialect())</code>। সদস্যগুলো SQLAlchemy-র ভেতরের ডায়ালেক্ট-ইন্টারফেস, তাই আলাদা তালিকা দেওয়া হয়নি।</p>
+<p>সংযোগ: <code>sqlite:///app.db</code> (ফাইল), <code>sqlite://</code> (মেমোরি), async হলে <code>sqlite+aiosqlite:///app.db</code>। <code>create_engine(..., native_datetime=True)</code> দিলে <code>sqlite3</code>-এর নিজের <code>PARSE_DECLTYPES</code> রূপান্তর ব্যবহার হয় (সাধারণত দরকার নেই)। FastAPI-র মতো একাধিক থ্রেডে ফাইল-ডেটাবেস ব্যবহারে <code>connect_args={"check_same_thread": False}</code> লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">d</span> <span class="o">=</span> <span class="n">dialect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">d</span><span class="o">.</span><span class="n">driver</span><span class="p">,</span> <span class="n">d</span><span class="o">.</span><span class="n">paramstyle</span><span class="p">)</span>   <span class="c1"># sqlite pysqlite qmark</span>
+</code></pre></div>
+<h2 id="generic-reexports">সাধারণ টাইপ, SQLite মডিউল থেকে</h2>
+<p>নিচের নামগুলো <code>from sqlalchemy.dialects.sqlite import ...</code> দিয়েও পাওয়া যায়, কিন্তু এগুলো <strong>হুবহু একই</strong> সাধারণ টাইপ; ব্যাখ্যা <a href="/blog/sqlalchemy/api/types">টাইপ পেজে</a>:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">নাম</th>
+<th style="text-align: left;">কোথায় দেখবেন</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>INTEGER</code>, <code>SMALLINT</code></td>
+<td style="text-align: left;"><a href="/blog/sqlalchemy/api/types#sql-integer"><code>INTEGER</code></a>, <a href="/blog/sqlalchemy/api/types#smallint"><code>SMALLINT</code></a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>VARCHAR</code>, <code>CHAR</code>, <code>TEXT</code></td>
+<td style="text-align: left;"><a href="/blog/sqlalchemy/api/types#varchar"><code>VARCHAR</code></a>, <a href="/blog/sqlalchemy/api/types#char"><code>CHAR</code></a>, <a href="/blog/sqlalchemy/api/types#sql-text"><code>TEXT</code></a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>NUMERIC</code>, <code>DECIMAL</code>, <code>FLOAT</code>, <code>REAL</code></td>
+<td style="text-align: left;"><a href="/blog/sqlalchemy/api/types#sql-numeric"><code>NUMERIC</code></a>, <a href="/blog/sqlalchemy/api/types#decimal"><code>DECIMAL</code></a>, <a href="/blog/sqlalchemy/api/types#sql-float"><code>FLOAT</code></a>, <a href="/blog/sqlalchemy/api/types#real"><code>REAL</code></a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>BOOLEAN</code>, <code>BLOB</code>, <code>TIMESTAMP</code></td>
+<td style="text-align: left;"><a href="/blog/sqlalchemy/api/types#sql-boolean"><code>BOOLEAN</code></a>, <a href="/blog/sqlalchemy/api/types#blob"><code>BLOB</code></a>, <a href="/blog/sqlalchemy/api/types#timestamp"><code>TIMESTAMP</code></a></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>upsert: <code>from sqlalchemy.dialects.sqlite import insert</code> → <code>.on_conflict_do_update(index_elements=[...], set_={... stmt.excluded.col})</code>।</li>
+<li>তারিখ-সময় SQLite-এ স্ট্রিং; রূপ বদলাতে <code>DATETIME(storage_format=..., regexp=...)</code>, ক্রম ঠিক রাখতে বছর আগে।</li>
+<li>বড় JSON ডেটায় <code>JSONB</code> (২.১, SQLite ৩.৪৫+)।</li>
+</ul>
+</div>

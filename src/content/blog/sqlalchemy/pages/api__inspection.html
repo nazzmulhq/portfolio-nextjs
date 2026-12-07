@@ -1,0 +1,1340 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><code>inspect()</code>: যেকোনো SQLAlchemy অবজেক্টের "ভেতরের তথ্য" দেখার একক ফাংশন।</li>
+<li><code>Inspector</code>: ডেটাবেসে <strong>আসলে</strong> কী আছে (টেবিল, কলাম, ইনডেক্স, কনস্ট্রেইন্ট, ভিউ, sequence, comment) পড়ার <strong>সব</strong> মেথড, ২.১-এর <code>has_multi_table()</code>-সহ।</li>
+<li><code>ObjectKind</code>, <code>ObjectScope</code>: <code>get_multi_*()</code> মেথডে কোন ধরনের অবজেক্ট পড়া হবে।</li>
+</ul>
+</div>
+<p>কোড বা মডেল যা বলছে আর ডেটাবেসে আসলে যা আছে, দুটো আলাদা হতে পারে (কেউ হাতে কলাম যোগ করেছে, মাইগ্রেশন বাদ পড়েছে)। <code>Inspector</code> সরাসরি ডেটাবেস থেকে পড়ে। Alembic-এর autogenerate, <code>MetaData.reflect()</code>, অ্যাডমিন টুল আর "স্কিমা ঠিক আছে কি না" হেলথ-চেক এটিই ব্যবহার করে।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<p>PostgreSQL 16-এ এই স্কিমা তৈরি করা আছে:</p>
+<div class="highlight"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="nb">SERIAL</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">    </span><span class="n">email</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">uq_users_email</span><span class="w"> </span><span class="k">UNIQUE</span><span class="p">,</span>
+<span class="w">    </span><span class="n">age</span><span class="w"> </span><span class="nb">INTEGER</span><span class="w"> </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">ck_users_age</span><span class="w"> </span><span class="k">CHECK</span><span class="w"> </span><span class="p">(</span><span class="n">age</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<span class="p">);</span>
+<span class="k">COMMENT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="s1">'ইউজার'</span><span class="p">;</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="nb">SERIAL</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">    </span><span class="n">user_id</span><span class="w"> </span><span class="nb">INTEGER</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">)</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">CASCADE</span><span class="p">,</span>
+<span class="w">    </span><span class="n">status</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="s1">'new'</span>
+<span class="p">);</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">INDEX</span><span class="w"> </span><span class="n">ix_orders_status</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="p">(</span><span class="n">status</span><span class="p">);</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">VIEW</span><span class="w"> </span><span class="n">active_users</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">email</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">age</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">;</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="n">MATERIALIZED</span><span class="w"> </span><span class="k">VIEW</span><span class="w"> </span><span class="n">order_counts</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">SELECT</span><span class="w"> </span><span class="n">user_id</span><span class="p">,</span><span class="w"> </span><span class="k">count</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">user_id</span><span class="p">;</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="n">SEQUENCE</span><span class="w"> </span><span class="n">invoice_seq</span><span class="p">;</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">SCHEMA</span><span class="w"> </span><span class="n">archive</span><span class="p">;</span>
+</code></pre></div>
+<p><code>insp = inspect(engine)</code>।</p>
+</div>
+<h2 id="inspect"><code>inspect()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">inspect</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">inspect</span><span class="p">(</span><span class="n">subject</span><span class="p">,</span> <span class="n">raiseerr</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>যেকোনো সমর্থিত অবজেক্টের inspection-অবজেক্ট দেয়:</p>
+<ul>
+<li><code>inspect(engine)</code> / <code>inspect(connection)</code> → <code>Inspector</code> (ডেটাবেসের গঠন)।</li>
+<li><code>inspect(User)</code> (ORM ক্লাস) → <code>Mapper</code> (<a href="/blog/sqlalchemy/api/registry#mapper">Registry ও Mapper পেজ</a>)।</li>
+<li><code>inspect(user_obj)</code> (ORM অবজেক্ট) → <code>InstanceState</code>: অবস্থা (<code>transient</code>, <code>pending</code>, <code>persistent</code>, <code>detached</code>), পরিবর্তন-ইতিহাস।</li>
+<li><code>inspect(aliased(User))</code> → <code>AliasedInsp</code>।</li>
+</ul>
+<p><code>raiseerr=False</code> দিলে অসমর্থিত অবজেক্টে এরর না দিয়ে <code>None</code> দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">age</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># PGInspector Mapper</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="s2">"a@b.com"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">u</span><span class="p">)</span><span class="o">.</span><span class="n">transient</span><span class="p">)</span>                                           <span class="c1"># True</span>
+<span class="k">with</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+    <span class="n">s</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">u</span><span class="p">);</span> <span class="n">s</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">u</span><span class="p">)</span><span class="o">.</span><span class="n">persistent</span><span class="p">,</span> <span class="n">inspect</span><span class="p">(</span><span class="n">u</span><span class="p">)</span><span class="o">.</span><span class="n">identity</span><span class="p">)</span>                 <span class="c1"># True (1,)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="mi">42</span><span class="p">,</span> <span class="n">raiseerr</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>                                    <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="inspect-params"><code>inspect()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>subject</code></td>
+<td style="text-align: left;">যার তথ্য চাই: Engine, Connection, ORM ক্লাস, ORM অবজেক্ট, aliased ইত্যাদি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>raiseerr</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট): অসমর্থিত অবজেক্টে <code>NoInspectionAvailable</code> এরর; <code>False</code>: <code>None</code> ফেরত।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="inspector"><code>Inspector</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">inspect</span>
+</code></pre></div>
+<p>ডেটাবেসের স্কিমা পড়ার অবজেক্ট (<code>inspect(engine)</code> বা <code>inspect(connection)</code>)। ফলাফল ক্যাশ করে রাখে, তাই একই Inspector দিয়ে বারবার পড়া দ্রুত; স্কিমা বদলের পর নতুন তথ্য চাইলে <code>clear_cache()</code> বা নতুন Inspector। প্রায় সব মেথডে <code>schema=</code> দিয়ে অন্য স্কিমা পড়া যায়। ২.০ থেকে <code>get_multi_*()</code> মেথডগুলো <strong>একটি কুয়েরিতে</strong> অনেক টেবিলের তথ্য আনে (বড় ডেটাবেসে অনেক দ্রুত)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">())</span>                                   <span class="c1"># ['users', 'orders']</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)])</span>         <span class="c1"># ['id', 'user_id', 'status']</span>
+</code></pre></div>
+<h3 id="inspector-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#inspector-bind"><code>bind</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে Engine বা Connection থেকে Inspector বানানো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-clear-cache"><code>clear_cache()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ক্যাশ খালি করে; পরের কলে ডেটাবেস থেকে আবার পড়ে (স্কিমা বদলানোর পর)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-default-schema-name"><code>default_schema_name</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বর্তমান ইউজারের ডিফল্ট স্কিমা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-dialect"><code>dialect</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ব্যবহৃত ডায়ালেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-engine"><code>engine</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">সংশ্লিষ্ট Engine।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-from-engine"><code>from_engine()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (legacy)</td>
+<td style="text-align: left;">(ক্লাস মেথড) Engine থেকে Inspector বানায়; নতুন কোডে <code>inspect(engine)</code> লিখুন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-check-constraints"><code>get_check_constraints()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি টেবিলের CHECK কনস্ট্রেইন্ট: প্রতিটির <code>name</code>, <code>sqltext</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-columns"><code>get_columns()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি টেবিলের কলাম: প্রতিটির <code>name</code>, <code>type</code>, <code>nullable</code>, <code>default</code>, <code>autoincrement</code>, <code>comment</code> (আর থাকলে <code>computed</code>, <code>identity</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-foreign-keys"><code>get_foreign_keys()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ফরেন কি: <code>name</code>, <code>constrained_columns</code>, <code>referred_table</code>, <code>referred_columns</code>, <code>options</code> (<code>ondelete</code> ইত্যাদি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-indexes"><code>get_indexes()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ইনডেক্স: <code>name</code>, <code>column_names</code>, <code>unique</code>, আর ডায়ালেক্ট-তথ্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-materialized-view-names"><code>get_materialized_view_names()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">materialized view-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-multi-check-constraints"><code>get_multi_check_constraints()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) অনেক টেবিলের CHECK কনস্ট্রেইন্ট একসাথে: <code>{(স্কিমা, টেবিল): [...]}</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-multi-columns"><code>get_multi_columns()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) অনেক টেবিল/ভিউয়ের কলাম এক কুয়েরিতে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-multi-foreign-keys"><code>get_multi_foreign_keys()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) অনেক টেবিলের ফরেন কি একসাথে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-multi-indexes"><code>get_multi_indexes()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) অনেক টেবিলের ইনডেক্স একসাথে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-multi-pk-constraint"><code>get_multi_pk_constraint()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) অনেক টেবিলের primary key একসাথে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-multi-table-comment"><code>get_multi_table_comment()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) অনেক টেবিলের comment একসাথে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-multi-table-options"><code>get_multi_table_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) অনেক টেবিলের ডায়ালেক্ট-অপশন একসাথে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-multi-unique-constraints"><code>get_multi_unique_constraints()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) অনেক টেবিলের unique কনস্ট্রেইন্ট একসাথে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-pk-constraint"><code>get_pk_constraint()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি টেবিলের primary key: <code>constrained_columns</code>, <code>name</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-schema-names"><code>get_schema_names()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেটাবেসের সব স্কিমার নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-sequence-names"><code>get_sequence_names()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">sequence-গুলোর নাম (<code>SERIAL</code>-এর নিজে-তৈরি sequence-সহ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-sorted-table-and-fkc-names"><code>get_sorted_table_and_fkc_names()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">টেবিলের নাম ফরেন কি নির্ভরতা-ক্রমে (আগে প্যারেন্ট), প্রতিটির সাথে তার FK কনস্ট্রেইন্টের নাম; শেষে চক্রাকার FK আলাদা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-table-comment"><code>get_table_comment()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">টেবিলের comment।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-table-names"><code>get_table_names()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সাধারণ টেবিলের নাম, ফরেন কি নির্ভরতা-ক্রমে (ভিউ ছাড়া)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-table-options"><code>get_table_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">টেবিল তৈরির সময়ের ডায়ালেক্ট-অপশন (PostgreSQL-এ <code>postgresql_with</code>, partition ইত্যাদি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-temp-table-names"><code>get_temp_table_names()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বর্তমান কানেকশনের অস্থায়ী (TEMPORARY) টেবিলের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-temp-view-names"><code>get_temp_view_names()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বর্তমান কানেকশনের অস্থায়ী ভিউয়ের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-unique-constraints"><code>get_unique_constraints()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">unique কনস্ট্রেইন্ট: <code>name</code>, <code>column_names</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-view-definition"><code>get_view_definition()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি ভিউ (বা materialized view)-এর SELECT লেখা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-get-view-names"><code>get_view_names()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সাধারণ ভিউয়ের নাম (materialized নয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-has-index"><code>has_index()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) নির্দিষ্ট নামের ইনডেক্স আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-has-multi-table"><code>has_multi_table()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) অনেকগুলো টেবিল-নামের প্রতিটি আছে কি না, এক কুয়েরিতে: <code>{(স্কিমা, নাম): bool}</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-has-schema"><code>has_schema()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) স্কিমা আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-has-sequence"><code>has_sequence()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">sequence আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-has-table"><code>has_table()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">টেবিল (বা ভিউ, অস্থায়ী টেবিল) আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-info-cache"><code>info_cache</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ফলাফল ক্যাশের dict (<code>clear_cache()</code> খালি করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-reflect-table"><code>reflect_table()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি খালি <code>Table</code> অবজেক্টে ডেটাবেস থেকে কলাম, কনস্ট্রেইন্ট, ইনডেক্স ভরে দেয় (<code>Table(..., autoload_with=engine)</code> ভেতরে এটিই করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#inspector-sort-tables-on-foreign-key-dependency"><code>sort_tables_on_foreign_key_dependency()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০) কয়েকটি স্কিমা মিলিয়ে টেবিলগুলো ফরেন কি নির্ভরতা-ক্রমে সাজায়: <code>((স্কিমা, টেবিল), [(FK-এর টেবিল, FK-নাম)])</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="inspector-bind"><code>Inspector.bind</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে Engine বা Connection থেকে Inspector বানানো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">bind</span> <span class="ow">is</span> <span class="n">engine</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="inspector-clear-cache"><code>Inspector.clear_cache()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">clear_cache</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ক্যাশ খালি করে; পরের কলে ডেটাবেস থেকে আবার পড়ে (স্কিমা বদলানোর পর)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">()))</span>   <span class="c1"># 2</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TABLE extra (id int)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">()))</span>   <span class="c1"># 2  (ক্যাশ থেকে)</span>
+<span class="n">insp</span><span class="o">.</span><span class="n">clear_cache</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">()))</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="inspector-default-schema-name"><code>Inspector.default_schema_name</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বর্তমান ইউজারের ডিফল্ট স্কিমা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">default_schema_name</span><span class="p">)</span>   <span class="c1"># public</span>
+</code></pre></div>
+<h3 id="inspector-dialect"><code>Inspector.dialect</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ব্যবহৃত ডায়ালেক্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">dialect</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># postgresql</span>
+</code></pre></div>
+<h3 id="inspector-engine"><code>Inspector.engine</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>সংশ্লিষ্ট Engine।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">engine</span> <span class="ow">is</span> <span class="n">engine</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="inspector-from-engine"><code>Inspector.from_engine()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">from_engine</span><span class="p">(</span><span class="n">bind</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(ক্লাস মেথড) Engine থেকে Inspector বানায়; নতুন কোডে <code>inspect(engine)</code> লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">Inspector</span><span class="o">.</span><span class="n">from_engine</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># PGInspector</span>
+</code></pre></div>
+<h3 id="inspector-get-check-constraints"><code>Inspector.get_check_constraints()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_check_constraints</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি টেবিলের CHECK কনস্ট্রেইন্ট: প্রতিটির <code>name</code>, <code>sqltext</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_check_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))</span>   <span class="c1"># [{'name': 'ck_users_age', 'sqltext': 'age &gt;= 0', 'comment': None}]</span>
+</code></pre></div>
+<h3 id="inspector-get-columns"><code>Inspector.get_columns()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি টেবিলের কলাম: প্রতিটির <code>name</code>, <code>type</code>, <code>nullable</code>, <code>default</code>, <code>autoincrement</code>, <code>comment</code> (আর থাকলে <code>computed</code>, <code>identity</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">2</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">c</span><span class="p">[</span><span class="s2">"type"</span><span class="p">],</span> <span class="n">c</span><span class="p">[</span><span class="s2">"nullable"</span><span class="p">],</span> <span class="n">c</span><span class="p">[</span><span class="s2">"default"</span><span class="p">])</span>   <span class="c1"># status VARCHAR(20) True 'new'::character varying</span>
+</code></pre></div>
+<h3 id="inspector-get-foreign-keys"><code>Inspector.get_foreign_keys()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ফরেন কি: <code>name</code>, <code>constrained_columns</code>, <code>referred_table</code>, <code>referred_columns</code>, <code>options</code> (<code>ondelete</code> ইত্যাদি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fk</span> <span class="o">=</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fk</span><span class="p">[</span><span class="s2">"constrained_columns"</span><span class="p">],</span> <span class="n">fk</span><span class="p">[</span><span class="s2">"referred_table"</span><span class="p">],</span> <span class="n">fk</span><span class="p">[</span><span class="s2">"options"</span><span class="p">])</span>   <span class="c1"># ['user_id'] users {'ondelete': 'CASCADE'}</span>
+</code></pre></div>
+<h3 id="inspector-get-indexes"><code>Inspector.get_indexes()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ইনডেক্স: <code>name</code>, <code>column_names</code>, <code>unique</code>, আর ডায়ালেক্ট-তথ্য। PostgreSQL-এ UNIQUE কনস্ট্রেইন্টের পেছনের ইনডেক্সও এখানে আসে, সাথে <code>duplicates_constraint</code> key (তাই সেটি আলাদা ইনডেক্স হিসেবে গুনবেন না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([(</span><span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">i</span><span class="p">[</span><span class="s2">"column_names"</span><span class="p">],</span> <span class="n">i</span><span class="p">[</span><span class="s2">"unique"</span><span class="p">])</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)])</span>   <span class="c1"># [('ix_orders_status', ['status'], False)]</span>
+</code></pre></div>
+<h3 id="inspector-get-materialized-view-names"><code>Inspector.get_materialized_view_names()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_materialized_view_names</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>materialized view-এর নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_materialized_view_names</span><span class="p">())</span>   <span class="c1"># ['order_counts']</span>
+</code></pre></div>
+<h3 id="inspector-get-multi-check-constraints"><code>Inspector.get_multi_check_constraints()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_multi_check_constraints</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kind</span><span class="o">=&lt;</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">scope</span><span class="o">=&lt;</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) অনেক টেবিলের CHECK কনস্ট্রেইন্ট একসাথে: <code>{(স্কিমা, টেবিল): [...]}</code>। <code>filter_names</code>, <code>kind</code>, <code>scope</code> দিয়ে ছাঁকা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_multi_check_constraints</span><span class="p">()[(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"users"</span><span class="p">)][</span><span class="mi">0</span><span class="p">][</span><span class="s2">"name"</span><span class="p">])</span>   <span class="c1"># ck_users_age</span>
+</code></pre></div>
+<h3 id="inspector-get-multi-columns"><code>Inspector.get_multi_columns()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_multi_columns</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kind</span><span class="o">=&lt;</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">scope</span><span class="o">=&lt;</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) অনেক টেবিল/ভিউয়ের কলাম এক কুয়েরিতে। <code>kind=ObjectKind.ANY</code> দিলে ভিউও।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">cols</span> <span class="o">=</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_multi_columns</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">ANY</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">k</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">cols</span><span class="p">))</span>   <span class="c1"># ['active_users', 'order_counts', 'orders', 'users']</span>
+</code></pre></div>
+<h3 id="inspector-get-multi-foreign-keys"><code>Inspector.get_multi_foreign_keys()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_multi_foreign_keys</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kind</span><span class="o">=&lt;</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">scope</span><span class="o">=&lt;</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) অনেক টেবিলের ফরেন কি একসাথে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fks</span> <span class="o">=</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_multi_foreign_keys</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">fks</span><span class="p">[(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"users"</span><span class="p">)]),</span> <span class="n">fks</span><span class="p">[(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"orders"</span><span class="p">)][</span><span class="mi">0</span><span class="p">][</span><span class="s2">"referred_table"</span><span class="p">])</span>   <span class="c1"># 0 users</span>
+</code></pre></div>
+<h3 id="inspector-get-multi-indexes"><code>Inspector.get_multi_indexes()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_multi_indexes</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kind</span><span class="o">=&lt;</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">scope</span><span class="o">=&lt;</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) অনেক টেবিলের ইনডেক্স একসাথে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">({</span><span class="n">k</span><span class="p">[</span><span class="mi">1</span><span class="p">]:</span> <span class="p">[</span><span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">v</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_multi_indexes</span><span class="p">()</span><span class="o">.</span><span class="n">items</span><span class="p">()})</span>   <span class="c1"># {'users': ['uq_users_email'], 'orders': ['ix_orders_status']}</span>
+</code></pre></div>
+<h3 id="inspector-get-multi-pk-constraint"><code>Inspector.get_multi_pk_constraint()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_multi_pk_constraint</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kind</span><span class="o">=&lt;</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">scope</span><span class="o">=&lt;</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) অনেক টেবিলের primary key একসাথে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_multi_pk_constraint</span><span class="p">()[(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"orders"</span><span class="p">)][</span><span class="s2">"constrained_columns"</span><span class="p">])</span>   <span class="c1"># ['id']</span>
+</code></pre></div>
+<h3 id="inspector-get-multi-table-comment"><code>Inspector.get_multi_table_comment()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_multi_table_comment</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kind</span><span class="o">=&lt;</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">scope</span><span class="o">=&lt;</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) অনেক টেবিলের comment একসাথে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_multi_table_comment</span><span class="p">()[(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"users"</span><span class="p">)])</span>   <span class="c1"># {'text': 'ইউজার'}</span>
+</code></pre></div>
+<h3 id="inspector-get-multi-table-options"><code>Inspector.get_multi_table_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_multi_table_options</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kind</span><span class="o">=&lt;</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">scope</span><span class="o">=&lt;</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) অনেক টেবিলের ডায়ালেক্ট-অপশন একসাথে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_multi_table_options</span><span class="p">()[(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"users"</span><span class="p">)])</span>   <span class="c1"># {}</span>
+</code></pre></div>
+<h3 id="inspector-get-multi-unique-constraints"><code>Inspector.get_multi_unique_constraints()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_multi_unique_constraints</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">filter_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">kind</span><span class="o">=&lt;</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">scope</span><span class="o">=&lt;</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="p">:</span> <span class="mi">1</span><span class="o">&gt;</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) অনেক টেবিলের unique কনস্ট্রেইন্ট একসাথে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_multi_unique_constraints</span><span class="p">()[(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"users"</span><span class="p">)][</span><span class="mi">0</span><span class="p">][</span><span class="s2">"name"</span><span class="p">])</span>   <span class="c1"># uq_users_email</span>
+</code></pre></div>
+<h3 id="inspector-get-pk-constraint"><code>Inspector.get_pk_constraint()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_pk_constraint</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি টেবিলের primary key: <code>constrained_columns</code>, <code>name</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_pk_constraint</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))</span>
+<span class="c1"># {'constrained_columns': ['id'], 'name': 'users_pkey', 'comment': None, 'dialect_options': {'postgresql_include': []}}</span>
+</code></pre></div>
+<h3 id="inspector-get-schema-names"><code>Inspector.get_schema_names()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_schema_names</span><span class="p">(</span><span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেটাবেসের সব স্কিমার নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="s2">"archive"</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_schema_names</span><span class="p">(),</span> <span class="s2">"public"</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_schema_names</span><span class="p">())</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="inspector-get-sequence-names"><code>Inspector.get_sequence_names()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_sequence_names</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>sequence-গুলোর নাম (<code>SERIAL</code>-এর নিজে-তৈরি sequence-সহ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_sequence_names</span><span class="p">()))</span>   <span class="c1"># ['invoice_seq', 'orders_id_seq', 'users_id_seq']</span>
+</code></pre></div>
+<h3 id="inspector-get-sorted-table-and-fkc-names"><code>Inspector.get_sorted_table_and_fkc_names()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_sorted_table_and_fkc_names</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>টেবিলের নাম ফরেন কি নির্ভরতা-ক্রমে (আগে প্যারেন্ট), প্রতিটির সাথে তার FK কনস্ট্রেইন্টের নাম; শেষে চক্রাকার FK আলাদা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">fks</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_sorted_table_and_fkc_names</span><span class="p">()])</span>   <span class="c1"># ['users', 'orders', None]</span>
+</code></pre></div>
+<h3 id="inspector-get-table-comment"><code>Inspector.get_table_comment()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_table_comment</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>টেবিলের comment।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_comment</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))</span>   <span class="c1"># {'text': 'ইউজার'}</span>
+</code></pre></div>
+<h3 id="inspector-get-table-names"><code>Inspector.get_table_names()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সাধারণ টেবিলের নাম, ফরেন কি নির্ভরতা-ক্রমে (ভিউ ছাড়া)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="s2">"archive"</span><span class="p">))</span>   <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="inspector-get-table-options"><code>Inspector.get_table_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_table_options</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>টেবিল তৈরির সময়ের ডায়ালেক্ট-অপশন (PostgreSQL-এ <code>postgresql_with</code>, partition ইত্যাদি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_options</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))</span>   <span class="c1"># {}</span>
+</code></pre></div>
+<h3 id="inspector-get-temp-table-names"><code>Inspector.get_temp_table_names()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_temp_table_names</span><span class="p">(</span><span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বর্তমান কানেকশনের অস্থায়ী (TEMPORARY) টেবিলের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TEMP TABLE scratch (x int)"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">get_temp_table_names</span><span class="p">())</span>   <span class="c1"># ['scratch']</span>
+</code></pre></div>
+<h3 id="inspector-get-temp-view-names"><code>Inspector.get_temp_view_names()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_temp_view_names</span><span class="p">(</span><span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বর্তমান কানেকশনের অস্থায়ী ভিউয়ের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TEMP VIEW tv AS SELECT 1 AS x"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">get_temp_view_names</span><span class="p">())</span>   <span class="c1"># ['tv']</span>
+</code></pre></div>
+<h3 id="inspector-get-unique-constraints"><code>Inspector.get_unique_constraints()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_unique_constraints</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>unique কনস্ট্রেইন্ট: <code>name</code>, <code>column_names</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([(</span><span class="n">u</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">u</span><span class="p">[</span><span class="s2">"column_names"</span><span class="p">])</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_unique_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)])</span>   <span class="c1"># [('uq_users_email', ['email'])]</span>
+</code></pre></div>
+<h3 id="inspector-get-view-definition"><code>Inspector.get_view_definition()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_view_definition</span><span class="p">(</span><span class="n">view_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি ভিউ (বা materialized view)-এর SELECT লেখা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_view_definition</span><span class="p">(</span><span class="s2">"active_users"</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">())[:</span><span class="mi">27</span><span class="p">])</span>   <span class="c1"># SELECT id, email FROM users</span>
+</code></pre></div>
+<h3 id="inspector-get-view-names"><code>Inspector.get_view_names()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">get_view_names</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সাধারণ ভিউয়ের নাম (materialized নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_view_names</span><span class="p">())</span>   <span class="c1"># ['active_users']</span>
+</code></pre></div>
+<h3 id="inspector-has-index"><code>Inspector.has_index()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">has_index</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">index_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) নির্দিষ্ট নামের ইনডেক্স আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">has_index</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="s2">"ix_orders_status"</span><span class="p">),</span> <span class="n">insp</span><span class="o">.</span><span class="n">has_index</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="s2">"nope"</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="inspector-has-multi-table"><code>Inspector.has_multi_table()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">has_multi_table</span><span class="p">(</span><span class="n">table_names</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.১-এ নতুন) অনেকগুলো টেবিল-নামের প্রতিটি আছে কি না, এক কুয়েরিতে: <code>{(স্কিমা, নাম): bool}</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">has_multi_table</span><span class="p">([</span><span class="s2">"users"</span><span class="p">,</span> <span class="s2">"nope"</span><span class="p">,</span> <span class="s2">"active_users"</span><span class="p">]))</span>
+<span class="c1"># {(None, 'users'): True, (None, 'nope'): False, (None, 'active_users'): True}</span>
+</code></pre></div>
+<h3 id="inspector-has-schema"><code>Inspector.has_schema()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">has_schema</span><span class="p">(</span><span class="n">schema_name</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) স্কিমা আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">has_schema</span><span class="p">(</span><span class="s2">"archive"</span><span class="p">),</span> <span class="n">insp</span><span class="o">.</span><span class="n">has_schema</span><span class="p">(</span><span class="s2">"nope"</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="inspector-has-sequence"><code>Inspector.has_sequence()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">has_sequence</span><span class="p">(</span><span class="n">sequence_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>sequence আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">has_sequence</span><span class="p">(</span><span class="s2">"invoice_seq"</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="inspector-has-table"><code>Inspector.has_table()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">has_table</span><span class="p">(</span><span class="n">table_name</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>টেবিল (বা ভিউ, অস্থায়ী টেবিল) আছে কি না। হেলথ-চেক বা "প্রথমবার চালু হলে টেবিল বানাও" যুক্তিতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">has_table</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">),</span> <span class="n">insp</span><span class="o">.</span><span class="n">has_table</span><span class="p">(</span><span class="s2">"active_users"</span><span class="p">),</span> <span class="n">insp</span><span class="o">.</span><span class="n">has_table</span><span class="p">(</span><span class="s2">"nope"</span><span class="p">))</span>   <span class="c1"># True True False</span>
+</code></pre></div>
+<h3 id="inspector-info-cache"><code>Inspector.info_cache</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ফলাফল ক্যাশের dict (<code>clear_cache()</code> খালি করে)।</p>
+<h3 id="inspector-reflect-table"><code>Inspector.reflect_table()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">reflect_table</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">include_columns</span><span class="p">,</span> <span class="n">exclude_columns</span><span class="o">=</span><span class="p">(),</span> <span class="n">resolve_fks</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি খালি <code>Table</code> অবজেক্টে ডেটাবেস থেকে কলাম, কনস্ট্রেইন্ট, ইনডেক্স ভরে দেয় (<code>Table(..., autoload_with=engine)</code> ভেতরে এটিই করে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">())</span>
+<span class="n">insp</span><span class="o">.</span><span class="n">reflect_table</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="p">],</span> <span class="p">[</span><span class="n">fk</span><span class="o">.</span><span class="n">target_fullname</span> <span class="k">for</span> <span class="n">fk</span> <span class="ow">in</span> <span class="n">t</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">])</span>   <span class="c1"># ['id', 'user_id', 'status'] ['users.id']</span>
+</code></pre></div>
+<h3 id="inspector-sort-tables-on-foreign-key-dependency"><code>Inspector.sort_tables_on_foreign_key_dependency()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Inspector</span><span class="o">.</span><span class="n">sort_tables_on_foreign_key_dependency</span><span class="p">(</span><span class="n">consider_schemas</span><span class="o">=</span><span class="p">(</span><span class="kc">None</span><span class="p">,),</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০) কয়েকটি স্কিমা মিলিয়ে টেবিলগুলো ফরেন কি নির্ভরতা-ক্রমে সাজায়: <code>((স্কিমা, টেবিল), [(FK-এর টেবিল, FK-নাম)])</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span><span class="p">,</span> <span class="n">fks</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">sort_tables_on_foreign_key_dependency</span><span class="p">()])</span>   <span class="c1"># [(None, 'users'), (None, 'orders'), None]</span>
+</code></pre></div>
+<h2 id="objectkind"><code>ObjectKind</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectKind</span>
+</code></pre></div>
+<p>(২.০) <code>get_multi_*()</code> মেথডে কোন ধরনের অবজেক্ট পড়া হবে তার flag: <code>TABLE</code> (ডিফল্ট), <code>VIEW</code>, <code>MATERIALIZED_VIEW</code>; মিলিত রূপ <code>ANY_VIEW</code> (দুই ধরনের ভিউ) আর <code>ANY</code> (সব)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">views</span> <span class="o">=</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_multi_columns</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">ANY_VIEW</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">k</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">views</span><span class="p">))</span>   <span class="c1"># ['active_users', 'order_counts']</span>
+</code></pre></div>
+<h3 id="objectkind-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#objectkind-MATERIALIZED-VIEW"><code>MATERIALIZED_VIEW</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">শুধু materialized view।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#objectkind-TABLE"><code>TABLE</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">শুধু সাধারণ টেবিল (ডিফল্ট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#objectkind-VIEW"><code>VIEW</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">শুধু সাধারণ ভিউ।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="objectkind-MATERIALIZED-VIEW"><code>ObjectKind.MATERIALIZED_VIEW</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>শুধু materialized view।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_multi_columns</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">MATERIALIZED_VIEW</span><span class="p">)))</span>   <span class="c1"># [(None, 'order_counts')]</span>
+</code></pre></div>
+<h3 id="objectkind-TABLE"><code>ObjectKind.TABLE</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>শুধু সাধারণ টেবিল (ডিফল্ট)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">k</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_multi_columns</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">TABLE</span><span class="p">)))</span>   <span class="c1"># ['orders', 'users']</span>
+</code></pre></div>
+<h3 id="objectkind-VIEW"><code>ObjectKind.VIEW</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>শুধু সাধারণ ভিউ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_multi_columns</span><span class="p">(</span><span class="n">kind</span><span class="o">=</span><span class="n">ObjectKind</span><span class="o">.</span><span class="n">VIEW</span><span class="p">)))</span>   <span class="c1"># [(None, 'active_users')]</span>
+</code></pre></div>
+<h2 id="objectscope"><code>ObjectScope</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectScope</span>
+</code></pre></div>
+<p>(২.০) <code>get_multi_*()</code>-এ স্থায়ী না অস্থায়ী অবজেক্ট: <code>DEFAULT</code> (স্থায়ী, ডিফল্ট), <code>TEMPORARY</code>, আর মিলিত <code>ANY</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TEMP TABLE scratch (x int)"</span><span class="p">)</span>
+    <span class="n">tmp</span> <span class="o">=</span> <span class="n">inspect</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">get_multi_columns</span><span class="p">(</span><span class="n">scope</span><span class="o">=</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">TEMPORARY</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">([</span><span class="n">k</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">tmp</span><span class="p">])</span>   <span class="c1"># ['scratch']</span>
+</code></pre></div>
+<h3 id="objectscope-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#objectscope-DEFAULT"><code>DEFAULT</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">স্থায়ী অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#objectscope-TEMPORARY"><code>TEMPORARY</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">অস্থায়ী (TEMP) অবজেক্ট।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="objectscope-DEFAULT"><code>ObjectScope.DEFAULT</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>স্থায়ী অবজেক্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">DEFAULT</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>   <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="objectscope-TEMPORARY"><code>ObjectScope.TEMPORARY</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>অস্থায়ী (TEMP) অবজেক্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">ObjectScope</span><span class="o">.</span><span class="n">TEMPORARY</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h2 id="reflectedcolumn-group">Reflection-এর ফলের dict</h2>
+<h2 id="reflectedcolumn"><code>ReflectedColumn</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedColumn</span>
+</code></pre></div>
+<p><code>insp.get_columns()</code> তালিকার প্রতিটি উপাদান: একটি কলামের তথ্য (টাইপ-হিন্টের জন্য <code>TypedDict</code>; চলার সময় সাধারণ <code>dict</code>)। কিছু key সব সময় থাকে না (যেমন <code>computed</code>, <code>identity</code> শুধু তেমন কলামে), তাই <code>col.get("computed")</code> লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">col</span> <span class="o">=</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">1</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">col</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">col</span><span class="p">[</span><span class="s2">"type"</span><span class="p">],</span> <span class="n">col</span><span class="p">[</span><span class="s2">"nullable"</span><span class="p">],</span> <span class="n">col</span><span class="p">[</span><span class="s2">"default"</span><span class="p">])</span>   <span class="c1"># email VARCHAR(100) False None</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedcolumn-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-autoincrement"><code>autoincrement</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডেটাবেস নিজে মান বসায় কি না (SERIAL/IDENTITY)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-comment"><code>comment</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কলামের comment (না থাকলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-computed"><code>computed</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">generated কলাম হলে <a href="#reflectedcomputed"><code>ReflectedComputed</code></a>, নইলে key থাকে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-default"><code>default</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">server default-এর SQL টেক্সট (স্ট্রিং), নইলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-dialect-options"><code>dialect_options</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডায়ালেক্ট-বিশেষ অপশন (থাকলে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-identity"><code>identity</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">IDENTITY কলাম হলে <a href="#reflectedidentity"><code>ReflectedIdentity</code></a>, নইলে key থাকে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কলামের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-nullable"><code>nullable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">NULL চলে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcolumn-type"><code>type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">SQLAlchemy টাইপ অবজেক্ট (ডায়ালেক্টের টাইপ, যেমন <code>VARCHAR(length=20)</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="reflectedcolumn-autoincrement"><code>ReflectedColumn.autoincrement</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডেটাবেস নিজে মান বসায় কি না (SERIAL/IDENTITY)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="p">[</span><span class="s2">"autoincrement"</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)])</span>   <span class="c1"># [True, False, False]</span>
+</code></pre></div>
+<h3 id="reflectedcolumn-comment"><code>ReflectedColumn.comment</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কলামের comment (না থাকলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"comment"</span><span class="p">])</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="reflectedcolumn-computed"><code>ReflectedColumn.computed</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>generated কলাম হলে <a href="#reflectedcomputed"><code>ReflectedComputed</code></a>, নইলে key থাকে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TABLE calc (a INT, b INT GENERATED ALWAYS AS (a * 2) STORED)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"calc"</span><span class="p">)[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"computed"</span><span class="p">))</span>   <span class="c1"># {'sqltext': '(a * 2)', 'persisted': True}</span>
+</code></pre></div>
+<h3 id="reflectedcolumn-default"><code>ReflectedColumn.default</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>server default-এর SQL টেক্সট (স্ট্রিং), নইলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">2</span><span class="p">][</span><span class="s2">"default"</span><span class="p">])</span>   <span class="c1"># 'new'::character varying</span>
+</code></pre></div>
+<h3 id="reflectedcolumn-dialect-options"><code>ReflectedColumn.dialect_options</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডায়ালেক্ট-বিশেষ অপশন (থাকলে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"dialect_options"</span><span class="p">))</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="reflectedcolumn-identity"><code>ReflectedColumn.identity</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>IDENTITY কলাম হলে <a href="#reflectedidentity"><code>ReflectedIdentity</code></a>, নইলে key থাকে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TABLE idt (id INT GENERATED ALWAYS AS IDENTITY)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"idt"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"identity"</span><span class="p">][</span><span class="s2">"always"</span><span class="p">])</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="reflectedcolumn-name"><code>ReflectedColumn.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কলামের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)])</span>   <span class="c1"># ['id', 'user_id', 'status']</span>
+</code></pre></div>
+<h3 id="reflectedcolumn-nullable"><code>ReflectedColumn.nullable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>NULL চলে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="p">[</span><span class="s2">"nullable"</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)])</span>   <span class="c1"># [False, False, True]</span>
+</code></pre></div>
+<h3 id="reflectedcolumn-type"><code>ReflectedColumn.type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>SQLAlchemy টাইপ অবজেক্ট (ডায়ালেক্টের টাইপ, যেমন <code>VARCHAR(length=20)</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">2</span><span class="p">][</span><span class="s2">"type"</span><span class="p">]))</span>   <span class="c1"># VARCHAR(length=20)</span>
+</code></pre></div>
+<h2 id="reflectedcomputed"><code>ReflectedComputed</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedComputed</span>
+</code></pre></div>
+<p>generated (computed) কলামের তথ্য: <code>ReflectedColumn["computed"]</code>-এ থাকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TABLE calc (a INT, b INT GENERATED ALWAYS AS (a * 2) STORED)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"calc"</span><span class="p">)[</span><span class="mi">1</span><span class="p">][</span><span class="s2">"computed"</span><span class="p">])</span>   <span class="c1"># {'sqltext': '(a * 2)', 'persisted': True}</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedcomputed-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcomputed-persisted"><code>persisted</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">মান জমা থাকে (STORED, <code>True</code>) নাকি পড়ার সময় হিসাব হয় (VIRTUAL)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcomputed-sqltext"><code>sqltext</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">হিসাবের SQL এক্সপ্রেশন (স্ট্রিং)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="reflectedcomputed-persisted"><code>ReflectedComputed.persisted</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>মান জমা থাকে (STORED, <code>True</code>) নাকি পড়ার সময় হিসাব হয় (VIRTUAL)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TABLE calc (a INT, b INT GENERATED ALWAYS AS (a + 1) STORED)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"calc"</span><span class="p">)[</span><span class="mi">1</span><span class="p">][</span><span class="s2">"computed"</span><span class="p">][</span><span class="s2">"persisted"</span><span class="p">])</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="reflectedcomputed-sqltext"><code>ReflectedComputed.sqltext</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>হিসাবের SQL এক্সপ্রেশন (স্ট্রিং)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TABLE calc (a INT, b INT GENERATED ALWAYS AS (a + 1) STORED)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"calc"</span><span class="p">)[</span><span class="mi">1</span><span class="p">][</span><span class="s2">"computed"</span><span class="p">][</span><span class="s2">"sqltext"</span><span class="p">])</span>   <span class="c1"># (a + 1)</span>
+</code></pre></div>
+<h2 id="reflectedidentity"><code>ReflectedIdentity</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedIdentity</span>
+</code></pre></div>
+<p>IDENTITY কলামের তথ্য: <code>ReflectedColumn["identity"]</code>-এ। key-গুলো <code>Identity()</code>-এর প্যারামিটারের মতো (ডায়ালেক্ট যেগুলো দেয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TABLE idt (id INT GENERATED ALWAYS AS IDENTITY (START WITH 10 INCREMENT BY 5))"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"idt"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"identity"</span><span class="p">])</span>
+<span class="c1"># {'always': True, 'start': 10, 'increment': 5, 'minvalue': 1, 'maxvalue': 2147483647, 'cache': 1, 'cycle': False}</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedidentity-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>key-গুলো (Identity()-এর প্যারামিটারের মতো) (১১টি, দেখতে ক্লিক করুন)</summary>
+<p><code>always</code> (<code>GENERATED ALWAYS</code> নাকি <code>BY DEFAULT</code>), <code>start</code>, <code>increment</code>, <code>minvalue</code>, <code>maxvalue</code>, <code>nominvalue</code>, <code>nomaxvalue</code>, <code>cycle</code> (শেষে পৌঁছে আবার শুরু), <code>cache</code>, <code>order</code> (Oracle), <code>on_null</code> (Oracle)। প্রতিটির অর্থ <a href="/blog/sqlalchemy/api/constraints#identity"><code>Identity</code></a>-এর একই নামের প্যারামিটারের মতো; ডেটাবেস যা দেয় না সেই key থাকে না।</p>
+<p><code>always</code> · <code>cache</code> · <code>cycle</code> · <code>increment</code> · <code>maxvalue</code> · <code>minvalue</code> · <code>nomaxvalue</code> · <code>nominvalue</code> · <code>on_null</code> · <code>order</code> · <code>start</code></p>
+</details>
+<h2 id="reflectedconstraint"><code>ReflectedConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedConstraint</span>
+</code></pre></div>
+<p>সব reflected কনস্ট্রেইন্ট-dict-এর সাধারণ অংশ: <code>name</code> আর <code>comment</code>। নিচের চারটি এর বিস্তার।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_pk_constraint</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_pk_constraint</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="s2">"comment"</span><span class="p">])</span>   <span class="c1"># users_pkey None</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflectedconstraint-comment"><code>comment</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কনস্ট্রেইন্টের comment (না থাকলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedconstraint-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কনস্ট্রেইন্টের নাম (নাম না দেওয়া হলে ডেটাবেসের দেওয়া নাম, বা <code>None</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="reflectedconstraint-comment"><code>ReflectedConstraint.comment</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কনস্ট্রেইন্টের comment (না থাকলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_check_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"comment"</span><span class="p">])</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="reflectedconstraint-name"><code>ReflectedConstraint.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কনস্ট্রেইন্টের নাম (নাম না দেওয়া হলে ডেটাবেসের দেওয়া নাম, বা <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"name"</span><span class="p">])</span>   <span class="c1"># orders_user_id_fkey</span>
+</code></pre></div>
+<h2 id="reflectedcheckconstraint"><code>ReflectedCheckConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedCheckConstraint</span>
+</code></pre></div>
+<p><code>insp.get_check_constraints()</code>-এর উপাদান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_check_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))</span>   <span class="c1"># [{'name': 'ck_users_age', 'sqltext': 'age &gt;= 0', 'comment': None}]</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedcheckconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcheckconstraint-dialect-options"><code>dialect_options</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডায়ালেক্ট-বিশেষ অপশন (থাকলে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedcheckconstraint-sqltext"><code>sqltext</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">CHECK-এর শর্ত (স্ট্রিং)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ReflectedCheckConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ReflectedConstraint</code> থেকে:</strong> <a href="#reflectedconstraint-comment"><code>comment</code></a> · <a href="#reflectedconstraint-name"><code>name</code></a></p>
+</details>
+<h3 id="reflectedcheckconstraint-dialect-options"><code>ReflectedCheckConstraint.dialect_options</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডায়ালেক্ট-বিশেষ অপশন (থাকলে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_check_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"dialect_options"</span><span class="p">))</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="reflectedcheckconstraint-sqltext"><code>ReflectedCheckConstraint.sqltext</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>CHECK-এর শর্ত (স্ট্রিং)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_check_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"sqltext"</span><span class="p">])</span>   <span class="c1"># age &gt;= 0</span>
+</code></pre></div>
+<h2 id="reflectedforeignkeyconstraint"><code>ReflectedForeignKeyConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedForeignKeyConstraint</span>
+</code></pre></div>
+<p><code>insp.get_foreign_keys()</code>-এর উপাদান: কোন কলাম কোন টেবিলের কোন কলামে যায়, আর <code>ON DELETE</code> ইত্যাদি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fk</span> <span class="o">=</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fk</span><span class="p">[</span><span class="s2">"constrained_columns"</span><span class="p">],</span> <span class="s2">"→"</span><span class="p">,</span> <span class="n">fk</span><span class="p">[</span><span class="s2">"referred_table"</span><span class="p">],</span> <span class="n">fk</span><span class="p">[</span><span class="s2">"referred_columns"</span><span class="p">],</span> <span class="n">fk</span><span class="p">[</span><span class="s2">"options"</span><span class="p">])</span>
+<span class="c1"># ['user_id'] → users ['id'] {'ondelete': 'CASCADE'}</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedforeignkeyconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflectedforeignkeyconstraint-constrained-columns"><code>constrained_columns</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এই টেবিলের যে কলাম(গুলো) FK।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedforeignkeyconstraint-options"><code>options</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>ondelete</code>, <code>onupdate</code>, <code>deferrable</code>, <code>initially</code>, <code>match</code> (যা আছে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedforeignkeyconstraint-referred-columns"><code>referred_columns</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">লক্ষ্য টেবিলের কলাম(গুলো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedforeignkeyconstraint-referred-schema"><code>referred_schema</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">লক্ষ্য টেবিলের স্কিমা (ডিফল্ট স্কিমা হলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedforeignkeyconstraint-referred-table"><code>referred_table</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">লক্ষ্য টেবিলের নাম।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ReflectedForeignKeyConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ReflectedConstraint</code> থেকে:</strong> <a href="#reflectedconstraint-comment"><code>comment</code></a> · <a href="#reflectedconstraint-name"><code>name</code></a></p>
+</details>
+<h3 id="reflectedforeignkeyconstraint-constrained-columns"><code>ReflectedForeignKeyConstraint.constrained_columns</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এই টেবিলের যে কলাম(গুলো) FK।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"constrained_columns"</span><span class="p">])</span>   <span class="c1"># ['user_id']</span>
+</code></pre></div>
+<h3 id="reflectedforeignkeyconstraint-options"><code>ReflectedForeignKeyConstraint.options</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>ondelete</code>, <code>onupdate</code>, <code>deferrable</code>, <code>initially</code>, <code>match</code> (যা আছে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"options"</span><span class="p">])</span>   <span class="c1"># {'ondelete': 'CASCADE'}</span>
+</code></pre></div>
+<h3 id="reflectedforeignkeyconstraint-referred-columns"><code>ReflectedForeignKeyConstraint.referred_columns</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>লক্ষ্য টেবিলের কলাম(গুলো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"referred_columns"</span><span class="p">])</span>   <span class="c1"># ['id']</span>
+</code></pre></div>
+<h3 id="reflectedforeignkeyconstraint-referred-schema"><code>ReflectedForeignKeyConstraint.referred_schema</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>লক্ষ্য টেবিলের স্কিমা (ডিফল্ট স্কিমা হলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"referred_schema"</span><span class="p">])</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="reflectedforeignkeyconstraint-referred-table"><code>ReflectedForeignKeyConstraint.referred_table</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>লক্ষ্য টেবিলের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"referred_table"</span><span class="p">])</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h2 id="reflectedindex"><code>ReflectedIndex</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedIndex</span>
+</code></pre></div>
+<p><code>insp.get_indexes()</code>-এর উপাদান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">))</span>   <span class="c1"># [{'name': 'ix_orders_status', 'unique': False, 'column_names': ['status'], 'dialect_options': {'postgresql_include': []}}]</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedindex-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflectedindex-column-names"><code>column_names</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ইনডেক্সের কলামগুলো (এক্সপ্রেশন-ইনডেক্সে সেই অবস্থানে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedindex-column-sorting"><code>column_sorting</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কলাম → <code>("desc",)</code>, <code>("nulls_first",)</code> ইত্যাদি ক্রমের তথ্য (থাকলে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedindex-dialect-options"><code>dialect_options</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডায়ালেক্ট-বিশেষ অপশন (PostgreSQL-এ <code>postgresql_include</code>, <code>postgresql_using</code> …)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedindex-duplicates-constraint"><code>duplicates_constraint</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ইনডেক্সটি আসলে একটি UNIQUE কনস্ট্রেইন্টের জন্য তৈরি হলে সেই কনস্ট্রেইন্টের নাম (তখন একই জিনিস দুবার না গোনার জন্য)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedindex-expressions"><code>expressions</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এক্সপ্রেশন-ইনডেক্স হলে প্রতিটি অংশের SQL (সাধারণ কলাম হলে তার নাম); নইলে key থাকে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedindex-include-columns"><code>include_columns</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট ⚠️ deprecated</td>
+<td style="text-align: left;">(পুরোনো) <code>INCLUDE (...)</code> কলাম; এখন <code>dialect_options["postgresql_include"]</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedindex-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ইনডেক্সের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedindex-unique"><code>unique</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">UNIQUE ইনডেক্স কি না।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="reflectedindex-column-names"><code>ReflectedIndex.column_names</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ইনডেক্সের কলামগুলো (এক্সপ্রেশন-ইনডেক্সে সেই অবস্থানে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"column_names"</span><span class="p">])</span>   <span class="c1"># ['status']</span>
+</code></pre></div>
+<h3 id="reflectedindex-column-sorting"><code>ReflectedIndex.column_sorting</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কলাম → <code>("desc",)</code>, <code>("nulls_first",)</code> ইত্যাদি ক্রমের তথ্য (থাকলে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE INDEX ix_desc ON orders (id DESC)"</span><span class="p">)</span>
+<span class="n">ix</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)</span> <span class="k">if</span> <span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"ix_desc"</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ix</span><span class="p">[</span><span class="s2">"column_sorting"</span><span class="p">])</span>   <span class="c1"># {'id': ('desc',)}</span>
+</code></pre></div>
+<h3 id="reflectedindex-dialect-options"><code>ReflectedIndex.dialect_options</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডায়ালেক্ট-বিশেষ অপশন (PostgreSQL-এ <code>postgresql_include</code>, <code>postgresql_using</code> …)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"dialect_options"</span><span class="p">])</span>   <span class="c1"># {'postgresql_include': []}</span>
+</code></pre></div>
+<h3 id="reflectedindex-duplicates-constraint"><code>ReflectedIndex.duplicates_constraint</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ইনডেক্সটি আসলে একটি UNIQUE কনস্ট্রেইন্টের জন্য তৈরি হলে সেই কনস্ট্রেইন্টের নাম (তখন একই জিনিস দুবার না গোনার জন্য)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ix</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)</span> <span class="k">if</span> <span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"uq_users_email"</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ix</span><span class="p">[</span><span class="s2">"duplicates_constraint"</span><span class="p">])</span>   <span class="c1"># uq_users_email</span>
+</code></pre></div>
+<h3 id="reflectedindex-expressions"><code>ReflectedIndex.expressions</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এক্সপ্রেশন-ইনডেক্স হলে প্রতিটি অংশের SQL (সাধারণ কলাম হলে তার নাম); নইলে key থাকে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE INDEX ix_lower ON users (lower(email))"</span><span class="p">)</span>
+<span class="n">ix</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)</span> <span class="k">if</span> <span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"ix_lower"</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ix</span><span class="p">[</span><span class="s2">"expressions"</span><span class="p">],</span> <span class="n">ix</span><span class="p">[</span><span class="s2">"column_names"</span><span class="p">])</span>   <span class="c1"># ['lower(email::text)'] [None]</span>
+</code></pre></div>
+<h3 id="reflectedindex-include-columns"><code>ReflectedIndex.include_columns</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(পুরোনো) <code>INCLUDE (...)</code> কলাম; এখন <code>dialect_options["postgresql_include"]</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="s2">"include_columns"</span> <span class="ow">in</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="reflectedindex-name"><code>ReflectedIndex.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ইনডেক্সের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"name"</span><span class="p">])</span>   <span class="c1"># ix_orders_status</span>
+</code></pre></div>
+<h3 id="reflectedindex-unique"><code>ReflectedIndex.unique</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>UNIQUE ইনডেক্স কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"unique"</span><span class="p">])</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h2 id="reflectedprimarykeyconstraint"><code>ReflectedPrimaryKeyConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedPrimaryKeyConstraint</span>
+</code></pre></div>
+<p><code>insp.get_pk_constraint()</code>-এর ফল (একটি dict, তালিকা নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_pk_constraint</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))</span>   <span class="c1"># {'constrained_columns': ['id'], 'name': 'users_pkey', 'comment': None, 'dialect_options': {'postgresql_include': []}}</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedprimarykeyconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflectedprimarykeyconstraint-constrained-columns"><code>constrained_columns</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">primary key-এর কলাম(গুলো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflectedprimarykeyconstraint-dialect-options"><code>dialect_options</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডায়ালেক্ট-বিশেষ অপশন।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ReflectedPrimaryKeyConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ReflectedConstraint</code> থেকে:</strong> <a href="#reflectedconstraint-comment"><code>comment</code></a> · <a href="#reflectedconstraint-name"><code>name</code></a></p>
+</details>
+<h3 id="reflectedprimarykeyconstraint-constrained-columns"><code>ReflectedPrimaryKeyConstraint.constrained_columns</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>primary key-এর কলাম(গুলো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_pk_constraint</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="s2">"constrained_columns"</span><span class="p">])</span>   <span class="c1"># ['id']</span>
+</code></pre></div>
+<h3 id="reflectedprimarykeyconstraint-dialect-options"><code>ReflectedPrimaryKeyConstraint.dialect_options</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডায়ালেক্ট-বিশেষ অপশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_pk_constraint</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="s2">"dialect_options"</span><span class="p">])</span>   <span class="c1"># {'postgresql_include': []}</span>
+</code></pre></div>
+<h2 id="reflecteduniqueconstraint"><code>ReflectedUniqueConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedUniqueConstraint</span>
+</code></pre></div>
+<p><code>insp.get_unique_constraints()</code>-এর উপাদান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_unique_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"column_names"</span><span class="p">])</span>   <span class="c1"># ['email']</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflecteduniqueconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflecteduniqueconstraint-column-names"><code>column_names</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">UNIQUE-এর কলাম(গুলো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflecteduniqueconstraint-dialect-options"><code>dialect_options</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডায়ালেক্ট-বিশেষ অপশন (PostgreSQL ১৫-এ <code>postgresql_nulls_not_distinct</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#reflecteduniqueconstraint-duplicates-index"><code>duplicates_index</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কনস্ট্রেইন্টটি আসলে একটি UNIQUE ইনডেক্স হিসেবে reflect হলে (যেমন MySQL) সেই ইনডেক্সের নাম; নইলে key থাকে না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ReflectedUniqueConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ReflectedConstraint</code> থেকে:</strong> <a href="#reflectedconstraint-comment"><code>comment</code></a> · <a href="#reflectedconstraint-name"><code>name</code></a></p>
+</details>
+<h3 id="reflecteduniqueconstraint-column-names"><code>ReflectedUniqueConstraint.column_names</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>UNIQUE-এর কলাম(গুলো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_unique_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"column_names"</span><span class="p">])</span>   <span class="c1"># ['email']</span>
+</code></pre></div>
+<h3 id="reflecteduniqueconstraint-dialect-options"><code>ReflectedUniqueConstraint.dialect_options</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডায়ালেক্ট-বিশেষ অপশন (PostgreSQL ১৫-এ <code>postgresql_nulls_not_distinct</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_unique_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"dialect_options"</span><span class="p">][</span><span class="s2">"postgresql_nulls_not_distinct"</span><span class="p">])</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="reflecteduniqueconstraint-duplicates-index"><code>ReflectedUniqueConstraint.duplicates_index</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কনস্ট্রেইন্টটি আসলে একটি UNIQUE ইনডেক্স হিসেবে reflect হলে (যেমন MySQL) সেই ইনডেক্সের নাম; নইলে key থাকে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_unique_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"duplicates_index"</span><span class="p">))</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h2 id="reflectedtablecomment"><code>ReflectedTableComment</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine.interfaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectedTableComment</span>
+</code></pre></div>
+<p><code>insp.get_table_comment()</code>-এর ফল।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_comment</span><span class="p">(</span><span class="s2">"users"</span><span class="p">),</span> <span class="n">insp</span><span class="o">.</span><span class="n">get_table_comment</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">))</span>   <span class="c1"># {'text': 'ইউজার'} {'text': None}</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="reflectedtablecomment-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#reflectedtablecomment-text"><code>text</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">টেবিলের comment (না থাকলে <code>None</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="reflectedtablecomment-text"><code>ReflectedTableComment.text</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>টেবিলের comment (না থাকলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">insp</span><span class="o">.</span><span class="n">get_table_comment</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)[</span><span class="s2">"text"</span><span class="p">])</span>   <span class="c1"># ইউজার</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>inspect(engine)</code> → ডেটাবেসের গঠন; <code>inspect(Model)</code> → Mapper; <code>inspect(obj)</code> → অবজেক্টের অবস্থা।</li>
+<li>টেবিল আছে কি না: <code>insp.has_table("নাম")</code>; অনেকগুলো একসাথে: <code>has_multi_table()</code> (২.১)।</li>
+<li>অনেক টেবিলের তথ্য দ্রুত: <code>get_multi_columns()</code>, <code>get_multi_indexes()</code> …</li>
+<li>স্কিমা বদলের পর: <code>insp.clear_cache()</code> বা নতুন <code>inspect(engine)</code>।</li>
+</ul>
+</div>

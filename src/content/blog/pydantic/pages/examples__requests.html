@@ -1,0 +1,97 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><code>httpx</code> দিয়ে অন্য কোনো API থেকে আনা ডেটা Pydantic মডেল দিয়ে যাচাই করা।</li>
+<li>একটি তালিকা ফেরত দেয় এমন API-র উত্তর <code>TypeAdapter(list[...])</code> দিয়ে যাচাই।</li>
+<li>যাচাই এরর কেন প্রায়ই "API বদলে গেছে" এর প্রথম সংকেত।</li>
+</ul>
+</div>
+<p>রিকোয়েস্ট আর রেসপন্সের ডেটা যাচাই ও সিরিয়ালাইজ করার দারুণ উপায় Pydantic মডেল।
+FastAPI, Django, Flask আর HTTPX-এর মতো অনেক web framework আর লাইব্রেরিতে Pydantic গুরুত্বপূর্ণ ভূমিকা রাখে।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>অন্যের API থেকে আসা ডেটা হলো দোকান থেকে আসা পার্সেল। খুলে ব্যবহারের আগে মিলিয়ে দেখা ভালো ভেতরে যা থাকার কথা তা আছে কিনা। Pydantic মডেল হলো সেই অর্ডারের তালিকা; কিছু কম বা ভুল থাকলে সাথে সাথে জানিয়ে দেয়, পরে কোডের গভীরে গিয়ে রহস্যময় এরর হওয়ার আগেই।</p>
+</div>
+<h2 id="httpx-requests"><code>httpx</code> রিকোয়েস্ট</h2>
+<p><a href="https://www.python-httpx.org/" rel="noopener noreferrer" target="_blank"><code>httpx</code></a> হলো synchronous আর asynchronous API সহ Python 3-এর একটি HTTP client।
+নিচের উদাহরণে, একজন ব্যবহারকারীর ডেটা পেতে আমরা <a href="https://jsonplaceholder.typicode.com/" rel="noopener noreferrer" target="_blank">JSONPlaceholder API</a>-তে রিকোয়েস্ট পাঠাই আর একটি Pydantic মডেল দিয়ে তা যাচাই করি।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">EmailStr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">EmailStr</span>
+<span class="n">url</span> <span class="o">=</span> <span class="s1">'https://jsonplaceholder.typicode.com/users/1'</span>
+<span class="n">response</span> <span class="o">=</span> <span class="n">httpx</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+<span class="n">response</span><span class="o">.</span><span class="n">raise_for_status</span><span class="p">()</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">user</span><span class="p">))</span>
+<span class="c1">#&gt; User(id=1, name='Leanne Graham', email='Sincere@april.biz')</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>raise_for_status()</code>: স্ট্যাটাস কোড 4xx/5xx হলে আগেই এরর তোলে, ফলে ভুল উত্তর যাচাই পর্যন্ত যায় না।</li>
+<li><code>response.json()</code> ডিকশনারি দেয়, আর <code>User.model_validate(...)</code> সেটি যাচাই করে <code>User</code> অবজেক্ট বানায়।</li>
+<li>API-র উত্তরে আরও অনেক ফিল্ড থাকলেও (ঠিকানা, ফোন...), মডেলে যা আছে শুধু সেগুলোই রাখা হয়; বাকিগুলো ডিফল্টভাবে উপেক্ষিত।</li>
+</ul>
+</div>
+<p>HTTP রিকোয়েস্ট নিয়ে কাজের সময় Pydantic-এর <a class="autorefs autorefs-internal" href="/blog/pydantic/api/type_adapter#pydantic.type_adapter.TypeAdapter"><code>TypeAdapter</code></a> টুল প্রায়ই খুব
+কাজে আসে। একই ধরনের একটি উদাহরণ দেখুন, যেখানে আমরা ব্যবহারকারীদের একটি তালিকা যাচাই করছি:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pprint</span><span class="w"> </span><span class="kn">import</span> <span class="n">pprint</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">EmailStr</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">EmailStr</span>
+<span class="n">url</span> <span class="o">=</span> <span class="s1">'https://jsonplaceholder.typicode.com/users/'</span>  <span class="c1"># (1)!</span>
+<span class="n">response</span> <span class="o">=</span> <span class="n">httpx</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+<span class="n">response</span><span class="o">.</span><span class="n">raise_for_status</span><span class="p">()</span>
+<span class="n">users_list_adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="n">User</span><span class="p">])</span>
+<span class="n">users</span> <span class="o">=</span> <span class="n">users_list_adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">())</span>
+<span class="n">pprint</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>
+<span class="sd">"""</span>
+<span class="sd">['Leanne Graham',</span>
+<span class="sd"> 'Ervin Howell',</span>
+<span class="sd"> 'Clementine Bauch',</span>
+<span class="sd"> 'Patricia Lebsack',</span>
+<span class="sd"> 'Chelsey Dietrich',</span>
+<span class="sd"> 'Mrs. Dennis Schulist',</span>
+<span class="sd"> 'Kurtis Weissnat',</span>
+<span class="sd"> 'Nicholas Runolfsdottir V',</span>
+<span class="sd"> 'Glenna Reichert',</span>
+<span class="sd"> 'Clementina DuBuque']</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<ol>
+<li>লক্ষ করুন, ব্যবহারকারীদের তালিকা পেতে এখানে আমরা <code>/users/</code> endpoint-এ রিকোয়েস্ট পাঠাচ্ছি।</li>
+</ol>
+<p>এভাবে রেসপন্স যাচাই করলে, একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> প্রায়ই
+প্রথম সংকেত যে আপনি যে API-র ওপর নির্ভর করেন সেটি তার রেসপন্সের ফরম্যাট বদলেছে। তখন দরকারি প্রশ্ন হলো
+<em>রেসপন্সে আসলে কী ছিল</em>, আর <em>এটি কবে থেকে শুরু হলো</em>:
+<a href="/blog/pydantic/errors/troubleshooting">Logfire দিয়ে ব্যর্থ যাচাই রেকর্ড করা</a> দুটো প্রশ্নেরই উত্তর দেয়, কারণ প্রতিটি
+ব্যর্থতা তার গোছানো এরর আর প্রত্যাখ্যাত মানসহ জমা থাকে।</p>
+<div class="admonition tip">
+<p class="admonition-title">async সংস্করণ</p>
+<p><code>httpx.AsyncClient</code> দিয়ে একই কাজ async ভাবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_user</span><span class="p">(</span><span class="n">user_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">User</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">httpx</span><span class="o">.</span><span class="n">AsyncClient</span><span class="p">()</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="sa">f</span><span class="s1">'https://jsonplaceholder.typicode.com/users/</span><span class="si">{</span><span class="n">user_id</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+        <span class="n">response</span><span class="o">.</span><span class="n">raise_for_status</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">User</span><span class="o">.</span><span class="n">model_validate_json</span><span class="p">(</span><span class="n">response</span><span class="o">.</span><span class="n">content</span><span class="p">)</span>  <span class="c1"># bytes থেকে সরাসরি, আরও দ্রুত</span>
+</code></pre></div>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>response.raise_for_status()</code>, তারপর <code>Model.model_validate(response.json())</code> বা <code>Model.model_validate_json(response.content)</code>।</li>
+<li>তালিকার জন্য <code>TypeAdapter(list[Model])</code>, একবার বানিয়ে বারবার ব্যবহার।</li>
+<li>যাচাই এরর মানে প্রায়ই বাইরের API বদলে গেছে; মডেলেই সমস্যা ধরা পড়ে।</li>
+</ul>
+</div>

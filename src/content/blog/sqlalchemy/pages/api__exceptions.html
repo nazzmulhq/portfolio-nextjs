@@ -1,0 +1,1183 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p>SQLAlchemy-র <strong>সব</strong> এক্সেপশন আর সতর্কবার্তা (warning) ক্লাস: <code>sqlalchemy.exc</code>-এর ৫১টি, <code>sqlalchemy.orm.exc</code>-এর ORM-বিশেষ ১২টি, আর দুটি সহায়ক ক্লাস (<code>HasDescriptionCode</code>, <code>DontWrapMixin</code>)। প্রতিটির জন্য: কখন আসে, কীভাবে ধরবেন, আর বাস্তবে তুলে (trigger করে) দেখানো উদাহরণ। শেষে পুরো ক্লাস-গাছ (hierarchy) আর <strong>FastAPI-তে কোন এররকে কোন HTTP কোডে</strong> বদলাবেন।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">তিনটি জিনিস মনে রাখলেই বেশিরভাগ কাজ চলে</p>
+<ol>
+<li><strong>সব</strong> SQLAlchemy এরর <code>SQLAlchemyError</code>-এর সন্তান; ডেটাবেস থেকে আসা সব এরর <code>DBAPIError</code>-এর সন্তান।</li>
+<li>ডেটাবেস ড্রাইভারের আসল এরর থাকে <code>e.orig</code>-এ (যেমন psycopg-এর <code>UniqueViolation</code>)। ডেটাবেসের এরর কোড <code>e.orig.sqlstate</code> (psycopg 3) বা <code>e.orig.pgcode</code> (psycopg2)।</li>
+<li>ORM-এ এরর হলে <code>session.rollback()</code> না করা পর্যন্ত সেশন আর চলবে না (<code>PendingRollbackError</code>)।</li>
+</ol>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">exc</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">exc</span> <span class="k">as</span> <span class="n">orm_exc</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">version</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>     <span class="c1"># optimistic locking (StaleDataError দেখাতে)</span>
+    <span class="n">posts</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"Post"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"version_id_col"</span><span class="p">:</span> <span class="n">version</span><span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Post</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>          <span class="c1"># id, title, user_id → users.id</span>
+    <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Node</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>          <span class="c1"># id, parent_id → nodes.id, parent (নিজের দিকে relationship)</span>
+    <span class="o">...</span>
+</code></pre></div>
+<ul>
+<li>ডেটা: User ১ "রহিম", User ২ "করিম"। <code>session</code> একটি খোলা <code>Session</code>।</li>
+<li><code>err(fn)</code>: <code>fn()</code> চালায়; এরর হলে <strong>এররের ক্লাসের নাম</strong> ছাপে আর এররটি ফেরত দেয় (যাতে এর অ্যাট্রিবিউট দেখানো যায়)।</li>
+<li>PostgreSQL 16, ড্রাইভার psycopg 3-এ চালিয়ে দেখা; কিছু উদাহরণে SQLite বা asyncpg।</li>
+</ul>
+</div>
+<h2 id="sqlalchemyerror-group">মূল ক্লাস</h2>
+<h2 id="sqlalchemyerror"><code>SQLAlchemyError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">SQLAlchemyError</span>
+</code></pre></div>
+<p>SQLAlchemy-র <strong>সব</strong> এক্সেপশনের মূল ক্লাস (সতর্কবার্তা বাদে)। "SQLAlchemy-র যেকোনো এরর" ধরতে এটি ধরুন। এররের বার্তার শেষে প্রায়ই একটি লিংক থাকে: <code>(Background on this error at: https://sqlalche.me/e/21/&lt;code&gt;)</code>, যেখানে ঐ এররের বিস্তারিত ব্যাখ্যা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">try</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">99</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">SQLAlchemyError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">InvalidRequestError</span><span class="p">))</span>   <span class="c1"># NoResultFound True</span>
+</code></pre></div>
+<p><strong>Python <code>Exception</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>Exception</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="sqlalchemyerror-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#sqlalchemyerror-code"><code>code</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এররের ছোট কোড (যেমন <code>"gkpj"</code>), ঐ লিংকে ব্যবহার হয়।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sqlalchemyerror-code"><code>SQLAlchemyError.code</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এররের ছোট কোড (যেমন <code>"gkpj"</code>), ঐ লিংকে ব্যবহার হয়। সব এররের কোড নেই (<code>None</code>)। নিজের এরর ক্লাসে <code>code = "..."</code> দিলে বার্তার শেষে লিংক যোগ হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT * FROM nope"</span><span class="p">)))</span>   <span class="c1"># ProgrammingError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">code</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>   <span class="c1"># f405 (Background on this error at: https://sqlalche.me/e/21/f405)</span>
+</code></pre></div>
+<h2 id="hasdescriptioncode"><code>HasDescriptionCode</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">HasDescriptionCode</span>
+</code></pre></div>
+<p>(অভ্যন্তরীণ মিক্সিন) <code>code</code> অ্যাট্রিবিউট আর বার্তার শেষে "Background on this error" লিংক যোগ করার ব্যবস্থা দেয়। <code>SQLAlchemyError</code> আর <code>SAWarning</code> দুটোই এটি থেকে আসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">SQLAlchemyError</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">HasDescriptionCode</span><span class="p">),</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">SAWarning</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">HasDescriptionCode</span><span class="p">))</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="hasdescriptioncode-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>HasDescriptionCode</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>SQLAlchemyError</code> থেকে:</strong> <a href="#sqlalchemyerror-code"><code>code</code></a></p>
+</details>
+<h2 id="dontwrapmixin"><code>DontWrapMixin</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DontWrapMixin</span>
+</code></pre></div>
+<p>নিজের এক্সেপশন ক্লাসে এটি মেশালে, স্টেটমেন্ট চালানোর সময় (যেমন <code>TypeDecorator.process_bind_param()</code>-এর ভেতরে) আপনার এরর <strong><code>StatementError</code>-এ মোড়ানো হয় না</strong>; সরাসরি আপনার ক্লাস হিসেবেই আসে। ফলে <code>except MyError</code> সহজে ধরা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">NegativeError</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">DontWrapMixin</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Positive</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">Integer</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_bind_param</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">value</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">NegativeError</span><span class="p">(</span><span class="s2">"ঋণাত্মক সংখ্যা চলবে না"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">value</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"amounts"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"v"</span><span class="p">,</span> <span class="n">Positive</span><span class="p">))</span>
+<span class="n">t</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">v</span><span class="o">=-</span><span class="mi">1</span><span class="p">))</span>
+<span class="k">except</span> <span class="n">NegativeError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">e</span><span class="p">)</span>   <span class="c1"># NegativeError ঋণাত্মক সংখ্যা চলবে না  (মিক্সিন ছাড়া হতো StatementError)</span>
+</code></pre></div>
+<h2 id="statementerror-group">ডেটাবেস থেকে আসা এরর (DB-API)</h2>
+<h2 id="statementerror"><code>StatementError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">StatementError</span>
+</code></pre></div>
+<p>একটি SQL স্টেটমেন্ট চালানোর সময় এরর। SQL, প্যারামিটার আর আসল এরর (<code>orig</code>) সাথে রাখে, তাই বার্তায় <code>[SQL: ...]</code> আর <code>[parameters: ...]</code> দেখা যায়। ডেটাবেসে পৌঁছানোর <strong>আগে</strong> (যেমন bind প্যারামিটার তৈরিতে) এরর হলে সরাসরি <code>StatementError</code>; ডেটাবেস নিজে এরর দিলে তার সন্তান <code>DBAPIError</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">bindparam</span><span class="p">(</span><span class="s2">"uid"</span><span class="p">))))</span>
+<span class="c1"># StatementError</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span>
+<span class="c1"># InvalidRequestError | A value is required for bind parameter 'uid' (Background on this error at: https://sqlalche.me/e/21/cd3x)</span>
+</code></pre></div>
+<p><strong>Python <code>Exception</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>Exception</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="statementerror-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#statementerror-add-detail"><code>add_detail()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বার্তার শুরুতে বাড়তি একটি তথ্য-লাইন (বন্ধনীতে) যোগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#statementerror-connection-invalidated"><code>connection_invalidated</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>True</code> হলে এররটি <strong>সংযোগ বিচ্ছিন্ন</strong> (disconnect) হওয়ার কারণে, আর SQLAlchemy সংযোগটি বাতিল করেছে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#statementerror-ismulti"><code>ismulti</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>True</code> হলে স্টেটমেন্টটি একসাথে অনেক প্যারামিটার-সেট নিয়ে চলছিল (executemany, যেমন <code>execute(insert(t), [{...}, {...}])</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#statementerror-orig"><code>orig</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><strong>আসল</strong> এরর অবজেক্ট: ড্রাইভারের এক্সেপশন (যেমন <code>psycopg.errors.UniqueViolation</code>), বা SQLAlchemy-র ভেতরের এরর।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#statementerror-params"><code>params</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">স্টেটমেন্টের প্যারামিটার (dict, বা executemany হলে তালিকা)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#statementerror-statement"><code>statement</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে SQL স্ট্রিং চালানো হচ্ছিল।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>StatementError</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>SQLAlchemyError</code> থেকে:</strong> <a href="#sqlalchemyerror-code"><code>code</code></a></p>
+</details>
+<h3 id="statementerror-add-detail"><code>StatementError.add_detail()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">StatementError</span><span class="o">.</span><span class="n">add_detail</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বার্তার শুরুতে বাড়তি একটি তথ্য-লাইন (বন্ধনীতে) যোগ করে। SQLAlchemy নিজে এটি ব্যবহার করে (যেমন autoflush-এর সময় এরর হলে "raised as a result of Query-invoked autoflush" যোগ হয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">exc</span><span class="o">.</span><span class="n">StatementError</span><span class="p">(</span><span class="s2">"কিছু ভুল হয়েছে"</span><span class="p">,</span> <span class="s2">"SELECT 1"</span><span class="p">,</span> <span class="p">{},</span> <span class="kc">None</span><span class="p">)</span>
+<span class="n">e</span><span class="o">.</span><span class="n">add_detail</span><span class="p">(</span><span class="s2">"autoflush-এর সময়"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="n">splitlines</span><span class="p">())</span>   <span class="c1"># ['(autoflush-এর সময়)', 'কিছু ভুল হয়েছে', '[SQL: SELECT 1]']</span>
+</code></pre></div>
+<h3 id="statementerror-connection-invalidated"><code>StatementError.connection_invalidated</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>True</code> হলে এররটি <strong>সংযোগ বিচ্ছিন্ন</strong> (disconnect) হওয়ার কারণে, আর SQLAlchemy সংযোগটি বাতিল করেছে। এমন এররে পুরো অপারেশন আবার চেষ্টা (retry) করা নিরাপদ হতে পারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">broken</span><span class="p">():</span>
+    <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">connection</span><span class="o">.</span><span class="n">driver_connection</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>   <span class="c1"># ড্রাইভারের সংযোগ জোর করে বন্ধ</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="n">broken</span><span class="p">)</span>   <span class="c1"># OperationalError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">connection_invalidated</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="statementerror-ismulti"><code>StatementError.ismulti</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>True</code> হলে স্টেটমেন্টটি একসাথে অনেক প্যারামিটার-সেট নিয়ে চলছিল (executemany, যেমন <code>execute(insert(t), [{...}, {...}])</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">many</span><span class="p">():</span>
+    <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">User</span><span class="p">),</span> <span class="p">[{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"ক"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"ক"</span><span class="p">}])</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="n">many</span><span class="p">)</span>   <span class="c1"># IntegrityError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">ismulti</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="statementerror-orig"><code>StatementError.orig</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><strong>আসল</strong> এরর অবজেক্ট: ড্রাইভারের এক্সেপশন (যেমন <code>psycopg.errors.UniqueViolation</code>), বা SQLAlchemy-র ভেতরের এরর। ডেটাবেস-নির্দিষ্ট তথ্য (এরর কোড, কনস্ট্রেইন্টের নাম) এখানেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">)))</span>   <span class="c1"># IntegrityError</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="o">.</span><span class="n">sqlstate</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="o">.</span><span class="n">diag</span><span class="o">.</span><span class="n">constraint_name</span><span class="p">)</span>   <span class="c1"># UniqueViolation 23505 users_name_key</span>
+</code></pre></div>
+<h3 id="statementerror-params"><code>StatementError.params</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>স্টেটমেন্টের প্যারামিটার (dict, বা executemany হলে তালিকা)। <code>create_engine(..., hide_parameters=True)</code> দিলে বার্তায় দেখায় না (লগে পাসওয়ার্ড ইত্যাদি লুকাতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">)))</span>   <span class="c1"># IntegrityError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">params</span><span class="p">)</span>   <span class="c1"># {'name': 'রহিম', 'version': 1}</span>
+</code></pre></div>
+<h3 id="statementerror-statement"><code>StatementError.statement</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে SQL স্ট্রিং চালানো হচ্ছিল।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT * FROM nope"</span><span class="p">)))</span>   <span class="c1"># ProgrammingError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">statement</span><span class="p">)</span>   <span class="c1"># SELECT * FROM nope</span>
+</code></pre></div>
+<h2 id="dbapierror"><code>DBAPIError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DBAPIError</span>
+</code></pre></div>
+<p>ডেটাবেস ড্রাইভার (DB-API) এরর দিলে SQLAlchemy সেটিকে এই পরিবারের একটি ক্লাসে মুড়িয়ে দেয়; ড্রাইভার যে ধরনের এরর দেয় (PEP 249 অনুযায়ী) সেই নামের ক্লাস: <code>IntegrityError</code>, <code>OperationalError</code> ইত্যাদি। ফলে ড্রাইভার বদলালেও (psycopg2 → psycopg → asyncpg) আপনার <code>except</code> একই থাকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">try</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">))</span>
+<span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">DBAPIError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="p">)</span>   <span class="c1"># IntegrityError psycopg.errors</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>Python <code>Exception</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>Exception</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="dbapierror-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#dbapierror-driver-exception"><code>driver_exception</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">(২.১-এ নতুন) <strong>ড্রাইভারের নিজের</strong> এরর অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#dbapierror-instance"><code>instance()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">(ক্লাস মেথড) ড্রাইভারের এরর থেকে ঠিক কোন <code>DBAPIError</code> সাবক্লাস হবে তা বেছে নিয়ে বানায়।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৭টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DBAPIError</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>StatementError</code> থেকে:</strong> <a href="#statementerror-add-detail"><code>add_detail()</code></a> · <a href="#statementerror-connection-invalidated"><code>connection_invalidated</code></a> · <a href="#statementerror-ismulti"><code>ismulti</code></a> · <a href="#statementerror-orig"><code>orig</code></a> · <a href="#statementerror-params"><code>params</code></a> · <a href="#statementerror-statement"><code>statement</code></a></p>
+<p><strong><code>SQLAlchemyError</code> থেকে:</strong> <a href="#sqlalchemyerror-code"><code>code</code></a></p>
+</details>
+<h3 id="dbapierror-driver-exception"><code>DBAPIError.driver_exception</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>(২.১-এ নতুন) <strong>ড্রাইভারের নিজের</strong> এরর অবজেক্ট। সাধারণ ড্রাইভারে এটি <code>orig</code>-এর সমান। কিন্তু asyncpg-এর মতো async ড্রাইভারে SQLAlchemy একটি "নকল" DB-API এরর (<code>EmulatedDBAPIException</code>) বানায়; তখন <code>orig</code> সেই নকল এরর, আর <code>driver_exception</code> asyncpg-এর আসল এরর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">)))</span>   <span class="c1"># IntegrityError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">driver_exception</span> <span class="ow">is</span> <span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span>   <span class="c1"># True  (psycopg-এ দুটো একই)</span>
+</code></pre></div>
+<h3 id="dbapierror-instance"><code>DBAPIError.instance()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DBAPIError</span><span class="o">.</span><span class="n">instance</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">orig</span><span class="p">,</span> <span class="n">dbapi_base_err</span><span class="p">,</span> <span class="n">hide_parameters</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">connection_invalidated</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">ismulti</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>(ক্লাস মেথড) ড্রাইভারের এরর থেকে ঠিক কোন <code>DBAPIError</code> সাবক্লাস হবে তা বেছে নিয়ে বানায়। SQLAlchemy ভেতরে ব্যবহার করে; নিজের ডায়ালেক্ট বা পরীক্ষার কোড ছাড়া দরকার নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">exc</span><span class="o">.</span><span class="n">DBAPIError</span><span class="o">.</span><span class="n">instance</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">,</span> <span class="p">{},</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"boom"</span><span class="p">),</span> <span class="ne">Exception</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># DBAPIError (builtins.ValueError) boom</span>
+</code></pre></div>
+<h2 id="integrityerror"><code>IntegrityError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">IntegrityError</span>
+</code></pre></div>
+<p><strong>ডেটার নিয়ম ভাঙা:</strong> UNIQUE (একই ইমেইল দুবার), FOREIGN KEY (নেই এমন id-তে রেফারেন্স), NOT NULL, CHECK। ওয়েব অ্যাপে সবচেয়ে বেশি ধরা হয় এমন এরর; FastAPI-তে সাধারণত HTTP 409 (Conflict)। কোন নিয়ম ভেঙেছে তা <code>e.orig</code>-এ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">try</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">))</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="o">.</span><span class="n">sqlstate</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="o">.</span><span class="n">diag</span><span class="o">.</span><span class="n">constraint_name</span><span class="p">)</span>   <span class="c1"># 23505 users_name_key</span>
+<span class="c1"># PostgreSQL কোড: 23505 unique, 23503 foreign key, 23502 not null, 23514 check</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#dbapierror-summary"><code>DBAPIError</code></a>-এর মতো।</p>
+<h2 id="dataerror"><code>DataError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataError</span>
+</code></pre></div>
+<p><strong>ডেটার মান বা ধরন ভুল:</strong> সংখ্যার জায়গায় টেক্সট, দৈর্ঘ্যের বেশি স্ট্রিং, শূন্য দিয়ে ভাগ, সীমার বাইরে সংখ্যা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT 'abc'::int"</span><span class="p">)))</span>   <span class="c1"># DataError</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># InvalidTextRepresentation</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#dbapierror-summary"><code>DBAPIError</code></a>-এর মতো।</p>
+<h2 id="programmingerror"><code>ProgrammingError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProgrammingError</span>
+</code></pre></div>
+<p><strong>SQL-এ ভুল:</strong> টেবিল/কলাম নেই, সিনট্যাক্স ভুল, প্যারামিটারের সংখ্যা ভুল। প্রায়ই মাইগ্রেশন না চালানোর লক্ষণ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT * FROM nope"</span><span class="p">)))</span>   <span class="c1"># ProgrammingError</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># UndefinedTable</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#dbapierror-summary"><code>DBAPIError</code></a>-এর মতো।</p>
+<h2 id="operationalerror"><code>OperationalError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">OperationalError</span>
+</code></pre></div>
+<p><strong>ডেটাবেস চালানোর সমস্যা, প্রায়ই আপনার কোডের বাইরে:</strong> সংযোগ হয় না, সংযোগ কেটে গেছে, deadlock, statement timeout, ডিস্ক ভর্তি। অনেক ক্ষেত্রে আবার চেষ্টা করলে চলে; FastAPI-তে সাধারণত HTTP 503।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"postgresql+psycopg://postgres@127.0.0.1:1/x"</span><span class="p">)</span><span class="o">.</span><span class="n">connect</span><span class="p">())</span>   <span class="c1"># OperationalError</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"Connection refused"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#dbapierror-summary"><code>DBAPIError</code></a>-এর মতো।</p>
+<h2 id="interfaceerror"><code>InterfaceError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">InterfaceError</span>
+</code></pre></div>
+<p>ডেটাবেস নয়, <strong>ড্রাইভারের নিজের</strong> সমস্যা (ড্রাইভারের "ইন্টারফেস" অংশে)। যেমন psycopg2-এ বন্ধ সংযোগ ব্যবহার করা। কোন ঘটনায় কোন ক্লাস তা ড্রাইভারভেদে আলাদা: একই কাজে psycopg 3 দেয় <code>OperationalError</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e2</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"postgresql+psycopg2://postgres@127.0.0.1/apiref"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">closed</span><span class="p">():</span>
+    <span class="k">with</span> <span class="n">e2</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">connection</span><span class="o">.</span><span class="n">driver_connection</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="n">closed</span><span class="p">)</span>   <span class="c1"># InterfaceError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">connection_invalidated</span><span class="p">)</span>   <span class="c1"># connection already closed True</span>
+<span class="n">e2</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#dbapierror-summary"><code>DBAPIError</code></a>-এর মতো।</p>
+<h2 id="internalerror"><code>InternalError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">InternalError</span>
+</code></pre></div>
+<p>ডেটাবেসের ভেতরের অবস্থাজনিত এরর। PostgreSQL-এ সবচেয়ে পরিচিত: একটি এররের পর একই transaction-এ আবার কুয়েরি চালালে "current transaction is aborted" (আগে <code>ROLLBACK</code> লাগবে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">after_failure</span><span class="p">():</span>
+    <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1/0"</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">DataError</span><span class="p">:</span>
+            <span class="k">pass</span>                          <span class="c1"># এরর গিলে ফেললাম, কিন্তু rollback করিনি</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="n">after_failure</span><span class="p">)</span>   <span class="c1"># InternalError</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># InFailedSqlTransaction</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#dbapierror-summary"><code>DBAPIError</code></a>-এর মতো।</p>
+<h2 id="notsupportederror"><code>NotSupportedError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NotSupportedError</span>
+</code></pre></div>
+<p>ডেটাবেস বা ড্রাইভার এই ফিচার সমর্থন করে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT count(*) FROM users FOR UPDATE"</span><span class="p">)))</span>   <span class="c1"># NotSupportedError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span>   <span class="c1"># FOR UPDATE is not allowed with aggregate functions</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#dbapierror-summary"><code>DBAPIError</code></a>-এর মতো।</p>
+<h2 id="databaseerror"><code>DatabaseError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DatabaseError</span>
+</code></pre></div>
+<p>ডেটাবেস-সংক্রান্ত এররের সাধারণ ক্লাস: <code>DataError</code>, <code>OperationalError</code>, <code>IntegrityError</code>, <code>InternalError</code>, <code>ProgrammingError</code>, <code>NotSupportedError</code> এর সন্তান (<code>InterfaceError</code> নয়)। নির্দিষ্ট ক্লাসে পড়ে না এমন ডেটাবেস এররে ড্রাইভার সরাসরি এটা দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">exc</span><span class="o">.</span><span class="n">DatabaseError</span><span class="o">.</span><span class="n">__subclasses__</span><span class="p">()])</span>
+<span class="c1"># ['DataError', 'OperationalError', 'IntegrityError', 'InternalError', 'ProgrammingError', 'NotSupportedError']</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#dbapierror-summary"><code>DBAPIError</code></a>-এর মতো।</p>
+<h2 id="emulateddbapiexception"><code>EmulatedDBAPIException</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">EmulatedDBAPIException</span>
+</code></pre></div>
+<p>(২.১-এ নতুন) যে ড্রাইভারের নিজস্ব DB-API এরর-কাঠামো নেই (যেমন <strong>asyncpg</strong>), তার জন্য SQLAlchemy যে "নকল" DB-API এরর বানায়, তাদের মূল ক্লাস। <code>e.orig</code> হয় এটি; asyncpg-এর আসল এরর পেতে <code>e.orig.driver_exception</code> বা <code>e.driver_exception</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_async_engine</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="n">ae</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="s2">"postgresql+asyncpg://postgres@127.0.0.1/apiref"</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">ae</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">))</span>
+    <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">EmulatedDBAPIException</span><span class="p">),</span> <span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="o">.</span><span class="n">driver_exception</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="p">)</span>
+        <span class="c1"># True asyncpg.exceptions</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">driver_exception</span><span class="o">.</span><span class="n">sqlstate</span><span class="p">)</span>   <span class="c1"># 23505</span>
+    <span class="k">await</span> <span class="n">ae</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</code></pre></div>
+<p><strong>Python <code>Exception</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>Exception</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="emulateddbapiexception-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#emulateddbapiexception-driver-exception"><code>driver_exception</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">ড্রাইভারের আসল এক্সেপশন (যেমন <code>asyncpg.exceptions.UniqueViolationError</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="emulateddbapiexception-driver-exception"><code>EmulatedDBAPIException.driver_exception</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>ড্রাইভারের আসল এক্সেপশন (যেমন <code>asyncpg.exceptions.UniqueViolationError</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fake</span> <span class="o">=</span> <span class="n">exc</span><span class="o">.</span><span class="n">EmulatedDBAPIException</span><span class="p">(</span><span class="s2">"বার্তা"</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"আসল"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">fake</span><span class="o">.</span><span class="n">driver_exception</span><span class="p">))</span>   <span class="c1"># ValueError('আসল')</span>
+</code></pre></div>
+<h2 id="disconnectionerror-group">সংযোগ ও পুল</h2>
+<h2 id="disconnectionerror"><code>DisconnectionError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DisconnectionError</span>
+</code></pre></div>
+<p>পুলের ইভেন্টে (যেমন <code>checkout</code>) <strong>আপনি নিজে</strong> এটি raise করলে পুল বোঝে "এই সংযোগটি নষ্ট", সেটি ফেলে দিয়ে নতুন সংযোগ নিয়ে আবার চেষ্টা করে (সর্বোচ্চ তিনবার)। নিজের "সংযোগ বেঁচে আছে কি না" পরীক্ষার জন্য (আজকাল সাধারণত <code>pool_pre_ping=True</code>-ই যথেষ্ট)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">calls</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">e3</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"sqlite://"</span><span class="p">)</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">e3</span><span class="p">,</span> <span class="s2">"checkout"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">check</span><span class="p">(</span><span class="n">dbapi_con</span><span class="p">,</span> <span class="n">record</span><span class="p">,</span> <span class="n">proxy</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">exc</span><span class="o">.</span><span class="n">DisconnectionError</span><span class="p">(</span><span class="s2">"পুরোনো সংযোগ"</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">e3</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)),</span> <span class="nb">len</span><span class="p">(</span><span class="n">calls</span><span class="p">))</span>   <span class="c1"># 1 2  (প্রথমটি ফেলে দিয়ে দ্বিতীয় সংযোগ)</span>
+</code></pre></div>
+<p><strong>Python <code>Exception</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>Exception</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="disconnectionerror-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#disconnectionerror-invalidate-pool"><code>invalidate_pool</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>True</code> হলে শুধু এই সংযোগ নয়, <strong>পুরো পুলের</strong> পুরোনো সব সংযোগ বাতিল হবে।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DisconnectionError</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>SQLAlchemyError</code> থেকে:</strong> <a href="#sqlalchemyerror-code"><code>code</code></a></p>
+</details>
+<h3 id="disconnectionerror-invalidate-pool"><code>DisconnectionError.invalidate_pool</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>True</code> হলে শুধু এই সংযোগ নয়, <strong>পুরো পুলের</strong> পুরোনো সব সংযোগ বাতিল হবে। <code>DisconnectionError</code>-এ <code>False</code>, <code>InvalidatePoolError</code>-এ <code>True</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">DisconnectionError</span><span class="p">()</span><span class="o">.</span><span class="n">invalidate_pool</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">InvalidatePoolError</span><span class="p">()</span><span class="o">.</span><span class="n">invalidate_pool</span><span class="p">)</span>   <span class="c1"># False True</span>
+</code></pre></div>
+<h2 id="invalidatepoolerror"><code>InvalidatePoolError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">InvalidatePoolError</span>
+</code></pre></div>
+<p><code>DisconnectionError</code>-এর মতো, কিন্তু পুলকে বলে <strong>সব</strong> পুরোনো সংযোগ বাতিল করতে (যেমন ডেটাবেস রিস্টার্ট হয়েছে বুঝলে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">InvalidatePoolError</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">DisconnectionError</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#disconnectionerror-summary"><code>DisconnectionError</code></a>-এর মতো।</p>
+<h2 id="timeouterror"><code>TimeoutError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="ne">TimeoutError</span>
+</code></pre></div>
+<p>পুল থেকে নির্দিষ্ট সময়ের (<code>pool_timeout</code>, ডিফল্ট ৩০ সেকেন্ড) মধ্যে সংযোগ পাওয়া গেল না: সব সংযোগ ব্যস্ত। প্রায়ই সংযোগ/সেশন বন্ধ না করার (leak) লক্ষণ, বা <code>pool_size</code> বাড়ানো দরকার। Python-এর বিল্ট-ইন <code>TimeoutError</code> নয়, তাই <code>exc.TimeoutError</code> লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">small</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"postgresql+psycopg://postgres@127.0.0.1/apiref"</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_overflow</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">pool_timeout</span><span class="o">=</span><span class="mf">0.1</span><span class="p">)</span>
+<span class="n">c1</span> <span class="o">=</span> <span class="n">small</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>                 <span class="c1"># একমাত্র সংযোগ নিয়ে রাখলাম</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">small</span><span class="o">.</span><span class="n">connect</span><span class="p">())</span>   <span class="c1"># TimeoutError</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># QueuePool limit of size 1 overflow 0 reached</span>
+<span class="n">c1</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">small</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="nodbapiloaded"><code>NoDBAPILoaded</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoDBAPILoaded</span>
+</code></pre></div>
+<p>ড্রাইভার (DBAPI মডিউল) লোড না করা ডায়ালেক্ট থেকে ড্রাইভার-নির্ভর কিছু চাওয়া হয়েছে। যেমন শুধু কম্পাইলের জন্য বানানো <code>mysql.dialect()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()</span><span class="o">.</span><span class="n">loaded_dbapi</span><span class="p">)</span>   <span class="c1"># NoDBAPILoaded</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="invalidrequesterror-group">ভুল অনুরোধ (InvalidRequestError পরিবার)</h2>
+<h2 id="invalidrequesterror"><code>InvalidRequestError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">InvalidRequestError</span>
+</code></pre></div>
+<p>"SQLAlchemy-কে এমন কিছু করতে বলা হয়েছে যা সে পারে না": সাধারণত কোডের ভুল বা ভুল অবস্থায় ডাকা। নিচের অনেক নির্দিষ্ট এরর (<code>NoResultFound</code>, <code>PendingRollbackError</code> …) এর সন্তান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"নতুন"</span><span class="p">)))</span>   <span class="c1"># InvalidRequestError</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"is not persistent within this Session"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span>   <span class="c1"># True  (নতুন অবজেক্ট, ডেটাবেসে নেই)</span>
+<span class="n">other</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">other</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">u</span><span class="p">))</span>   <span class="c1"># InvalidRequestError  (একই অবজেক্ট দুই সেশনে)</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="pendingrollbackerror"><code>PendingRollbackError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">PendingRollbackError</span>
+</code></pre></div>
+<p>ORM-এ flush/commit-এ এরর হওয়ার পর <code>rollback()</code> না করেই সেশন আবার ব্যবহার করা হয়েছে। সমাধান: এরর ধরার জায়গায় <code>session.rollback()</code>, বা <code>with Session() as s, s.begin():</code> ব্যবহার করুন (এরর হলে নিজে rollback)। FastAPI-তে request-প্রতি নতুন সেশন দিলে এই সমস্যা কম হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">))</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span><span class="p">:</span>
+    <span class="k">pass</span>                                   <span class="c1"># ভুল: rollback করা হয়নি</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)))</span>   <span class="c1"># PendingRollbackError</span>
+<span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()))</span>   <span class="c1"># 2  (এখন আবার চলছে)</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="noresultfound"><code>NoResultFound</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoResultFound</span>
+</code></pre></div>
+<p>ঠিক একটি রো দরকার ছিল (<code>scalar_one()</code>, <code>one()</code>), কিন্তু একটিও পাওয়া যায়নি। FastAPI-তে সাধারণত HTTP 404। "না থাকলে <code>None</code>" চাইলে <code>scalar_one_or_none()</code> বা <code>session.get()</code> ব্যবহার করুন। <code>sqlalchemy.orm.exc.NoResultFound</code> এই একই ক্লাস।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">try</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">99</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">NoResultFound</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"ইউজার নেই"</span><span class="p">)</span>   <span class="c1"># ইউজার নেই</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">99</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">())</span>   <span class="c1"># None</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="multipleresultsfound"><code>MultipleResultsFound</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">MultipleResultsFound</span>
+</code></pre></div>
+<p>ঠিক একটি (বা শূন্য-অথবা-একটি) রো দরকার ছিল, কিন্তু একাধিক পাওয়া গেছে। প্রায়ই <code>WHERE</code> শর্ত অসম্পূর্ণ থাকার লক্ষণ। <code>sqlalchemy.orm.exc.MultipleResultsFound</code> এই একই ক্লাস।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">())</span>   <span class="c1"># MultipleResultsFound</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># Multiple rows were found when one or none was required</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="resourceclosederror"><code>ResourceClosedError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ResourceClosedError</span>
+</code></pre></div>
+<p>বন্ধ হয়ে যাওয়া Result, Connection বা cursor ব্যবহার করা হয়েছে। যেমন <code>with engine.connect()</code> ব্লকের বাইরে রেজাল্ট পড়া, বা রো নেই এমন স্টেটমেন্টের (UPDATE) রেজাল্ট থেকে রো চাওয়া।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+    <span class="n">result</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+    <span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">result</span><span class="o">.</span><span class="n">fetchone</span><span class="p">())</span>   <span class="c1"># ResourceClosedError</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">update</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">version</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ResourceClosedError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># This result object does not return rows. It has been closed automatically.</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="nosuchcolumnerror"><code>NoSuchColumnError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoSuchColumnError</span>
+</code></pre></div>
+<p><code>Row</code> থেকে নেই এমন কলাম চাওয়া হয়েছে (<code>row._mapping["nope"]</code>)। এটি Python-এর <code>KeyError</code>-ও, তাই <code>except KeyError</code> দিয়ে ধরলে সব ক্ষেত্রে চলে।</p>
+<p><strong>লক্ষ্য করুন:</strong> Core-এর <code>Connection.execute()</code>-এর রো দেয় <code>NoSuchColumnError</code>, কিন্তু ORM <code>Session.execute()</code>-এর রো দেয় <strong>সাধারণ <code>KeyError</code></strong> (আর <code>row.email</code> দিলে <code>AttributeError</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">row</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+    <span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">row</span><span class="o">.</span><span class="n">_mapping</span><span class="p">[</span><span class="s2">"email"</span><span class="p">])</span>   <span class="c1"># NoSuchColumnError</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="ne">KeyError</span><span class="p">))</span>   <span class="c1"># True</span>
+<span class="n">orm_row</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">orm_row</span><span class="o">.</span><span class="n">_mapping</span><span class="p">[</span><span class="s2">"email"</span><span class="p">])</span>   <span class="c1"># KeyError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="nosuchtableerror"><code>NoSuchTableError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoSuchTableError</span>
+</code></pre></div>
+<p>reflection-এ (<code>autoload_with=</code>, <code>inspect(engine).get_columns()</code> …) চাওয়া টেবিল ডেটাবেসে নেই বা দেখা যায় না। বার্তা শুধু টেবিলের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"nope"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">autoload_with</span><span class="o">=</span><span class="n">engine</span><span class="p">))</span>   <span class="c1"># NoSuchTableError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># nope</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="unreflectabletableerror"><code>UnreflectableTableError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnreflectableTableError</span>
+</code></pre></div>
+<p>টেবিল আছে, কিন্তু কোনো কারণে reflect করা যাচ্ছে না (ডায়ালেক্ট টেবিলের কোনো অংশ বুঝতে পারছে না)। খুব কম দেখা যায়; <code>MetaData.reflect()</code> চলার সময় এমন টেবিল বাদ দিতে <code>only=</code> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">UnreflectableTableError</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">InvalidRequestError</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="unboundexecutionerror"><code>UnboundExecutionError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnboundExecutionError</span>
+</code></pre></div>
+<p>SQL চালানোর মতো কোনো ডেটাবেস সংযোগ (bind) নেই। যেমন <code>Session()</code> বানানো হয়েছে কিন্তু <code>bind=engine</code> দেওয়া হয়নি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">Session</span><span class="p">()</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)))</span>   <span class="c1"># UnboundExecutionError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># Could not locate a bind configured on mapper Mapper[User(users)], SQL expression or this Session.</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="noinspectionavailable"><code>NoInspectionAvailable</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoInspectionAvailable</span>
+</code></pre></div>
+<p><code>inspect(x)</code>-এ এমন কিছু দেওয়া হয়েছে যা পরীক্ষা করা যায় না (ম্যাপ করা ক্লাস/অবজেক্ট, Engine, Table ইত্যাদি নয়)। ম্যাপ না করা ক্লাসে <code>session.get()</code> দিলেও আসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">inspect</span><span class="p">(</span><span class="mi">5</span><span class="p">))</span>   <span class="c1"># NoInspectionAvailable</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="nb">dict</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>   <span class="c1"># NoInspectionAvailable</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="illegalstatechangeerror"><code>IllegalStateChangeError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">IllegalStateChangeError</span>
+</code></pre></div>
+<p>(২.০) Session বা Connection এমন অবস্থায় ছিল যে চাওয়া কাজটি এখন করা যায় না; যেমন একটি মেথড চলার মাঝখানে (ইভেন্ট হুকের ভেতর থেকে) <code>close()</code>। প্রায়ই <strong>একই সেশন একাধিক থ্রেড/টাস্ক থেকে একসাথে</strong> ব্যবহারের লক্ষণ (সেশন থ্রেড-নিরাপদ নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="s2">"after_begin"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">bad</span><span class="p">(</span><span class="n">sess</span><span class="p">,</span> <span class="n">trans</span><span class="p">,</span> <span class="n">conn</span><span class="p">):</span>
+    <span class="n">sess</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>                     <span class="c1"># transaction শুরু হওয়ার মাঝেই close</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">s</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="mi">1</span><span class="p">)))</span>   <span class="c1"># IllegalStateChangeError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="ambiguouscolumnerror"><code>AmbiguousColumnError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AmbiguousColumnError</span>
+</code></pre></div>
+<p>(২.১-এ নতুন) একটি নাম একাধিক entity-তে আছে, তাই কোনটি বোঝানো হয়েছে বলা যাচ্ছে না। মূলত <code>filter_by(name=...)</code> একাধিক টেবিল join করা কুয়েরিতে। সমাধান: <code>where(User.name == ...)</code> স্পষ্টভাবে লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">Post</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">stmt</span><span class="o">.</span><span class="n">filter_by</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>   <span class="c1"># AmbiguousColumnError</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">compile_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"literal_binds"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}))</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>   <span class="c1"># WHERE users.id = 1</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="noreferenceerror"><code>NoReferenceError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoReferenceError</span>
+</code></pre></div>
+<p><code>ForeignKey</code>-এর লক্ষ্য খুঁজে পাওয়া যাচ্ছে না: নিচের দুটির মূল ক্লাস।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">exc</span><span class="o">.</span><span class="n">NoReferenceError</span><span class="o">.</span><span class="n">__subclasses__</span><span class="p">()])</span>   <span class="c1"># ['NoReferencedTableError', 'NoReferencedColumnError']</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="noreferencedtableerror"><code>NoReferencedTableError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoReferencedTableError</span>
+</code></pre></div>
+<p><code>ForeignKey("x.id")</code>-এর টেবিল <code>x</code> একই <code>MetaData</code>-তে নেই। প্রায়ই টেবিলের নামে বানান ভুল, বা মডেলটি ইমপোর্ট না হওয়া (তাই MetaData-তে রেজিস্টার হয়নি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fk</span> <span class="o">=</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"nope.id"</span><span class="p">)</span>
+<span class="n">Table</span><span class="p">(</span><span class="s2">"t1"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">fk</span><span class="p">))</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">fk</span><span class="o">.</span><span class="n">column</span><span class="p">)</span>   <span class="c1"># NoReferencedTableError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">table_name</span><span class="p">)</span>   <span class="c1"># nope</span>
+</code></pre></div>
+<p><strong>Python <code>Exception</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>Exception</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="noreferencedtableerror-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#noreferencedtableerror-table-name"><code>table_name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে টেবিল পাওয়া যায়নি তার নাম।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>NoReferencedTableError</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>SQLAlchemyError</code> থেকে:</strong> <a href="#sqlalchemyerror-code"><code>code</code></a></p>
+</details>
+<h3 id="noreferencedtableerror-table-name"><code>NoReferencedTableError.table_name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে টেবিল পাওয়া যায়নি তার নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">NoReferencedTableError</span><span class="p">(</span><span class="s2">"বার্তা"</span><span class="p">,</span> <span class="s2">"orders"</span><span class="p">)</span><span class="o">.</span><span class="n">table_name</span><span class="p">)</span>   <span class="c1"># orders</span>
+</code></pre></div>
+<h2 id="noreferencedcolumnerror"><code>NoReferencedColumnError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoReferencedColumnError</span>
+</code></pre></div>
+<p><code>ForeignKey("users.x")</code>-এর টেবিল আছে, কিন্তু কলাম <code>x</code> নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">Table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">fk</span> <span class="o">=</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"users.uid"</span><span class="p">)</span>
+<span class="n">Table</span><span class="p">(</span><span class="s2">"t1"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">fk</span><span class="p">))</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">fk</span><span class="o">.</span><span class="n">column</span><span class="p">)</span>   <span class="c1"># NoReferencedColumnError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">table_name</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">column_name</span><span class="p">)</span>   <span class="c1"># users uid</span>
+</code></pre></div>
+<p><strong>Python <code>Exception</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>Exception</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="noreferencedcolumnerror-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#noreferencedcolumnerror-column-name"><code>column_name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে কলাম পাওয়া যায়নি তার নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#noreferencedcolumnerror-table-name"><code>table_name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে টেবিলে কলামটি খোঁজা হয়েছিল।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>NoReferencedColumnError</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>SQLAlchemyError</code> থেকে:</strong> <a href="#sqlalchemyerror-code"><code>code</code></a></p>
+</details>
+<h3 id="noreferencedcolumnerror-column-name"><code>NoReferencedColumnError.column_name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে কলাম পাওয়া যায়নি তার নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">NoReferencedColumnError</span><span class="p">(</span><span class="s2">"বার্তা"</span><span class="p">,</span> <span class="s2">"users"</span><span class="p">,</span> <span class="s2">"uid"</span><span class="p">)</span><span class="o">.</span><span class="n">column_name</span><span class="p">)</span>   <span class="c1"># uid</span>
+</code></pre></div>
+<h3 id="noreferencedcolumnerror-table-name"><code>NoReferencedColumnError.table_name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে টেবিলে কলামটি খোঁজা হয়েছিল।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">NoReferencedColumnError</span><span class="p">(</span><span class="s2">"বার্তা"</span><span class="p">,</span> <span class="s2">"users"</span><span class="p">,</span> <span class="s2">"uid"</span><span class="p">)</span><span class="o">.</span><span class="n">table_name</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h2 id="missinggreenlet-group">async-সংক্রান্ত</h2>
+<h2 id="missinggreenlet"><code>MissingGreenlet</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">MissingGreenlet</span>
+</code></pre></div>
+<p>async ড্রাইভারের IO এমন জায়গায় হলো যেখানে <code>await</code> করা যায় না। async-এ <strong>সবচেয়ে পরিচিত এরর</strong>। সাধারণ কারণ:</p>
+<ul>
+<li><code>AsyncSession</code>-এ <strong>lazy loading</strong>: <code>user.posts</code> পড়লে ভেতরে কুয়েরি চলে, কিন্তু সেখানে <code>await</code> নেই। সমাধান: <code>selectinload()</code> দিয়ে আগেই লোড, <code>AsyncAttrs</code> + <code>await user.awaitable_attrs.posts</code>, বা <code>lazy="raise"</code>।</li>
+<li>commit-এর পর expired অ্যাট্রিবিউট পড়া (<code>expire_on_commit=False</code> দিন)।</li>
+<li>async ড্রাইভার দিয়ে সাধারণ <code>create_engine()</code> (<code>create_async_engine()</code> লাগবে)।</li>
+</ul>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_async_engine</span><span class="p">,</span> <span class="n">AsyncSession</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="n">ae</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="s2">"postgresql+asyncpg://postgres@127.0.0.1/apiref"</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncSession</span><span class="p">(</span><span class="n">ae</span><span class="p">)</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+        <span class="n">u</span> <span class="o">=</span> <span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">u</span><span class="o">.</span><span class="n">posts</span>                       <span class="c1"># lazy load, কিন্তু এখানে await করা যায় না</span>
+        <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">MissingGreenlet</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">code</span><span class="p">)</span>   <span class="c1"># MissingGreenlet xd2s</span>
+        <span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="p">[</span><span class="s2">"posts"</span><span class="p">])</span>     <span class="c1"># সমাধান: await করে লোড (বা আগেই selectinload)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span>   <span class="c1"># []</span>
+    <span class="k">await</span> <span class="n">ae</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="awaitrequired"><code>AwaitRequired</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AwaitRequired</span>
+</code></pre></div>
+<p>async মোডে একটি কাজ async IO আশা করেছিল কিন্তু কোনো <code>await</code> হয়নি। সাধারণত async engine-এ <strong>sync ড্রাইভার</strong> দিলে: যেমন <code>create_async_engine("postgresql+psycopg2://...")</code> (asyncpg বা psycopg দিন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">greenlet_spawn</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="k">await</span> <span class="n">greenlet_spawn</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="n">_require_await</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>   <span class="c1"># ভেতরে কোনো await নেই</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">()))</span>   <span class="c1"># AwaitRequired</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="argumenterror-group">ভুল আর্গুমেন্ট ও স্কিমা</h2>
+<h2 id="argumenterror"><code>ArgumentError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ArgumentError</span>
+</code></pre></div>
+<p>কোনো ফাংশন/ক্লাসে ভুল বা পরস্পরবিরোধী আর্গুমেন্ট। যেমন ভুল ডেটাবেস URL, <code>relationship()</code>-এ ভুল কনফিগারেশন। নিচের অনেক এরর এর সন্তান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"আমার-ডেটাবেস"</span><span class="p">))</span>   <span class="c1"># ArgumentError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># Could not parse SQLAlchemy URL from given URL string</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="objectnotexecutableerror"><code>ObjectNotExecutableError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectNotExecutableError</span>
+</code></pre></div>
+<p><code>execute()</code>-এ এমন কিছু দেওয়া হয়েছে যা চালানো যায় না। <strong>২.০-তে আসা সবচেয়ে সাধারণ ভুল:</strong> কাঁচা SQL স্ট্রিং সরাসরি দেওয়া। সমাধান: <code>text("...")</code> দিয়ে মুড়ুন, বা <code>exec_driver_sql()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">))</span>   <span class="c1"># ObjectNotExecutableError</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">))</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 1</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="nosuchmoduleerror"><code>NoSuchModuleError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoSuchModuleError</span>
+</code></pre></div>
+<p>URL-এ যে ডায়ালেক্ট/ড্রাইভারের নাম দেওয়া হয়েছে তা খুঁজে পাওয়া যায়নি (বানান ভুল, বা তৃতীয় পক্ষের ডায়ালেক্ট ইনস্টল নেই)। ড্রাইভার প্যাকেজ (<code>psycopg</code> ইত্যাদি) ইনস্টল না থাকলে আসে সাধারণ <code>ModuleNotFoundError</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"postgress://u@h/db"</span><span class="p">))</span>   <span class="c1"># NoSuchModuleError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># Can't load plugin: sqlalchemy.dialects:postgress</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="noforeignkeyserror"><code>NoForeignKeysError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoForeignKeysError</span>
+</code></pre></div>
+<p>দুটি টেবিল join করতে বলা হয়েছে, কিন্তু তাদের মধ্যে কোনো foreign key নেই, আর <code>ON</code> শর্তও দেওয়া হয়নি। <code>relationship()</code>-এ FK না পেলেও আসে। সমাধান: <code>join(B, A.x == B.y)</code> বা <code>relationship(primaryjoin=...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">Node</span><span class="p">))</span>   <span class="c1"># NoForeignKeysError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="ambiguousforeignkeyserror"><code>AmbiguousForeignKeysError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AmbiguousForeignKeysError</span>
+</code></pre></div>
+<p>দুটি টেবিলের মধ্যে <strong>একাধিক</strong> foreign key, তাই কোনটি দিয়ে join হবে বোঝা যাচ্ছে না। সমাধান: join-এ <code>ON</code> শর্ত, বা <code>relationship(foreign_keys=[...])</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">a</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"accounts"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">tr</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"transfers"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+           <span class="n">Column</span><span class="p">(</span><span class="s2">"from_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"accounts.id"</span><span class="p">)),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"to_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"accounts.id"</span><span class="p">)))</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">a</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">tr</span><span class="p">))</span>   <span class="c1"># AmbiguousForeignKeysError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">tr</span><span class="p">,</span> <span class="n">a</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">tr</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">from_id</span><span class="p">)</span><span class="o">.</span><span class="n">onclause</span><span class="p">)</span>   <span class="c1"># accounts.id = transfers.from_id</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="constraintcolumnnotfounderror"><code>ConstraintColumnNotFoundError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConstraintColumnNotFoundError</span>
+</code></pre></div>
+<p>কনস্ট্রেইন্টে (<code>UniqueConstraint("x")</code> ইত্যাদি) স্ট্রিং নামে এমন কলাম দেওয়া হয়েছে যা টেবিলে নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t1"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"email"</span><span class="p">,</span> <span class="n">String</span><span class="p">),</span> <span class="n">UniqueConstraint</span><span class="p">(</span><span class="s2">"emial"</span><span class="p">)))</span>   <span class="c1"># ConstraintColumnNotFoundError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># Can't create UniqueConstraint on table 't1': no column named 'emial' is present.</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="duplicatecolumnerror"><code>DuplicateColumnError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DuplicateColumnError</span>
+</code></pre></div>
+<p>(২.০) টেবিলে একই নামের কলাম আবার যোগ করা হচ্ছে। ইচ্ছাকৃত হলে <code>append_column(col, replace_existing=True)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t1"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">))</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">t</span><span class="o">.</span><span class="n">append_column</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="n">String</span><span class="p">)))</span>   <span class="c1"># DuplicateColumnError</span>
+<span class="n">t</span><span class="o">.</span><span class="n">append_column</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="n">String</span><span class="p">),</span> <span class="n">replace_existing</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">a</span><span class="o">.</span><span class="n">type</span><span class="p">)</span>   <span class="c1"># VARCHAR</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="identifiererror"><code>IdentifierError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">IdentifierError</span>
+</code></pre></div>
+<p>কোনো নাম (ইনডেক্স, কনস্ট্রেইন্ট) ডেটাবেসের সর্বোচ্চ দৈর্ঘ্যের চেয়ে লম্বা (PostgreSQL-এ ৬৩ অক্ষর)। নামকরণ নিয়ম (naming convention) দিয়ে স্বয়ংক্রিয় নামে SQLAlchemy নিজে ছোট করে; <strong>নিজে দেওয়া</strong> লম্বা নামে এই এরর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">long_ix</span> <span class="o">=</span> <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_"</span> <span class="o">+</span> <span class="s2">"a"</span> <span class="o">*</span> <span class="mi">70</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">schema</span><span class="o">.</span><span class="n">CreateIndex</span><span class="p">(</span><span class="n">long_ix</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># IdentifierError</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"' "</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>   <span class="c1"># exceeds maximum length of 63 characters</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="circulardependencyerror"><code>CircularDependencyError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">CircularDependencyError</span>
+</code></pre></div>
+<p>কোন রো আগে লিখতে হবে তা ঠিক করা যাচ্ছে না, কারণ নির্ভরতা চক্রাকার: A-র জন্য আগে B লাগবে, B-র জন্য আগে A। ORM-এ দুটি অবজেক্ট একে অপরকে নির্দেশ করলে। সমাধান: একটি <code>relationship()</code>-এ <code>post_update=True</code> (একটি FK পরে আলাদা UPDATE দিয়ে বসবে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">Node</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">Node</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">a</span><span class="o">.</span><span class="n">parent</span> <span class="o">=</span> <span class="n">b</span>
+<span class="n">b</span><span class="o">.</span><span class="n">parent</span> <span class="o">=</span> <span class="n">a</span>                    <span class="c1"># চক্র!</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add_all</span><span class="p">([</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">])</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">())</span>   <span class="c1"># CircularDependencyError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="compileerror-group">কম্পাইলের এরর</h2>
+<h2 id="compileerror"><code>CompileError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompileError</span>
+</code></pre></div>
+<p>এক্সপ্রেশন থেকে SQL স্ট্রিং বানাতে গিয়ে এরর। যেমন <code>insert().values()</code>-এ এমন কলামের নাম যা টেবিলে নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">insert</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="s2">"x@y.com"</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">())</span>   <span class="c1"># CompileError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># Unconsumed column names: email</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="unsupportedcompilationerror"><code>UnsupportedCompilationError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnsupportedCompilationError</span>
+</code></pre></div>
+<p>এই ডায়ালেক্ট এই কনস্ট্রাক্ট লিখতে পারে না। যেমন PostgreSQL-বিশেষ <code>array[...]</code> SQLite-এ, বা কাস্টম কনস্ট্রাক্টের জন্য ঐ ডায়ালেক্টে <code>@compiles</code> না লেখা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">select</span><span class="p">(</span><span class="n">postgresql</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]))</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">sqlite</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># UnsupportedCompilationError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="detachedinstanceerror-group">ORM এক্সেপশন (sqlalchemy.orm.exc)</h2>
+<h2 id="detachedinstanceerror"><code>DetachedInstanceError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DetachedInstanceError</span>
+</code></pre></div>
+<p>সেশন থেকে বিচ্ছিন্ন (detached) অবজেক্টের এমন অ্যাট্রিবিউট পড়া হয়েছে যা লোড করা নেই: সেশন বন্ধ, তাই ডেটাবেস থেকে আনা যাচ্ছে না। <strong>FastAPI-তে খুব পরিচিত:</strong> রুটে সেশন বন্ধের পর রেসপন্স বানাতে গিয়ে <code>user.posts</code> বা commit-এ expired অ্যাট্রিবিউট পড়া। সমাধান: <code>expire_on_commit=False</code>, আগেই <code>selectinload()</code>, বা সেশন খোলা থাকতেই Pydantic মডেলে রূপান্তর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+    <span class="n">u</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span>   <span class="c1"># DetachedInstanceError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># রহিম  (আগেই লোড হওয়া কলাম পড়া যায়)</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="objectdeletederror"><code>ObjectDeletedError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectDeletedError</span>
+</code></pre></div>
+<p>অবজেক্টটি refresh করতে গিয়ে দেখা গেল ডেটাবেসে তার রো আর নেই (অন্য কেউ মুছে ফেলেছে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>                               <span class="c1"># u এখন expired</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">delete</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">))</span>   <span class="c1"># অন্য সংযোগ থেকে মোছা</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># ObjectDeletedError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="staledataerror"><code>StaleDataError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">StaleDataError</span>
+</code></pre></div>
+<p>UPDATE বা DELETE যতগুলো রো বদলাবে বলে আশা ছিল, তত রো মেলেনি: মাঝখানে অন্য কেউ রোটি বদলেছে বা মুছেছে। <strong>optimistic locking</strong> (<code>version_id_col</code>) ব্যবহারে এটাই "অন্য কেউ আগে বদলে ফেলেছে" সংকেত; FastAPI-তে সাধারণত HTTP 409। <code>ConcurrentModificationError</code> এই একই ক্লাসের পুরোনো নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>                        <span class="c1"># version = 1</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">update</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">version</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>   <span class="c1"># অন্য কেউ বদলাল</span>
+<span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"রহিম উদ্দিন"</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">())</span>   <span class="c1"># StaleDataError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># UPDATE statement on table 'users' expected to update 1 row(s); 0 were matched.</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">orm_exc</span><span class="o">.</span><span class="n">ConcurrentModificationError</span> <span class="ow">is</span> <span class="n">orm_exc</span><span class="o">.</span><span class="n">StaleDataError</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="flusherror"><code>FlushError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">FlushError</span>
+</code></pre></div>
+<p>flush-এর সময় ORM নিজে একটি অসম্ভব অবস্থা ধরেছে (ডেটাবেসে যাওয়ার আগেই)। যেমন collection-এ <code>None</code> রাখা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">())</span>   <span class="c1"># FlushError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># Can't flush None value found in collection User.posts</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="unmappederror"><code>UnmappedError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnmappedError</span>
+</code></pre></div>
+<p>ম্যাপিং আশা করা হয়েছিল কিন্তু নেই: নিচের তিনটির মূল ক্লাস।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">orm_exc</span><span class="o">.</span><span class="n">UnmappedError</span><span class="o">.</span><span class="n">__subclasses__</span><span class="p">()))</span>   <span class="c1"># ['UnmappedClassError', 'UnmappedInstanceError']</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="unmappedclasserror"><code>UnmappedClassError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnmappedClassError</span>
+</code></pre></div>
+<p>ম্যাপ না করা ক্লাসকে ম্যাপ করা ক্লাস হিসেবে ব্যবহার (যেমন <code>class_mapper()</code>-এ)। প্রায়ই মডেল <code>Base</code> থেকে না নেওয়া।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Plain</span><span class="p">:</span>
+    <span class="k">pass</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">class_mapper</span><span class="p">(</span><span class="n">Plain</span><span class="p">))</span>   <span class="c1"># UnmappedClassError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="unmappedinstanceerror"><code>UnmappedInstanceError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnmappedInstanceError</span>
+</code></pre></div>
+<p>ম্যাপ না করা ক্লাসের <strong>অবজেক্ট</strong> সেশনে দেওয়া হয়েছে, যেমন Pydantic মডেল সরাসরি <code>session.add()</code>-এ। সমাধান: আগে ORM মডেল বানান: <code>User(**data.model_dump())</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">({</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"নতুন"</span><span class="p">}))</span>   <span class="c1"># UnmappedInstanceError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># Class 'builtins.dict' is not mapped</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="unmappedcolumnerror"><code>UnmappedColumnError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnmappedColumnError</span>
+</code></pre></div>
+<p>একটি <code>Column</code>-এর জন্য mapper-এ কোনো অ্যাট্রিবিউট নেই (কলামটি এই mapper-এর টেবিলের নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">inspect</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">get_property_by_column</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">title</span><span class="p">))</span>   <span class="c1"># UnmappedColumnError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="loaderstrategyexception"><code>LoaderStrategyException</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">LoaderStrategyException</span>
+</code></pre></div>
+<p>লোডার অপশন ভুল ধরনের অ্যাট্রিবিউটে: যেমন <code>selectinload()</code> (relationship-এর জন্য) সাধারণ কলামে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))))</span>   <span class="c1"># LoaderStrategyException</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="mappedannotationerror"><code>MappedAnnotationError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">MappedAnnotationError</span>
+</code></pre></div>
+<p>(২.০) <code>Mapped[...]</code>-এর ভেতরের Python টাইপ থেকে কোন SQL টাইপ হবে SQLAlchemy বুঝতে পারছে না। সমাধান: <code>mapped_column(JSON)</code>-এর মতো টাইপ স্পষ্ট দিন, বা <code>registry(type_annotation_map={...})</code>-এ যোগ করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B2</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">define</span><span class="p">():</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Doc</span><span class="p">(</span><span class="n">B2</span><span class="p">):</span>
+        <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"docs"</span>
+        <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">data</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">object</span><span class="p">]</span>              <span class="c1"># object → কোন SQL টাইপ?</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">err</span><span class="p">(</span><span class="n">define</span><span class="p">)</span>   <span class="c1"># MappedAnnotationError</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="objectdereferencederror"><code>ObjectDereferencedError</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectDereferencedError</span>
+</code></pre></div>
+<p>একটি অপারেশন শেষ করা গেল না কারণ সংশ্লিষ্ট অবজেক্টটি garbage collect হয়ে গেছে (কোথাও আর রেফারেন্স নেই)। খুব কম দেখা যায়; সাধারণত ইভেন্ট হুক বা weakref-নির্ভর কাস্টম কোডে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">orm_exc</span><span class="o">.</span><span class="n">ObjectDereferencedError</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">SQLAlchemyError</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sqlalchemyerror-summary"><code>SQLAlchemyError</code></a>-এর মতো।</p>
+<h2 id="sawarning-group">সতর্কবার্তা (warning)</h2>
+<h2 id="sawarning"><code>SAWarning</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">SAWarning</span>
+</code></pre></div>
+<p>চলার সময় SQLAlchemy-র সাধারণ সতর্কবার্তা: এরর নয়, কিন্তু সম্ভবত ভুল কিছু হচ্ছে। যেমন <strong>cartesian product</strong> (দুটি টেবিল join শর্ত ছাড়া), relationship-এর মধ্যে সংঘাত। Python-এর <code>RuntimeWarning</code>-এর সন্তান। পরীক্ষায় (pytest) এগুলোকে এরর বানিয়ে ফেলা ভালো: <code>warnings.filterwarnings("error", category=SAWarning)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">(</span><span class="n">record</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">w</span><span class="p">:</span>
+    <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s2">"always"</span><span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">Post</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>          <span class="c1"># join শর্ত নেই!</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">message</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">message</span><span class="p">)[:</span><span class="mi">40</span><span class="p">])</span>   <span class="c1"># SAWarning SELECT statement has a cartesian product</span>
+</code></pre></div>
+<p><strong>Python <code>Warning</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>Warning</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="sawarning-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>SAWarning</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>SQLAlchemyError</code> থেকে:</strong> <a href="#sqlalchemyerror-code"><code>code</code></a></p>
+</details>
+<h2 id="sadeprecationwarning"><code>SADeprecationWarning</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">SADeprecationWarning</span>
+</code></pre></div>
+<p>বাতিলের পথে এমন API ব্যবহার হয়েছে; ভবিষ্যতের ভার্সনে সরে যাবে। Python-এর <code>DeprecationWarning</code>-এর সন্তান। আপগ্রেডের আগে পরীক্ষায় এগুলো এরর বানিয়ে খুঁজে বের করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">ENUM</span>
+<span class="n">warnings</span><span class="o">.</span><span class="n">filterwarnings</span><span class="p">(</span><span class="s2">"error"</span><span class="p">,</span> <span class="n">category</span><span class="o">=</span><span class="n">exc</span><span class="o">.</span><span class="n">SADeprecationWarning</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">ENUM</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"x"</span><span class="p">)</span><span class="o">.</span><span class="n">inherit_schema</span>
+<span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">SADeprecationWarning</span> <span class="k">as</span> <span class="n">w</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">w</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="s2">"|"</span><span class="p">,</span> <span class="n">w</span><span class="p">)</span>   <span class="c1"># SADeprecationWarning | The ``inherit_schema`` property is deprecated.</span>
+<span class="k">finally</span><span class="p">:</span>
+    <span class="n">warnings</span><span class="o">.</span><span class="n">resetwarnings</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>Python <code>DeprecationWarning</code>-এর সব মেথড</strong> (<code>add_note()</code>, <code>args()</code>, <code>with_traceback()</code>) সাধারণ <code>DeprecationWarning</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="sadeprecationwarning-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#sadeprecationwarning-deprecated-since"><code>deprecated_since</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কোন ভার্সন থেকে বাতিলের পথে (যেমন <code>"2.0"</code>), বা অজানা হলে <code>None</code>।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>SADeprecationWarning</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>SQLAlchemyError</code> থেকে:</strong> <a href="#sqlalchemyerror-code"><code>code</code></a></p>
+</details>
+<h3 id="sadeprecationwarning-deprecated-since"><code>SADeprecationWarning.deprecated_since</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কোন ভার্সন থেকে বাতিলের পথে (যেমন <code>"2.0"</code>), বা অজানা হলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">(</span><span class="n">record</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">w</span><span class="p">:</span>
+    <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s2">"always"</span><span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>            <span class="c1"># পুরোনো Query.get()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">message</span><span class="o">.</span><span class="n">deprecated_since</span><span class="p">)</span>   <span class="c1"># 2.0</span>
+</code></pre></div>
+<h2 id="base20deprecationwarning"><code>Base20DeprecationWarning</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base20DeprecationWarning</span>
+</code></pre></div>
+<p>২.০-তে বিশেষভাবে বাতিল বা legacy হওয়া API-র সতর্কবার্তার মূল ক্লাস (<code>LegacyAPIWarning</code>, <code>MovedIn20Warning</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">LegacyAPIWarning</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">Base20DeprecationWarning</span><span class="p">),</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">Base20DeprecationWarning</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">SADeprecationWarning</span><span class="p">))</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sadeprecationwarning-summary"><code>SADeprecationWarning</code></a>-এর মতো।</p>
+<h2 id="legacyapiwarning"><code>LegacyAPIWarning</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">LegacyAPIWarning</span>
+</code></pre></div>
+<p><strong>legacy</strong> API ব্যবহার হয়েছে: এখনো চলে আর শিগগির সরবে না, কিন্তু নতুন কোডে বিকল্প ব্যবহার করুন। যেমন <code>session.query(User).get(1)</code> → <code>session.get(User, 1)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">(</span><span class="n">record</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">w</span><span class="p">:</span>
+    <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s2">"always"</span><span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">message</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># LegacyAPIWarning</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sadeprecationwarning-summary"><code>SADeprecationWarning</code></a>-এর মতো।</p>
+<h2 id="movedin20warning"><code>MovedIn20Warning</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">MovedIn20Warning</span>
+</code></pre></div>
+<p>API-টি শুধু <strong>অন্য জায়গায় সরেছে</strong>: কাজ একই, ইমপোর্টের পথ বদলেছে। যেমন <code>sqlalchemy.ext.declarative.declarative_base</code> → <code>sqlalchemy.orm.declarative_base</code> (আরও ভালো: <code>DeclarativeBase</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.declarative</span><span class="w"> </span><span class="kn">import</span> <span class="n">declarative_base</span>
+<span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">(</span><span class="n">record</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">w</span><span class="p">:</span>
+    <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s2">"always"</span><span class="p">)</span>
+    <span class="n">declarative_base</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">message</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># MovedIn20Warning</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sadeprecationwarning-summary"><code>SADeprecationWarning</code></a>-এর মতো।</p>
+<h2 id="sapendingdeprecationwarning"><code>SAPendingDeprecationWarning</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">SAPendingDeprecationWarning</span>
+</code></pre></div>
+<p>"ভবিষ্যতে বাতিল হবে" ধরনের সতর্কবার্তা (Python-এর <code>PendingDeprecationWarning</code>-এর সন্তান)। আধুনিক SQLAlchemy এটি আর ব্যবহার করে না; শুধু পুরোনো কোডের সামঞ্জস্যের জন্য আছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">SAPendingDeprecationWarning</span><span class="p">,</span> <span class="ne">PendingDeprecationWarning</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sadeprecationwarning-summary"><code>SADeprecationWarning</code></a>-এর মতো।</p>
+<h2 id="satestsuitewarning"><code>SATestSuiteWarning</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">SATestSuiteWarning</span>
+</code></pre></div>
+<p>SQLAlchemy-র নিজের টেস্ট-স্যুটে ধরা অ-মারাত্মক অবস্থার সতর্কবার্তা। অ্যাপ কোডে দেখা যায় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">SATestSuiteWarning</span><span class="p">,</span> <span class="ne">Warning</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#sawarning-summary"><code>SAWarning</code></a>-এর মতো।</p>
+<h2 id="hierarchy">পুরো ক্লাস-গাছ</h2>
+<div class="highlight"><pre><span></span><code>Exception
+└── SQLAlchemyError
+    ├── ArgumentError
+    │   ├── AmbiguousForeignKeysError · NoForeignKeysError
+    │   ├── ConstraintColumnNotFoundError · DuplicateColumnError
+    │   ├── NoSuchModuleError · ObjectNotExecutableError
+    │   └── orm.exc.MappedAnnotationError
+    ├── CircularDependencyError
+    ├── CompileError
+    │   └── UnsupportedCompilationError
+    ├── DisconnectionError
+    │   └── InvalidatePoolError
+    ├── IdentifierError
+    ├── InvalidRequestError
+    │   ├── AmbiguousColumnError · AwaitRequired · MissingGreenlet
+    │   ├── IllegalStateChangeError · NoDBAPILoaded · NoInspectionAvailable
+    │   ├── NoReferenceError ── NoReferencedTableError · NoReferencedColumnError
+    │   ├── NoResultFound · MultipleResultsFound · NoSuchColumnError (+KeyError)
+    │   ├── NoSuchTableError · UnreflectableTableError · UnboundExecutionError
+    │   ├── PendingRollbackError · ResourceClosedError
+    │   └── orm.exc: ObjectDeletedError · LoaderStrategyException · UnmappedColumnError
+    │                UnmappedError ── UnmappedClassError · UnmappedInstanceError
+    ├── StatementError
+    │   └── DBAPIError
+    │       ├── InterfaceError
+    │       └── DatabaseError
+    │           ├── DataError · OperationalError · IntegrityError
+    │           └── InternalError · ProgrammingError · NotSupportedError
+    ├── TimeoutError
+    └── orm.exc: DetachedInstanceError · FlushError · StaleDataError · ObjectDereferencedError
+Warning
+├── RuntimeWarning ── SAWarning ── SATestSuiteWarning
+├── DeprecationWarning ── SADeprecationWarning ── Base20DeprecationWarning
+│                                                 ├── LegacyAPIWarning
+│                                                 └── MovedIn20Warning
+└── PendingDeprecationWarning ── SAPendingDeprecationWarning
+</code></pre></div>
+<h2 id="fastapi">FastAPI-তে এরর থেকে HTTP রেসপন্স</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">এরর</th>
+<th style="text-align: left;">সাধারণ HTTP কোড</th>
+<th style="text-align: left;">কারণ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>NoResultFound</code></td>
+<td style="text-align: left;">404 Not Found</td>
+<td style="text-align: left;">চাওয়া রো নেই</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>IntegrityError</code></td>
+<td style="text-align: left;">409 Conflict (বা 422)</td>
+<td style="text-align: left;">ডুপ্লিকেট / FK / NOT NULL</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>StaleDataError</code></td>
+<td style="text-align: left;">409 Conflict</td>
+<td style="text-align: left;">অন্য কেউ আগে বদলেছে (optimistic locking)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>DataError</code></td>
+<td style="text-align: left;">422 Unprocessable</td>
+<td style="text-align: left;">মান ডেটাবেসে খাপ খায় না</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>OperationalError</code>, <code>TimeoutError</code></td>
+<td style="text-align: left;">503 Service Unavailable</td>
+<td style="text-align: left;">ডেটাবেস নাগালের বাইরে / পুল ভর্তি</td>
+</tr>
+<tr>
+<td style="text-align: left;">বাকি <code>SQLAlchemyError</code></td>
+<td style="text-align: left;">500</td>
+<td style="text-align: left;">কোডের ভুল; লগ করুন, ব্যবহারকারীকে বিস্তারিত দেখাবেন না</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONResponse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">exc</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">exception_handler</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">NoResultFound</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">not_found</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">e</span><span class="p">:</span> <span class="n">exc</span><span class="o">.</span><span class="n">NoResultFound</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">404</span><span class="p">,</span> <span class="n">content</span><span class="o">=</span><span class="p">{</span><span class="s2">"detail"</span><span class="p">:</span> <span class="s2">"পাওয়া যায়নি"</span><span class="p">})</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">exception_handler</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">conflict</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">e</span><span class="p">:</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span><span class="p">):</span>
+    <span class="c1"># e.orig-এ ডেটাবেসের আসল এরর; বার্তা সরাসরি ব্যবহারকারীকে দেখাবেন না (SQL ফাঁস হতে পারে)</span>
+    <span class="k">return</span> <span class="n">JSONResponse</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">409</span><span class="p">,</span> <span class="n">content</span><span class="o">=</span><span class="p">{</span><span class="s2">"detail"</span><span class="p">:</span> <span class="s2">"ডেটা আগে থেকেই আছে বা নিয়ম ভেঙেছে"</span><span class="p">})</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">সেশন rollback ভুলবেন না</p>
+<p>exception handler-এ পৌঁছানোর আগে, সেশনের dependency (<code>yield</code> দিয়ে) যেন এররে <code>rollback()</code> আর শেষে <code>close()</code> করে। <code>with Session(engine) as session:</code> ব্লক এটা নিজে করে। বিস্তারিত: <a href="/blog/sqlalchemy/api/session">Session API</a>।</p>
+</div>

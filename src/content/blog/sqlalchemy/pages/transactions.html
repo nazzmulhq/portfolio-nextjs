@@ -1,0 +1,357 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>ট্রানজ্যাকশন কী, আর SQLAlchemy 2.0-তে commit-এর দুটি ধরন।</li>
+<li>isolation level আর savepoint (ট্রানজ্যাকশনের ভেতরে ছোট ট্রানজ্যাকশন)।</li>
+<li>সেশনের ভেতরে একটি অবজেক্টের চারটি অবস্থা, identity map, আর <code>flush()</code> বনাম <code>commit()</code>।</li>
+<li>দীর্ঘ সময় চলা worker-এ মেমরি লিক এড়ানো।</li>
+<li>execution option, statement cache, read replica ও multi-tenancy।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>আপনি মোবাইল ব্যাংকিংয়ে বন্ধুকে ৫০০ টাকা পাঠালেন। দুটি কাজ হবে: আপনার অ্যাকাউন্ট থেকে ৫০০ কমবে, বন্ধুর অ্যাকাউন্টে ৫০০ বাড়বে। কল্পনা করুন প্রথমটা হলো, তারপর সার্ভার বন্ধ! আপনার টাকা কাটা গেল, বন্ধু পেল না।</p>
+<p><strong>ট্রানজ্যাকশন</strong> এই বিপদ থেকে বাঁচায়: হয় দুটি কাজই হবে (<strong>COMMIT</strong>), নয়তো একটিও না (<strong>ROLLBACK</strong>)। মাঝামাঝি কোনো অবস্থা ডেটাবেসে কখনো দেখা যায় না।</p>
+</div>
+<h2 id="s21">21. Transaction: Commit-as-you-go, <code>begin()</code>, Isolation Level ও Savepoint</h2>
+<p>SQLAlchemy 2.0-এ লাইব্রেরি-লেভেলের autocommit নেই। প্রথম স্টেটমেন্টে transaction নিজে থেকে শুরু হয় এবং আপনি <code>commit()</code> / <code>rollback()</code> না করা পর্যন্ত, বা একটি <code>begin()</code> ব্লক শেষ না হওয়া পর্যন্ত চলতে থাকে।</p>
+<h3 id="s21-1">21.1 দুটি ধরন (Core connection দেখানো হলো; session-ও একইভাবে আচরণ করে)</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">text</span>
+<span class="c1"># ধরন A — context-managed transaction: সফল হলে COMMIT, এক্সেপশনে ROLLBACK</span>
+<span class="k">with</span> <span class="n">sync_engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"UPDATE accounts SET balance = balance - 100 WHERE id = :id"</span><span class="p">),</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"UPDATE accounts SET balance = balance + 100 WHERE id = :id"</span><span class="p">),</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">2</span><span class="p">})</span>
+<span class="c1"># ধরন B — commit as you go</span>
+<span class="k">with</span> <span class="n">sync_engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">balance</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">text</span><span class="p">(</span><span class="s2">"SELECT balance FROM accounts WHERE id = :id"</span><span class="p">),</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">1</span><span class="p">}</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">scalar_one</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">balance</span> <span class="o">&gt;=</span> <span class="mi">100</span><span class="p">:</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"UPDATE accounts SET balance = balance - 100 WHERE id = :id"</span><span class="p">),</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><strong>ধরন A, <code>engine.begin()</code></strong>: "এই ব্লকের সব কাজ এক ট্রানজ্যাকশন।" ব্লক ঠিকঠাক শেষ হলে নিজেই COMMIT, মাঝে এরর হলে নিজেই ROLLBACK। ভুলে যাওয়ার সুযোগ নেই, তাই বেশিরভাগ ক্ষেত্রে এটাই ভালো।</li>
+<li><strong>ধরন B, <code>engine.connect()</code> + <code>conn.commit()</code></strong>: আপনি নিজে ঠিক করবেন কখন commit, কখন rollback। শর্তের ওপর নির্ভর করলে কাজে লাগে।</li>
+<li>ধরন B-তে commit না করে ব্লক থেকে বের হলে সব পরিবর্তন <strong>বাতিল</strong> হয়ে যায়।</li>
+</ul>
+</div>
+<p><code>AsyncSession</code>-এ:
+</p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">with</span> <span class="n">AsyncSessionLocal</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>        <span class="c1"># শেষে commit, এক্সেপশনে rollback</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+    <span class="c1"># transaction এখানে শেষ</span>
+</code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">পরিচিত প্যাটার্ন</p>
+<p>FastAPI এন্ডপয়েন্টে সাধারণত <code>get_db</code> থেকে সেশন আসে, আর আপনি কাজ শেষে <code>await session.commit()</code> লেখেন। এটা <strong>ধরন B</strong> (commit as you go)। কয়েকটি টেবিলে একসাথে লেখার সময় <code>async with session.begin():</code> (ধরন A) বেশি নিরাপদ। এর উদাহরণ পাবেন <a href="/blog/sqlalchemy/related-crud">সম্পর্কিত টেবিলে CRUD</a> অধ্যায়ে।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>Session যদি আগেই নিজে থেকে একটি transaction শুরু করে থাকে (যেমন একই রিকোয়েস্টে আগে কোনো কুয়েরি চালানো হয়েছে), তাহলে <code>async with session.begin():</code> <em>"A transaction is already begun"</em> এরর দেয়। হয় শুরুতেই <code>begin()</code> ব্লক খুলুন, নয়তো স্পষ্ট <code>commit()</code> ব্যবহার করুন।</p>
+</div>
+<h3 id="s21-2">21.2 Isolation level</h3>
+<div class="highlight"><pre><span></span><code><span class="c1"># প্রতি কানেকশনে</span>
+<span class="k">async</span> <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span> <span class="o">=</span> <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">isolation_level</span><span class="o">=</span><span class="s2">"SERIALIZABLE"</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="o">...</span>
+<span class="c1"># পুরো engine-এর ডিফল্ট</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">isolation_level</span><span class="o">=</span><span class="s2">"REPEATABLE READ"</span><span class="p">)</span>
+<span class="c1"># serializable কাজের জন্য আলাদা engine (ডিফল্টটির সাথে কিছু শেয়ার করে না)</span>
+<span class="n">serializable_engine</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">isolation_level</span><span class="o">=</span><span class="s2">"SERIALIZABLE"</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">লেভেল (PostgreSQL)</th>
+<th style="text-align: left;">কী ঠেকায়</th>
+<th style="text-align: left;">সাধারণ ব্যবহার</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>READ COMMITTED</code> (ডিফল্ট)</td>
+<td style="text-align: left;">Dirty read</td>
+<td style="text-align: left;">সাধারণ OLTP</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>REPEATABLE READ</code></td>
+<td style="text-align: left;">+ non-repeatable read (snapshot)</td>
+<td style="text-align: left;">এক transaction-এ সামঞ্জস্যপূর্ণ রিপোর্ট</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>SERIALIZABLE</code></td>
+<td style="text-align: left;">+ write skew / phantom</td>
+<td style="text-align: left;">একাধিক রো জুড়ে আর্থিক নিয়ম; <strong>40001-এ retry</strong> (<a href="/blog/sqlalchemy/concurrency#s47-6">§47.6</a>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>AUTOCOMMIT</code></td>
+<td style="text-align: left;">—</td>
+<td style="text-align: left;"><code>VACUUM</code>, <code>CREATE INDEX CONCURRENTLY</code>, <code>CREATE DATABASE</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">isolation level সহজ ভাষায়</p>
+<p>একসাথে অনেক ট্রানজ্যাকশন চললে একে অপরের অসমাপ্ত কাজ কতটা দেখতে পাবে, সেটাই isolation level।</p>
+<ul>
+<li><strong>READ COMMITTED</strong> (PostgreSQL-এর ডিফল্ট): অন্যের শুধু <strong>commit হওয়া</strong> পরিবর্তন দেখবেন। তবে একই ট্রানজ্যাকশনে একই কুয়েরি দুবার চালালে মাঝে অন্য কেউ commit করলে দুবার দুই রকম ফল পেতে পারেন।</li>
+<li><strong>REPEATABLE READ</strong>: ট্রানজ্যাকশন শুরুর মুহূর্তের একটি "ছবি" দেখবেন। ভেতরে যতবার পড়ুন, একই ফল। রিপোর্টের জন্য ভালো।</li>
+<li><strong>SERIALIZABLE</strong>: ডেটাবেস নিশ্চিত করে যেন সব ট্রানজ্যাকশন একটার পর একটা চলেছে। সবচেয়ে কঠোর, কিন্তু মাঝে মাঝে ট্রানজ্যাকশন বাতিল করে আবার চেষ্টা করতে বলে (<a href="/blog/sqlalchemy/concurrency#s47-6">§47.6</a>)।</li>
+</ul>
+<p>সাধারণ CRUD অ্যাপে ডিফল্টই যথেষ্ট।</p>
+</div>
+<h3 id="s21-3">21.3 Savepoint (nested transaction)</h3>
+<p><code>SAVEPOINT</code> transaction-এর একটি অংশকে ব্যর্থ হয়ে rollback হতে দেয়, অথচ বাইরের transaction চলতে থাকে।
+</p><div class="highlight"><pre><span></span><code><span class="c1"># Core</span>
+<span class="k">with</span> <span class="n">sync_engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"INSERT INTO audit_logs (action) VALUES ('START')"</span><span class="p">))</span>
+    <span class="n">savepoint</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"INSERT INTO payment_records (status) VALUES ('PENDING')"</span><span class="p">))</span>
+        <span class="n">savepoint</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>        <span class="c1"># RELEASE SAVEPOINT</span>
+    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+        <span class="n">savepoint</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>      <span class="c1"># ROLLBACK TO SAVEPOINT — বাইরের transaction এখনও সচল</span>
+<span class="c1"># ORM / async: একটি ব্যাচ প্রসেস করা, অবৈধ আইটেম বাদ দিয়ে</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">process_batch_orders</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">orders_data</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]):</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>                       <span class="c1"># বাইরের transaction</span>
+        <span class="k">for</span> <span class="n">order_data</span> <span class="ow">in</span> <span class="n">orders_data</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">():</span>    <span class="c1"># প্রতি অর্ডারে SAVEPOINT</span>
+                    <span class="k">await</span> <span class="n">process_single_order</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order_data</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                <span class="c1"># শুধু এই অর্ডারটি rollback হয়; ব্যাচের বাকিগুলো টিকে থাকে</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Skipping invalid order </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">order_data</span><span class="p">,</span> <span class="n">e</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>Savepoint</strong> হলো ভিডিও গেমের <strong>চেকপয়েন্ট</strong>। পুরো লেভেল (বাইরের ট্রানজ্যাকশন) চলছে। মাঝে একটা কঠিন অংশে হেরে গেলে শুরু থেকে নয়, শুধু শেষ চেকপয়েন্ট থেকে আবার শুরু।</p>
+<p>ওপরের ব্যাচ উদাহরণে ৩টি অর্ডারের ২য়টি ভুল হলে শুধু সেটি বাদ যায়, ১ম ও ৩য়টি সংরক্ষিত থাকে। আমরা আসলে চালিয়ে দেখেছি: ফলাফলে ১ম ও ৩য় অর্ডারই থেকে যায়।</p>
+</div>
+<h2 id="s22">22. Unit of Work Internals: Session State, Identity Map, Flush ক্রম ও মেমরি</h2>
+<h3 id="s22-1">22.1 অবজেক্টের চারটি অবস্থা</h3>
+<div class="highlight"><pre><span></span><code>                session.add()
+  [ TRANSIENT ] -------------&gt; [ PENDING ]
+                                   |
+                                   | session.flush()  (INSERT পাঠানো হয়)
+                                   v
+                                [ PERSISTENT ]  &lt;-- কুয়েরি দিয়ে লোড করা অবজেক্টও
+                                   |
+                                   | session.close() / expunge() / commit()+expire
+                                   v
+                                [ DETACHED ]
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি সরকারি অফিসে আবেদন জমা দেওয়ার কথা ভাবুন:</p>
+<ul>
+<li><strong>Transient</strong>: বাড়িতে বসে ফর্ম পূরণ করেছেন, অফিস এখনো জানে না।</li>
+<li><strong>Pending</strong>: কাউন্টারের "জমা" ট্রে-তে রেখেছেন (<code>session.add</code>), কিন্তু এখনো খাতায় ওঠেনি।</li>
+<li><strong>Persistent</strong>: কর্মকর্তা খাতায় তুলে নম্বর দিয়েছেন (<code>flush</code>)। এখন অফিস এটা চেনে।</li>
+<li><strong>Detached</strong>: অফিস বন্ধ হয়ে গেছে (<code>session.close</code>), আপনার হাতে শুধু রসিদের ফটোকপি। আরও কিছু জানতে চাইলে আবার অফিসে যেতে হবে।</li>
+</ul>
+</div>
+<ol>
+<li><strong>Transient</strong> — Python-এ তৈরি (<code>u = User(name="Alice")</code>), কোনো সেশনের অজানা, DB-তে রো নেই।</li>
+<li><strong>Pending</strong> — <code>session.add(u)</code> করা হয়েছে; এখনও কোনো SQL পাঠানো হয়নি।</li>
+<li><strong>Persistent</strong> — সেশনের <strong>Identity Map</strong>-এ আছে এবং DB-তে সংশ্লিষ্ট রো আছে (flush-এর পর, অথবা কুয়েরিতে লোড হলে)।</li>
+<li><strong>Detached</strong> — পরিচয় ছিল, কিন্তু সেশন বন্ধ হয়ে গেছে বা <code>expunge()</code> করা হয়েছে। লোড না হওয়া অ্যাট্রিবিউট অ্যাক্সেস করলে <code>DetachedInstanceError</code>।</li>
+</ol>
+<p>(এ ছাড়া আছে <strong>deleted</strong>: <code>DELETE</code> flush হয়েছে কিন্তু commit হয়নি — commit-এর পর এটি detached হয়।)</p>
+<p>যেকোনো অবজেক্টের অবস্থা দেখতে: <code>from sqlalchemy import inspect; inspect(obj).persistent</code>।</p>
+<h3 id="s22-2">22.2 Identity Map</h3>
+<p>এক সেশনের মধ্যে একটি নির্দিষ্ট <code>(class, primary key)</code> <strong>ঠিক একটি Python অবজেক্টের</strong> সাথে ম্যাপ হয়:
+</p><div class="highlight"><pre><span></span><code><span class="n">user_a</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">user_b</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span>
+<span class="k">assert</span> <span class="n">user_a</span> <span class="ow">is</span> <span class="n">user_b</span>          <span class="c1"># মেমরিতে একই অবজেক্ট</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>Identity map</strong> হলো ক্লাসের হাজিরা খাতা। একই রোল নম্বরের ছাত্র খাতায় একবারই থাকে। আপনি নাম দিয়ে খুঁজুন বা রোল দিয়ে, একই ছাত্রকেই পাবেন। ফলে একই রো-র দুটি আলাদা Python অবজেক্ট কখনো তৈরি হয় না, আর একটিতে করা পরিবর্তন অন্যটিতে হারায় না।</p>
+</div>
+<p>ফলাফল:
+- অবজেক্ট আগেই লোড হয়ে থাকলে <code>session.get()</code> SQL ছাড়াই identity map থেকে রিটার্ন করে।
+- পরের কোনো কুয়েরি মেমরিতে আপনার পরিবর্তিত অ্যাট্রিবিউট <strong>ওভাররাইট করে না</strong> (DB থেকে জোর করে রিফ্রেশ করতে <code>populate_existing()</code> ব্যবহার করুন)।</p>
+<h3 id="s22-3">22.3 <code>flush()</code> কীভাবে SQL-এর ক্রম ঠিক করে</h3>
+<p>আপনি যে ক্রমে <code>add()</code> / অ্যাট্রিবিউট সেট করেছেন SQLAlchemy সেই ক্রমে SQL পাঠায় <strong>না</strong>। Flush-এর সময় unit of work:
+1. নতুন, dirty (পরিবর্তিত) ও deleted অবজেক্ট সংগ্রহ করে।
+2. ফরেন কি ও রিলেশনশিপ থেকে একটি <strong>dependency graph</strong> তৈরি করে।
+3. Topological sort করে — প্যারেন্ট INSERT, তারপর চাইল্ড INSERT, তারপর UPDATE, তারপর চাইল্ড DELETE, তারপর প্যারেন্ট DELETE।
+4. একই ধরনের স্টেটমেন্টগুলো <code>executemany</code> / মাল্টি-রো INSERT-এ ব্যাচ করে।</p>
+<p>এ কারণেই নতুন প্যারেন্টে চাইল্ড append করে শুধু প্যারেন্টকে <code>add()</code> করলেই চলে — FK মান সঠিক সময়ে বসে যায়।</p>
+<h3 id="s22-4">22.4 <code>flush()</code> বনাম <code>commit()</code> বনাম <code>refresh()</code></h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কল</th>
+<th style="text-align: left;">কী ঘটে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>await session.flush()</code></td>
+<td style="text-align: left;">জমা SQL পাঠায়; transaction <strong>খোলা</strong> থাকে; তৈরি হওয়া PK এখন পাওয়া যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>await session.commit()</code></td>
+<td style="text-align: left;">Flush করে, তারপর COMMIT। <code>expire_on_commit=True</code> হলে সব অবজেক্ট expire হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>await session.rollback()</code></td>
+<td style="text-align: left;">Rollback করে; pending অবজেক্ট বাদ পড়ে, persistent অবজেক্ট expire হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>await session.refresh(obj)</code></td>
+<td style="text-align: left;">রো আবার SELECT করে (সার্ভার ডিফল্ট/ট্রিগারের মান লোড হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session.expunge(obj)</code> / <code>expunge_all()</code></td>
+<td style="text-align: left;">অবজেক্ট detach করে; identity map-এর মেমরি ফাঁকা করে।</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<ul>
+<li><strong><code>flush()</code></strong> = পেনসিলে খসড়া লেখা। ডেটাবেস লেখাটা দেখে, নতুন রো-র id-ও দিয়ে দেয়, কিন্তু চাইলে এখনো মুছে ফেলা যায় (rollback)।</li>
+<li><strong><code>commit()</code></strong> = কলমে সই করে জমা দেওয়া। এখন স্থায়ী।</li>
+<li><strong><code>refresh(obj)</code></strong> = ডেটাবেস থেকে সর্বশেষ মানগুলো আবার পড়ে আনা।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="n">order</span> <span class="o">=</span> <span class="n">Order</span><span class="p">(</span><span class="n">customer_id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">order_code</span><span class="o">=</span><span class="s2">"A-1"</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">order</span><span class="o">.</span><span class="n">order_id</span><span class="p">)</span>    <span class="c1"># None — এখনো ডেটাবেসে যায়নি</span>
+<span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">order</span><span class="o">.</span><span class="n">order_id</span><span class="p">)</span>    <span class="c1"># 42 — ডেটাবেস id দিয়েছে, কিন্তু commit হয়নি</span>
+<span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>   <span class="c1"># এখন স্থায়ী</span>
+</code></pre></div>
+</div>
+<h3 id="s22-5">22.5 Autoflush</h3>
+<p><code>autoflush=True</code> (sync-এর ডিফল্ট) থাকলে প্রতিটি কুয়েরির আগে সেশন নিজে flush করে, যাতে কুয়েরি জমা পরিবর্তন দেখতে পায়। এতে অবাক হওয়ার মতো ঘটনা ঘটতে পারে: অর্ধেক তৈরি অবজেক্ট আগেই INSERT হয়ে NOT NULL কনস্ট্রেইন্ট ভাঙে। আমরা এটি বন্ধ রাখি (<code>autoflush=False</code>) এবং স্পষ্টভাবে flush করি; সাময়িকভাবে বন্ধ করতে <code>with session.no_autoflush:</code>।</p>
+<h3 id="s22-6">22.6 দীর্ঘমেয়াদি worker-এ মেমরি লিক</h3>
+<p>সেশন বন্ধ না হওয়া পর্যন্ত তার identity map লোড করা প্রতিটি অবজেক্ট ধরে রাখে। যে Celery টাস্ক, Kafka consumer বা cron লুপ চিরকাল একটি সেশন পুনর্ব্যবহার করে, তাতে মেমরি লিক হয়।</p>
+<p></p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">background_consumer_loop</span><span class="p">(</span><span class="n">session_factory</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session_factory</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">batch</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_next_batch</span><span class="p">()</span>
+            <span class="k">await</span> <span class="n">process_batch</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">batch</span><span class="p">)</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+            <span class="c1"># প্রতি ব্যাচের পর লোড হওয়া সব অবজেক্ট ছেড়ে দেওয়া</span>
+            <span class="n">session</span><span class="o">.</span><span class="n">expunge_all</span><span class="p">()</span>
+</code></pre></div>
+আরও ভালো: লুপের ভেতরে <strong>প্রতি ব্যাচে নতুন স্বল্পমেয়াদি সেশন</strong> খুলুন (<code>async with session_factory() as session:</code>)।
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>প্রথম উদাহরণে একটি সেশন অনন্তকাল খোলা, তাই প্রতি ব্যাচ শেষে <code>expunge_all()</code> দিয়ে identity map খালি করতে হয়। দ্বিতীয় (ভালো) উপায়ে এমন লিখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">background_consumer_loop</span><span class="p">(</span><span class="n">session_factory</span><span class="p">):</span>
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="n">batch</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_next_batch</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">session_factory</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>      <span class="c1"># প্রতি ব্যাচে নতুন, ছোট সেশন</span>
+            <span class="k">await</span> <span class="n">process_batch</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">batch</span><span class="p">)</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="c1"># ব্লক শেষ: সেশন বন্ধ, সব অবজেক্ট মেমরি থেকে মুক্ত</span>
+</code></pre></div>
+</div>
+<h2 id="s23">23. Execution Options, Statement Cache, Read Replica ও Multi-Tenancy</h2>
+<h3 id="s23-1">23.1 Execution options ও compiled-SQL cache</h3>
+<p>SQLAlchemy 2.0 প্রতিটি স্টেটমেন্ট <em>আকারের</em> কম্পাইল করা SQL স্ট্রিং একটি LRU ক্যাশে রাখে (প্রতি engine-এ ডিফল্ট ৫০০টি; <code>create_engine(..., query_cache_size=1200)</code> দিয়ে বদলানো যায়)। প্যারামিটারের মান আলাদাভাবে বাইন্ড হয়, তাই ভিন্ন মানসহ একই কুয়েরি ক্যাশ করা কম্পাইলেশন পুনর্ব্যবহার করে।</p>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">execute_with_custom_options</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">select</span><span class="p">(</span><span class="n">OrderHeader</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">OrderHeader</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">execution_options</span><span class="p">(</span>
+            <span class="c1"># সতর্কতা: compiled_cache=None দিলে এই স্টেটমেন্টের ক্যাশ বন্ধ হয়ে যায়।</span>
+            <span class="c1"># ডিফল্ট ক্যাশিং রাখতে অপশনটি বাদ দিন।</span>
+            <span class="n">schema_translate_map</span><span class="o">=</span><span class="p">{</span><span class="s2">"core"</span><span class="p">:</span> <span class="s2">"tenant_123"</span><span class="p">},</span>   <span class="c1"># মাল্টি-টেন্যান্সি</span>
+            <span class="n">populate_existing</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>                        <span class="c1"># identity-map-এর অবস্থা ওভাররাইট</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">async-এ <code>yield_per</code></p>
+<p><code>yield_per</code> মানে ডেটা টুকরো টুকরো করে আনা (server-side cursor)। <code>AsyncSession.execute()</code>-এ এটা দিলে <code>AsyncMethodRequired</code> এরর আসে, কারণ <code>execute()</code> পুরো ফলাফল একবারে মেমরিতে আনে। টুকরো করে আনতে <code>await session.stream(stmt)</code> অথবা <code>await session.stream_scalars(stmt)</code> ব্যবহার করুন (<a href="/blog/sqlalchemy/performance#s48-3">§48.3</a>)। এই কারণে ওপরের উদাহরণে <code>yield_per</code> রাখা হয়নি।</p>
+</div>
+<p>কাজের অপশন:
+| অপশন | প্রভাব |
+| :--- | :--- |
+| <code>yield_per=N</code> | N রো-র ব্যাচে আনা (server-side cursor)। Async-এ শুধু <code>session.stream()</code> / <code>stream_scalars()</code>-এর সাথে চলে; <code>session.execute()</code>-এ দিলে <code>AsyncMethodRequired</code> এরর |
+| <code>populate_existing=True</code> | আগে লোড হওয়া অবজেক্ট DB-র মান দিয়ে রিফ্রেশ |
+| <code>schema_translate_map={...}</code> | এক্সিকিউশনের সময় স্কিমা নাম বদলে দেওয়া |
+| <code>synchronize_session=...</code> | বাল্ক <code>update()</code>/<code>delete()</code> মেমরির অবজেক্ট কীভাবে সিঙ্ক করবে (<code>"auto"</code>, <code>"fetch"</code>, <code>"evaluate"</code>, <code>False</code>) |
+| <code>isolation_level="..."</code> | প্রতি-কানেকশন isolation |
+| <code>compiled_cache=None</code> | স্টেটমেন্ট ক্যাশিং বন্ধ (শুধু ডিবাগিংয়ে) |</p>
+<h3 id="s23-2">23.2 ক্যাশ সমস্যা নির্ণয়</h3>
+<p><code>echo=True</code> থাকলে প্রতিটি স্টেটমেন্টের লগ লাইনের শেষে <code>[cached since 12.3s ago]</code>, <code>[generated in 0.0003s]</code> বা <code>[no key]</code> লেখা থাকে। একই কুয়েরির জন্য বারবার <code>[generated]</code> মানে কিছু একটা (সাধারণত কাস্টম কনস্ট্রাক্ট বা <code>cache_ok = True</code> ছাড়া <code>TypeDecorator</code>) ক্যাশিং ব্যর্থ করছে।</p>
+<h3 id="s23-3">23.3 CQRS: primary-তে লেখা, replica থেকে পড়া</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncGenerator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">async_sessionmaker</span><span class="p">,</span> <span class="n">create_async_engine</span>
+<span class="n">primary_engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">PRIMARY_DATABASE_URL</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">pool_pre_ping</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">replica_engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">REPLICA_DATABASE_URL</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">pool_pre_ping</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">PrimarySessionFactory</span> <span class="o">=</span> <span class="n">async_sessionmaker</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">primary_engine</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">ReplicaSessionFactory</span> <span class="o">=</span> <span class="n">async_sessionmaker</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">replica_engine</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_write_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncGenerator</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""রিকোয়েস্ট-প্রতি unit of work: সফল হলে commit, এররে rollback।"""</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">PrimarySessionFactory</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">session</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+            <span class="k">raise</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_read_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncGenerator</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""শুধু-পড়া: commit-এর দরকার নেই।"""</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">ReplicaSessionFactory</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">session</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>বড় অ্যাপে সাধারণত একটি <strong>primary</strong> ডেটাবেস (সব লেখা এখানে) আর কয়েকটি <strong>replica</strong> (primary-র কপি, শুধু পড়ার জন্য) থাকে। পড়ার রিকোয়েস্ট অনেক বেশি হয়, তাই সেগুলো replica-তে পাঠালে primary-র চাপ কমে।</p>
+<div class="highlight"><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/orders"</span><span class="p">)</span>                                  <span class="c1"># শুধু পড়া → replica</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_orders</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_read_db</span><span class="p">)):</span> <span class="o">...</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/orders"</span><span class="p">)</span>                                 <span class="c1"># লেখা → primary, নিজে commit করে</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_order</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">OrderCreate</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_write_db</span><span class="p">)):</span> <span class="o">...</span>
+</code></pre></div>
+<p><code>get_write_db</code> নিজেই <code>yield</code>-এর পর commit করে, তাই এখানে এন্ডপয়েন্ট বা repository শুধু <code>flush()</code> করবে, <code>commit()</code> নয়।</p>
+</div>
+<p><strong>Replication lag</strong> মনে রাখুন: যে রিকোয়েস্ট এইমাত্র লিখেছে এবং নিজের লেখা পড়তে হবে, সে primary ব্যবহার করবে।</p>
+<h3 id="s23-4">23.4 Schema-per-tenant মাল্টি-টেন্যান্সি</h3>
+<p>মডেলগুলো একটি placeholder স্কিমা ঘোষণা করে (<code>{"schema": "core"}</code>), এবং প্রতিটি রিকোয়েস্ট সেটিকে টেন্যান্টের স্কিমায় ম্যাপ করে:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+<span class="nd">@asynccontextmanager</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">tenant_session</span><span class="p">(</span><span class="n">tenant_schema</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">primary_engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="n">conn</span> <span class="o">=</span> <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">schema_translate_map</span><span class="o">=</span><span class="p">{</span><span class="s2">"core"</span><span class="p">:</span> <span class="n">tenant_schema</span><span class="p">})</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncSession</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">conn</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">session</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="c1"># ব্যবহার</span>
+<span class="k">async</span> <span class="k">with</span> <span class="n">tenant_session</span><span class="p">(</span><span class="s2">"tenant_123"</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+    <span class="n">orders</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">OrderHeader</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">10</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>প্রতিটি গ্রাহক কোম্পানির (tenant) জন্য আলাদা PostgreSQL স্কিমা (<code>tenant_123</code>, <code>tenant_456</code> …), কিন্তু সবগুলোতে একই টেবিল। মডেলে লেখা থাকে <code>{"schema": "core"}</code>, আর <code>schema_translate_map</code> চলার সময় <code>core</code>-কে বদলে সঠিক tenant-এর স্কিমা বসায়:</p>
+<div class="highlight"><pre><span></span><code><span class="c1">-- কোডে: select(OrderHeader)</span>
+<span class="c1">-- আসলে চলে:</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="p">...</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">tenant_123</span><span class="p">.</span><span class="n">order_header</span>
+</code></pre></div>
+</div>
+<p>অনুবাদটি এক্সিকিউশনের সময় হয় বলে compiled-SQL ক্যাশ টেন্যান্টদের মধ্যে শেয়ার থাকে।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>ট্রানজ্যাকশন = সব অথবা কিছুই না। 2.0-তে autocommit নেই, প্রথম SQL-এই ট্রানজ্যাকশন শুরু হয়।</li>
+<li><code>async with session.begin():</code> = ব্লক শেষে নিজেই commit বা rollback; অথবা নিজে <code>await session.commit()</code>।</li>
+<li>savepoint (<code>begin_nested()</code>) = ভেতরের একটা অংশ ব্যর্থ হলেও বাকিটা টিকে থাকে।</li>
+<li>অবজেক্টের অবস্থা: transient → pending → persistent → detached।</li>
+<li><code>flush()</code> = SQL পাঠায়, ট্রানজ্যাকশন খোলা; <code>commit()</code> = স্থায়ী।</li>
+<li>দীর্ঘ worker-এ প্রতি ব্যাচে নতুন সেশন।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> ডেটা খোঁজা শিখুন <a href="/blog/sqlalchemy/querying">কুয়েরি: select() ও JOIN</a> অধ্যায়ে।</p>

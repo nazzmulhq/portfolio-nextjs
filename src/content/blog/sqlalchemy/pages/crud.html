@@ -1,0 +1,562 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>SQLAlchemy 2.0-তে CRUD-এর দুটি পথ: অবজেক্ট দিয়ে (unit of work) আর স্টেটমেন্ট দিয়ে (Core DML)।</li>
+<li><code>Order</code> / <code>OrderItem</code> রেফারেন্স মডেল ও Pydantic v2 স্কিমা।</li>
+<li><strong>Create</strong>: একটি রো, হাজার রো একসাথে, প্যারেন্ট + চাইল্ড একসাথে, upsert।</li>
+<li><strong>Read</strong>: primary key দিয়ে, ডায়নামিক ফিল্টার, offset ও keyset pagination, eager loading, স্ট্রিমিং।</li>
+</ul>
+</div>
+<p><strong>CRUD</strong> মানে ডেটার চারটি মৌলিক কাজ। প্রতিটি কাজ HTTP, SQL আর SQLAlchemy-তে কীভাবে মেলে:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কাজ</th>
+<th style="text-align: left;">HTTP মেথড</th>
+<th style="text-align: left;">SQL</th>
+<th style="text-align: left;">SQLAlchemy (অবজেক্ট)</th>
+<th style="text-align: left;">SQLAlchemy (স্টেটমেন্ট)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>C</strong>reate (তৈরি)</td>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>INSERT</code></td>
+<td style="text-align: left;"><code>session.add(obj)</code></td>
+<td style="text-align: left;"><code>insert(Model)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>R</strong>ead (পড়া)</td>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>SELECT</code></td>
+<td style="text-align: left;"><code>session.get(Model, id)</code></td>
+<td style="text-align: left;"><code>select(Model)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>U</strong>pdate (বদলানো)</td>
+<td style="text-align: left;"><code>PUT</code> / <code>PATCH</code></td>
+<td style="text-align: left;"><code>UPDATE</code></td>
+<td style="text-align: left;"><code>obj.field = value</code></td>
+<td style="text-align: left;"><code>update(Model)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>D</strong>elete (মোছা)</td>
+<td style="text-align: left;"><code>DELETE</code></td>
+<td style="text-align: left;"><code>DELETE</code></td>
+<td style="text-align: left;"><code>session.delete(obj)</code></td>
+<td style="text-align: left;"><code>delete(Model)</code></td>
+</tr>
+</tbody>
+</table>
+<p>এই পেজে C ও R, আর পরের পেজ <a href="/blog/sqlalchemy/crud-update-delete">CRUD ২</a>-তে U ও D।</p>
+<h2 id="s32">32. 2.0-এর CRUD দৃষ্টিভঙ্গি ও Golden Rules</h2>
+<p>1.x-এ CRUD নির্ভর করত <code>session.query(Model)</code> এবং লোড করা ইনস্ট্যান্স পরিবর্তনের উপর। 2.0-এ প্রতিটি অপারেশন হয় অবজেক্টের উপর একটি <strong>ORM unit-of-work</strong> কাজ, নয়তো একই সেশনের মাধ্যমে চালানো একটি <strong>Core DML স্টেটমেন্ট</strong>।</p>
+<div class="highlight"><pre><span></span><code>                    +------------------------------------+
+                    |        FastAPI HTTP Request        |
+                    +------------------------------------+
+                                      |
+                     [Pydantic v2 ingestion &amp; validation]
+                                      |
+                                      v
+                    +------------------------------------+
+                    |        Async CRUD Repository       |
+                    +------------------------------------+
+                                      |
+       +------------------------------+------------------------------+
+       |                              |                              |
+       v                              v                              v
+[Instance ORM operations]     [Core DML expressions]     [Direct bulk operations]
+   session.add(entity)           select(Model).where()      insert(Model).values()
+   session.delete(entity)        update(Model).where()      update(Model).where()
+   session.flush()               delete(Model).where()      delete(Model).where()
+       |                              |                              |
+       +------------------------------+------------------------------+
+                                      |
+                                      v
+                    +------------------------------------+
+                    |      SQLAlchemy Identity Map       |
+                    |    &amp; Unit of Work Flush Engine     |
+                    +------------------------------------+
+                                      |
+                                      v
+                    +------------------------------------+
+                    |    PostgreSQL / driver (asyncpg)   |
+                    +------------------------------------+
+</code></pre></div>
+<h3 id="s32-a">অবজেক্ট অপারেশন নাকি স্টেটমেন্ট — কীভাবে বাছবেন</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">পরিস্থিতি</th>
+<th style="text-align: left;">ব্যবহার করুন</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">একটি রো, বিজনেস রুল, ইভেন্ট, রিলেশনশিপ</td>
+<td style="text-align: left;">ORM অবজেক্ট: <code>add()</code>, অ্যাট্রিবিউট সেট, <code>delete()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">হাজার হাজার রো, একই পরিবর্তন</td>
+<td style="text-align: left;">Core DML: <code>where()</code>-সহ <code>insert()</code>, <code>update()</code>, <code>delete()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">একসাথে বহু রিকোয়েস্টে কাউন্টার/ব্যালেন্স</td>
+<td style="text-align: left;">SQL এক্সপ্রেশনসহ Core <code>update()</code> (<a href="/blog/sqlalchemy/crud-update-delete#s36-4">§36.4</a>, <a href="/blog/sqlalchemy/concurrency#s47-2">§47.2</a>)</td>
+</tr>
+<tr>
+<td style="text-align: left;">লেখা মানগুলো ফেরত দরকার</td>
+<td style="text-align: left;"><code>.returning(...)</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<ul>
+<li><strong>অবজেক্ট পথ</strong> হলো দর্জির কাছে একটি একটি করে জামা বানানো: প্রতিটির মাপ আলাদা, যত্ন নিয়ে, নিয়ম মেনে (event, cascade, ভ্যালিডেশন সব চলে)।</li>
+<li><strong>স্টেটমেন্ট পথ</strong> হলো কারখানায় একসাথে হাজার জামা কাটা: দ্রুত, কিন্তু প্রতিটির জন্য আলাদা যত্ন নেই।</li>
+</ul>
+<p>একটি অর্ডার নেওয়া → অবজেক্ট। "৩০ দিনের পুরোনো সব PENDING অর্ডার বাতিল করো" → স্টেটমেন্ট।</p>
+</div>
+<h3 id="s32-b">Async CRUD-এর ৩টি Golden Rule</h3>
+<ol>
+<li>সেশন ফ্যাক্টরিতে <strong><code>expire_on_commit=False</code></strong>, যাতে commit-এর পরও অবজেক্ট পড়া যায়।</li>
+<li>রিলেশনশিপে <strong><code>lazy="raise"</code></strong>, যাতে ভুলবশত synchronous I/O ডেভেলপমেন্টেই ধরা পড়ে।</li>
+<li>ব্যাচ পরিবর্তনের জন্য <strong>স্টেটমেন্ট-ভিত্তিক DML</strong> (<code>update()</code>, <code>delete()</code>), যাতে রো কখনো Python-এ লোড না হয়।</li>
+</ol>
+<h2 id="s33">33. রেফারেন্স ডোমেইন: <code>Order</code> / <code>OrderItem</code> মডেল ও Pydantic v2 Schema</h2>
+<p>CRUD অধ্যায়গুলোতে একটি ছোট integer-key ডোমেইন ব্যবহৃত হয়েছে। <a href="/blog/sqlalchemy/related-crud">সম্পর্কিত টেবিলে CRUD</a> অধ্যায় একই ধারণা OFBiz-এর string-key মডেলে (<a href="/blog/sqlalchemy/querying#s25">§25</a>) প্রয়োগ করে।</p>
+<h3 id="s33-1">33.1 SQLAlchemy মডেল</h3>
+<div class="highlight"><pre><span></span><code><span class="c1"># app/models/order.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">Numeric</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">func</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">mapped_column</span><span class="p">,</span> <span class="n">relationship</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Order</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"orders"</span>
+    <span class="n">order_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">autoincrement</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">customer_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">order_code</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">32</span><span class="p">),</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>   <span class="c1"># নাম হবে uq_orders_order_code</span>
+    <span class="n">status</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="s2">"PENDING"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">total_amount</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"0.00"</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">version</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>            <span class="c1"># optimistic locking</span>
+    <span class="n">is_deleted</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>  <span class="c1"># soft delete</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">(),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">updated_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">onupdate</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+    <span class="n">items</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"OrderItem"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">back_populates</span><span class="o">=</span><span class="s2">"order"</span><span class="p">,</span>
+        <span class="n">cascade</span><span class="o">=</span><span class="s2">"all, delete-orphan"</span><span class="p">,</span>
+        <span class="n">passive_deletes</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">lazy</span><span class="o">=</span><span class="s2">"raise"</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"version_id_col"</span><span class="p">:</span> <span class="n">version</span><span class="p">,</span>   <span class="c1"># UPDATE-এ স্বয়ংক্রিয় ভার্সন চেক</span>
+        <span class="s2">"eager_defaults"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>      <span class="c1"># INSERT/UPDATE-এর পরপরই সার্ভারে তৈরি মান (created_at, updated_at) RETURNING দিয়ে আনে</span>
+    <span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderItem</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"order_items"</span>
+    <span class="n">item_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">autoincrement</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">order_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"orders.order_id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">product_sku</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">quantity</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">unit_price</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">order</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Order"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"items"</span><span class="p">,</span> <span class="n">lazy</span><span class="o">=</span><span class="s2">"raise"</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">মডেলটি সহজ ভাষায়</p>
+<ul>
+<li><code>order_code</code>-এ <code>unique=True</code> (সাথে <code>index=True</code> নয়)। কারণ দুটো একসাথে দিলে SQLAlchemy একটি <strong>ইউনিক ইনডেক্স</strong> বানায়, যার নাম <code>ix_orders_order_code</code>। তখন <a href="/blog/sqlalchemy/related-crud#s41-1">§41.1</a>-এর মতো কোড ভুলভাবে <code>uq_orders_order_code</code> খুঁজবে। শুধু <code>unique=True</code> দিলে PostgreSQL-এ ইউনিক কনস্ট্রেইন্ট <code>uq_orders_order_code</code> হয়, আর সেটার জন্য ইনডেক্স এমনিতেই তৈরি হয়ে যায়।</li>
+<li><code>version</code> + <code>version_id_col</code>: প্রতিটি UPDATE-এ ভার্সন এক বাড়ে আর মিলিয়ে দেখা হয় (<a href="/blog/sqlalchemy/crud-update-delete#s36-5">§36.5</a>)।</li>
+<li><code>eager_defaults: True</code>: <code>created_at</code> (<code>server_default</code>) আর <code>updated_at</code> (<code>onupdate=func.now()</code>) ডেটাবেসে তৈরি হয়। এটা থাকলে INSERT/UPDATE-এর সাথেই <code>RETURNING</code> দিয়ে মানগুলো ফেরত আসে। না থাকলে UPDATE-এর পর <code>order.updated_at</code> পড়তে গেলে async-এ <code>MissingGreenlet</code> আসে (আমরা চালিয়ে দেখেছি)।</li>
+<li><code>is_deleted</code>: soft delete-এর জন্য (<a href="/blog/sqlalchemy/crud-update-delete#s37-4">§37.4</a>)।</li>
+<li><code>items</code> সম্পর্কে <code>lazy="raise"</code>: ভুলবশত lazy load হলে সাথে সাথে এরর।</li>
+</ul>
+</div>
+<h3 id="s33-2">33.2 Pydantic v2 schema</h3>
+<div class="highlight"><pre><span></span><code><span class="c1"># app/schemas/order.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">Field</span>
+<span class="c1"># --- OrderItem ---</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderItemBase</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">product_sku</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">50</span><span class="p">)</span>
+    <span class="n">quantity</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">unit_price</span><span class="p">:</span> <span class="n">Decimal</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderItemCreate</span><span class="p">(</span><span class="n">OrderItemBase</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderItemResponse</span><span class="p">(</span><span class="n">OrderItemBase</span><span class="p">):</span>
+    <span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>    <span class="c1"># ORM অবজেক্ট থেকে পড়ে</span>
+<span class="c1"># --- Order ---</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderBase</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">customer_id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">order_code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderCreate</span><span class="p">(</span><span class="n">OrderBase</span><span class="p">):</span>
+    <span class="n">items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">OrderItemCreate</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderUpdateFull</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""HTTP PUT: পরিবর্তনযোগ্য সব ফিল্ড বাধ্যতামূলক।"""</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">total_amount</span><span class="p">:</span> <span class="n">Decimal</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderUpdatePartial</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""HTTP PATCH: সব ফিল্ড ঐচ্ছিক।"""</span>
+    <span class="n">status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">total_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">is_deleted</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderResponse</span><span class="p">(</span><span class="n">OrderBase</span><span class="p">):</span>
+    <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">status</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">total_amount</span><span class="p">:</span> <span class="n">Decimal</span>
+    <span class="n">version</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+    <span class="n">updated_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span>
+    <span class="n">items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">OrderItemResponse</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">এত স্কিমা কেন?</p>
+<p>একটি মডেলের জন্য কয়েকটি স্কিমা, কারণ প্রতিটি কাজে ক্লায়েন্ট আলাদা জিনিস পাঠায় বা পায়:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">স্কিমা</th>
+<th style="text-align: left;">কখন</th>
+<th style="text-align: left;">বিশেষত্ব</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>OrderCreate</code></td>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>order_id</code> নেই (ডেটাবেস বানাবে), <code>items</code> থাকতে পারে</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>OrderUpdateFull</code></td>
+<td style="text-align: left;"><code>PUT</code></td>
+<td style="text-align: left;">সব পরিবর্তনযোগ্য ফিল্ড বাধ্যতামূলক</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>OrderUpdatePartial</code></td>
+<td style="text-align: left;"><code>PATCH</code></td>
+<td style="text-align: left;">সব ঐচ্ছিক</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>OrderResponse</code></td>
+<td style="text-align: left;">রেসপন্স</td>
+<td style="text-align: left;"><code>order_id</code>, <code>version</code>, <code>created_at</code> সহ; <code>from_attributes=True</code></td>
+</tr>
+</tbody>
+</table>
+<p>এতে নিরাপত্তাও বাড়ে: ক্লায়েন্ট <code>version</code> বা <code>created_at</code> পাঠালেও <code>OrderCreate</code>-এ সেই ফিল্ড নেই বলে তা উপেক্ষিত হয়। FastAPI টিউটোরিয়ালের <a href="/blog/fastapi/tutorial/extra-models">অতিরিক্ত মডেল</a> পেজে এই কৌশল আরও আছে।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">গুরুত্বপূর্ণ</p>
+<p><code>OrderResponse.items</code> থাকার কারণে Pydantic <code>order.items</code> পড়ে। <code>lazy="raise"</code> থাকলে এন্ডপয়েন্টকে <strong>অবশ্যই</strong> items লোড করতে হবে (<code>selectinload(Order.items)</code>) অথবা মেমরিতে সদ্য তৈরি করে থাকতে হবে — নইলে সিরিয়ালাইজেশনে এরর হবে।</p>
+</div>
+<h2 id="s34">34. CREATE: Single, Bulk, Nested ও Upsert</h2>
+<h3 id="s34-1">34.1 একক এন্টিটি</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.models.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">Order</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.schemas.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderCreate</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_single_order</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">OrderCreate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+    <span class="n">new_order</span> <span class="o">=</span> <span class="n">Order</span><span class="p">(</span>
+        <span class="n">customer_id</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">customer_id</span><span class="p">,</span>
+        <span class="n">order_code</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">order_code</span><span class="p">,</span>
+        <span class="n">status</span><span class="o">=</span><span class="s2">"PENDING"</span><span class="p">,</span>
+        <span class="n">total_amount</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"0.00"</span><span class="p">),</span>
+    <span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">new_order</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">new_order</span><span class="p">)</span>      <span class="c1"># সার্ভারে তৈরি মান (created_at …) লোড করে</span>
+    <span class="k">return</span> <span class="n">new_order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ol>
+<li><code>Order(...)</code>: মেমরিতে একটি অবজেক্ট (transient)।</li>
+<li><code>session.add(new_order)</code>: সেশনের তালিকায় যোগ (pending)। এখনো SQL যায়নি।</li>
+<li><code>await session.commit()</code>: <code>INSERT INTO orders ... RETURNING order_id, created_at</code> চলে, তারপর <code>COMMIT</code>।</li>
+<li><code>await session.refresh(new_order)</code>: রো-টি আবার পড়ে আনে। <code>eager_defaults</code> থাকলে এটা ঐচ্ছিক, তবে ট্রিগারের মতো অন্য কিছু ডেটাবেসে মান বদলালে কাজে লাগে।</li>
+</ol>
+</div>
+<p>Commit-এর আগেই তৈরি হওয়া PK দরকার (যেমন চাইল্ড বা অডিট রো তৈরির জন্য)? <code>await session.flush()</code> — <code>new_order.order_id</code> পূর্ণ হয় এবং transaction খোলা থাকে।</p>
+<h3 id="s34-2">34.2 <code>RETURNING</code>-সহ বাল্ক insert</h3>
+<p><code>session.add()</code> লুপে চালালে হাজার হাজার ট্র্যাক করা অবজেক্ট তৈরি হয়। তার বদলে একটি মাল্টি-রো INSERT পাঠান:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">insert</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">bulk_create_orders</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">orders_data</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""এক রাউন্ড-ট্রিপে অনেক রো ইনসার্ট করে তৈরি হওয়া ID ফেরত দেয়।"""</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">insert</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">returning</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span><span class="p">),</span>
+        <span class="n">orders_data</span><span class="p">,</span>                        <span class="c1"># dict-এর তালিকা → ORM bulk INSERT (insertmanyvalues)</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">scalars</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<div class="highlight"><pre><span></span><code><span class="n">ids</span> <span class="o">=</span> <span class="k">await</span> <span class="n">bulk_create_orders</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="p">[</span>
+    <span class="p">{</span><span class="s2">"customer_id"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"order_code"</span><span class="p">:</span> <span class="s2">"B0"</span><span class="p">},</span>
+    <span class="p">{</span><span class="s2">"customer_id"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"order_code"</span><span class="p">:</span> <span class="s2">"B1"</span><span class="p">},</span>
+    <span class="p">{</span><span class="s2">"customer_id"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"order_code"</span><span class="p">:</span> <span class="s2">"B2"</span><span class="p">},</span>
+<span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ids</span><span class="p">)</span>   <span class="c1"># [2, 3, 4]</span>
+</code></pre></div>
+<ul>
+<li>dict-এর তালিকা দেওয়ায় SQLAlchemy সবগুলো এক বা কয়েকটি বড় <code>INSERT ... VALUES (...), (...), (...) RETURNING order_id</code>-এ পাঠায়।</li>
+<li><code>status</code>, <code>total_amount</code>, <code>version</code>-এর Python <code>default</code> নিজেই বসে যায়।</li>
+<li>কোনো ORM অবজেক্ট তৈরি হয় না, তাই মেমরি আর সময় দুটোই অনেক কম লাগে।</li>
+</ul>
+</div>
+<p>দুটি লেখার ধরন আছে:
+- <code>session.execute(insert(Model), list_of_dicts)</code> — <strong>ORM bulk insert</strong>: Python-side <code>default</code> প্রয়োগ করে, দক্ষভাবে ব্যাচ করে, <code>RETURNING</code> সাপোর্ট করে। <strong>এটিই পছন্দনীয়।</strong>
+- <code>session.execute(insert(Model).values(list_of_dicts))</code> — একটি literal মাল্টি-VALUES স্টেটমেন্ট; ছোট তালিকায় ঠিক আছে, কিন্তু একটি বিশাল SQL স্ট্রিং তৈরি করে।</p>
+<p>কোনোটিই ORM ইভেন্ট চালায় না বা রিলেশনশিপ cascade করে না।</p>
+<h3 id="s34-3">34.3 প্যারেন্ট + চাইল্ড একসাথে, atomic-ভাবে</h3>
+<p>Unit of work INSERT-এর ক্রম ঠিক করে এবং FK নিজেই বসিয়ে দেয়:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">app.models.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderItem</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_order_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">OrderCreate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="n">Order</span><span class="p">(</span>
+        <span class="n">customer_id</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">customer_id</span><span class="p">,</span>
+        <span class="n">order_code</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">order_code</span><span class="p">,</span>
+        <span class="n">status</span><span class="o">=</span><span class="s2">"PENDING"</span><span class="p">,</span>
+        <span class="n">total_amount</span><span class="o">=</span><span class="nb">sum</span><span class="p">(</span><span class="n">i</span><span class="o">.</span><span class="n">quantity</span> <span class="o">*</span> <span class="n">i</span><span class="o">.</span><span class="n">unit_price</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">items</span><span class="p">),</span>
+        <span class="n">items</span><span class="o">=</span><span class="p">[</span>                                   <span class="c1"># কনস্ট্রাকশনের সময়ই কালেকশন সেট</span>
+            <span class="n">OrderItem</span><span class="p">(</span><span class="n">product_sku</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">product_sku</span><span class="p">,</span> <span class="n">quantity</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">quantity</span><span class="p">,</span> <span class="n">unit_price</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">unit_price</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">items</span>
+        <span class="p">],</span>
+    <span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>          <span class="c1"># 'save-update' cascade প্রতিটি চাইল্ডকেও যুক্ত করে</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>      <span class="c1"># INSERT orders → INSERT order_items (FK স্বয়ংক্রিয়ভাবে বসে)</span>
+    <span class="k">return</span> <span class="n">order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>আপনি কোথাও <code>order_id</code> লেখেননি, তবু আইটেমগুলো সঠিক অর্ডারে যুক্ত হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="p">(...)</span><span class="w"> </span><span class="k">VALUES</span><span class="w"> </span><span class="p">(...)</span><span class="w"> </span><span class="n">RETURNING</span><span class="w"> </span><span class="n">order_id</span><span class="p">,</span><span class="w"> </span><span class="n">created_at</span><span class="w">   </span><span class="c1">-- order_id = 9</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">order_items</span><span class="w"> </span><span class="p">(</span><span class="n">order_id</span><span class="p">,</span><span class="w"> </span><span class="n">product_sku</span><span class="p">,</span><span class="w"> </span><span class="p">...)</span><span class="w"> </span><span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="mi">9</span><span class="p">,</span><span class="w"> </span><span class="s1">'X'</span><span class="p">,</span><span class="w"> </span><span class="p">...)</span><span class="w"> </span><span class="n">RETURNING</span><span class="w"> </span><span class="n">item_id</span>
+<span class="k">COMMIT</span>
+</code></pre></div>
+<p>unit of work দেখে যে আইটেমগুলো অর্ডারের ওপর নির্ভরশীল, তাই আগে অর্ডার ঢোকায়, নতুন <code>order_id</code> নিয়ে আইটেমে বসায়। সব এক ট্রানজ্যাকশনে, তাই একটি আইটেম ব্যর্থ হলে অর্ডারও থাকবে না।</p>
+</div>
+<p>কালেকশনটি মেমরিতে পূর্ণ করা হয়েছে এবং <code>expire_on_commit=False</code>, তাই <code>lazy="raise"</code> থাকলেও commit-এর পর <code>order.items</code> পড়া যায়।</p>
+<h3 id="s34-4">34.4 Upsert (<code>INSERT … ON CONFLICT</code>)</h3>
+<p>Idempotent "ইনসার্ট করো, ইউনিক key আগে থেকে থাকলে আপডেট করো" — atomic এবং race-মুক্ত:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">func</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">insert</span> <span class="k">as</span> <span class="n">pg_insert</span>   <span class="c1"># sqlite: sqlalchemy.dialects.sqlite.insert</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">upsert_order_status</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">customer_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">order_code</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">status</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">pg_insert</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span>
+        <span class="n">customer_id</span><span class="o">=</span><span class="n">customer_id</span><span class="p">,</span>
+        <span class="n">order_code</span><span class="o">=</span><span class="n">order_code</span><span class="p">,</span>
+        <span class="n">status</span><span class="o">=</span><span class="n">status</span><span class="p">,</span>
+        <span class="n">total_amount</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"0.00"</span><span class="p">),</span>
+    <span class="p">)</span>
+    <span class="c1"># ON CONFLICT (order_code) DO UPDATE SET status = EXCLUDED.status, updated_at = now()</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">on_conflict_do_update</span><span class="p">(</span>
+        <span class="n">index_elements</span><span class="o">=</span><span class="p">[</span><span class="n">Order</span><span class="o">.</span><span class="n">order_code</span><span class="p">],</span>
+        <span class="n">set_</span><span class="o">=</span><span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="n">stmt</span><span class="o">.</span><span class="n">excluded</span><span class="o">.</span><span class="n">status</span><span class="p">,</span> <span class="s2">"updated_at"</span><span class="p">:</span> <span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">()},</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>Upsert</strong> = "<strong>up</strong>date অথবা in<strong>sert</strong>"। ফোনের কন্টাক্টে নম্বর সেভ করার মতো: নম্বরটা আগে না থাকলে নতুন কন্টাক্ট, থাকলে পুরোনোটাই হালনাগাদ।</p>
+<p>Python-এ "আগে খুঁজি, না পেলে ঢোকাই" লিখলে দুটি রিকোয়েস্ট একসাথে এলে দুজনেই "নেই" দেখে দুবার ঢোকাতে চাইবে। <code>ON CONFLICT</code> পুরো কাজটা ডেটাবেসে একটি মাত্র ধাপে করে, তাই কোনো ফাঁক থাকে না।</p>
+<ul>
+<li><code>stmt.excluded.status</code>: যে নতুন মানটি ঢোকানোর চেষ্টা হয়েছিল (<code>EXCLUDED</code>)।</li>
+<li><code>index_elements=[Order.order_code]</code>: কোন ইউনিক কলামে সংঘর্ষ হলে update হবে।</li>
+</ul>
+</div>
+<p>বিভিন্ন রূপ:
+- <code>on_conflict_do_nothing(index_elements=[...])</code> — না থাকলে তবেই ইনসার্ট।
+- <code>index_elements</code>-এর বদলে <code>constraint="uq_orders_order_code"</code> — নামযুক্ত কনস্ট্রেইন্ট টার্গেট করা।
+- <code>on_conflict_do_update</code>-এ <code>where=...</code> — শর্ত পূরণ হলে তবেই আপডেট।
+- জমা-হওয়া upsert: <code>set_={"stock_count": Inventory.stock_count + stmt.excluded.stock_count}</code>।
+- Composite conflict target: <code>index_elements=["user_login_id", "user_pref_type_id"]</code> (যেমন ইউজার প্রেফারেন্স)।
+- প্রভাবিত ID ফেরত পেতে <code>.returning(Order.order_id)</code> যোগ করুন।</p>
+<h2 id="s35">35. READ: Lookup, Dynamic Filter, Pagination, Eager Loading, Streaming</h2>
+<h3 id="s35-1">35.1 Primary-key দিয়ে খোঁজা</h3>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_order_by_id</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="c1"># এই সেশনে আগেই লোড হয়ে থাকলে identity-map থেকে সাথে সাথে ফেরত দেয়</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Order</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title"><code>get()</code> বিশেষ কেন?</p>
+<p><code>session.get()</code> আগে identity map দেখে। একই রিকোয়েস্টে অবজেক্টটি আগেই লোড হয়ে থাকলে <strong>ডেটাবেসে যায়ই না</strong>। শুধু primary key দিয়ে খুঁজলে এটাই সবচেয়ে দ্রুত ও সহজ। composite key হলে tuple দিন: <code>await session.get(OrderItem, ("ORD_1001", "00001"))</code>।</p>
+</div>
+<p><code>session.get(Order, order_id, options=[selectinload(Order.items)])</code> loader অপশন যোগ করে; <code>with_for_update=True</code> রো লক করে।</p>
+<h3 id="s35-2">35.2 অন্য key দিয়ে একক রেকর্ড</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">select</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_order_by_code</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_code</span> <span class="o">==</span> <span class="n">code</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+    <span class="c1"># একাধিক রো মিললে scalar_one_or_none() MultipleResultsFound এরর দেয়</span>
+    <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="s35-3">35.3 ডায়নামিক মাল্টি-ক্রাইটেরিয়া ফিল্টারিং</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">filter_orders</span><span class="p">(</span>
+    <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span>
+    <span class="n">customer_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">statuses</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">min_amount</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">search_code</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Order</span><span class="p">]:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">customer_id</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">customer_id</span> <span class="o">==</span> <span class="n">customer_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">statuses</span><span class="p">:</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">in_</span><span class="p">(</span><span class="n">statuses</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">min_amount</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">total_amount</span> <span class="o">&gt;=</span> <span class="n">min_amount</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">search_code</span><span class="p">:</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_code</span><span class="o">.</span><span class="n">ilike</span><span class="p">(</span><span class="sa">f</span><span class="s2">"%</span><span class="si">{</span><span class="n">search_code</span><span class="si">}</span><span class="s2">%"</span><span class="p">))</span>   <span class="c1"># মান bind হয়, SQL-এ জোড়া হয় না</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">created_at</span><span class="o">.</span><span class="n">desc</span><span class="p">())</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">((</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>ক্লায়েন্ট যে ফিল্টারগুলো পাঠায় শুধু সেগুলোই কুয়েরিতে যোগ হয়। <code>select()</code> অপরিবর্তনীয় (immutable), তাই প্রতিবার <code>stmt = stmt.where(...)</code> লিখে নতুন স্টেটমেন্ট নিতে হয়।</p>
+<p>FastAPI এন্ডপয়েন্টে এভাবে ব্যবহার করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/orders/search"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="nb">list</span><span class="p">[</span><span class="n">OrderResponse</span><span class="p">])</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">search_orders</span><span class="p">(</span>
+    <span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">,</span>
+    <span class="n">customer_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">statuses</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Query</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>    <span class="c1"># ?statuses=PAID&amp;statuses=SHIPPED</span>
+    <span class="n">min_amount</span><span class="p">:</span> <span class="n">Decimal</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">):</span>
+    <span class="n">orders</span> <span class="o">=</span> <span class="k">await</span> <span class="n">filter_orders</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">customer_id</span><span class="p">,</span> <span class="n">statuses</span><span class="p">,</span> <span class="n">min_amount</span><span class="p">,</span> <span class="n">q</span><span class="p">)</span>
+    <span class="o">...</span>
+</code></pre></div>
+<p><code>f"%{search_code}%"</code> দেখে ভয় পাবেন না। মানটি SQL-এর ভেতরে জোড়া লাগানো হয় না, আলাদা প্যারামিটার হিসেবে যায়। তাই SQL injection সম্ভব নয়।</p>
+</div>
+<h3 id="s35-4">35.4 Pagination: offset বনাম keyset</h3>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<ul>
+<li><strong>Offset pagination</strong> = বইয়ের পৃষ্ঠা নম্বর। "৫০০ নম্বর পৃষ্ঠায় যাও" বললে আগের ৪৯৯ পৃষ্ঠা উল্টে যেতে হয়। যত পেছনের পৃষ্ঠা, তত সময়।</li>
+<li><strong>Keyset pagination</strong> = বুকমার্ক। "যেখানে থেমেছিলাম, তার পর থেকে" বললে সরাসরি সেখানে চলে যাওয়া যায়। ১ম পৃষ্ঠা আর ১০,০০০তম পৃষ্ঠা, দুটোই সমান দ্রুত।</li>
+</ul>
+</div>
+<h4 id="s35-4-a">A. Offset pagination (ছোট/মাঝারি টেবিল, "N নম্বর পেজে যাও")</h4>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_orders_offset_paginated</span><span class="p">(</span>
+    <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">page</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">page_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">Order</span><span class="p">],</span> <span class="nb">int</span><span class="p">]:</span>
+    <span class="n">base</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">base</span><span class="o">.</span><span class="n">subquery</span><span class="p">())))</span><span class="o">.</span><span class="n">scalar_one</span><span class="p">()</span>
+    <span class="n">data_stmt</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span><span class="o">.</span><span class="n">desc</span><span class="p">())</span><span class="o">.</span><span class="n">offset</span><span class="p">((</span><span class="n">page</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="n">page_size</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">page_size</span><span class="p">)</span>
+    <span class="n">records</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">data_stmt</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">records</span><span class="p">),</span> <span class="n">total</span>
+</code></pre></div>
+<h4 id="s35-4-b">B. Keyset (cursor) pagination (বড় টেবিল, infinite scroll)</h4>
+<p><code>OFFSET 100000 LIMIT 20</code> দিলে PostgreSQL ১,০০,০০০ রো পড়ে ফেলে দেয় — পেজ নম্বর যত বাড়ে খরচ তত বাড়ে। Keyset pagination ইনডেক্স ব্যবহার করে সরাসরি শেষ দেখা অবস্থানে চলে যায়, তাই প্রতিটি পেজের খরচ সমান (একটি index seek, O(log N))।
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">and_</span><span class="p">,</span> <span class="n">or_</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_orders_keyset_paginated</span><span class="p">(</span>
+    <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span>
+    <span class="n">last_created_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="p">],</span>
+    <span class="n">last_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span>
+    <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Order</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""(created_at DESC, order_id DESC)-এর উপর ইনডেক্স প্রয়োজন।"""</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">last_created_at</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">last_id</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+            <span class="n">or_</span><span class="p">(</span>
+                <span class="n">Order</span><span class="o">.</span><span class="n">created_at</span> <span class="o">&lt;</span> <span class="n">last_created_at</span><span class="p">,</span>
+                <span class="n">and_</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">created_at</span> <span class="o">==</span> <span class="n">last_created_at</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">&lt;</span> <span class="n">last_id</span><span class="p">),</span>
+            <span class="p">)</span>
+        <span class="p">)</span>
+        <span class="c1"># PostgreSQL row-value সংক্ষিপ্ত রূপ, একই অর্থ:</span>
+        <span class="c1"># stmt = stmt.where(tuple_(Order.created_at, Order.order_id) &lt; (last_created_at, last_id))</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">created_at</span><span class="o">.</span><span class="n">desc</span><span class="p">(),</span> <span class="n">Order</span><span class="o">.</span><span class="n">order_id</span><span class="o">.</span><span class="n">desc</span><span class="p">())</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">((</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>প্রথম পেজে cursor নেই, তাই সর্বশেষ ২০টি আসে। ক্লায়েন্ট শেষ রো-র <code>(created_at, order_id)</code> মনে রেখে পরের রিকোয়েস্টে পাঠায়:</p>
+<div class="highlight"><pre><span></span><code><span class="n">page1</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_orders_keyset_paginated</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">last</span> <span class="o">=</span> <span class="n">page1</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+<span class="n">page2</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_orders_keyset_paginated</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">last</span><span class="o">.</span><span class="n">created_at</span><span class="p">,</span> <span class="n">last</span><span class="o">.</span><span class="n">order_id</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="c1"># পরীক্ষায়: page1 = [9, 8, 6], page2 = [5, 4, 3] — কোনো ফাঁক বা ডুপ্লিকেট নেই</span>
+</code></pre></div>
+<p>API-তে cursor সাধারণত একটি opaque টেক্সট হিসেবে দেওয়া হয় (যেমন দুই মান জুড়ে base64)।</p>
+</div>
+<p>ক্লায়েন্ট শেষ রো-র <code>(created_at, order_id)</code> cursor হিসেবে ফেরত পাঠায়। সর্ট কলাম ইউনিক না হলে tiebreaker কলাম (<code>order_id</code>) বাধ্যতামূলক।</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;"></th>
+<th style="text-align: left;">Offset</th>
+<th style="text-align: left;">Keyset</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">N নম্বর পেজের খরচ</td>
+<td style="text-align: left;">N-এর সাথে বাড়ে</td>
+<td style="text-align: left;">স্থির</td>
+</tr>
+<tr>
+<td style="text-align: left;">যেকোনো পেজে লাফ</td>
+<td style="text-align: left;">✅</td>
+<td style="text-align: left;">❌ (শুধু পরের/আগের)</td>
+</tr>
+<tr>
+<td style="text-align: left;">একই সময়ে insert হলেও স্থিতিশীল</td>
+<td style="text-align: left;">❌ রো সরে/ডুপ্লিকেট হয়</td>
+<td style="text-align: left;">✅</td>
+</tr>
+<tr>
+<td style="text-align: left;">মোট সংখ্যা</td>
+<td style="text-align: left;">অতিরিক্ত <code>COUNT(*)</code></td>
+<td style="text-align: left;">সাধারণত বাদ দেওয়া হয়</td>
+</tr>
+</tbody>
+</table>
+<h3 id="s35-5">35.5 রিলেশনশিপ লোডিং ও N+1 প্রতিরোধ</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">selectinload</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_order_with_items</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">items</span><span class="p">))</span>           <span class="c1"># 'WHERE order_id IN (...)'</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">রেসপন্সে যা আছে, কুয়েরিতে তা লোড করুন</p>
+<p><code>OrderResponse</code>-এ <code>items</code> আছে। তাই অর্ডার রিটার্ন করার প্রতিটি এন্ডপয়েন্টে <code>selectinload(Order.items)</code> লাগবে। ভুলে গেলে <code>lazy="raise"</code>-এর কারণে সাথে সাথে এরর পাবেন, যা লুকানো N+1-এর চেয়ে অনেক ভালো।</p>
+</div>
+<h3 id="s35-6">35.6 লক্ষ লক্ষ রো স্ট্রিমিং</h3>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stream_all_orders</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">):</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span><span class="p">)</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">yield_per</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">for</span> <span class="n">order</span> <span class="ow">in</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">stream_scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">):</span>
+        <span class="k">yield</span> <span class="n">order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>stream_all_orders</code> একটি <strong>async generator</strong>: সব রো একবারে মেমরিতে আনে না, ১০০০টি করে আনে আর একটি একটি করে <code>yield</code> করে।</p>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">for</span> <span class="n">order</span> <span class="ow">in</span> <span class="n">stream_all_orders</span><span class="p">(</span><span class="n">session</span><span class="p">):</span>
+    <span class="n">write_to_csv</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+</code></pre></div>
+</div>
+<p>মেমরি-সংক্রান্ত বিষয়ের জন্য <a href="/blog/sqlalchemy/performance#s48-3">§48.3</a> দেখুন।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>একটি রো ও বিজনেস লজিক → অবজেক্ট (<code>add()</code>); হাজার রো → <code>insert(Model)</code> + dict-এর তালিকা।</li>
+<li>প্যারেন্টের কালেকশনে চাইল্ড রেখে শুধু প্যারেন্ট <code>add()</code> করলেই সব FK ঠিকঠাক বসে।</li>
+<li>"না থাকলে ঢোকাও, থাকলে বদলাও" → <code>on_conflict_do_update</code>, Python-এ আগে চেক নয়।</li>
+<li>primary key → <code>session.get()</code>; বাকি সব → <code>select().where()</code>।</li>
+<li>বড় টেবিলে keyset pagination; রেসপন্সে যা যাবে তা <code>selectinload</code> দিয়ে লোড।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> <a href="/blog/sqlalchemy/crud-update-delete">CRUD ২: Update ও Delete</a>।</p>

@@ -1,0 +1,160 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>টেস্টের সময় একটি আসল ডিপেন্ডেন্সির বদলে নকল (mock) ডিপেন্ডেন্সি বসানো।</li>
+<li><code>app.dependency_overrides</code> ডিকশনারি কীভাবে কাজ করে।</li>
+<li>টেস্ট শেষে ওভাররাইড সরিয়ে ফেলা।</li>
+</ul>
+</div>
+<h2 id="overriding-dependencies-during-testing">টেস্টের সময় ডিপেন্ডেন্সি ওভাররাইড করা</h2>
+<p>কিছু পরিস্থিতিতে আপনি টেস্টের সময় একটি ডিপেন্ডেন্সি ওভাররাইড করতে (অর্থাৎ অন্য কিছু দিয়ে বদলে দিতে) চাইতে পারেন।</p>
+<p>আপনি চান না আসল ডিপেন্ডেন্সিটি চলুক (বা এর কোনো সাব-ডিপেন্ডেন্সিও)।</p>
+<p>বরং আপনি একটি ভিন্ন ডিপেন্ডেন্সি দিতে চান, যা শুধু টেস্টের সময় (হয়তো শুধু নির্দিষ্ট কিছু টেস্টে) ব্যবহার হবে, আর এমন একটি মান দেবে যা আসল ডিপেন্ডেন্সির মানের জায়গায় ব্যবহার করা যায়।</p>
+<h3 id="use-cases-external-service">ব্যবহারের ক্ষেত্র: বাইরের সার্ভিস</h3>
+<p>একটি উদাহরণ হতে পারে: আপনার একটি বাইরের অথেনটিকেশন প্রোভাইডার আছে যাকে কল করতে হয়।</p>
+<p>আপনি এটিকে একটি টোকেন পাঠান আর এটি একজন অথেনটিকেটেড ইউজার ফেরত দেয়।</p>
+<p>এই প্রোভাইডার হয়তো প্রতি রিকোয়েস্টে টাকা নেয়, আর একে কল করতে টেস্টের জন্য একটি নির্দিষ্ট নকল ইউজার রাখার চেয়ে বেশি সময় লাগে।</p>
+<p>আপনি সম্ভবত বাইরের প্রোভাইডারটি একবার টেস্ট করতে চান, কিন্তু প্রতিটি টেস্টে এটিকে কল করা জরুরি নয়।</p>
+<p>এই ক্ষেত্রে, আপনি যে ডিপেন্ডেন্সি ওই প্রোভাইডারকে কল করে সেটি ওভাররাইড করতে পারেন, আর শুধু টেস্টের জন্য একটি কাস্টম ডিপেন্ডেন্সি ব্যবহার করতে পারেন যা একজন নকল ইউজার ফেরত দেয়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>সিনেমার শুটিংয়ে বিপজ্জনক দৃশ্যে আসল নায়কের বদলে স্টান্টম্যান নামানো হয়। দর্শকের কাছে দৃশ্য একই থাকে, কিন্তু আসল নায়কের ঝুঁকি বা খরচ লাগে না। ডিপেন্ডেন্সি ওভাররাইড হলো সেই স্টান্টম্যান: আপনার পাথ অপারেশন জানেই না যে আসল ডিপেন্ডেন্সির বদলে নকলটি এসেছে।</p>
+</div>
+<h3 id="use-the-app-dependency-overrides-attribute"><code>app.dependency_overrides</code> অ্যাট্রিবিউট ব্যবহার করুন</h3>
+<p>এসব ক্ষেত্রে আপনার <strong>FastAPI</strong> অ্যাপ্লিকেশনের একটি অ্যাট্রিবিউট আছে <code>app.dependency_overrides</code>, এটি একটি সাধারণ <code>dict</code>।</p>
+<p>টেস্টের জন্য একটি ডিপেন্ডেন্সি ওভাররাইড করতে, key হিসেবে আসল ডিপেন্ডেন্সি (একটি ফাংশন) দিন, আর value হিসেবে আপনার ওভাররাইড ডিপেন্ডেন্সি (আরেকটি ফাংশন)।</p>
+<p>তারপর <strong>FastAPI</strong> আসল ডিপেন্ডেন্সির বদলে ওই ওভাররাইডটি কল করবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">common_parameters</span><span class="p">(</span><span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">skip</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="n">q</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="n">skip</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="n">limit</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_items</span><span class="p">(</span><span class="n">commons</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">dict</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">common_parameters</span><span class="p">)]):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Items!"</span><span class="p">,</span> <span class="s2">"params"</span><span class="p">:</span> <span class="n">commons</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/users/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_users</span><span class="p">(</span><span class="n">commons</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">dict</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">common_parameters</span><span class="p">)]):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Users!"</span><span class="p">,</span> <span class="s2">"params"</span><span class="p">:</span> <span class="n">commons</span><span class="p">}</span>
+<span class="n">client</span> <span class="o">=</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+<span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">override_dependency</span><span class="p">(</span><span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+</span><span class="hll">    <span class="k">return</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="n">q</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="mi">10</span><span class="p">}</span>
+</span>
+<span class="hll"><span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">common_parameters</span><span class="p">]</span> <span class="o">=</span> <span class="n">override_dependency</span>
+</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_override_in_items</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span>
+        <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Items!"</span><span class="p">,</span>
+        <span class="s2">"params"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="mi">10</span><span class="p">},</span>
+    <span class="p">}</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_override_in_items_with_q</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/?q=foo"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span>
+        <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Items!"</span><span class="p">,</span>
+        <span class="s2">"params"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="s2">"foo"</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="mi">10</span><span class="p">},</span>
+    <span class="p">}</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_override_in_items_with_params</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/?q=foo&amp;skip=100&amp;limit=200"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span>
+        <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Items!"</span><span class="p">,</span>
+        <span class="s2">"params"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="s2">"foo"</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="mi">10</span><span class="p">},</span>
+    <span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>🤓 অন্যান্য সংস্করণ ও ধরন</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+ - Annotated ছাড়া</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সম্ভব হলে <code>Annotated</code> সংস্করণটি ব্যবহার করুন।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.testclient</span><span class="w"> </span><span class="kn">import</span> <span class="n">TestClient</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">common_parameters</span><span class="p">(</span><span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">skip</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="n">q</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="n">skip</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="n">limit</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_items</span><span class="p">(</span><span class="n">commons</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">common_parameters</span><span class="p">)):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Items!"</span><span class="p">,</span> <span class="s2">"params"</span><span class="p">:</span> <span class="n">commons</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/users/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_users</span><span class="p">(</span><span class="n">commons</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">common_parameters</span><span class="p">)):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Users!"</span><span class="p">,</span> <span class="s2">"params"</span><span class="p">:</span> <span class="n">commons</span><span class="p">}</span>
+<span class="n">client</span> <span class="o">=</span> <span class="n">TestClient</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">override_dependency</span><span class="p">(</span><span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="n">q</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="mi">10</span><span class="p">}</span>
+<span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">common_parameters</span><span class="p">]</span> <span class="o">=</span> <span class="n">override_dependency</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_override_in_items</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span>
+        <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Items!"</span><span class="p">,</span>
+        <span class="s2">"params"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="mi">10</span><span class="p">},</span>
+    <span class="p">}</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_override_in_items_with_q</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/?q=foo"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span>
+        <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Items!"</span><span class="p">,</span>
+        <span class="s2">"params"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="s2">"foo"</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="mi">10</span><span class="p">},</span>
+    <span class="p">}</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">test_override_in_items_with_params</span><span class="p">():</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/?q=foo&amp;skip=100&amp;limit=200"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span>
+        <span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello Items!"</span><span class="p">,</span>
+        <span class="s2">"params"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"q"</span><span class="p">:</span> <span class="s2">"foo"</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="mi">10</span><span class="p">},</span>
+    <span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৯–১০: আসল ডিপেন্ডেন্সি <code>common_parameters</code>, যা <code>q</code>, <code>skip</code>, <code>limit</code> কোয়েরি প্যারামিটার নেয়।</li>
+<li>লাইন ১৩–২০: দুটি পাথ অপারেশন (<code>/items/</code> আর <code>/users/</code>) এই ডিপেন্ডেন্সি ব্যবহার করে।</li>
+<li>লাইন ২৬–২৭: নকল ডিপেন্ডেন্সি <code>override_dependency</code>। এটি সবসময় <code>skip</code> = 5 আর <code>limit</code> = 10 ফেরত দেয়।</li>
+<li>লাইন ৩০: <code>app.dependency_overrides[common_parameters] = override_dependency</code> লিখে FastAPI-কে বলা হলো: "যেখানেই <code>common_parameters</code> দরকার, সেখানে <code>override_dependency</code> চালাও।"</li>
+<li>লাইন ৫১–৫৭: রিকোয়েস্টে <code>skip=100&amp;limit=200</code> পাঠালেও উত্তরে আসে <code>skip</code> 5 আর <code>limit</code> 10, কারণ আসল ডিপেন্ডেন্সি আর চলছে না।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>আপনার <strong>FastAPI</strong> অ্যাপ্লিকেশনের যেকোনো জায়গায় ব্যবহৃত ডিপেন্ডেন্সির জন্য আপনি ওভাররাইড সেট করতে পারেন।</p>
+<p>আসল ডিপেন্ডেন্সিটি ব্যবহার হতে পারে একটি <em>পাথ অপারেশন ফাংশনে</em>, একটি <em>পাথ অপারেশন ডেকোরেটরে</em> (যখন রিটার্ন মান ব্যবহার করেন না), একটি <code>.include_router()</code> কলে, ইত্যাদি।</p>
+<p>FastAPI তবুও এটিকে ওভাররাইড করতে পারবে।</p>
+</div>
+<p>তারপর <code>app.dependency_overrides</code>-কে একটি খালি <code>dict</code> সেট করে আপনার ওভাররাইডগুলো রিসেট করতে (সরিয়ে ফেলতে) পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span> <span class="o">=</span> <span class="p">{}</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>যদি শুধু কিছু টেস্টের সময় একটি ডিপেন্ডেন্সি ওভাররাইড করতে চান, তাহলে টেস্টের শুরুতে (টেস্ট ফাংশনের ভেতরে) ওভাররাইড সেট করুন আর শেষে (টেস্ট ফাংশনের শেষে) রিসেট করুন।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<ul>
+<li>key হিসেবে ফাংশনটি নিজেই দিন (<code>common_parameters</code>), এটিকে কল করে নয় (<code>common_parameters()</code> নয়)।</li>
+<li>ওভাররাইড রিসেট করতে ভুলে গেলে পরের টেস্টগুলোতেও নকল ডিপেন্ডেন্সি চলতে থাকবে, ফলে বিভ্রান্তিকর ফলাফল আসতে পারে।</li>
+</ul>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>app.dependency_overrides[আসল_ফাংশন] = নকল_ফাংশন</code> দিয়ে ডিপেন্ডেন্সি বদলান।</li>
+<li>ধীর, খরচসাপেক্ষ বা বাইরের সার্ভিসনির্ভর ডিপেন্ডেন্সি টেস্টে এভাবে বদলে নেওয়া হয়।</li>
+<li>কাজ শেষে <code>app.dependency_overrides = {}</code> দিয়ে সব আগের অবস্থায় ফেরান।</li>
+</ul>
+</div>

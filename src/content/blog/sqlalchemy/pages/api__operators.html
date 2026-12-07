@@ -1,0 +1,1265 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li>কলামে ব্যবহার করা যায় এমন <strong>সব</strong> অপারেটর: Python-এর <code>==</code>, <code>&lt;</code>, <code>+</code>, <code>&amp;</code>, <code>|</code>, <code>~</code> … আর <code>ColumnOperators</code>-এর প্রতিটি মেথড (৪৭টি): <code>in_()</code>, <code>like()</code>, <code>ilike()</code>, <code>between()</code>, <code>is_()</code>, <code>contains()</code>, <code>regexp_match()</code>, <code>op()</code> …</li>
+<li>মডেলের অ্যাট্রিবিউট (<code>User.name</code>, <code>User.addresses</code>) আসলে <code>QueryableAttribute</code>; তার <strong>সব</strong> সদস্য (৮২টি), বিশেষ করে রিলেশনশিপের <code>any()</code>, <code>has()</code>, <code>of_type()</code>, <code>and_()</code>।</li>
+</ul>
+</div>
+<p><code>User.name == "রহিম"</code> লিখলে Python সাথে সাথে <code>True</code>/<code>False</code> হিসাব করে না; একটি <strong>SQL এক্সপ্রেশন</strong> (<code>users.name = :name_1</code>) বানায়, যা পরে <code>where()</code>-এ বসে। এই পেজের প্রতিটি অপারেটর এভাবেই কাজ করে: কলাম বা এক্সপ্রেশনের ওপর ডাকলে নতুন এক্সপ্রেশন ফেরত দেয়। একই অপারেটর <code>func.lower(User.name)</code>, <code>select(...).scalar_subquery()</code> বা <code>literal(5)</code>-এর মতো যেকোনো SQL এক্সপ্রেশনেও চলে।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="n">age</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="n">flags</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>          <span class="c1"># বিট-ফ্ল্যাগ</span>
+    <span class="n">scores</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ARRAY</span><span class="p">(</span><span class="n">Integer</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+    <span class="n">addresses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"Address"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"user"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Address</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>                                       <span class="c1"># id, email, city, user_id, user</span>
+    <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Employee</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>                                      <span class="c1"># joined inheritance: Engineer (lang), Manager</span>
+    <span class="o">...</span>                                                    <span class="c1"># company_id → Company.employees</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">id</th>
+<th style="text-align: left;">name</th>
+<th style="text-align: left;">email</th>
+<th style="text-align: left;">age</th>
+<th style="text-align: left;">flags</th>
+<th style="text-align: left;">scores</th>
+<th style="text-align: left;">ঠিকানা</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">১</td>
+<td style="text-align: left;">রহিম</td>
+<td style="text-align: left;"><code>rahim@example.com</code></td>
+<td style="text-align: left;">৩০</td>
+<td style="text-align: left;">৫ (<code>0b101</code>)</td>
+<td style="text-align: left;"><code>[80, 90]</code></td>
+<td style="text-align: left;">ঢাকা, চট্টগ্রাম</td>
+</tr>
+<tr>
+<td style="text-align: left;">২</td>
+<td style="text-align: left;">করিম</td>
+<td style="text-align: left;"><code>NULL</code></td>
+<td style="text-align: left;">২৫</td>
+<td style="text-align: left;">২ (<code>0b010</code>)</td>
+<td style="text-align: left;"><code>[50]</code></td>
+<td style="text-align: left;">–</td>
+</tr>
+<tr>
+<td style="text-align: left;">৩</td>
+<td style="text-align: left;">সুমি</td>
+<td style="text-align: left;"><code>Sumi@Example.COM</code></td>
+<td style="text-align: left;"><code>NULL</code></td>
+<td style="text-align: left;">৭ (<code>0b111</code>)</td>
+<td style="text-align: left;"><code>[95, 100]</code></td>
+<td style="text-align: left;">ঢাকা</td>
+</tr>
+</tbody>
+</table>
+<p>দুটি ছোট হেল্পার: <code>names(শর্ত)</code> সেই শর্তে মেলা ইউজারদের নাম দেয় (id ক্রমে), আর <code>pg(এক্সপ্রেশন)</code> PostgreSQL-এর জন্য তৈরি হওয়া আসল SQL দেখায় (মানগুলো সরাসরি বসিয়ে)। সাধারণ <code>print(এক্সপ্রেশন)</code> ডেটাবেস-নিরপেক্ষ রূপ দেখায়, যেখানে মানের জায়গায় <code>:name_1</code>-এর মতো প্যারামিটার থাকে। সব উদাহরণ PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="columnoperators"><code>ColumnOperators</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql.operators</span><span class="w"> </span><span class="kn">import</span> <span class="n">ColumnOperators</span>
+</code></pre></div>
+<p>কলাম ও SQL এক্সপ্রেশনের সব অপারেটরের মূল ক্লাস। আপনি এটি সরাসরি কখনো বানাবেন না; <code>User.name</code>, <code>users_table.c.name</code>, <code>func.count()</code>, <code>literal(5)</code> সবই এর সাবক্লাস, তাই নিচের প্রতিটি মেথড এদের সবার ওপর চলে।</p>
+<p><strong>Python অপারেটর → SQL</strong> (এগুলো মেথড নয়, সরাসরি চিহ্ন দিয়ে লেখা হয়):</p>
+<ul>
+<li><code>==</code>, <code>!=</code> → <code>=</code>, <code>!=</code>; ডান দিকে <code>None</code> দিলে <code>IS NULL</code> / <code>IS NOT NULL</code>। উদাহরণ: <code>User.name == "রহিম"</code></li>
+<li><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code> → তুলনা। উদাহরণ: <code>User.age &gt;= 18</code></li>
+<li><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>//</code>, <code>%</code>, <code>**</code> → গাণিতিক; স্ট্রিং কলামে <code>+</code> মানে জোড়া লাগানো (SQL-এ <code>||</code>)। উদাহরণ: <code>User.age + 1</code>, <code>User.name + "!"</code></li>
+<li><code>-x</code> → ঋণাত্মক। উদাহরণ: <code>-User.age</code></li>
+<li><code>&amp;</code>, <code>|</code>, <code>~</code> → <code>AND</code>, <code>OR</code>, <code>NOT</code> (<strong>প্রতিটি পাশে বন্ধনী দিন</strong>)। উদাহরণ: <code>(User.age &gt; 20) &amp; (User.age &lt; 40)</code></li>
+<li><code>&lt;&lt;</code>, <code>&gt;&gt;</code> → বিট শিফট। উদাহরণ: <code>User.flags &lt;&lt; 1</code></li>
+<li><code>x[i]</code> → index/slice (ARRAY, JSON কলামে)। উদাহরণ: <code>User.scores[1]</code></li>
+<li><code>@</code> → ম্যাট্রিক্স-গুণ অপারেটর; কাস্টম টাইপে নিজের অর্থ দিতে।</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<ul>
+<li><code>and</code>, <code>or</code>, <code>not</code>, <code>in</code> (Python-এর কীওয়ার্ড) <strong>কাজ করে না</strong>; ব্যবহার করুন <code>&amp;</code> / <code>and_()</code>, <code>|</code> / <code>or_()</code>, <code>~</code> / <code>not_()</code>, আর <code>.in_()</code>।</li>
+<li><code>&amp;</code> আর <code>|</code>-এর অগ্রাধিকার <code>==</code>-এর চেয়ে বেশি, তাই <code>User.age &gt; 20 &amp; User.age &lt; 40</code> ভুল; প্রতিটি শর্ত বন্ধনীতে রাখুন।</li>
+<li><code>User.email == None</code> কাজ করে (<code>IS NULL</code> হয়), কিন্তু লিন্টার আপত্তি করে; <code>User.email.is_(None)</code> লেখাই পরিষ্কার।</li>
+</ul>
+</div>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">)</span>                        <span class="c1"># users.name = :name_1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">((</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;</span> <span class="mi">20</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&lt;</span> <span class="mi">28</span><span class="p">)))</span>   <span class="c1"># ['করিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span> <span class="o">==</span> <span class="kc">None</span><span class="p">))</span>                  <span class="c1"># ['করিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">)))</span>              <span class="c1"># ['করিম', 'সুমি']</span>
+</code></pre></div>
+<p><strong>গাণিতিক অপারেটর, স্ট্রিং জোড়া আর index</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">row</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">//</span> <span class="mi">7</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">+</span> <span class="s2">"!"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">scores</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+                      <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="n">row</span><span class="p">))</span>   <span class="c1"># (31, 4, 'রহিম!', 80)   (PostgreSQL ARRAY-র index ১ থেকে শুরু)</span>
+</code></pre></div>
+<h3 id="columnoperators-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-all-"><code>all_()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ALL (array)</code>: ডান দিকের অ্যারে বা সাবকুয়েরির <strong>সব</strong> মানের সাথে তুলনা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-any-"><code>any_()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ANY (array)</code>: অ্যারে বা সাবকুয়েরির <strong>যেকোনো একটি</strong> মানের সাথে তুলনা মিললেই সত্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-asc"><code>asc()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ORDER BY</code>-তে ছোট থেকে বড় ক্রম (ডিফল্টও এটাই)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-between"><code>between()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>BETWEEN a AND b</code>: মান দুটি সীমার মধ্যে (দুই সীমাসহ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-bitwise-and"><code>bitwise_and()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বিট-ভিত্তিক AND (<code>&amp;</code> SQL অপারেটর)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বিট বাঁয়ে সরানো (<code>&lt;&lt;</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-bitwise-not"><code>bitwise_not()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সব বিট উল্টে দেয় (<code>~</code>; বুলিয়ান <code>NOT</code>-এর সাথে গুলিয়ে ফেলবেন না)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-bitwise-or"><code>bitwise_or()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বিট-ভিত্তিক OR (<code>|</code>): বিট চালু করতে, যেমন <code>UPDATE ... SET flags = flags | 8</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বিট ডানে সরানো (<code>&gt;&gt;</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বিট-ভিত্তিক XOR (PostgreSQL-এ <code>#</code>, অন্য ডেটাবেসে <code>^</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-bool-op"><code>bool_op()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>op()</code>-এর মতো কাস্টম অপারেটর বানায়, কিন্তু ফলাফল বুলিয়ান ধরে (তুলনা অপারেটর)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-collate"><code>collate()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এক্সপ্রেশনে <code>COLLATE</code> বসায়: তুলনা বা সাজানোর সময় কোন ভাষা/নিয়ম মানা হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-concat"><code>concat()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্ট্রিং জোড়া লাগায় (<code>||</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-contains"><code>contains()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্ট্রিংয়ের ভেতরে কোথাও আছে কি না: <code>LIKE '%' || x || '%'</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-desc"><code>desc()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ORDER BY</code>-তে বড় থেকে ছোট ক্রম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-distinct"><code>distinct()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কলামের আগে <code>DISTINCT</code> বসায়; সাধারণত aggregate-এর ভেতরে: <code>func.count(col.distinct())</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-endswith"><code>endswith()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্ট্রিং এই অংশ দিয়ে শেষ হয় কি না (<code>LIKE '%' || x</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-icontains"><code>icontains()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>contains()</code>-এর case-insensitive রূপ (ছোট/বড় হাতের পার্থক্য উপেক্ষা)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-iendswith"><code>iendswith()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>endswith()</code>-এর case-insensitive রূপ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-ilike"><code>ilike()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">case-insensitive <code>LIKE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-in-"><code>in_()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>IN (...)</code>: মান তালিকার যেকোনোটির সমান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-is-"><code>is_()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>IS</code>: প্রধানত <code>NULL</code> যাচাইয়ে (<code>is_(None)</code>), আর <code>IS TRUE</code> / <code>IS FALSE</code>-এর জন্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>IS DISTINCT FROM</code>: <code>!=</code>-এর মতো, কিন্তু NULL-কে সাধারণ মান ধরে তুলনা করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-is-not"><code>is_not()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>IS NOT</code>: প্রধানত <code>IS NOT NULL</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>IS NOT DISTINCT FROM</code>: NULL-নিরাপদ সমতা; দুটোই NULL হলেও সত্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-isnot"><code>isnot()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>is_not()</code>-এর পুরোনো নাম (১.৪-এর আগে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>is_not_distinct_from()</code>-এর পুরোনো নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-istartswith"><code>istartswith()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>startswith()</code>-এর case-insensitive রূপ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-like"><code>like()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">SQL <code>LIKE</code> প্যাটার্ন মিল (case-sensitive): <code>%</code> = যেকোনো অক্ষরসমষ্টি, <code>_</code> = ঠিক একটি অক্ষর।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-match"><code>match()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেটাবেসের ফুল-টেক্সট সার্চ অপারেটর।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-not-ilike"><code>not_ilike()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>NOT ILIKE</code>: case-insensitive প্যাটার্নে <strong>না</strong> মেলা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-not-in"><code>not_in()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>NOT IN (...)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-not-like"><code>not_like()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>NOT LIKE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-notilike"><code>notilike()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>not_ilike()</code>-এর পুরোনো নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-notin-"><code>notin_()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>not_in()</code>-এর পুরোনো নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-notlike"><code>notlike()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>not_like()</code>-এর পুরোনো নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-nulls-first"><code>nulls_first()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ORDER BY</code>-তে NULL মানগুলো সবার আগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-nulls-last"><code>nulls_last()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ORDER BY</code>-তে NULL মানগুলো সবার শেষে (PostgreSQL-এ <code>DESC</code>-এর ডিফল্ট উল্টো, তাই কাজে লাগে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-nullsfirst"><code>nullsfirst()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>nulls_first()</code>-এর পুরোনো নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-nullslast"><code>nullslast()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;"><code>nulls_last()</code>-এর পুরোনো নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-op"><code>op()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">যেকোনো কাস্টম বা ডেটাবেস-নির্দিষ্ট <strong>বাইনারি অপারেটর</strong> বানায়: <code>col.op("অপারেটর")(মান)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-operate"><code>operate()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">সব অপারেটরের ভেতরের মূল হুক: প্রতিটি অপারেটর শেষ পর্যন্ত <code>operate(op, other)</code> ডাকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-regexp-match"><code>regexp_match()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">রেগুলার এক্সপ্রেশন মিল।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-regexp-replace"><code>regexp_replace()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">রেগুলার এক্সপ্রেশন দিয়ে স্ট্রিংয়ের অংশ বদলায় (<code>REGEXP_REPLACE</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-reverse-operate"><code>reverse_operate()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;"><code>operate()</code>-এর উল্টো দিকের রূপ: Python মান বাম দিকে থাকলে (যেমন <code>5 + User.age</code>) ডাকা হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-startswith"><code>startswith()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্ট্রিং এই অংশ দিয়ে শুরু হয় কি না (<code>LIKE x || '%'</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columnoperators-timetuple"><code>timetuple</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">সবসময় <code>None</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="columnoperators-all-"><code>ColumnOperators.all_()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">all_</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ALL (array)</code>: ডান দিকের অ্যারে বা সাবকুয়েরির <strong>সব</strong> মানের সাথে তুলনা। মান বাম দিকে রেখে লিখুন: <code>5 &lt; User.scores.all_()</code>। PostgreSQL ARRAY কলাম বা সাবকুয়েরিতে কাজ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="mi">70</span> <span class="o">&lt;</span> <span class="n">User</span><span class="o">.</span><span class="n">scores</span><span class="o">.</span><span class="n">all_</span><span class="p">()))</span>   <span class="c1"># ['রহিম', 'সুমি']  (সব স্কোর ৭০-এর বেশি)</span>
+</code></pre></div>
+<h3 id="columnoperators-any-"><code>ColumnOperators.any_()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">any_</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ANY (array)</code>: অ্যারে বা সাবকুয়েরির <strong>যেকোনো একটি</strong> মানের সাথে তুলনা মিললেই সত্য। "অ্যারেতে এই মানটি আছে কি না" দেখার সহজ উপায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="mi">90</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">scores</span><span class="o">.</span><span class="n">any_</span><span class="p">()))</span>   <span class="c1"># ['রহিম']</span>
+<span class="n">pg</span><span class="p">(</span><span class="mi">90</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">scores</span><span class="o">.</span><span class="n">any_</span><span class="p">())</span>             <span class="c1"># 90 = ANY (users.scores)</span>
+</code></pre></div>
+<h3 id="columnoperators-asc"><code>ColumnOperators.asc()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">asc</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ORDER BY</code>-তে ছোট থেকে বড় ক্রম (ডিফল্টও এটাই)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">asc</span><span class="p">()))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['করিম', 'রহিম', 'সুমি']  (PostgreSQL-এ NULL শেষে)</span>
+</code></pre></div>
+<h3 id="columnoperators-between"><code>ColumnOperators.between()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">between</span><span class="p">(</span><span class="n">cleft</span><span class="p">,</span> <span class="n">cright</span><span class="p">,</span> <span class="n">symmetric</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>BETWEEN a AND b</code>: মান দুটি সীমার মধ্যে (দুই সীমাসহ)। <code>symmetric=True</code> দিলে সীমা দুটি উল্টো দিলেও কাজ করে (<code>BETWEEN SYMMETRIC</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">between</span><span class="p">(</span><span class="mi">25</span><span class="p">,</span> <span class="mi">30</span><span class="p">)))</span>                   <span class="c1"># ['রহিম', 'করিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">between</span><span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">25</span><span class="p">,</span> <span class="n">symmetric</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>   <span class="c1"># ['রহিম', 'করিম']</span>
+</code></pre></div>
+<h3 id="columnoperators-bitwise-and"><code>ColumnOperators.bitwise_and()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">bitwise_and</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বিট-ভিত্তিক AND (<code>&amp;</code> SQL অপারেটর)। বিট-ফ্ল্যাগ কলামে কোনো নির্দিষ্ট বিট চালু আছে কি না দেখতে। (Python-এর <code>&amp;</code> চিহ্ন SQL-এ <code>AND</code> বানায়, তাই বিটের জন্য এই মেথড লাগে।)</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">bitwise_and</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">))</span>   <span class="c1"># ['রহিম', 'সুমি']  (৪ নম্বর বিট চালু)</span>
+</code></pre></div>
+<h3 id="columnoperators-bitwise-lshift"><code>ColumnOperators.bitwise_lshift()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">bitwise_lshift</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বিট বাঁয়ে সরানো (<code>&lt;&lt;</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">bitwise_lshift</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="columnoperators-bitwise-not"><code>ColumnOperators.bitwise_not()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">bitwise_not</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সব বিট উল্টে দেয় (<code>~</code>; বুলিয়ান <code>NOT</code>-এর সাথে গুলিয়ে ফেলবেন না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">bitwise_not</span><span class="p">())</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># -3</span>
+</code></pre></div>
+<h3 id="columnoperators-bitwise-or"><code>ColumnOperators.bitwise_or()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">bitwise_or</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বিট-ভিত্তিক OR (<code>|</code>): বিট চালু করতে, যেমন <code>UPDATE ... SET flags = flags | 8</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">bitwise_or</span><span class="p">(</span><span class="mi">8</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># 10</span>
+</code></pre></div>
+<h3 id="columnoperators-bitwise-rshift"><code>ColumnOperators.bitwise_rshift()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">bitwise_rshift</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বিট ডানে সরানো (<code>&gt;&gt;</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">bitwise_rshift</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">)))</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="columnoperators-bitwise-xor"><code>ColumnOperators.bitwise_xor()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">bitwise_xor</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বিট-ভিত্তিক XOR (PostgreSQL-এ <code>#</code>, অন্য ডেটাবেসে <code>^</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">bitwise_xor</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>                                                  <span class="c1"># users.flags # 1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">bitwise_xor</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="columnoperators-bool-op"><code>ColumnOperators.bool_op()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">bool_op</span><span class="p">(</span><span class="n">opstring</span><span class="p">,</span> <span class="n">precedence</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">python_impl</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>op()</code>-এর মতো কাস্টম অপারেটর বানায়, কিন্তু ফলাফল বুলিয়ান ধরে (তুলনা অপারেটর)। ডেটাবেস-নির্দিষ্ট তুলনা অপারেটর (যেমন PostgreSQL-এর <code>@&gt;</code>, <code>~*</code>) ব্যবহারের সঠিক উপায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">scores</span><span class="o">.</span><span class="n">bool_op</span><span class="p">(</span><span class="s2">"@&gt;"</span><span class="p">)([</span><span class="mi">90</span><span class="p">])))</span>       <span class="c1"># ['রহিম']  (অ্যারেতে 90 আছে)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">bool_op</span><span class="p">(</span><span class="s2">"~*"</span><span class="p">)(</span><span class="s2">"^স"</span><span class="p">)))</span>          <span class="c1"># ['সুমি']  (রেগুলার এক্সপ্রেশন, case-insensitive)</span>
+</code></pre></div>
+<h3 id="columnoperators-collate"><code>ColumnOperators.collate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">collate</span><span class="p">(</span><span class="n">collation</span><span class="p">,</span> <span class="n">collation_schema</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এক্সপ্রেশনে <code>COLLATE</code> বসায়: তুলনা বা সাজানোর সময় কোন ভাষা/নিয়ম মানা হবে। যেমন বাইট-ক্রমে সাজাতে <code>"C"</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">collate</span><span class="p">(</span><span class="s2">"C"</span><span class="p">))</span>   <span class="c1"># users.name COLLATE "C"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">is_not</span><span class="p">(</span><span class="kc">None</span><span class="p">))</span>
+                      <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">collate</span><span class="p">(</span><span class="s2">"C"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['Sumi@Example.COM', 'rahim@example.com']</span>
+</code></pre></div>
+<h3 id="columnoperators-concat"><code>ColumnOperators.concat()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্ট্রিং জোড়া লাগায় (<code>||</code>)। স্ট্রিং কলামে <code>+</code> লেখাও একই কাজ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="s2">"!"</span><span class="p">))</span>   <span class="c1"># users.name || :name_1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="s2">" ভাই"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># করিম ভাই</span>
+</code></pre></div>
+<h3 id="columnoperators-contains"><code>ColumnOperators.contains()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্ট্রিংয়ের ভেতরে কোথাও আছে কি না: <code>LIKE '%' || x || '%'</code>। <code>autoescape=True</code> দিলে মানের ভেতরের <code>%</code> ও <code>_</code> আক্ষরিক অর্থে ধরা হয় (ইউজার ইনপুটে নিরাপদ)। স্ট্রিং ছাড়া অন্য টাইপে (যেমন ARRAY, JSONB) টাইপ-নির্দিষ্ট অর্থ হয়। রিলেশনশিপ অ্যাট্রিবিউটে (<code>User.addresses.contains(obj)</code>) মানে "এই অবজেক্টটি কালেকশনে আছে"।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="s2">"example"</span><span class="p">)))</span>   <span class="c1"># ['রহিম']  (case-sensitive; সুমির 'Example' মেলেনি)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="s2">"50%"</span><span class="p">,</span> <span class="n">autoescape</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>   <span class="c1"># users.name LIKE '%' || :name_1 || '%' ESCAPE '/'</span>
+</code></pre></div>
+<h3 id="columnoperators-desc"><code>ColumnOperators.desc()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">desc</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ORDER BY</code>-তে বড় থেকে ছোট ক্রম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">desc</span><span class="p">()))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['সুমি', 'করিম', 'রহিম']</span>
+</code></pre></div>
+<h3 id="columnoperators-distinct"><code>ColumnOperators.distinct()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">distinct</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কলামের আগে <code>DISTINCT</code> বসায়; সাধারণত aggregate-এর ভেতরে: <code>func.count(col.distinct())</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="o">.</span><span class="n">distinct</span><span class="p">()))))</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="columnoperators-endswith"><code>ColumnOperators.endswith()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">autoescape</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্ট্রিং এই অংশ দিয়ে শেষ হয় কি না (<code>LIKE '%' || x</code>)। <code>escape</code>/<code>autoescape</code> দিয়ে <code>%</code>, <code>_</code> আক্ষরিক ধরা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">".com"</span><span class="p">)))</span>   <span class="c1"># ['রহিম']  (সুমির '.COM' বড় হাতের)</span>
+</code></pre></div>
+<h3 id="columnoperators-icontains"><code>ColumnOperators.icontains()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">icontains</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>contains()</code>-এর case-insensitive রূপ (ছোট/বড় হাতের পার্থক্য উপেক্ষা)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">icontains</span><span class="p">(</span><span class="s2">"EXAMPLE"</span><span class="p">)))</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">icontains</span><span class="p">(</span><span class="s2">"x"</span><span class="p">))</span>                <span class="c1"># lower(users.email) LIKE '%' || lower(:email_1) || '%'</span>
+</code></pre></div>
+<h3 id="columnoperators-iendswith"><code>ColumnOperators.iendswith()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">iendswith</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">autoescape</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>endswith()</code>-এর case-insensitive রূপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">iendswith</span><span class="p">(</span><span class="s2">".com"</span><span class="p">)))</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-ilike"><code>ColumnOperators.ilike()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">ilike</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>case-insensitive <code>LIKE</code>। PostgreSQL-এ আসল <code>ILIKE</code> বসে; অন্য ডেটাবেসে <code>lower(x) LIKE lower(y)</code> দিয়ে একই ফল। প্যাটার্নে <code>%</code> = যেকোনো অক্ষরসমষ্টি, <code>_</code> = একটি অক্ষর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">ilike</span><span class="p">(</span><span class="s2">"%@example.com"</span><span class="p">)))</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">ilike</span><span class="p">(</span><span class="s2">"s%"</span><span class="p">))</span>                         <span class="c1"># users.email ILIKE 's%'</span>
+</code></pre></div>
+<h3 id="columnoperators-in-"><code>ColumnOperators.in_()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">in_</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>IN (...)</code>: মান তালিকার যেকোনোটির সমান। তালিকা, সাবকুয়েরি (<code>select(...)</code>), বা <code>bindparam("ids", expanding=True)</code> দেওয়া যায়। খালি তালিকা দিলেও নিরাপদ (কোনো রো মেলে না, এরর হয় না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">in_</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">])))</span>                                   <span class="c1"># ['রহিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">in_</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">))))</span>                  <span class="c1"># ['রহিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">in_</span><span class="p">([])))</span>                                        <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="columnoperators-is-"><code>ColumnOperators.is_()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>IS</code>: প্রধানত <code>NULL</code> যাচাইয়ে (<code>is_(None)</code>), আর <code>IS TRUE</code> / <code>IS FALSE</code>-এর জন্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">None</span><span class="p">)))</span>   <span class="c1"># ['সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">None</span><span class="p">))</span>          <span class="c1"># users.age IS NULL</span>
+</code></pre></div>
+<h3 id="columnoperators-is-distinct-from"><code>ColumnOperators.is_distinct_from()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">is_distinct_from</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>IS DISTINCT FROM</code>: <code>!=</code>-এর মতো, কিন্তু NULL-কে সাধারণ মান ধরে তুলনা করে। <code>age != 30</code> NULL রো বাদ দেয়, এটি দেয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">!=</span> <span class="mi">30</span><span class="p">))</span>                    <span class="c1"># ['করিম']  (সুমির NULL বাদ পড়ল)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">is_distinct_from</span><span class="p">(</span><span class="mi">30</span><span class="p">)))</span>     <span class="c1"># ['করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-is-not"><code>ColumnOperators.is_not()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">is_not</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>IS NOT</code>: প্রধানত <code>IS NOT NULL</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">is_not</span><span class="p">(</span><span class="kc">None</span><span class="p">)))</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-is-not-distinct-from"><code>ColumnOperators.is_not_distinct_from()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">is_not_distinct_from</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>IS NOT DISTINCT FROM</code>: NULL-নিরাপদ সমতা; দুটোই NULL হলেও সত্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">is_not_distinct_from</span><span class="p">(</span><span class="kc">None</span><span class="p">)))</span>   <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-isnot"><code>ColumnOperators.isnot()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">isnot</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>is_not()</code>-এর পুরোনো নাম (১.৪-এর আগে)। নতুন কোডে <code>is_not()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">isnot</span><span class="p">(</span><span class="kc">None</span><span class="p">)))</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-isnot-distinct-from"><code>ColumnOperators.isnot_distinct_from()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">isnot_distinct_from</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>is_not_distinct_from()</code>-এর পুরোনো নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">isnot_distinct_from</span><span class="p">(</span><span class="mi">25</span><span class="p">)))</span>   <span class="c1"># ['করিম']</span>
+</code></pre></div>
+<h3 id="columnoperators-istartswith"><code>ColumnOperators.istartswith()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">istartswith</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">autoescape</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>startswith()</code>-এর case-insensitive রূপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">istartswith</span><span class="p">(</span><span class="s2">"SUMI"</span><span class="p">)))</span>   <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-like"><code>ColumnOperators.like()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>SQL <code>LIKE</code> প্যাটার্ন মিল (case-sensitive): <code>%</code> = যেকোনো অক্ষরসমষ্টি, <code>_</code> = ঠিক একটি অক্ষর। <code>escape="/"</code> দিলে <code>/%</code> মানে আক্ষরিক <code>%</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"%@example.com"</span><span class="p">)))</span>   <span class="c1"># ['রহিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"_ুমি"</span><span class="p">)))</span>              <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-match"><code>ColumnOperators.match()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেটাবেসের ফুল-টেক্সট সার্চ অপারেটর। PostgreSQL-এ <code>to_tsvector(col) @@ plainto_tsquery(x)</code>; MySQL-এ <code>MATCH ... AGAINST</code>। <code>postgresql_regconfig="english"</code> দিয়ে ভাষা ঠিক করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="s2">"ঢাকা"</span><span class="p">))</span>   <span class="c1"># addresses.city @@ plainto_tsquery('ঢাকা')</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="s2">"ঢাকা"</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># [1, 3]</span>
+</code></pre></div>
+<h3 id="columnoperators-not-ilike"><code>ColumnOperators.not_ilike()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">not_ilike</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>NOT ILIKE</code>: case-insensitive প্যাটার্নে <strong>না</strong> মেলা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">not_ilike</span><span class="p">(</span><span class="s2">"</span><span class="si">%e</span><span class="s2">xample%"</span><span class="p">)))</span>   <span class="c1"># []  (করিমের NULL কোনো তুলনাতেই আসে না)</span>
+</code></pre></div>
+<h3 id="columnoperators-not-in"><code>ColumnOperators.not_in()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">not_in</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>NOT IN (...)</code>। সতর্কতা: কলামে NULL থাকলে সেই রো বাদ পড়ে (SQL-এর নিয়ম)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">not_in</span><span class="p">([</span><span class="mi">1</span><span class="p">])))</span>     <span class="c1"># ['করিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">not_in</span><span class="p">([</span><span class="mi">30</span><span class="p">])))</span>   <span class="c1"># ['করিম']  (সুমির age NULL, তাই বাদ)</span>
+</code></pre></div>
+<h3 id="columnoperators-not-like"><code>ColumnOperators.not_like()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">not_like</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>NOT LIKE</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">not_like</span><span class="p">(</span><span class="s2">"র%"</span><span class="p">)))</span>   <span class="c1"># ['করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-notilike"><code>ColumnOperators.notilike()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">notilike</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>not_ilike()</code>-এর পুরোনো নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">notilike</span><span class="p">(</span><span class="s2">"র%"</span><span class="p">)))</span>   <span class="c1"># ['করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-notin-"><code>ColumnOperators.notin_()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">notin_</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>not_in()</code>-এর পুরোনো নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">notin_</span><span class="p">([</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">])))</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="columnoperators-notlike"><code>ColumnOperators.notlike()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">notlike</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>not_like()</code>-এর পুরোনো নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">notlike</span><span class="p">(</span><span class="s2">"%ম"</span><span class="p">)))</span>   <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-nulls-first"><code>ColumnOperators.nulls_first()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">nulls_first</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ORDER BY</code>-তে NULL মানগুলো সবার আগে। সাধারণত <code>.desc().nulls_first()</code>-এর মতো চেইন করা হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">asc</span><span class="p">()</span><span class="o">.</span><span class="n">nulls_first</span><span class="p">()))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['সুমি', 'করিম', 'রহিম']</span>
+</code></pre></div>
+<h3 id="columnoperators-nulls-last"><code>ColumnOperators.nulls_last()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">nulls_last</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ORDER BY</code>-তে NULL মানগুলো সবার শেষে (PostgreSQL-এ <code>DESC</code>-এর ডিফল্ট উল্টো, তাই কাজে লাগে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">desc</span><span class="p">()</span><span class="o">.</span><span class="n">nulls_last</span><span class="p">()))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম', 'করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-nullsfirst"><code>ColumnOperators.nullsfirst()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">nullsfirst</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>nulls_first()</code>-এর পুরোনো নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">nullsfirst</span><span class="p">()))</span><span class="o">.</span><span class="n">first</span><span class="p">())</span>   <span class="c1"># সুমি</span>
+</code></pre></div>
+<h3 id="columnoperators-nullslast"><code>ColumnOperators.nullslast()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">nullslast</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>nulls_last()</code>-এর পুরোনো নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">desc</span><span class="p">()</span><span class="o">.</span><span class="n">nullslast</span><span class="p">()))</span><span class="o">.</span><span class="n">first</span><span class="p">())</span>   <span class="c1"># রহিম</span>
+</code></pre></div>
+<h3 id="columnoperators-op"><code>ColumnOperators.op()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">op</span><span class="p">(</span><span class="n">opstring</span><span class="p">,</span> <span class="n">precedence</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">is_comparison</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">return_type</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">python_impl</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">operator_class</span><span class="o">=&lt;</span><span class="n">OperatorClass</span><span class="o">.</span><span class="n">BASE</span><span class="p">:</span> <span class="mi">2</span><span class="o">&gt;</span><span class="p">,</span> <span class="n">visit_name</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>যেকোনো কাস্টম বা ডেটাবেস-নির্দিষ্ট <strong>বাইনারি অপারেটর</strong> বানায়: <code>col.op("অপারেটর")(মান)</code>। ফলাফল তুলনা (বুলিয়ান) হলে <code>bool_op()</code> বা <code>is_comparison=True</code> ভালো। প্যারামিটার: <code>precedence</code> (অগ্রাধিকার, বন্ধনী ঠিক করতে), <code>return_type</code> (ফলের টাইপ), <code>python_impl</code> (Python-এ একই হিসাব; ORM-এর in-memory মূল্যায়নের জন্য), আর ২.১-এ নতুন <code>operator_class</code> (কোন টাইপে বৈধ তার ইঙ্গিত) ও <code>visit_name</code> (ডায়ালেক্টের নিজস্ব কম্পাইলার মেথড বেছে নিতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">op</span><span class="p">(</span><span class="s2">"^"</span><span class="p">)(</span><span class="mi">2</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># 625.0  (PostgreSQL-এ ^ মানে ঘাত)</span>
+<span class="n">expr</span> <span class="o">=</span> <span class="n">column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">)</span><span class="o">.</span><span class="n">op</span><span class="p">(</span><span class="s2">"+"</span><span class="p">,</span> <span class="n">python_impl</span><span class="o">=</span><span class="k">lambda</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="n">a</span> <span class="o">+</span> <span class="n">b</span><span class="p">)(</span><span class="n">column</span><span class="p">(</span><span class="s2">"y"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">expr</span><span class="o">.</span><span class="n">operator</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">10</span><span class="p">))</span>                                              <span class="c1"># 15</span>
+</code></pre></div>
+<h3 id="columnoperators-operate"><code>ColumnOperators.operate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">operate</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="o">*</span><span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>সব অপারেটরের ভেতরের মূল হুক: প্রতিটি অপারেটর শেষ পর্যন্ত <code>operate(op, other)</code> ডাকে। কাস্টম comparator বা টাইপ বানাতে override করা হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.sql</span><span class="w"> </span><span class="kn">import</span> <span class="n">operators</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="o">.</span><span class="n">operate</span><span class="p">(</span><span class="n">operators</span><span class="o">.</span><span class="n">gt</span><span class="p">,</span> <span class="mi">20</span><span class="p">))</span>   <span class="c1"># users.age &gt; :age_1</span>
+</code></pre></div>
+<h3 id="columnoperators-regexp-match"><code>ColumnOperators.regexp_match()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">regexp_match</span><span class="p">(</span><span class="n">pattern</span><span class="p">,</span> <span class="n">flags</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>রেগুলার এক্সপ্রেশন মিল। PostgreSQL-এ <code>~</code> (আর <code>flags="i"</code> দিলে <code>~*</code>), MySQL-এ <code>REGEXP</code>, SQLite-এ <code>REGEXP</code> (ফাংশন নিবন্ধন লাগে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">regexp_match</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^[a-z]+@"</span><span class="p">)))</span>          <span class="c1"># ['রহিম']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">regexp_match</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^sumi"</span><span class="p">,</span> <span class="n">flags</span><span class="o">=</span><span class="s2">"i"</span><span class="p">)))</span>   <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="columnoperators-regexp-replace"><code>ColumnOperators.regexp_replace()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">regexp_replace</span><span class="p">(</span><span class="n">pattern</span><span class="p">,</span> <span class="n">replacement</span><span class="p">,</span> <span class="n">flags</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>রেগুলার এক্সপ্রেশন দিয়ে স্ট্রিংয়ের অংশ বদলায় (<code>REGEXP_REPLACE</code>)। <code>flags="g"</code> দিলে PostgreSQL-এ সব মিল বদলায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">regexp_replace</span><span class="p">(</span><span class="sa">r</span><span class="s2">"@.*"</span><span class="p">,</span> <span class="s2">"@***"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># rahim@***</span>
+</code></pre></div>
+<h3 id="columnoperators-reverse-operate"><code>ColumnOperators.reverse_operate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">reverse_operate</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>operate()</code>-এর উল্টো দিকের রূপ: Python মান বাম দিকে থাকলে (যেমন <code>5 + User.age</code>) ডাকা হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="mi">5</span> <span class="o">+</span> <span class="n">User</span><span class="o">.</span><span class="n">age</span><span class="p">)</span>   <span class="c1"># :age_1 + users.age</span>
+</code></pre></div>
+<h3 id="columnoperators-startswith"><code>ColumnOperators.startswith()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnOperators</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">escape</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">autoescape</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্ট্রিং এই অংশ দিয়ে শুরু হয় কি না (<code>LIKE x || '%'</code>)। ইনডেক্স ব্যবহার করতে পারে বলে <code>contains()</code>-এর চেয়ে দ্রুত।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"rahim"</span><span class="p">)))</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="columnoperators-timetuple"><code>ColumnOperators.timetuple</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>সবসময় <code>None</code>। Python-এর <code>datetime</code> অবজেক্ট বাম দিকে থাকলে (<code>datetime.now() &gt; User.created</code>) যাতে Python নিজে তুলনা করে এরর না দিয়ে SQLAlchemy-কে সুযোগ দেয়, সেই কৌশলের অংশ।</p>
+<h2 id="queryableattribute"><code>QueryableAttribute</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QueryableAttribute</span><span class="p">,</span> <span class="n">InstrumentedAttribute</span>
+</code></pre></div>
+<p>মডেল ক্লাসের অ্যাট্রিবিউট (<code>User.name</code>, <code>User.addresses</code>) আসলে এই ক্লাসের অবজেক্ট (সঠিকভাবে বললে এর সাবক্লাস <code>InstrumentedAttribute</code>, যার সদস্য হুবহু একই)। তাই এরা কলামের সব অপারেটর জানে (উপরের <code>ColumnOperators</code>), আর সাথে ORM-এর নিজস্ব কিছু সুবিধা: রিলেশনশিপে <code>any()</code>, <code>has()</code>, <code>of_type()</code>, <code>and_()</code>, আর অ্যাট্রিবিউটের তথ্য (<code>key</code>, <code>class_</code>, <code>property</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">QueryableAttribute</span><span class="p">))</span>   <span class="c1"># InstrumentedAttribute True</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">key</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">class_</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>                             <span class="c1"># name User</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span> <span class="o">==</span> <span class="s2">"চট্টগ্রাম"</span><span class="p">)))</span>               <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="queryableattribute-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-adapt-to-entity"><code>adapt_to_entity()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">একটি <code>aliased()</code> এন্টিটির জন্য এই অ্যাট্রিবিউটের কপি বানায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-adapter"><code>adapter</code></a></td>
+<td style="text-align: left;">প্রপার্টি (internal)</td>
+<td style="text-align: left;">alias করা রূপে কলাম-এক্সপ্রেশন বদলানোর ভেতরের ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-allows-lambda"><code>allows_lambda</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের ফ্ল্যাগ: lambda স্টেটমেন্টে ব্যবহারযোগ্য কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-and-"><code>and_()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">রিলেশনশিপ ধরে JOIN করার সময় ON শর্তে <strong>অতিরিক্ত শর্ত</strong> জুড়ে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-any"><code>any()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><strong>কালেকশন রিলেশনশিপে</strong> (one-to-many, many-to-many): "অন্তত একটি সম্পর্কিত রো শর্ত মানে" → <code>EXISTS (SELECT ...)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-any-op"><code>any_op()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড (internal)</td>
+<td style="text-align: left;"><code>any()</code>-এর পেছনের অপারেটর ফাংশন (স্ট্যাটিক মেথড), কাস্টম comparator-এ ব্যবহারের জন্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-class-"><code>class_</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এই অ্যাট্রিবিউট যে ক্লাসের।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-comparator"><code>comparator</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">অপারেটরগুলো আসলে যে <code>Comparator</code> অবজেক্টে যায় (কলামে <code>ColumnProperty.Comparator</code>, রিলেশনশিপে <code>Relationship.Comparator</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-expression"><code>expression</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এই অ্যাট্রিবিউটের পেছনের আসল SQL এক্সপ্রেশন (সাধারণত টেবিলের <code>Column</code>, বা <code>column_property()</code>-এর এক্সপ্রেশন), মডেলের লেবেলসহ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-extension-type"><code>extension_type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection API-র টাইপ-চিহ্ন (hybrid বা association proxy নয়, সাধারণ অ্যাট্রিবিউট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-get-history"><code>get_history()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টে এই অ্যাট্রিবিউটের অ-সংরক্ষিত পরিবর্তন: <code>(added, unchanged, deleted)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-has"><code>has()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><strong>একক রিলেশনশিপে</strong> (many-to-one, one-to-one): "সম্পর্কিত অবজেক্টটি শর্ত মানে" → <code>EXISTS</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-has-op"><code>has_op()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড (internal)</td>
+<td style="text-align: left;"><code>has()</code>-এর পেছনের অপারেটর ফাংশন (স্ট্যাটিক মেথড)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-hasparent"><code>hasparent()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">ভেতরের: একটি অবজেক্ট এই রিলেশনশিপের মাধ্যমে কোনো প্যারেন্টের সাথে যুক্ত কি না (delete-orphan হিসাবে ব্যবহার হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-impl"><code>impl</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">অ্যাট্রিবিউটের মান রাখা/পড়ার ভেতরের ব্যবস্থা (<code>AttributeImpl</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">অ্যাট্রিবিউটের সাথে যুক্ত নিজের মেটাডেটার dict (<code>mapped_column(info={...})</code> বা <code>relationship(info=...)</code> থেকে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-inherit-cache"><code>inherit_cache</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ক্যাশ-key ব্যবস্থার ভেতরের ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-is-aliased-class"><code>is_aliased_class</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-is-attribute"><code>is_attribute</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>inspect()</code>-এর ফল একটি অ্যাট্রিবিউট কি না: এখানে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-is-bundle"><code>is_bundle</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-is-clause-element"><code>is_clause_element</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>; অ্যাট্রিবিউট নিজে SQL এলিমেন্ট নয়, তার <code>expression</code> হলো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-is-instance"><code>is_instance</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-is-mapper"><code>is_mapper</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-is-property"><code>is_property</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-is-selectable"><code>is_selectable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-key"><code>key</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">অ্যাট্রিবিউটের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-label"><code>label()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এক্সপ্রেশনটিকে একটি নাম দেয় (<code>AS নাম</code>), রেজাল্টের রো-তে সেই নামে পাওয়া যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-of-type"><code>of_type()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">inheritance থাকা রিলেশনশিপকে একটি নির্দিষ্ট সাবক্লাস (বা <code>aliased()</code> / <code>with_polymorphic()</code> রূপ) হিসেবে ধরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-of-type-op"><code>of_type_op()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড (internal)</td>
+<td style="text-align: left;"><code>of_type()</code>-এর পেছনের অপারেটর ফাংশন (স্ট্যাটিক মেথড)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-params"><code>params()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">অ্যাট্রিবিউটে প্রযোজ্য নয় (ডাকলে এরর); <code>ClauseElement</code>-এর <code>params()</code> এখানে বন্ধ রাখা হয়েছে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-parent"><code>parent</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এই অ্যাট্রিবিউট যে mapper বা aliased এন্টিটির inspection অবজেক্টের অংশ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-prop"><code>prop</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>property</code>-এর ছোট নাম: পেছনের <code>MapperProperty</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-property"><code>property</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এই অ্যাট্রিবিউটের পেছনের <code>MapperProperty</code>: কলাম হলে <code>ColumnProperty</code>, রিলেশনশিপ হলে <code>RelationshipProperty</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-unique-params"><code>unique_params()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">অ্যাট্রিবিউটে প্রযোজ্য নয় (ডাকলে এরর)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryableattribute-uses-inspection"><code>uses_inspection</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের ফ্ল্যাগ।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪৭টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>QueryableAttribute</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnOperators</code> থেকে:</strong> <a href="#columnoperators-all-"><code>all_()</code></a> · <a href="#columnoperators-any-"><code>any_()</code></a> · <a href="#columnoperators-asc"><code>asc()</code></a> · <a href="#columnoperators-between"><code>between()</code></a> · <a href="#columnoperators-bitwise-and"><code>bitwise_and()</code></a> · <a href="#columnoperators-bitwise-lshift"><code>bitwise_lshift()</code></a> · <a href="#columnoperators-bitwise-not"><code>bitwise_not()</code></a> · <a href="#columnoperators-bitwise-or"><code>bitwise_or()</code></a> · <a href="#columnoperators-bitwise-rshift"><code>bitwise_rshift()</code></a> · <a href="#columnoperators-bitwise-xor"><code>bitwise_xor()</code></a> · <a href="#columnoperators-bool-op"><code>bool_op()</code></a> · <a href="#columnoperators-collate"><code>collate()</code></a> · <a href="#columnoperators-concat"><code>concat()</code></a> · <a href="#columnoperators-contains"><code>contains()</code></a> · <a href="#columnoperators-desc"><code>desc()</code></a> · <a href="#columnoperators-distinct"><code>distinct()</code></a> · <a href="#columnoperators-endswith"><code>endswith()</code></a> · <a href="#columnoperators-icontains"><code>icontains()</code></a> · <a href="#columnoperators-iendswith"><code>iendswith()</code></a> · <a href="#columnoperators-ilike"><code>ilike()</code></a> · <a href="#columnoperators-in-"><code>in_()</code></a> · <a href="#columnoperators-is-"><code>is_()</code></a> · <a href="#columnoperators-is-distinct-from"><code>is_distinct_from()</code></a> · <a href="#columnoperators-is-not"><code>is_not()</code></a> · <a href="#columnoperators-is-not-distinct-from"><code>is_not_distinct_from()</code></a> · <a href="#columnoperators-isnot"><code>isnot()</code></a> · <a href="#columnoperators-isnot-distinct-from"><code>isnot_distinct_from()</code></a> · <a href="#columnoperators-istartswith"><code>istartswith()</code></a> · <a href="#columnoperators-like"><code>like()</code></a> · <a href="#columnoperators-match"><code>match()</code></a> · <a href="#columnoperators-not-ilike"><code>not_ilike()</code></a> · <a href="#columnoperators-not-in"><code>not_in()</code></a> · <a href="#columnoperators-not-like"><code>not_like()</code></a> · <a href="#columnoperators-notilike"><code>notilike()</code></a> · <a href="#columnoperators-notin-"><code>notin_()</code></a> · <a href="#columnoperators-notlike"><code>notlike()</code></a> · <a href="#columnoperators-nulls-first"><code>nulls_first()</code></a> · <a href="#columnoperators-nulls-last"><code>nulls_last()</code></a> · <a href="#columnoperators-nullsfirst"><code>nullsfirst()</code></a> · <a href="#columnoperators-nullslast"><code>nullslast()</code></a> · <a href="#columnoperators-op"><code>op()</code></a> · <a href="#columnoperators-operate"><code>operate()</code></a> · <a href="#columnoperators-regexp-match"><code>regexp_match()</code></a> · <a href="#columnoperators-regexp-replace"><code>regexp_replace()</code></a> · <a href="#columnoperators-reverse-operate"><code>reverse_operate()</code></a> · <a href="#columnoperators-startswith"><code>startswith()</code></a> · <a href="#columnoperators-timetuple"><code>timetuple</code></a></p>
+</details>
+<h3 id="queryableattribute-adapt-to-entity"><code>QueryableAttribute.adapt_to_entity()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">adapt_to_entity</span><span class="p">(</span><span class="n">adapt_to_entity</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>একটি <code>aliased()</code> এন্টিটির জন্য এই অ্যাট্রিবিউটের কপি বানায়। <code>aliased(User).name</code> লিখলে ভেতরে এটিই ঘটে।</p>
+<h3 id="queryableattribute-adapter"><code>QueryableAttribute.adapter</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>alias করা রূপে কলাম-এক্সপ্রেশন বদলানোর ভেতরের ফাংশন।</p>
+<h3 id="queryableattribute-allows-lambda"><code>QueryableAttribute.allows_lambda</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের ফ্ল্যাগ: lambda স্টেটমেন্টে ব্যবহারযোগ্য কি না।</p>
+<h3 id="queryableattribute-and-"><code>QueryableAttribute.and_()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">and_</span><span class="p">(</span><span class="o">*</span><span class="n">clauses</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>রিলেশনশিপ ধরে JOIN করার সময় ON শর্তে <strong>অতিরিক্ত শর্ত</strong> জুড়ে দেয়। loader অপশনেও কাজ করে: শুধু শর্ত মানা সম্পর্কিত অবজেক্ট লোড হবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">and_</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span> <span class="o">==</span> <span class="s2">"ঢাকা"</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># [('রহিম', 'ঢাকা'), ('সুমি', 'ঢাকা')]</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">and_</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span> <span class="o">!=</span> <span class="s2">"ঢাকা"</span><span class="p">)))</span>
+                    <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">a</span><span class="o">.</span><span class="n">city</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">])</span>   <span class="c1"># ['চট্টগ্রাম']</span>
+</code></pre></div>
+<h3 id="queryableattribute-any"><code>QueryableAttribute.any()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">criterion</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><strong>কালেকশন রিলেশনশিপে</strong> (one-to-many, many-to-many): "অন্তত একটি সম্পর্কিত রো শর্ত মানে" → <code>EXISTS (SELECT ...)</code>। শর্ত না দিলে মানে "অন্তত একটি আছে"। keyword দিয়েও শর্ত দেওয়া যায়: <code>any(city="ঢাকা")</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">any</span><span class="p">()))</span>                 <span class="c1"># ['রহিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="o">~</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">any</span><span class="p">()))</span>                <span class="c1"># ['করিম']  (কোনো ঠিকানা নেই)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">names</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">city</span><span class="o">=</span><span class="s2">"চট্টগ্রাম"</span><span class="p">)))</span>  <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="queryableattribute-any-op"><code>QueryableAttribute.any_op()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">any_op</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>any()</code>-এর পেছনের অপারেটর ফাংশন (স্ট্যাটিক মেথড), কাস্টম comparator-এ ব্যবহারের জন্য।</p>
+<h3 id="queryableattribute-class-"><code>QueryableAttribute.class_</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এই অ্যাট্রিবিউট যে ক্লাসের।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="o">.</span><span class="n">class_</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># Address</span>
+</code></pre></div>
+<h3 id="queryableattribute-comparator"><code>QueryableAttribute.comparator</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অপারেটরগুলো আসলে যে <code>Comparator</code> অবজেক্টে যায় (কলামে <code>ColumnProperty.Comparator</code>, রিলেশনশিপে <code>Relationship.Comparator</code>)।</p>
+<h3 id="queryableattribute-expression"><code>QueryableAttribute.expression</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এই অ্যাট্রিবিউটের পেছনের আসল SQL এক্সপ্রেশন (সাধারণত টেবিলের <code>Column</code>, বা <code>column_property()</code>-এর এক্সপ্রেশন), মডেলের লেবেলসহ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">expression</span><span class="p">)</span>   <span class="c1"># users.name</span>
+</code></pre></div>
+<h3 id="queryableattribute-extension-type"><code>QueryableAttribute.extension_type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection API-র টাইপ-চিহ্ন (hybrid বা association proxy নয়, সাধারণ অ্যাট্রিবিউট)।</p>
+<h3 id="queryableattribute-get-history"><code>QueryableAttribute.get_history()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">get_history</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">passive</span><span class="o">=</span><span class="n">symbol</span><span class="p">(</span><span class="s1">'PASSIVE_OFF'</span><span class="p">))</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্টে এই অ্যাট্রিবিউটের অ-সংরক্ষিত পরিবর্তন: <code>(added, unchanged, deleted)</code>। সাধারণত <code>inspect(obj).attrs.name.history</code> ব্যবহার সহজ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"করিম উদ্দিন"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">get_history</span><span class="p">(</span><span class="n">u</span><span class="p">))</span>   <span class="c1"># History(added=['করিম উদ্দিন'], unchanged=(), deleted=['করিম'])</span>
+</code></pre></div>
+<h3 id="queryableattribute-has"><code>QueryableAttribute.has()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">has</span><span class="p">(</span><span class="n">criterion</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><strong>একক রিলেশনশিপে</strong> (many-to-one, one-to-one): "সম্পর্কিত অবজেক্টটি শর্ত মানে" → <code>EXISTS</code>। কালেকশনে <code>any()</code>, একক অবজেক্টে <code>has()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">has</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">age</span> <span class="o">&gt;</span> <span class="mi">28</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['ঢাকা', 'চট্টগ্রাম']</span>
+</code></pre></div>
+<h3 id="queryableattribute-has-op"><code>QueryableAttribute.has_op()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">has_op</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">other</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>has()</code>-এর পেছনের অপারেটর ফাংশন (স্ট্যাটিক মেথড)।</p>
+<h3 id="queryableattribute-hasparent"><code>QueryableAttribute.hasparent()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">hasparent</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">optimistic</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের: একটি অবজেক্ট এই রিলেশনশিপের মাধ্যমে কোনো প্যারেন্টের সাথে যুক্ত কি না (delete-orphan হিসাবে ব্যবহার হয়)।</p>
+<h3 id="queryableattribute-impl"><code>QueryableAttribute.impl</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অ্যাট্রিবিউটের মান রাখা/পড়ার ভেতরের ব্যবস্থা (<code>AttributeImpl</code>)।</p>
+<h3 id="queryableattribute-info"><code>QueryableAttribute.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>অ্যাট্রিবিউটের সাথে যুক্ত নিজের মেটাডেটার dict (<code>mapped_column(info={...})</code> বা <code>relationship(info=...)</code> থেকে)। ফর্ম বা সিরিয়ালাইজার জেনারেটরে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">info</span><span class="p">)</span>   <span class="c1"># {}</span>
+</code></pre></div>
+<h3 id="queryableattribute-inherit-cache"><code>QueryableAttribute.inherit_cache</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ক্যাশ-key ব্যবস্থার ভেতরের ফ্ল্যাগ।</p>
+<h3 id="queryableattribute-is-aliased-class"><code>QueryableAttribute.is_aliased_class</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="queryableattribute-is-attribute"><code>QueryableAttribute.is_attribute</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>inspect()</code>-এর ফল একটি অ্যাট্রিবিউট কি না: এখানে <code>True</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">is_attribute</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="queryableattribute-is-bundle"><code>QueryableAttribute.is_bundle</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="queryableattribute-is-clause-element"><code>QueryableAttribute.is_clause_element</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>; অ্যাট্রিবিউট নিজে SQL এলিমেন্ট নয়, তার <code>expression</code> হলো)।</p>
+<h3 id="queryableattribute-is-instance"><code>QueryableAttribute.is_instance</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="queryableattribute-is-mapper"><code>QueryableAttribute.is_mapper</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="queryableattribute-is-property"><code>QueryableAttribute.is_property</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="queryableattribute-is-selectable"><code>QueryableAttribute.is_selectable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="queryableattribute-key"><code>QueryableAttribute.key</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>অ্যাট্রিবিউটের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">key</span><span class="p">)</span>   <span class="c1"># addresses</span>
+</code></pre></div>
+<h3 id="queryableattribute-label"><code>QueryableAttribute.label()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এক্সপ্রেশনটিকে একটি নাম দেয় (<code>AS নাম</code>), রেজাল্টের রো-তে সেই নামে পাওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">row</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="s2">"full_name"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">full_name</span><span class="p">)</span>   <span class="c1"># রহিম</span>
+</code></pre></div>
+<h3 id="queryableattribute-of-type"><code>QueryableAttribute.of_type()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">of_type</span><span class="p">(</span><span class="n">entity</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>inheritance থাকা রিলেশনশিপকে একটি নির্দিষ্ট সাবক্লাস (বা <code>aliased()</code> / <code>with_polymorphic()</code> রূপ) হিসেবে ধরে। ফলে JOIN বা <code>any()</code>-এর শর্তে সাবক্লাসের কলাম (যেমন <code>Engineer.lang</code>) ব্যবহার করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Company</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Company</span><span class="o">.</span><span class="n">employees</span><span class="o">.</span><span class="n">of_type</span><span class="p">(</span><span class="n">Engineer</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">Engineer</span><span class="o">.</span><span class="n">lang</span> <span class="o">==</span> <span class="s2">"Python"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['টেক লিমিটেড']</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Company</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">Engineer</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">Company</span><span class="o">.</span><span class="n">employees</span><span class="o">.</span><span class="n">of_type</span><span class="p">(</span><span class="n">Engineer</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># [('টেক লিমিটেড', 'আলিফ')]</span>
+</code></pre></div>
+<h3 id="queryableattribute-of-type-op"><code>QueryableAttribute.of_type_op()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">of_type_op</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">class_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>of_type()</code>-এর পেছনের অপারেটর ফাংশন (স্ট্যাটিক মেথড)।</p>
+<h3 id="queryableattribute-params"><code>QueryableAttribute.params()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">params</span><span class="p">(</span><span class="o">*</span><span class="n">optionaldict</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অ্যাট্রিবিউটে প্রযোজ্য নয় (ডাকলে এরর); <code>ClauseElement</code>-এর <code>params()</code> এখানে বন্ধ রাখা হয়েছে।</p>
+<h3 id="queryableattribute-parent"><code>QueryableAttribute.parent</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এই অ্যাট্রিবিউট যে mapper বা aliased এন্টিটির inspection অবজেক্টের অংশ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">class_</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># User</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"u2"</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># u2</span>
+</code></pre></div>
+<h3 id="queryableattribute-prop"><code>QueryableAttribute.prop</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>property</code>-এর ছোট নাম: পেছনের <code>MapperProperty</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">prop</span> <span class="ow">is</span> <span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">property</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="queryableattribute-property"><code>QueryableAttribute.property</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এই অ্যাট্রিবিউটের পেছনের <code>MapperProperty</code>: কলাম হলে <code>ColumnProperty</code>, রিলেশনশিপ হলে <code>RelationshipProperty</code>। এখান থেকে রিলেশনশিপের দিক, লক্ষ্য মডেল ইত্যাদি জানা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">rel</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">property</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rel</span><span class="o">.</span><span class="n">mapper</span><span class="o">.</span><span class="n">class_</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">rel</span><span class="o">.</span><span class="n">direction</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># Address ONETOMANY</span>
+</code></pre></div>
+<h3 id="queryableattribute-unique-params"><code>QueryableAttribute.unique_params()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryableAttribute</span><span class="o">.</span><span class="n">unique_params</span><span class="p">(</span><span class="o">*</span><span class="n">optionaldict</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অ্যাট্রিবিউটে প্রযোজ্য নয় (ডাকলে এরর)।</p>
+<h3 id="queryableattribute-uses-inspection"><code>QueryableAttribute.uses_inspection</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের ফ্ল্যাগ।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>শর্ত জোড়া: <code>&amp;</code> / <code>and_()</code>, <code>|</code> / <code>or_()</code>, <code>~</code> / <code>not_()</code>; প্রতিটি শর্ত বন্ধনীতে।</li>
+<li>NULL: <code>is_(None)</code>, <code>is_not(None)</code>; NULL-নিরাপদ তুলনা: <code>is_distinct_from()</code>।</li>
+<li>স্ট্রিং: <code>like()</code> / <code>ilike()</code>, <code>startswith()</code>, <code>contains()</code>, <code>icontains()</code>; ইউজার ইনপুটে <code>autoescape=True</code>।</li>
+<li>তালিকা: <code>in_()</code>, <code>not_in()</code>; অ্যারে: <code>any_()</code>, <code>all_()</code>।</li>
+<li>রিলেশনশিপে শর্ত: কালেকশনে <code>any()</code>, একক অবজেক্টে <code>has()</code>; JOIN-এ বাড়তি শর্ত <code>.and_()</code>; সাবক্লাস <code>.of_type()</code>।</li>
+<li>ডেটাবেস-নির্দিষ্ট অপারেটর: <code>op()</code>, তুলনা হলে <code>bool_op()</code>।</li>
+</ul>
+</div>

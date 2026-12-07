@@ -1,0 +1,2009 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><strong>কনস্ট্রেইন্ট:</strong> <code>Constraint</code>, <code>ColumnCollectionConstraint</code>, <code>PrimaryKeyConstraint</code>, <code>UniqueConstraint</code>, <code>CheckConstraint</code>, <code>ForeignKeyConstraint</code>, <code>ForeignKey</code>, আর নামের জন্য <code>conv</code>।</li>
+<li><strong>ইনডেক্স:</strong> <code>Index</code> (partial, expression, unique, PostgreSQL <code>USING gin</code> …)।</li>
+<li><strong>ডিফল্ট ও generated মান:</strong> <code>DefaultGenerator</code>, <code>ColumnDefault</code>, <code>DefaultClause</code>, <code>FetchedValue</code>, <code>Sequence</code>, <code>Identity</code>, <code>Computed</code>।</li>
+<li>প্রতিটির <strong>সব</strong> সদস্য আর কনস্ট্রাক্টরের প্রতিটি প্যারামিটার।</li>
+</ul>
+</div>
+<p>কনস্ট্রেইন্ট ডেটাবেসকে ভুল ডেটা ঢুকতে দেয় না: ফাঁকা নাম, ডুপ্লিকেট ইমেইল, অস্তিত্বহীন ইউজারের অর্ডার। কোডের ভ্যালিডেশন ভুলে গেলেও ডেটাবেস রক্ষা করে। ORM মডেলে এগুলো <code>__table_args__ = (UniqueConstraint(...), Index(...))</code>-এ বা <code>mapped_column(unique=True, index=True)</code> দিয়ে দেওয়া হয়। বিস্তারিত: <a href="/blog/sqlalchemy/models">Model অধ্যায়</a>।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="n">md</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">(</span><span class="n">naming_convention</span><span class="o">=</span><span class="p">{</span>
+    <span class="s2">"ix"</span><span class="p">:</span> <span class="s2">"ix_</span><span class="si">%(column_0_label)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"uq"</span><span class="p">:</span> <span class="s2">"uq_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(column_0_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"ck"</span><span class="p">:</span> <span class="s2">"ck_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(constraint_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"fk"</span><span class="p">:</span> <span class="s2">"fk_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(column_0_name)s</span><span class="s2">_</span><span class="si">%(referred_table_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"pk"</span><span class="p">:</span> <span class="s2">"pk_</span><span class="si">%(table_name)s</span><span class="s2">"</span><span class="p">,</span>
+<span class="p">})</span>
+<span class="n">users</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">,</span> <span class="n">md</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"email"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"age"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span>
+    <span class="n">UniqueConstraint</span><span class="p">(</span><span class="s2">"email"</span><span class="p">),</span>
+    <span class="n">CheckConstraint</span><span class="p">(</span><span class="s2">"age &gt;= 0"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"age_positive"</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="n">orders</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="n">md</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">Identity</span><span class="p">(</span><span class="n">start</span><span class="o">=</span><span class="mi">1000</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"user_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"users.id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"status"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">server_default</span><span class="o">=</span><span class="s2">"new"</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"price"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"qty"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"total"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">Computed</span><span class="p">(</span><span class="s2">"price * qty"</span><span class="p">,</span> <span class="n">persisted</span><span class="o">=</span><span class="kc">True</span><span class="p">)),</span>
+    <span class="n">Index</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"status"</span><span class="p">,</span> <span class="n">postgresql_where</span><span class="o">=</span><span class="n">text</span><span class="p">(</span><span class="s2">"status &lt;&gt; 'done'"</span><span class="p">)),</span>
+<span class="p">)</span>
+</code></pre></div>
+<p><code>ddl(টেবিল)</code> PostgreSQL-এর <code>CREATE TABLE</code> দেখায়। প্রতিটি উদাহরণ PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="constraint-group">কনস্ট্রেইন্ট</h2>
+<h2 id="constraint"><code>Constraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Constraint</span>
+</code></pre></div>
+<p>সব টেবিল-কনস্ট্রেইন্টের মূল ক্লাস। নিজে সরাসরি তৈরি করা হয় না; নিচের সাবক্লাসগুলো ব্যবহার করুন। সবারই <code>name</code>, <code>deferrable</code>, <code>initially</code>, <code>comment</code>, <code>info</code> আছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">users</span><span class="o">.</span><span class="n">constraints</span><span class="p">))</span>
+<span class="c1"># ['CheckConstraint', 'PrimaryKeyConstraint', 'UniqueConstraint']</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="n">Constraint</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">users</span><span class="o">.</span><span class="n">constraints</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="constraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Constraint</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">initially</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">comment</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">কনস্ট্রেইন্টের নাম। না দিলে ডেটাবেস নিজে নাম দেয়, বা <code>MetaData(naming_convention=...)</code> থাকলে সেই নিয়মে তৈরি হয় (Alembic-এ জরুরি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferrable</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>DEFERRABLE</code>: যাচাই ট্রানজ্যাকশনের শেষ পর্যন্ত পিছানো যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initially</code></td>
+<td style="text-align: left;"><code>"DEFERRED"</code> দিলে ডিফল্টে যাচাই commit-এর সময়ে হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>comment</code></td>
+<td style="text-align: left;">(২.০) কনস্ট্রেইন্টের SQL comment (যেসব ডেটাবেস সমর্থন করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="constraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#constraint-comment"><code>comment</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কনস্ট্রেইন্টের comment।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#constraint-copy"><code>copy()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">কনস্ট্রেইন্টের কপি (১.৪ থেকে বাতিলের পথে); টেবিলসহ কপিতে <code>Table.to_metadata()</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#constraint-ddl-if"><code>ddl_if()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">শর্তসাপেক্ষ DDL: এই কনস্ট্রেইন্ট/ইনডেক্স শুধু নির্দিষ্ট ডায়ালেক্টে (বা একটি ফাংশন <code>True</code> দিলে) তৈরি হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#constraint-deferrable"><code>deferrable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>DEFERRABLE</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#constraint-initially"><code>initially</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>INITIALLY</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#constraint-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কনস্ট্রেইন্টের নাম (naming convention থাকলে সেই নিয়মে তৈরি নাম)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#constraint-parent"><code>parent</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কনস্ট্রেইন্টটি যে টেবিলে যুক্ত (<code>table</code>-এর মতো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#constraint-table"><code>table</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">কনস্ট্রেইন্টটি যে টেবিলের; এখনো টেবিলে যুক্ত না হলে এরর।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Constraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+</details>
+<h3 id="constraint-comment"><code>Constraint.comment</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কনস্ট্রেইন্টের comment।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CheckConstraint</span><span class="p">(</span><span class="s2">"x &gt; 0"</span><span class="p">,</span> <span class="n">comment</span><span class="o">=</span><span class="s2">"ধনাত্মক"</span><span class="p">)</span><span class="o">.</span><span class="n">comment</span><span class="p">)</span>   <span class="c1"># ধনাত্মক</span>
+</code></pre></div>
+<h3 id="constraint-copy"><code>Constraint.copy()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Constraint</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>কনস্ট্রেইন্টের কপি (১.৪ থেকে বাতিলের পথে); টেবিলসহ কপিতে <code>Table.to_metadata()</code>।</p>
+<h3 id="constraint-ddl-if"><code>Constraint.ddl_if()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Constraint</span><span class="o">.</span><span class="n">ddl_if</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">callable_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">state</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>শর্তসাপেক্ষ DDL: এই কনস্ট্রেইন্ট/ইনডেক্স শুধু নির্দিষ্ট ডায়ালেক্টে (বা একটি ফাংশন <code>True</code> দিলে) তৈরি হবে। একই মডেল একাধিক ডেটাবেসে চালালে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"q"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">))</span>
+<span class="n">ix</span> <span class="o">=</span> <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_q"</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">q</span><span class="p">)</span><span class="o">.</span><span class="n">ddl_if</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="s2">"mysql"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">CreateTable</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">())</span><span class="o">.</span><span class="n">string</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="s2">"ix_q"</span><span class="p">))</span>   <span class="c1"># 0</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"t"</span><span class="p">)])</span>   <span class="c1"># []  (PostgreSQL-এ তৈরি হয়নি)</span>
+</code></pre></div>
+<h3 id="constraint-deferrable"><code>Constraint.deferrable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>DEFERRABLE</code> কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">UniqueConstraint</span><span class="p">(</span><span class="s2">"email"</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">deferrable</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="constraint-initially"><code>Constraint.initially</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>INITIALLY</code> সেটিং।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">UniqueConstraint</span><span class="p">(</span><span class="s2">"email"</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">initially</span><span class="o">=</span><span class="s2">"DEFERRED"</span><span class="p">)</span><span class="o">.</span><span class="n">initially</span><span class="p">)</span>   <span class="c1"># DEFERRED</span>
+</code></pre></div>
+<h3 id="constraint-name"><code>Constraint.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কনস্ট্রেইন্টের নাম (naming convention থাকলে সেই নিয়মে তৈরি নাম)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">uq</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">ck</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># uq_users_email ck_users_age_positive</span>
+</code></pre></div>
+<h3 id="constraint-parent"><code>Constraint.parent</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কনস্ট্রেইন্টটি যে টেবিলে যুক্ত (<code>table</code>-এর মতো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">uq</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h3 id="constraint-table"><code>Constraint.table</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কনস্ট্রেইন্টটি যে টেবিলের; এখনো টেবিলে যুক্ত না হলে এরর।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">ck</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h2 id="columncollectionconstraint"><code>ColumnCollectionConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">ColumnCollectionConstraint</span>
+</code></pre></div>
+<p>এক বা একাধিক কলামের ওপর কনস্ট্রেইন্টের মূল ক্লাস (<code>PrimaryKeyConstraint</code>, <code>UniqueConstraint</code>, <code>ForeignKeyConstraint</code>, আর কলামসহ <code>CheckConstraint</code>)। কলাম দেওয়া যায় কলাম অবজেক্ট বা নাম (স্ট্রিং) দিয়ে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">uq</span><span class="p">(</span><span class="n">users</span><span class="p">),</span> <span class="n">ColumnCollectionConstraint</span><span class="p">),</span> <span class="p">[</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">uq</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">columns</span><span class="p">])</span>   <span class="c1"># True ['email']</span>
+</code></pre></div>
+<h3 id="columncollectionconstraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollectionConstraint</span><span class="p">(</span><span class="o">*</span><span class="n">columns</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">initially</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>columns</code></td>
+<td style="text-align: left;">কলামগুলো (অবজেক্ট বা নাম)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">কনস্ট্রেইন্টের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferrable</code></td>
+<td style="text-align: left;"><code>DEFERRABLE</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initially</code></td>
+<td style="text-align: left;"><code>INITIALLY</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="columncollectionconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#columncollectionconstraint-c"><code>c</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>columns</code>-এর ছোট নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columncollectionconstraint-columns"><code>columns</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">কনস্ট্রেইন্টের কলামগুলোর সংগ্রহ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columncollectionconstraint-contains-column"><code>contains_column()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি কলাম এই কনস্ট্রেইন্টে আছে কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ColumnCollectionConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>Constraint</code> থেকে:</strong> <a href="#constraint-copy"><code>copy()</code></a> · <a href="#constraint-ddl-if"><code>ddl_if()</code></a> · <a href="#constraint-table"><code>table</code></a></p>
+</details>
+<h3 id="columncollectionconstraint-c"><code>ColumnCollectionConstraint.c</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>columns</code>-এর ছোট নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">uq</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># email</span>
+</code></pre></div>
+<h3 id="columncollectionconstraint-columns"><code>ColumnCollectionConstraint.columns</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কনস্ট্রেইন্টের কলামগুলোর সংগ্রহ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">pk</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">columns</span><span class="p">])</span>   <span class="c1"># ['id']</span>
+</code></pre></div>
+<h3 id="columncollectionconstraint-contains-column"><code>ColumnCollectionConstraint.contains_column()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnCollectionConstraint</span><span class="o">.</span><span class="n">contains_column</span><span class="p">(</span><span class="n">col</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি কলাম এই কনস্ট্রেইন্টে আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">uq</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">contains_column</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">email</span><span class="p">),</span> <span class="n">uq</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">contains_column</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">age</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h2 id="primarykeyconstraint"><code>PrimaryKeyConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">PrimaryKeyConstraint</span>
+</code></pre></div>
+<p>টেবিলের primary key। কলামে <code>primary_key=True</code> দিলে নিজেই তৈরি হয়; composite key বা নিজের নাম দিতে স্পষ্টভাবে লিখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"order_items"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"order_id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"product_id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"qty"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span>
+          <span class="n">PrimaryKeyConstraint</span><span class="p">(</span><span class="s2">"order_id"</span><span class="p">,</span> <span class="s2">"product_id"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"pk_order_items"</span><span class="p">))</span>
+<span class="n">ddl</span><span class="p">(</span><span class="n">t</span><span class="p">)</span>
+<span class="c1"># CREATE TABLE order_items (</span>
+<span class="c1">#   order_id INTEGER NOT NULL,</span>
+<span class="c1">#   product_id INTEGER NOT NULL,</span>
+<span class="c1">#   qty INTEGER,</span>
+<span class="c1">#   CONSTRAINT pk_order_items PRIMARY KEY (order_id, product_id)</span>
+<span class="c1"># )</span>
+</code></pre></div>
+<h3 id="primarykeyconstraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">PrimaryKeyConstraint</span><span class="p">(</span><span class="o">*</span><span class="n">columns</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">initially</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>columns</code></td>
+<td style="text-align: left;">primary key-এর কলামগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferrable</code></td>
+<td style="text-align: left;"><code>DEFERRABLE</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initially</code></td>
+<td style="text-align: left;"><code>INITIALLY</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন (যেমন SQL Server-এ <code>mssql_clustered</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="primarykeyconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#primarykeyconstraint-columns-autoinc-first"><code>columns_autoinc_first</code></a></td>
+<td style="text-align: left;">প্রপার্টি (internal)</td>
+<td style="text-align: left;">primary key কলামগুলো, auto-increment কলামটি আগে রেখে (কিছু ডায়ালেক্টের DDL-এর জন্য)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>PrimaryKeyConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>ColumnCollectionConstraint</code> থেকে:</strong> <a href="#columncollectionconstraint-c"><code>c</code></a> · <a href="#columncollectionconstraint-columns"><code>columns</code></a> · <a href="#columncollectionconstraint-contains-column"><code>contains_column()</code></a></p>
+<p><strong><code>Constraint</code> থেকে:</strong> <a href="#constraint-copy"><code>copy()</code></a> · <a href="#constraint-ddl-if"><code>ddl_if()</code></a> · <a href="#constraint-table"><code>table</code></a></p>
+</details>
+<h3 id="primarykeyconstraint-columns-autoinc-first"><code>PrimaryKeyConstraint.columns_autoinc_first</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>primary key কলামগুলো, auto-increment কলামটি আগে রেখে (কিছু ডায়ালেক্টের DDL-এর জন্য)।</p>
+<h2 id="uniqueconstraint"><code>UniqueConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">UniqueConstraint</span>
+</code></pre></div>
+<p>এক বা একাধিক কলামের মিলিত মান টেবিলে অনন্য হতে হবে (<code>UNIQUE</code>)। একক কলামে <code>unique=True</code> লেখাও চলে; কয়েকটি কলাম একসাথে অনন্য রাখতে (যেমন "একই ইউজারের একই নামের দুটি প্রজেক্ট নয়") এটি লাগে। ভঙ্গ হলে <code>IntegrityError</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s2">"rahim@example.com"</span><span class="p">))</span>
+    <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># UniqueViolation</span>
+</code></pre></div>
+<h3 id="uniqueconstraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">UniqueConstraint</span><span class="p">(</span><span class="o">*</span><span class="n">columns</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">initially</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>columns</code></td>
+<td style="text-align: left;">যে কলাম(গুলো) মিলে অনন্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferrable</code></td>
+<td style="text-align: left;"><code>DEFERRABLE</code> কি না (একই ট্রানজ্যাকশনে মান অদলবদলের জন্য)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initially</code></td>
+<td style="text-align: left;"><code>INITIALLY</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন, যেমন PostgreSQL ১৫+-এ <code>postgresql_nulls_not_distinct=True</code>।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#columncollectionconstraint-summary"><code>ColumnCollectionConstraint</code></a>-এর মতো।</p>
+<h2 id="checkconstraint"><code>CheckConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">CheckConstraint</span>
+</code></pre></div>
+<p>একটি শর্ত যা প্রতিটি রো-কে মানতে হবে (<code>CHECK (age &gt;= 0)</code>)। শর্ত স্ট্রিং বা SQL এক্সপ্রেশন। ভঙ্গ হলে <code>IntegrityError</code>। কলামের ভেতরে দিলে কলাম-স্তরের কনস্ট্রেইন্ট হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s2">"x@y.com"</span><span class="p">,</span> <span class="n">age</span><span class="o">=-</span><span class="mi">5</span><span class="p">))</span>
+    <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="o">.</span><span class="n">diag</span><span class="o">.</span><span class="n">constraint_name</span><span class="p">)</span>   <span class="c1"># CheckViolation ck_users_age_positive</span>
+</code></pre></div>
+<h3 id="checkconstraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CheckConstraint</span><span class="p">(</span><span class="n">sqltext</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">initially</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>sqltext</code></td>
+<td style="text-align: left;">শর্ত: স্ট্রিং (<code>"age &gt;= 0"</code>) বা এক্সপ্রেশন (<code>users.c.age &gt;= 0</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">নাম (naming convention-এ <code>%(constraint_name)s</code>-এ বসে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferrable</code></td>
+<td style="text-align: left;"><code>DEFERRABLE</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initially</code></td>
+<td style="text-align: left;"><code>INITIALLY</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>table</code></td>
+<td style="text-align: left;">যে টেবিলে যুক্ত হবে (সাধারণত <code>Table()</code>-এর ভেতরে দিলে নিজেই)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="checkconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#checkconstraint-is-column-level"><code>is_column_level</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">কলামের ভেতরে (কলাম-স্তরে) দেওয়া কনস্ট্রেইন্ট কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#checkconstraint-sqltext"><code>sqltext</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">শর্তের SQL এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>CheckConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>ColumnCollectionConstraint</code> থেকে:</strong> <a href="#columncollectionconstraint-c"><code>c</code></a> · <a href="#columncollectionconstraint-columns"><code>columns</code></a> · <a href="#columncollectionconstraint-contains-column"><code>contains_column()</code></a></p>
+<p><strong><code>Constraint</code> থেকে:</strong> <a href="#constraint-copy"><code>copy()</code></a> · <a href="#constraint-ddl-if"><code>ddl_if()</code></a> · <a href="#constraint-table"><code>table</code></a></p>
+</details>
+<h3 id="checkconstraint-is-column-level"><code>CheckConstraint.is_column_level</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কলামের ভেতরে (কলাম-স্তরে) দেওয়া কনস্ট্রেইন্ট কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"qty"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">CheckConstraint</span><span class="p">(</span><span class="s2">"qty &gt; 0"</span><span class="p">))</span>
+<span class="n">Table</span><span class="p">(</span><span class="s2">"t"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">c</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">constraints</span><span class="p">))</span><span class="o">.</span><span class="n">is_column_level</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="checkconstraint-sqltext"><code>CheckConstraint.sqltext</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>শর্তের SQL এক্সপ্রেশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">ck</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">sqltext</span><span class="p">)</span>   <span class="c1"># age &gt;= 0</span>
+</code></pre></div>
+<h2 id="foreignkeyconstraint"><code>ForeignKeyConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">ForeignKeyConstraint</span>
+</code></pre></div>
+<p>টেবিল-স্তরের ফরেন কি: এক বা একাধিক স্থানীয় কলাম অন্য টেবিলের কলামকে রেফার করে। একক কলামে <code>Column(..., ForeignKey("users.id"))</code> লেখাই সহজ (ভেতরে এটিই তৈরি হয়); composite ফরেন কি-তে এটি লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">Table</span><span class="p">(</span><span class="s2">"products"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"shop_id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"sku"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">items</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"cart_items"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"shop_id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"sku"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">)),</span>
+              <span class="n">ForeignKeyConstraint</span><span class="p">([</span><span class="s2">"shop_id"</span><span class="p">,</span> <span class="s2">"sku"</span><span class="p">],</span> <span class="p">[</span><span class="s2">"products.shop_id"</span><span class="p">,</span> <span class="s2">"products.sku"</span><span class="p">],</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"RESTRICT"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">CreateTable</span><span class="p">(</span><span class="n">items</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">())</span><span class="o">.</span><span class="n">string</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span> <span class="k">if</span> <span class="s2">"FOREIGN"</span> <span class="ow">in</span> <span class="n">line</span><span class="p">])</span>
+<span class="c1"># ['FOREIGN KEY(shop_id, sku) REFERENCES products (shop_id, sku) ON DELETE RESTRICT']</span>
+</code></pre></div>
+<h3 id="foreignkeyconstraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">ForeignKeyConstraint</span><span class="p">(</span><span class="n">columns</span><span class="p">,</span> <span class="n">refcolumns</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">onupdate</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">initially</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">use_alter</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">link_to_name</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">match</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">table</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">comment</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>columns</code></td>
+<td style="text-align: left;">স্থানীয় কলামগুলো (নাম বা অবজেক্ট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>refcolumns</code></td>
+<td style="text-align: left;">লক্ষ্য কলামগুলো (<code>"টেবিল.কলাম"</code> স্ট্রিং বা অবজেক্ট), একই ক্রমে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>onupdate</code></td>
+<td style="text-align: left;">লক্ষ্য কলামের মান বদলালে কী হবে: <code>"CASCADE"</code>, <code>"SET NULL"</code>, <code>"RESTRICT"</code> …</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ondelete</code></td>
+<td style="text-align: left;">লক্ষ্য রো মুছলে কী হবে: <code>"CASCADE"</code> (সন্তানও মুছবে), <code>"SET NULL"</code>, <code>"RESTRICT"</code>। বিস্তারিত: <a href="/blog/sqlalchemy/relationships#s10">Relationship অধ্যায় §১০</a>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferrable</code></td>
+<td style="text-align: left;"><code>DEFERRABLE</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initially</code></td>
+<td style="text-align: left;"><code>INITIALLY</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>use_alter</code></td>
+<td style="text-align: left;"><code>True</code> দিলে CREATE TABLE-এর ভেতরে না বসিয়ে পরে আলাদা <code>ALTER TABLE ADD CONSTRAINT</code> দিয়ে যোগ হয় (দুই টেবিল পরস্পরকে রেফার করলে চক্র ভাঙতে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>link_to_name</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>refcolumns</code>-এর স্ট্রিং কলামের key নয়, ডেটাবেসের আসল নাম ধরা হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>match</code></td>
+<td style="text-align: left;"><code>MATCH FULL</code> / <code>MATCH PARTIAL</code> (composite FK-তে NULL-এর নিয়ম)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>table</code></td>
+<td style="text-align: left;">যে টেবিলে যুক্ত হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>comment</code></td>
+<td style="text-align: left;">comment।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন, যেমন PostgreSQL-এ <code>postgresql_not_valid=True</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="foreignkeyconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#foreignkeyconstraint-column-keys"><code>column_keys</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">স্থানীয় কলামগুলোর key-এর তালিকা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkeyconstraint-elements"><code>elements</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">প্রতিটি কলাম-জোড়ার জন্য একটি করে <code>ForeignKey</code> অবজেক্টের তালিকা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkeyconstraint-link-to-name"><code>link_to_name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কনস্ট্রাক্টরের <code>link_to_name</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkeyconstraint-match"><code>match</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>MATCH</code> সেটিং (না দিলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkeyconstraint-ondelete"><code>ondelete</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>ON DELETE</code> নিয়ম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkeyconstraint-onupdate"><code>onupdate</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>ON UPDATE</code> নিয়ম (না দিলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkeyconstraint-referred-table"><code>referred_table</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">যে টেবিলকে রেফার করা হচ্ছে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkeyconstraint-use-alter"><code>use_alter</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">আলাদা <code>ALTER TABLE</code> দিয়ে যোগ হবে কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ForeignKeyConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>ColumnCollectionConstraint</code> থেকে:</strong> <a href="#columncollectionconstraint-c"><code>c</code></a> · <a href="#columncollectionconstraint-columns"><code>columns</code></a> · <a href="#columncollectionconstraint-contains-column"><code>contains_column()</code></a></p>
+<p><strong><code>Constraint</code> থেকে:</strong> <a href="#constraint-copy"><code>copy()</code></a> · <a href="#constraint-ddl-if"><code>ddl_if()</code></a> · <a href="#constraint-table"><code>table</code></a></p>
+</details>
+<h3 id="foreignkeyconstraint-column-keys"><code>ForeignKeyConstraint.column_keys</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>স্থানীয় কলামগুলোর key-এর তালিকা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">column_keys</span><span class="p">)</span>   <span class="c1"># ['user_id']</span>
+</code></pre></div>
+<h3 id="foreignkeyconstraint-elements"><code>ForeignKeyConstraint.elements</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>প্রতিটি কলাম-জোড়ার জন্য একটি করে <code>ForeignKey</code> অবজেক্টের তালিকা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">fk</span><span class="o">.</span><span class="n">target_fullname</span> <span class="k">for</span> <span class="n">fk</span> <span class="ow">in</span> <span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">elements</span><span class="p">])</span>   <span class="c1"># ['users.id']</span>
+</code></pre></div>
+<h3 id="foreignkeyconstraint-link-to-name"><code>ForeignKeyConstraint.link_to_name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কনস্ট্রাক্টরের <code>link_to_name</code> সেটিং।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">link_to_name</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="foreignkeyconstraint-match"><code>ForeignKeyConstraint.match</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>MATCH</code> সেটিং (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">match</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="foreignkeyconstraint-ondelete"><code>ForeignKeyConstraint.ondelete</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>ON DELETE</code> নিয়ম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">ondelete</span><span class="p">)</span>   <span class="c1"># CASCADE</span>
+</code></pre></div>
+<h3 id="foreignkeyconstraint-onupdate"><code>ForeignKeyConstraint.onupdate</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>ON UPDATE</code> নিয়ম (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">onupdate</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="foreignkeyconstraint-referred-table"><code>ForeignKeyConstraint.referred_table</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>যে টেবিলকে রেফার করা হচ্ছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">referred_table</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users fk_orders_user_id_users</span>
+</code></pre></div>
+<h3 id="foreignkeyconstraint-use-alter"><code>ForeignKeyConstraint.use_alter</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>আলাদা <code>ALTER TABLE</code> দিয়ে যোগ হবে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">fkc</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">use_alter</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h2 id="foreignkey"><code>ForeignKey</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">ForeignKey</span>
+</code></pre></div>
+<p>একটি কলাম-স্তরের ফরেন কি রেফারেন্স: <code>Column("user_id", ForeignKey("users.id"))</code>। টাইপ না দিলে লক্ষ্য কলামের টাইপ নেয়। ভেতরে একটি <code>ForeignKeyConstraint</code> তৈরি হয়। ORM-এ <code>mapped_column(ForeignKey("users.id"))</code>। লক্ষ্য রো না থাকলে INSERT-এ <code>IntegrityError</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">user_id</span><span class="o">=</span><span class="mi">999</span><span class="p">))</span>
+    <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># ForeignKeyViolation</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">type</span><span class="p">)</span>          <span class="c1"># INTEGER  (users.id থেকে নেওয়া)</span>
+</code></pre></div>
+<h3 id="foreignkey-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">ForeignKey</span><span class="p">(</span><span class="n">column</span><span class="p">,</span> <span class="n">use_alter</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">onupdate</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deferrable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">initially</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">link_to_name</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">match</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">comment</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>column</code></td>
+<td style="text-align: left;">লক্ষ্য: <code>"টেবিল.কলাম"</code> (বা <code>"স্কিমা.টেবিল.কলাম"</code>) স্ট্রিং, বা কলাম অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>use_alter</code></td>
+<td style="text-align: left;">আলাদা <code>ALTER TABLE</code> দিয়ে যোগ (চক্রাকার নির্ভরতায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">কনস্ট্রেইন্টের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>onupdate</code></td>
+<td style="text-align: left;"><code>ON UPDATE</code> নিয়ম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ondelete</code></td>
+<td style="text-align: left;"><code>ON DELETE</code> নিয়ম (<code>"CASCADE"</code>, <code>"SET NULL"</code> …)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferrable</code></td>
+<td style="text-align: left;"><code>DEFERRABLE</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initially</code></td>
+<td style="text-align: left;"><code>INITIALLY</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>link_to_name</code></td>
+<td style="text-align: left;">স্ট্রিং-লক্ষ্যে কলামের key-এর বদলে ডেটাবেস-নাম ধরা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>match</code></td>
+<td style="text-align: left;"><code>MATCH</code> নিয়ম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>comment</code></td>
+<td style="text-align: left;">comment।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="foreignkey-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-column"><code>column</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">লক্ষ্য <code>Column</code> অবজেক্ট (স্ট্রিং দেওয়া থাকলে টেবিল খুঁজে বের করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-constraint"><code>constraint</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এই রেফারেন্স যে <code>ForeignKeyConstraint</code>-এর অংশ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-copy"><code>copy()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">কপি (১.৪ থেকে বাতিলের পথে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-get-referent"><code>get_referent()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি টেবিল (বা alias) দিলে তার ভেতরে এই ফরেন কি-র লক্ষ্য কলামটি দেয়; না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-parent"><code>parent</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে (স্থানীয়) কলামে এই ফরেন কি দেওয়া।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-references"><code>references()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই ফরেন কি দেওয়া টেবিলকে রেফার করে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-target-column"><code>target_column</code></a></td>
+<td style="text-align: left;">প্রপার্টি (internal)</td>
+<td style="text-align: left;">লক্ষ্য হিসেবে সরাসরি কলাম অবজেক্ট দেওয়া হলে সেটি; স্ট্রিং দেওয়া হলে এরর।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-target-fullname"><code>target_fullname</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">লক্ষ্যের ডট-যুক্ত পূর্ণ নাম (<code>"users.id"</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-target-table-key"><code>target_table_key</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">লক্ষ্য টেবিলের <code>MetaData.tables</code> key।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#foreignkey-target-tokens"><code>target_tokens</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">লক্ষ্যকে <code>(স্কিমা, টেবিল, কলাম)</code> টুকরোয় ভাগ করে (২.১-এ একটি named tuple <code>ForeignKeyTarget</code>)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৭টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ForeignKey</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>Constraint</code> থেকে:</strong> <a href="#constraint-comment"><code>comment</code></a> · <a href="#constraint-deferrable"><code>deferrable</code></a> · <a href="#constraint-initially"><code>initially</code></a> · <a href="#constraint-name"><code>name</code></a></p>
+<p><strong><code>ForeignKeyConstraint</code> থেকে:</strong> <a href="#foreignkeyconstraint-link-to-name"><code>link_to_name</code></a> · <a href="#foreignkeyconstraint-match"><code>match</code></a> · <a href="#foreignkeyconstraint-ondelete"><code>ondelete</code></a> · <a href="#foreignkeyconstraint-onupdate"><code>onupdate</code></a> · <a href="#foreignkeyconstraint-use-alter"><code>use_alter</code></a></p>
+</details>
+<h3 id="foreignkey-column"><code>ForeignKey.column</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>লক্ষ্য <code>Column</code> অবজেক্ট (স্ট্রিং দেওয়া থাকলে টেবিল খুঁজে বের করে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fk</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fk</span><span class="o">.</span><span class="n">column</span> <span class="ow">is</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="foreignkey-constraint"><code>ForeignKey.constraint</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এই রেফারেন্স যে <code>ForeignKeyConstraint</code>-এর অংশ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fk</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fk</span><span class="o">.</span><span class="n">constraint</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># fk_orders_user_id_users</span>
+</code></pre></div>
+<h3 id="foreignkey-copy"><code>ForeignKey.copy()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ForeignKey</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>কপি (১.৪ থেকে বাতিলের পথে)।</p>
+<h3 id="foreignkey-get-referent"><code>ForeignKey.get_referent()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ForeignKey</span><span class="o">.</span><span class="n">get_referent</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি টেবিল (বা alias) দিলে তার ভেতরে এই ফরেন কি-র লক্ষ্য কলামটি দেয়; না থাকলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fk</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fk</span><span class="o">.</span><span class="n">get_referent</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u2"</span><span class="p">)))</span>   <span class="c1"># u2.id</span>
+</code></pre></div>
+<h3 id="foreignkey-parent"><code>ForeignKey.parent</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে (স্থানীয়) কলামে এই ফরেন কি দেওয়া।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fk</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fk</span><span class="o">.</span><span class="n">parent</span><span class="p">)</span>   <span class="c1"># orders.user_id</span>
+</code></pre></div>
+<h3 id="foreignkey-references"><code>ForeignKey.references()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ForeignKey</span><span class="o">.</span><span class="n">references</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই ফরেন কি দেওয়া টেবিলকে রেফার করে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">fk</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fk</span><span class="o">.</span><span class="n">references</span><span class="p">(</span><span class="n">users</span><span class="p">),</span> <span class="n">fk</span><span class="o">.</span><span class="n">references</span><span class="p">(</span><span class="n">orders</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="foreignkey-target-column"><code>ForeignKey.target_column</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>লক্ষ্য হিসেবে সরাসরি কলাম অবজেক্ট দেওয়া হলে সেটি; স্ট্রিং দেওয়া হলে এরর।</p>
+<h3 id="foreignkey-target-fullname"><code>ForeignKey.target_fullname</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>লক্ষ্যের ডট-যুক্ত পূর্ণ নাম (<code>"users.id"</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">))</span><span class="o">.</span><span class="n">target_fullname</span><span class="p">)</span>   <span class="c1"># users.id</span>
+</code></pre></div>
+<h3 id="foreignkey-target-table-key"><code>ForeignKey.target_table_key</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>লক্ষ্য টেবিলের <code>MetaData.tables</code> key।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">))</span><span class="o">.</span><span class="n">target_table_key</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h3 id="foreignkey-target-tokens"><code>ForeignKey.target_tokens</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>লক্ষ্যকে <code>(স্কিমা, টেবিল, কলাম)</code> টুকরোয় ভাগ করে (২.১-এ একটি named tuple <code>ForeignKeyTarget</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span><span class="o">.</span><span class="n">foreign_keys</span><span class="p">))</span><span class="o">.</span><span class="n">target_tokens</span><span class="p">)</span>   <span class="c1"># ForeignKeyTarget(schema=None, table_name='users', column_name='id')</span>
+</code></pre></div>
+<h2 id="conv"><code>conv</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">conv</span>
+</code></pre></div>
+<p>একটি স্ট্রিং যা বলে "এই নাম <strong>চূড়ান্ত</strong>, naming convention আর প্রয়োগ কোরো না"। Alembic যখন naming convention দিয়ে তৈরি নাম ফেরত দেয়, তখন দ্বিগুণ প্রয়োগ এড়াতে এটি ব্যবহার করে। Python-এর <code>str</code>-এর সাবক্লাস, তাই str-এর সব মেথড আছে (আলাদা তালিকা দেওয়া হয়নি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">(</span><span class="n">naming_convention</span><span class="o">=</span><span class="p">{</span><span class="s2">"ck"</span><span class="p">:</span> <span class="s2">"ck_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(constraint_name)s</span><span class="s2">"</span><span class="p">})</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">),</span> <span class="n">CheckConstraint</span><span class="p">(</span><span class="s2">"x &gt; 0"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="n">conv</span><span class="p">(</span><span class="s2">"my_exact_name"</span><span class="p">)))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">t</span><span class="o">.</span><span class="n">constraints</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="n">CheckConstraint</span><span class="p">)))</span>   <span class="c1"># my_exact_name</span>
+</code></pre></div>
+<h2 id="index-group">ইনডেক্স</h2>
+<h2 id="index"><code>Index</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Index</span>
+</code></pre></div>
+<p>একটি ইনডেক্স: খোঁজা/সাজানো দ্রুত করে। কলাম, একাধিক কলাম, বা এক্সপ্রেশন (<code>func.lower(email)</code>) দেওয়া যায়; <code>unique=True</code> দিলে unique index। <code>Table()</code>-এর ভেতরে, বা বাইরে কলাম দিয়ে তৈরি করলে নিজে থেকেই টেবিলে যুক্ত হয়। PostgreSQL অপশন: <code>postgresql_where</code> (partial index), <code>postgresql_using="gin"</code>, <code>postgresql_include</code>, <code>postgresql_concurrently</code>, <code>postgresql_ops</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ix</span> <span class="o">=</span> <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_users_lower_email"</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">lower</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">email</span><span class="p">),</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">CreateIndex</span><span class="p">(</span><span class="n">ix</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># CREATE UNIQUE INDEX ix_users_lower_email ON users (lower(email))</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)])</span>   <span class="c1"># ['ix_orders_status']</span>
+</code></pre></div>
+<h3 id="index-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Index</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">*</span><span class="n">expressions</span><span class="p">,</span> <span class="n">unique</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">quote</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">ইনডেক্সের নাম (<code>None</code> দিলে naming convention থেকে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expressions</code></td>
+<td style="text-align: left;">কলাম, কলামের নাম, বা SQL এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>unique</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>CREATE UNIQUE INDEX</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>quote</code></td>
+<td style="text-align: left;">নাম জোর করে quote হবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের মেটাডেটার dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন: <code>postgresql_where</code>, <code>postgresql_using</code>, <code>postgresql_include</code>, <code>postgresql_ops</code>, <code>postgresql_concurrently</code>, <code>mysql_length</code> …</td>
+</tr>
+</tbody>
+</table>
+<h3 id="index-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#index-create"><code>create()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">শুধু এই ইনডেক্সের <code>CREATE INDEX</code> চালায় (টেবিল আগে থেকে থাকলে, মাইগ্রেশন ছাড়া দ্রুত যোগ করতে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#index-drop"><code>drop()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>DROP INDEX</code> চালায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#index-expressions"><code>expressions</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ইনডেক্সের কলাম/এক্সপ্রেশনগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#index-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ইনডেক্সের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#index-table"><code>table</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ইনডেক্সটি যে টেবিলের।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#index-unique"><code>unique</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">unique index কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Index</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>ColumnCollectionConstraint</code> থেকে:</strong> <a href="#columncollectionconstraint-c"><code>c</code></a> · <a href="#columncollectionconstraint-columns"><code>columns</code></a></p>
+<p><strong><code>Constraint</code> থেকে:</strong> <a href="#constraint-ddl-if"><code>ddl_if()</code></a></p>
+</details>
+<h3 id="index-create"><code>Index.create()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Index</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">bind</span><span class="p">,</span> <span class="n">checkfirst</span><span class="o">=&lt;</span><span class="n">CheckFirst</span><span class="o">.</span><span class="n">NONE</span><span class="p">:</span> <span class="mi">0</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>শুধু এই ইনডেক্সের <code>CREATE INDEX</code> চালায় (টেবিল আগে থেকে থাকলে, মাইগ্রেশন ছাড়া দ্রুত যোগ করতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ix</span> <span class="o">=</span> <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_users_age"</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">age</span><span class="p">)</span>
+<span class="n">ix</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"ix_users_age"</span> <span class="ow">in</span> <span class="p">[</span><span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"users"</span><span class="p">)])</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="index-drop"><code>Index.drop()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Index</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">bind</span><span class="p">,</span> <span class="n">checkfirst</span><span class="o">=&lt;</span><span class="n">CheckFirst</span><span class="o">.</span><span class="n">NONE</span><span class="p">:</span> <span class="mi">0</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>DROP INDEX</code> চালায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ix</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">indexes</span><span class="p">))</span>
+<span class="n">ix</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">))</span>   <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="index-expressions"><code>Index.expressions</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ইনডেক্সের কলাম/এক্সপ্রেশনগুলো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_x"</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">lower</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">email</span><span class="p">))</span><span class="o">.</span><span class="n">expressions</span><span class="p">])</span>   <span class="c1"># ['lower(users.email)']</span>
+</code></pre></div>
+<h3 id="index-name"><code>Index.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ইনডেক্সের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">indexes</span><span class="p">))</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># ix_orders_status</span>
+</code></pre></div>
+<h3 id="index-table"><code>Index.table</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ইনডেক্সটি যে টেবিলের।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">indexes</span><span class="p">))</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># orders</span>
+</code></pre></div>
+<h3 id="index-unique"><code>Index.unique</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>unique index কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">indexes</span><span class="p">))</span><span class="o">.</span><span class="n">unique</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h2 id="defaultgenerator-group">ডিফল্ট ও generated মান</h2>
+<h2 id="defaultgenerator"><code>DefaultGenerator</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultGenerator</span>
+</code></pre></div>
+<p>কলামের যেসব ডিফল্ট SQLAlchemy নিজে <strong>চালাতে</strong> পারে (Python মান/ফাংশন, SQL এক্সপ্রেশন, <code>Sequence</code>) তাদের মূল ক্লাস। নিচের <code>is_*</code> flag-গুলো দিয়ে ডিফল্টের ধরন জানা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">d</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"status"</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"new"</span><span class="p">)</span><span class="o">.</span><span class="n">default</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">DefaultGenerator</span><span class="p">),</span> <span class="n">d</span><span class="o">.</span><span class="n">is_scalar</span><span class="p">,</span> <span class="n">d</span><span class="o">.</span><span class="n">is_callable</span><span class="p">)</span>   <span class="c1"># True True False</span>
+</code></pre></div>
+<h3 id="defaultgenerator-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#defaultgenerator-has-arg"><code>has_arg</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডিফল্টের একটি মান/ফাংশন (<code>arg</code>) আছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#defaultgenerator-is-callable"><code>is_callable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডিফল্টটি একটি Python ফাংশন কি না (প্রতি INSERT-এ ডাকা হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#defaultgenerator-is-identity"><code>is_identity</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এটি <code>Identity</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#defaultgenerator-is-scalar"><code>is_scalar</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডিফল্টটি একটি স্থির মান কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#defaultgenerator-is-sentinel"><code>is_sentinel</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">insert sentinel-এর ডিফল্ট কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#defaultgenerator-is-sequence"><code>is_sequence</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এটি <code>Sequence</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#defaultgenerator-is-server-default"><code>is_server_default</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডেটাবেস-দিকের ডিফল্ট কি না (<code>DefaultGenerator</code>-এ <code>False</code>)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DefaultGenerator</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a></p>
+</details>
+<h3 id="defaultgenerator-has-arg"><code>DefaultGenerator.has_arg</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডিফল্টের একটি মান/ফাংশন (<code>arg</code>) আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">default</span><span class="o">.</span><span class="n">has_arg</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="defaultgenerator-is-callable"><code>DefaultGenerator.is_callable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডিফল্টটি একটি Python ফাংশন কি না (প্রতি INSERT-এ ডাকা হয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">default</span><span class="o">.</span><span class="n">is_callable</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="defaultgenerator-is-identity"><code>DefaultGenerator.is_identity</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এটি <code>Identity</code> কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">default</span><span class="o">.</span><span class="n">is_identity</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="defaultgenerator-is-scalar"><code>DefaultGenerator.is_scalar</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডিফল্টটি একটি স্থির মান কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">default</span><span class="o">.</span><span class="n">is_scalar</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="defaultgenerator-is-sentinel"><code>DefaultGenerator.is_sentinel</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>insert sentinel-এর ডিফল্ট কি না।</p>
+<h3 id="defaultgenerator-is-sequence"><code>DefaultGenerator.is_sequence</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এটি <code>Sequence</code> কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">)</span><span class="o">.</span><span class="n">is_sequence</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="defaultgenerator-is-server-default"><code>DefaultGenerator.is_server_default</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডেটাবেস-দিকের ডিফল্ট কি না (<code>DefaultGenerator</code>-এ <code>False</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">default</span><span class="o">.</span><span class="n">is_server_default</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h2 id="columndefault"><code>ColumnDefault</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">ColumnDefault</span>
+</code></pre></div>
+<p><code>Column(default=...)</code> / <code>onupdate=...</code>-এর পেছনের অবজেক্ট: Python দিকের ডিফল্ট। মান দেওয়ার ধরন অনুযায়ী আসলে একটি নির্দিষ্ট সাবক্লাস তৈরি হয়: স্থির মান, Python ফাংশন (<code>datetime.now</code>, <code>uuid4</code>; ফাংশনটি একটি <code>context</code> আর্গুমেন্টও নিতে পারে), বা SQL এক্সপ্রেশন (<code>func.now()</code>; INSERT-এর ভেতরে বসে)। <code>.arg</code>-এ আসল মান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+          <span class="n">Column</span><span class="p">(</span><span class="s2">"code"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">10</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="k">lambda</span> <span class="n">ctx</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"C-</span><span class="si">{</span><span class="n">ctx</span><span class="o">.</span><span class="n">get_current_parameters</span><span class="p">()[</span><span class="s1">'id'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">),</span>
+          <span class="n">Column</span><span class="p">(</span><span class="s2">"made"</span><span class="p">,</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">()))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">7</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">code</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">made</span><span class="o">.</span><span class="n">is_not</span><span class="p">(</span><span class="kc">None</span><span class="p">)))</span><span class="o">.</span><span class="n">one</span><span class="p">())</span>   <span class="c1"># ('C-7', True)</span>
+</code></pre></div>
+<h3 id="columndefault-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#columndefault-arg"><code>arg</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডিফল্টের আসল মান, ফাংশন, বা SQL এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columndefault-column"><code>column</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডিফল্টটি যে কলামের।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columndefault-compare"><code>compare()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">দুটি ডিফল্ট সমান কি না তুলনা (Alembic autogenerate ইত্যাদির জন্য)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columndefault-compare-argument"><code>compare_argument()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">শুধু <code>arg</code> অংশ তুলনা করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#columndefault-for-update"><code>for_update</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>onupdate</code>-এর ডিফল্ট হলে <code>True</code>, INSERT-এর হলে <code>False</code>।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৩টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ColumnDefault</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a></p>
+<p><strong><code>DefaultGenerator</code> থেকে:</strong> <a href="#defaultgenerator-has-arg"><code>has_arg</code></a> · <a href="#defaultgenerator-is-callable"><code>is_callable</code></a> · <a href="#defaultgenerator-is-identity"><code>is_identity</code></a> · <a href="#defaultgenerator-is-scalar"><code>is_scalar</code></a> · <a href="#defaultgenerator-is-sentinel"><code>is_sentinel</code></a> · <a href="#defaultgenerator-is-sequence"><code>is_sequence</code></a> · <a href="#defaultgenerator-is-server-default"><code>is_server_default</code></a></p>
+</details>
+<h3 id="columndefault-arg"><code>ColumnDefault.arg</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডিফল্টের আসল মান, ফাংশন, বা SQL এক্সপ্রেশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span><span class="o">.</span><span class="n">default</span><span class="o">.</span><span class="n">arg</span><span class="p">)</span>   <span class="c1"># 5</span>
+</code></pre></div>
+<h3 id="columndefault-column"><code>ColumnDefault.column</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডিফল্টটি যে কলামের।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">default</span><span class="o">.</span><span class="n">column</span> <span class="ow">is</span> <span class="n">c</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="columndefault-compare"><code>ColumnDefault.compare()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnDefault</span><span class="o">.</span><span class="n">compare</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>দুটি ডিফল্ট সমান কি না তুলনা (Alembic autogenerate ইত্যাদির জন্য)।</p>
+<h3 id="columndefault-compare-argument"><code>ColumnDefault.compare_argument()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ColumnDefault</span><span class="o">.</span><span class="n">compare_argument</span><span class="p">(</span><span class="n">argument</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>শুধু <code>arg</code> অংশ তুলনা করে।</p>
+<h3 id="columndefault-for-update"><code>ColumnDefault.for_update</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>onupdate</code>-এর ডিফল্ট হলে <code>True</code>, INSERT-এর হলে <code>False</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Column</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">onupdate</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span><span class="o">.</span><span class="n">onupdate</span><span class="o">.</span><span class="n">for_update</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="fetchedvalue"><code>FetchedValue</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">FetchedValue</span>
+</code></pre></div>
+<p>একটি চিহ্ন: "এই কলামের মান <strong>ডেটাবেস নিজে</strong> বসায় (trigger বা DDL-এর ডিফল্ট দিয়ে), SQLAlchemy কিছু বানাবে না"। ফলে ORM জানে INSERT/UPDATE-এর পর মানটি ডেটাবেস থেকে আবার পড়তে হবে। সাধারণত <code>server_onupdate=FetchedValue()</code> হিসেবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"updated_at"</span><span class="p">,</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">server_default</span><span class="o">=</span><span class="n">FetchedValue</span><span class="p">(),</span> <span class="n">server_onupdate</span><span class="o">=</span><span class="n">FetchedValue</span><span class="p">(</span><span class="n">for_update</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">server_default</span><span class="o">.</span><span class="n">is_server_default</span><span class="p">,</span> <span class="n">c</span><span class="o">.</span><span class="n">server_onupdate</span><span class="o">.</span><span class="n">for_update</span><span class="p">)</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="fetchedvalue-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">FetchedValue</span><span class="p">(</span><span class="n">for_update</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>for_update</code></td>
+<td style="text-align: left;">UPDATE-এর জন্য হলে <code>True</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="fetchedvalue-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#fetchedvalue-for-update"><code>for_update</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">UPDATE-এর জন্য কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fetchedvalue-has-argument"><code>has_argument</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">DDL-এ বসানোর মতো কোনো মান আছে কি না (<code>FetchedValue</code>-এ <code>False</code>; <code>DefaultClause</code>-এ <code>True</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fetchedvalue-is-clause-element"><code>is_clause_element</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fetchedvalue-is-identity"><code>is_identity</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>Identity</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fetchedvalue-is-server-default"><code>is_server_default</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডেটাবেস-দিকের ডিফল্ট কি না (<code>True</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#fetchedvalue-reflected"><code>reflected</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডেটাবেস থেকে reflection-এ পাওয়া কি না।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="fetchedvalue-for-update"><code>FetchedValue.for_update</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>UPDATE-এর জন্য কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">FetchedValue</span><span class="p">()</span><span class="o">.</span><span class="n">for_update</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="fetchedvalue-has-argument"><code>FetchedValue.has_argument</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>DDL-এ বসানোর মতো কোনো মান আছে কি না (<code>FetchedValue</code>-এ <code>False</code>; <code>DefaultClause</code>-এ <code>True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">FetchedValue</span><span class="p">()</span><span class="o">.</span><span class="n">has_argument</span><span class="p">,</span> <span class="n">DefaultClause</span><span class="p">(</span><span class="s2">"x"</span><span class="p">)</span><span class="o">.</span><span class="n">has_argument</span><span class="p">)</span>   <span class="c1"># False True</span>
+</code></pre></div>
+<h3 id="fetchedvalue-is-clause-element"><code>FetchedValue.is_clause_element</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="fetchedvalue-is-identity"><code>FetchedValue.is_identity</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>Identity</code> কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">FetchedValue</span><span class="p">()</span><span class="o">.</span><span class="n">is_identity</span><span class="p">,</span> <span class="n">Identity</span><span class="p">()</span><span class="o">.</span><span class="n">is_identity</span><span class="p">)</span>   <span class="c1"># False True</span>
+</code></pre></div>
+<h3 id="fetchedvalue-is-server-default"><code>FetchedValue.is_server_default</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডেটাবেস-দিকের ডিফল্ট কি না (<code>True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">FetchedValue</span><span class="p">()</span><span class="o">.</span><span class="n">is_server_default</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="fetchedvalue-reflected"><code>FetchedValue.reflected</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডেটাবেস থেকে reflection-এ পাওয়া কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">autoload_with</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">server_default</span><span class="o">.</span><span class="n">reflected</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="defaultclause"><code>DefaultClause</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultClause</span>
+</code></pre></div>
+<p><code>server_default="..."</code>-এর পেছনের অবজেক্ট: DDL-এ <code>DEFAULT ...</code> বসায়। সাধারণত সরাসরি না লিখে <code>server_default=</code> দিন। মান স্ট্রিং (quote করে বসে), <code>text("...")</code> (হুবহু), বা <code>func.now()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">server_default</span><span class="o">.</span><span class="n">arg</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">status</span><span class="o">.</span><span class="n">server_default</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># new DefaultClause</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"INSERT INTO orders (user_id) VALUES (1)"</span><span class="p">))</span>   <span class="c1"># কাঁচা SQL-এও ডিফল্ট কাজ করে</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">status</span><span class="p">))</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>           <span class="c1"># new</span>
+</code></pre></div>
+<h3 id="defaultclause-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DefaultClause</span><span class="p">(</span><span class="n">arg</span><span class="p">,</span> <span class="n">for_update</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>arg</code></td>
+<td style="text-align: left;">ডিফল্ট মান: স্ট্রিং, <code>text()</code> বা SQL এক্সপ্রেশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>for_update</code></td>
+<td style="text-align: left;">UPDATE-এর জন্য কি না।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="defaultclause-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#defaultclause-arg"><code>arg</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডিফল্টের মান/এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DefaultClause</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>FetchedValue</code> থেকে:</strong> <a href="#fetchedvalue-for-update"><code>for_update</code></a> · <a href="#fetchedvalue-has-argument"><code>has_argument</code></a> · <a href="#fetchedvalue-is-clause-element"><code>is_clause_element</code></a> · <a href="#fetchedvalue-is-identity"><code>is_identity</code></a> · <a href="#fetchedvalue-is-server-default"><code>is_server_default</code></a> · <a href="#fetchedvalue-reflected"><code>reflected</code></a></p>
+</details>
+<h3 id="defaultclause-arg"><code>DefaultClause.arg</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডিফল্টের মান/এক্সপ্রেশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">DefaultClause</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"now()"</span><span class="p">))</span><span class="o">.</span><span class="n">arg</span><span class="p">)</span>   <span class="c1"># now()</span>
+</code></pre></div>
+<h2 id="sequence"><code>Sequence</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+</code></pre></div>
+<p>ডেটাবেসের একটি <strong>sequence</strong> (ক্রমবর্ধমান সংখ্যা-উৎস)। কলামে দিলে INSERT-এ সেখান থেকে নতুন মান নেয়; নিজে নিজে <code>nextval</code> হিসেবেও ব্যবহার করা যায় (ইনভয়েস নম্বর ইত্যাদি)। PostgreSQL-এ নতুন টেবিলে সাধারণত <code>Identity</code> সহজ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">seq</span> <span class="o">=</span> <span class="n">Sequence</span><span class="p">(</span><span class="s2">"invoice_no_seq"</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">5001</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="n">MetaData</span><span class="p">())</span>
+<span class="n">seq</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">seq</span><span class="o">.</span><span class="n">next_value</span><span class="p">()),</span> <span class="n">conn</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">seq</span><span class="o">.</span><span class="n">next_value</span><span class="p">()))</span>   <span class="c1"># 5001 5002</span>
+</code></pre></div>
+<h3 id="sequence-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Sequence</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">increment</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">minvalue</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">maxvalue</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">nominvalue</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">nomaxvalue</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cycle</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">data_type</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">optional</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">quote</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">quote_schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">for_update</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">sequence-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>start</code></td>
+<td style="text-align: left;">শুরুর মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>increment</code></td>
+<td style="text-align: left;">প্রতিবার কত বাড়বে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>minvalue</code></td>
+<td style="text-align: left;">সর্বনিম্ন মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>maxvalue</code></td>
+<td style="text-align: left;">সর্বোচ্চ মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>nominvalue</code></td>
+<td style="text-align: left;"><code>NO MINVALUE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>nomaxvalue</code></td>
+<td style="text-align: left;"><code>NO MAXVALUE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cycle</code></td>
+<td style="text-align: left;">সর্বোচ্চে পৌঁছালে আবার শুরু থেকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>schema</code></td>
+<td style="text-align: left;">স্কিমা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cache</code></td>
+<td style="text-align: left;">আগেভাগে কয়টি মান মেমরিতে রাখবে (দ্রুততর, কিন্তু ক্র্যাশে ফাঁক হতে পারে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>order</code></td>
+<td style="text-align: left;">(Oracle) ক্রম নিশ্চিত করা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>data_type</code></td>
+<td style="text-align: left;">sequence-এর টাইপ (যেমন <code>BigInteger</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>optional</code></td>
+<td style="text-align: left;"><code>True</code> দিলে যেসব ডেটাবেসে অন্য auto-increment ব্যবস্থা আছে সেখানে sequence উপেক্ষা হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>quote</code></td>
+<td style="text-align: left;">নাম জোর করে quote।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>metadata</code></td>
+<td style="text-align: left;">যে <code>MetaData</code>-তে নিবন্ধিত হবে (<code>create_all</code>/<code>drop_all</code>-এ সাথে তৈরি/মোছা হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>quote_schema</code></td>
+<td style="text-align: left;">স্কিমার নাম quote।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>for_update</code></td>
+<td style="text-align: left;">UPDATE-এর ডিফল্ট হিসেবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sequence-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#sequence-cache"><code>cache</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>CACHE</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-column"><code>column</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে কলামে sequence দেওয়া (না থাকলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-create"><code>create()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>CREATE SEQUENCE</code> চালায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-cycle"><code>cycle</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>CYCLE</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-data-type"><code>data_type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">sequence-এর টাইপ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-drop"><code>drop()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>DROP SEQUENCE</code> চালায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-for-update"><code>for_update</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">UPDATE-এর জন্য কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-increment"><code>increment</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>INCREMENT BY</code> মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-maxvalue"><code>maxvalue</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>MAXVALUE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-metadata"><code>metadata</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">নিবন্ধিত <code>MetaData</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-minvalue"><code>minvalue</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>MINVALUE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">sequence-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-next-value"><code>next_value()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পরের মান আনার SQL এক্সপ্রেশন (<code>nextval('...')</code>); SELECT বা INSERT-এর মানে বসানো যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-nomaxvalue"><code>nomaxvalue</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>NO MAXVALUE</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-nominvalue"><code>nominvalue</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>NO MINVALUE</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-optional"><code>optional</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ঐচ্ছিক sequence কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-order"><code>order</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">(Oracle) <code>ORDER</code> সেটিং; আসলে <code>oracle_order</code> ডায়ালেক্ট অপশনের আরেক নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-schema"><code>schema</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">স্কিমা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sequence-start"><code>start</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>START WITH</code> মান।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৯টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Sequence</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/select#select-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/select#select-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-reflect-only-elements"><code>reflect_only_elements</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a></p>
+<p><strong><code>DefaultGenerator</code> থেকে:</strong> <a href="#defaultgenerator-has-arg"><code>has_arg</code></a> · <a href="#defaultgenerator-is-callable"><code>is_callable</code></a> · <a href="#defaultgenerator-is-identity"><code>is_identity</code></a> · <a href="#defaultgenerator-is-scalar"><code>is_scalar</code></a> · <a href="#defaultgenerator-is-sentinel"><code>is_sentinel</code></a> · <a href="#defaultgenerator-is-sequence"><code>is_sequence</code></a> · <a href="#defaultgenerator-is-server-default"><code>is_server_default</code></a></p>
+</details>
+<h3 id="sequence-cache"><code>Sequence.cache</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>CACHE</code> সেটিং।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">cache</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span><span class="o">.</span><span class="n">cache</span><span class="p">)</span>   <span class="c1"># 20</span>
+</code></pre></div>
+<h3 id="sequence-column"><code>Sequence.column</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে কলামে sequence দেওয়া (না থাকলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">)</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">column</span> <span class="ow">is</span> <span class="n">c</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="sequence-create"><code>Sequence.create()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Sequence</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">bind</span><span class="p">,</span> <span class="n">checkfirst</span><span class="o">=&lt;</span><span class="n">CheckFirst</span><span class="o">.</span><span class="n">SEQUENCES</span><span class="p">:</span> <span class="mi">16</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>CREATE SEQUENCE</code> চালায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">Sequence</span><span class="p">(</span><span class="s2">"tmp_seq"</span><span class="p">)</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"tmp_seq"</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_sequence_names</span><span class="p">())</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="sequence-cycle"><code>Sequence.cycle</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>CYCLE</code> সেটিং।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">cycle</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">cycle</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="sequence-data-type"><code>Sequence.data_type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>sequence-এর টাইপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">BigInteger</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">data_type</span><span class="o">=</span><span class="n">BigInteger</span><span class="p">)</span><span class="o">.</span><span class="n">data_type</span><span class="p">)</span>   <span class="c1"># BIGINT</span>
+</code></pre></div>
+<h3 id="sequence-drop"><code>Sequence.drop()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Sequence</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">bind</span><span class="p">,</span> <span class="n">checkfirst</span><span class="o">=&lt;</span><span class="n">CheckFirst</span><span class="o">.</span><span class="n">SEQUENCES</span><span class="p">:</span> <span class="mi">16</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>DROP SEQUENCE</code> চালায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">Sequence</span><span class="p">(</span><span class="s2">"tmp_seq"</span><span class="p">);</span> <span class="n">s</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">);</span> <span class="n">s</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"tmp_seq"</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_sequence_names</span><span class="p">())</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="sequence-for-update"><code>Sequence.for_update</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>UPDATE-এর জন্য কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">)</span><span class="o">.</span><span class="n">for_update</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="sequence-increment"><code>Sequence.increment</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>INCREMENT BY</code> মান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">increment</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span><span class="o">.</span><span class="n">increment</span><span class="p">)</span>   <span class="c1"># 10</span>
+</code></pre></div>
+<h3 id="sequence-maxvalue"><code>Sequence.maxvalue</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>MAXVALUE</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">maxvalue</span><span class="o">=</span><span class="mi">999</span><span class="p">)</span><span class="o">.</span><span class="n">maxvalue</span><span class="p">)</span>   <span class="c1"># 999</span>
+</code></pre></div>
+<h3 id="sequence-metadata"><code>Sequence.metadata</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>নিবন্ধিত <code>MetaData</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="n">m</span><span class="p">)</span><span class="o">.</span><span class="n">metadata</span> <span class="ow">is</span> <span class="n">m</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="sequence-minvalue"><code>Sequence.minvalue</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>MINVALUE</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">minvalue</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">minvalue</span><span class="p">)</span>   <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="sequence-name"><code>Sequence.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>sequence-এর নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"order_seq"</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># order_seq</span>
+</code></pre></div>
+<h3 id="sequence-next-value"><code>Sequence.next_value()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Sequence</span><span class="o">.</span><span class="n">next_value</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পরের মান আনার SQL এক্সপ্রেশন (<code>nextval('...')</code>); SELECT বা INSERT-এর মানে বসানো যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">Sequence</span><span class="p">(</span><span class="s2">"ticket_seq"</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">100</span><span class="p">);</span> <span class="n">s</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">next_value</span><span class="p">()</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span>   <span class="c1"># nextval('ticket_seq')</span>
+</code></pre></div>
+<h3 id="sequence-nomaxvalue"><code>Sequence.nomaxvalue</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>NO MAXVALUE</code> কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">nomaxvalue</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">nomaxvalue</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="sequence-nominvalue"><code>Sequence.nominvalue</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>NO MINVALUE</code> কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">nominvalue</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">nominvalue</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="sequence-optional"><code>Sequence.optional</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ঐচ্ছিক sequence কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">optional</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">optional</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="sequence-order"><code>Sequence.order</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>(Oracle) <code>ORDER</code> সেটিং; আসলে <code>oracle_order</code> ডায়ালেক্ট অপশনের আরেক নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">)</span><span class="o">.</span><span class="n">order</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="sequence-schema"><code>Sequence.schema</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>স্কিমা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="s2">"billing"</span><span class="p">)</span><span class="o">.</span><span class="n">schema</span><span class="p">)</span>   <span class="c1"># billing</span>
+</code></pre></div>
+<h3 id="sequence-start"><code>Sequence.start</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>START WITH</code> মান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">5001</span><span class="p">)</span><span class="o">.</span><span class="n">start</span><span class="p">)</span>   <span class="c1"># 5001</span>
+</code></pre></div>
+<h2 id="identity"><code>Identity</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Identity</span>
+</code></pre></div>
+<p>SQL স্ট্যান্ডার্ড <strong>identity column</strong>: <code>GENERATED BY DEFAULT AS IDENTITY</code> (বা <code>ALWAYS</code>)। PostgreSQL ১০+-এ <code>SERIAL</code>-এর আধুনিক বিকল্প; ডেটাবেস নিজে মান দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">l</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="n">CreateTable</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">())</span><span class="o">.</span><span class="n">string</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span> <span class="k">if</span> <span class="s2">"IDENTITY"</span> <span class="ow">in</span> <span class="n">l</span><span class="p">])</span>
+<span class="c1"># ['id INTEGER GENERATED BY DEFAULT AS IDENTITY (START WITH 1000),']</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">user_id</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">returning</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 1000</span>
+</code></pre></div>
+<h3 id="identity-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Identity</span><span class="p">(</span><span class="n">always</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">on_null</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">increment</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">minvalue</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">maxvalue</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">nominvalue</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">nomaxvalue</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cycle</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>always</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>GENERATED ALWAYS</code> (হাতে মান দেওয়া যাবে না); ডিফল্ট <code>BY DEFAULT</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>on_null</code></td>
+<td style="text-align: left;">(Oracle) <code>ON NULL</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>start</code></td>
+<td style="text-align: left;">শুরুর মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>increment</code></td>
+<td style="text-align: left;">প্রতিবার কত বাড়বে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>minvalue</code></td>
+<td style="text-align: left;">সর্বনিম্ন মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>maxvalue</code></td>
+<td style="text-align: left;">সর্বোচ্চ মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>nominvalue</code></td>
+<td style="text-align: left;"><code>NO MINVALUE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>nomaxvalue</code></td>
+<td style="text-align: left;"><code>NO MAXVALUE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cycle</code></td>
+<td style="text-align: left;">শেষে আবার শুরু।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cache</code></td>
+<td style="text-align: left;">cache-এর আকার।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>order</code></td>
+<td style="text-align: left;">(Oracle) <code>ORDER</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="identity-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#identity-always"><code>always</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>GENERATED ALWAYS</code> কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#identity-copy"><code>copy()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">কপি (১.৪ থেকে বাতিলের পথে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#identity-on-null"><code>on_null</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">(Oracle) <code>ON NULL</code>; <code>oracle_on_null</code> ডায়ালেক্ট অপশনের আরেক নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#identity-order"><code>order</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">(Oracle) <code>ORDER</code>; <code>oracle_order</code> অপশনের আরেক নাম।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Identity</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>Sequence</code> থেকে:</strong> <a href="#sequence-cache"><code>cache</code></a> · <a href="#sequence-column"><code>column</code></a> · <a href="#sequence-cycle"><code>cycle</code></a> · <a href="#sequence-increment"><code>increment</code></a> · <a href="#sequence-maxvalue"><code>maxvalue</code></a> · <a href="#sequence-minvalue"><code>minvalue</code></a> · <a href="#sequence-nomaxvalue"><code>nomaxvalue</code></a> · <a href="#sequence-nominvalue"><code>nominvalue</code></a> · <a href="#sequence-start"><code>start</code></a></p>
+<p><strong><code>FetchedValue</code> থেকে:</strong> <a href="#fetchedvalue-has-argument"><code>has_argument</code></a> · <a href="#fetchedvalue-is-clause-element"><code>is_clause_element</code></a> · <a href="#fetchedvalue-is-identity"><code>is_identity</code></a> · <a href="#fetchedvalue-is-server-default"><code>is_server_default</code></a> · <a href="#fetchedvalue-reflected"><code>reflected</code></a></p>
+</details>
+<h3 id="identity-always"><code>Identity.always</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>GENERATED ALWAYS</code> কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Identity</span><span class="p">(</span><span class="n">always</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">always</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="identity-copy"><code>Identity.copy()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Identity</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>কপি (১.৪ থেকে বাতিলের পথে)।</p>
+<h3 id="identity-on-null"><code>Identity.on_null</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>(Oracle) <code>ON NULL</code>; <code>oracle_on_null</code> ডায়ালেক্ট অপশনের আরেক নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Identity</span><span class="p">()</span><span class="o">.</span><span class="n">on_null</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="identity-order"><code>Identity.order</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>(Oracle) <code>ORDER</code>; <code>oracle_order</code> অপশনের আরেক নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Identity</span><span class="p">()</span><span class="o">.</span><span class="n">order</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h2 id="computed"><code>Computed</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Computed</span>
+</code></pre></div>
+<p><strong>generated column</strong>: মান ডেটাবেস নিজে অন্য কলাম থেকে হিসাব করে (<code>GENERATED ALWAYS AS (price * qty) STORED</code>)। হাতে মান দেওয়া যায় না; INSERT/UPDATE-এর পর ORM মানটি আবার পড়ে নেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">orders</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">user_id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">qty</span><span class="o">=</span><span class="mi">3</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">total</span><span class="p">))</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 150</span>
+</code></pre></div>
+<h3 id="computed-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Computed</span><span class="p">(</span><span class="n">sqltext</span><span class="p">,</span> <span class="n">persisted</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>sqltext</code></td>
+<td style="text-align: left;">হিসাবের SQL এক্সপ্রেশন (স্ট্রিং বা এক্সপ্রেশন)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>persisted</code></td>
+<td style="text-align: left;"><code>True</code> → <code>STORED</code> (ডিস্কে রাখা), <code>False</code> → <code>VIRTUAL</code> (পড়ার সময় হিসাব)। <strong>সবসময় স্পষ্ট করে দিন:</strong> না দিলে ২.১ PostgreSQL ১৭ বা তার আগের ভার্সনে সতর্কবার্তা দিয়ে <code>STORED</code> বানায়, কিন্তু PostgreSQL ১৮+-এ ডিফল্ট <code>VIRTUAL</code> হয়ে যায়; ফলে ডেটাবেস আপগ্রেডে আচরণ বদলে যেতে পারে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="computed-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#computed-copy"><code>copy()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">কপি (১.৪ থেকে বাতিলের পথে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#computed-persisted"><code>persisted</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>STORED</code>/<code>VIRTUAL</code> সেটিং (না দিলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#computed-sqltext"><code>sqltext</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">হিসাবের এক্সপ্রেশন।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Computed</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Sequence</code> থেকে:</strong> <a href="#sequence-column"><code>column</code></a></p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-create-drop-stringify-dialect"><code>create_drop_stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/schema#table-info"><code>info</code></a></p>
+<p><strong><code>FetchedValue</code> থেকে:</strong> <a href="#fetchedvalue-has-argument"><code>has_argument</code></a> · <a href="#fetchedvalue-is-clause-element"><code>is_clause_element</code></a> · <a href="#fetchedvalue-is-identity"><code>is_identity</code></a> · <a href="#fetchedvalue-is-server-default"><code>is_server_default</code></a> · <a href="#fetchedvalue-reflected"><code>reflected</code></a></p>
+</details>
+<h3 id="computed-copy"><code>Computed.copy()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Computed</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">target_table</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>কপি (১.৪ থেকে বাতিলের পথে)।</p>
+<h3 id="computed-persisted"><code>Computed.persisted</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>STORED</code>/<code>VIRTUAL</code> সেটিং (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Computed</span><span class="p">(</span><span class="s2">"a + b"</span><span class="p">,</span> <span class="n">persisted</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">persisted</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="computed-sqltext"><code>Computed.sqltext</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>হিসাবের এক্সপ্রেশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">orders</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">total</span><span class="o">.</span><span class="n">computed</span><span class="o">.</span><span class="n">sqltext</span><span class="p">)</span>   <span class="c1"># price * qty</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>MetaData(naming_convention=...)</code> দিন, যাতে সব কনস্ট্রেইন্টের নাম অনুমানযোগ্য হয় (Alembic-এ মোছা/বদলানো সহজ)।</li>
+<li>কয়েকটি কলাম মিলে অনন্য: <code>UniqueConstraint("a", "b")</code>; ডেটার নিয়ম: <code>CheckConstraint("qty &gt; 0")</code>।</li>
+<li>ফরেন কি-তে <code>ondelete="CASCADE"</code>/<code>"SET NULL"</code> ভেবে দিন; ORM cascade-এর সাথে মিলিয়ে।</li>
+<li>partial/expression index: <code>Index(..., postgresql_where=...)</code>, <code>Index(None, func.lower(col), unique=True)</code>।</li>
+<li>Python ডিফল্ট <code>default=</code>, ডেটাবেস ডিফল্ট <code>server_default=</code>; auto-increment নতুন টেবিলে <code>Identity()</code>; হিসাব করা কলাম <code>Computed()</code>।</li>
+</ul>
+</div>

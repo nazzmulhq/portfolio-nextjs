@@ -1,0 +1,194 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>Redis, RabbitMQ আর ARQ-এর মতো queue (সারি) সিস্টেমে বার্তা পাঠানোর আগে সিরিয়ালাইজ আর নেওয়ার পরে যাচাই করা।</li>
+<li>মূল কৌশল: পাঠাতে <code>model_dump_json()</code>, নিতে <code>model_validate_json()</code>।</li>
+<li>ব্যর্থ বার্তা পরে খুঁজে পেতে যাচাইয়ের এরর রেকর্ড করা।</li>
+</ul>
+</div>
+<p>queue-তে ঢোকা আর queue থেকে বের হওয়া ডেটা যাচাইয়ে Pydantic খুবই কাজের। নিচে
+আমরা দেখব বিভিন্ন queue সিস্টেমে কীভাবে ডেটা যাচাই / সিরিয়ালাইজ করতে হয়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>queue হলো ডাকঘরের চিঠির বাক্স: একজন চিঠি ফেলে (producer), আরেকজন পরে তুলে নেয় (consumer)। বাক্সে শুধু লেখা (bytes/স্ট্রিং) রাখা যায়, Python অবজেক্ট নয়। তাই পাঠানোর আগে মডেলকে JSON লেখায় বদলাতে হয় (<code>model_dump_json()</code>), আর তোলার পরে লেখা থেকে আবার মডেল বানিয়ে যাচাই করতে হয় (<code>model_validate_json()</code>), যাতে পথে কোনো ভুল চিঠি ঢুকলে ধরা পড়ে।</p>
+</div>
+<h2 id="redis-queue">Redis queue</h2>
+<p>Redis একটি জনপ্রিয় in-memory (মেমোরিতে থাকা) ডেটা কাঠামোর ভাণ্ডার।</p>
+<p>এই উদাহরণটি নিজের কম্পিউটারে চালাতে, আগে আপনাকে <a href="https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/" rel="noopener noreferrer" target="_blank">Redis ইনস্টল</a>
+করে সার্ভারটি চালু করতে হবে।</p>
+<p>Pydantic দিয়ে কীভাবে করা যায় তার একটি সহজ উদাহরণ:</p>
+<ol>
+<li>queue-তে পাঠানোর জন্য ডেটা সিরিয়ালাইজ করা</li>
+<li>queue থেকে বের করার সময় ডেটা deserialize আর যাচাই করা</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">redis</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">EmailStr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">EmailStr</span>
+<span class="n">r</span> <span class="o">=</span> <span class="n">redis</span><span class="o">.</span><span class="n">Redis</span><span class="p">(</span><span class="n">host</span><span class="o">=</span><span class="s1">'localhost'</span><span class="p">,</span> <span class="n">port</span><span class="o">=</span><span class="mi">6379</span><span class="p">,</span> <span class="n">db</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">QUEUE_NAME</span> <span class="o">=</span> <span class="s1">'user_queue'</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">push_to_queue</span><span class="p">(</span><span class="n">user_data</span><span class="p">:</span> <span class="n">User</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">serialized_data</span> <span class="o">=</span> <span class="n">user_data</span><span class="o">.</span><span class="n">model_dump_json</span><span class="p">()</span>
+    <span class="n">r</span><span class="o">.</span><span class="n">rpush</span><span class="p">(</span><span class="n">QUEUE_NAME</span><span class="p">,</span> <span class="n">serialized_data</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Added to queue: </span><span class="si">{</span><span class="n">serialized_data</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="n">user1</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'John Doe'</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s1">'john@example.com'</span><span class="p">)</span>
+<span class="n">user2</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'Jane Doe'</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s1">'jane@example.com'</span><span class="p">)</span>
+<span class="n">push_to_queue</span><span class="p">(</span><span class="n">user1</span><span class="p">)</span>
+<span class="c1">#&gt; Added to queue: {"id":1,"name":"John Doe","email":"john@example.com"}</span>
+<span class="n">push_to_queue</span><span class="p">(</span><span class="n">user2</span><span class="p">)</span>
+<span class="c1">#&gt; Added to queue: {"id":2,"name":"Jane Doe","email":"jane@example.com"}</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">pop_from_queue</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">lpop</span><span class="p">(</span><span class="n">QUEUE_NAME</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">data</span><span class="p">:</span>
+        <span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">model_validate_json</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Validated user: </span><span class="si">{</span><span class="nb">repr</span><span class="p">(</span><span class="n">user</span><span class="p">)</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s1">'Queue is empty'</span><span class="p">)</span>
+<span class="n">pop_from_queue</span><span class="p">()</span>
+<span class="c1">#&gt; Validated user: User(id=1, name='John Doe', email='john@example.com')</span>
+<span class="n">pop_from_queue</span><span class="p">()</span>
+<span class="c1">#&gt; Validated user: User(id=2, name='Jane Doe', email='jane@example.com')</span>
+<span class="n">pop_from_queue</span><span class="p">()</span>
+<span class="c1">#&gt; Queue is empty</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>rpush</code>: queue-এর শেষে JSON লেখা যোগ করে; <code>lpop</code>: শুরু থেকে একটি তুলে নেয়। তাই যে আগে ঢোকে সে আগে বের হয় (FIFO)।</li>
+<li><code>r.lpop()</code> bytes ফেরত দেয়; <code>User.model_validate_json()</code> bytes সরাসরি নিতে পারে।</li>
+<li>queue খালি হলে <code>lpop</code> <code>None</code> দেয়, তাই <code>if data:</code> পরীক্ষা।</li>
+</ul>
+</div>
+<h2 id="rabbitmq">RabbitMQ</h2>
+<p>RabbitMQ হলো AMQP প্রোটোকল বাস্তবায়ন করা একটি জনপ্রিয় message broker (বার্তা আদান-প্রদানের মধ্যস্থ)।</p>
+<p>এই উদাহরণটি নিজের কম্পিউটারে চালাতে, আগে আপনাকে <a href="https://www.rabbitmq.com/download.html" rel="noopener noreferrer" target="_blank">RabbitMQ ইনস্টল</a> করে সার্ভার চালু করতে হবে।</p>
+<p>Pydantic দিয়ে কীভাবে করা যায় তার একটি সহজ উদাহরণ:</p>
+<ol>
+<li>queue-তে পাঠানোর জন্য ডেটা সিরিয়ালাইজ করা</li>
+<li>queue থেকে বের করার সময় ডেটা deserialize আর যাচাই করা</li>
+</ol>
+<p>প্রথমে একটি sender (প্রেরক) script তৈরি করি।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pika</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">EmailStr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">EmailStr</span>
+<span class="n">connection</span> <span class="o">=</span> <span class="n">pika</span><span class="o">.</span><span class="n">BlockingConnection</span><span class="p">(</span><span class="n">pika</span><span class="o">.</span><span class="n">ConnectionParameters</span><span class="p">(</span><span class="s1">'localhost'</span><span class="p">))</span>
+<span class="n">channel</span> <span class="o">=</span> <span class="n">connection</span><span class="o">.</span><span class="n">channel</span><span class="p">()</span>
+<span class="n">QUEUE_NAME</span> <span class="o">=</span> <span class="s1">'user_queue'</span>
+<span class="n">channel</span><span class="o">.</span><span class="n">queue_declare</span><span class="p">(</span><span class="n">queue</span><span class="o">=</span><span class="n">QUEUE_NAME</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">push_to_queue</span><span class="p">(</span><span class="n">user_data</span><span class="p">:</span> <span class="n">User</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">serialized_data</span> <span class="o">=</span> <span class="n">user_data</span><span class="o">.</span><span class="n">model_dump_json</span><span class="p">()</span>
+    <span class="n">channel</span><span class="o">.</span><span class="n">basic_publish</span><span class="p">(</span>
+        <span class="n">exchange</span><span class="o">=</span><span class="s1">''</span><span class="p">,</span>
+        <span class="n">routing_key</span><span class="o">=</span><span class="n">QUEUE_NAME</span><span class="p">,</span>
+        <span class="n">body</span><span class="o">=</span><span class="n">serialized_data</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Added to queue: </span><span class="si">{</span><span class="n">serialized_data</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="n">user1</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'John Doe'</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s1">'john@example.com'</span><span class="p">)</span>
+<span class="n">user2</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'Jane Doe'</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s1">'jane@example.com'</span><span class="p">)</span>
+<span class="n">push_to_queue</span><span class="p">(</span><span class="n">user1</span><span class="p">)</span>
+<span class="c1">#&gt; Added to queue: {"id":1,"name":"John Doe","email":"john@example.com"}</span>
+<span class="n">push_to_queue</span><span class="p">(</span><span class="n">user2</span><span class="p">)</span>
+<span class="c1">#&gt; Added to queue: {"id":2,"name":"Jane Doe","email":"jane@example.com"}</span>
+<span class="n">connection</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<p>আর এখানে receiver (গ্রাহক) script।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pika</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">EmailStr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">EmailStr</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="n">connection</span> <span class="o">=</span> <span class="n">pika</span><span class="o">.</span><span class="n">BlockingConnection</span><span class="p">(</span><span class="n">pika</span><span class="o">.</span><span class="n">ConnectionParameters</span><span class="p">(</span><span class="s1">'localhost'</span><span class="p">))</span>
+    <span class="n">channel</span> <span class="o">=</span> <span class="n">connection</span><span class="o">.</span><span class="n">channel</span><span class="p">()</span>
+    <span class="n">QUEUE_NAME</span> <span class="o">=</span> <span class="s1">'user_queue'</span>
+    <span class="n">channel</span><span class="o">.</span><span class="n">queue_declare</span><span class="p">(</span><span class="n">queue</span><span class="o">=</span><span class="n">QUEUE_NAME</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_message</span><span class="p">(</span>
+        <span class="n">ch</span><span class="p">:</span> <span class="n">pika</span><span class="o">.</span><span class="n">channel</span><span class="o">.</span><span class="n">Channel</span><span class="p">,</span>
+        <span class="n">method</span><span class="p">:</span> <span class="n">pika</span><span class="o">.</span><span class="n">spec</span><span class="o">.</span><span class="n">Basic</span><span class="o">.</span><span class="n">Deliver</span><span class="p">,</span>
+        <span class="n">properties</span><span class="p">:</span> <span class="n">pika</span><span class="o">.</span><span class="n">spec</span><span class="o">.</span><span class="n">BasicProperties</span><span class="p">,</span>
+        <span class="n">body</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+    <span class="p">):</span>
+        <span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">model_validate_json</span><span class="p">(</span><span class="n">body</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Validated user: </span><span class="si">{</span><span class="nb">repr</span><span class="p">(</span><span class="n">user</span><span class="p">)</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+        <span class="n">ch</span><span class="o">.</span><span class="n">basic_ack</span><span class="p">(</span><span class="n">delivery_tag</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">delivery_tag</span><span class="p">)</span>
+    <span class="n">channel</span><span class="o">.</span><span class="n">basic_consume</span><span class="p">(</span><span class="n">queue</span><span class="o">=</span><span class="n">QUEUE_NAME</span><span class="p">,</span> <span class="n">on_message_callback</span><span class="o">=</span><span class="n">process_message</span><span class="p">)</span>
+    <span class="n">channel</span><span class="o">.</span><span class="n">start_consuming</span><span class="p">()</span>
+<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s1">'__main__'</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">main</span><span class="p">()</span>
+    <span class="k">except</span> <span class="ne">KeyboardInterrupt</span><span class="p">:</span>
+        <span class="k">pass</span>
+</code></pre></div>
+<p>এই উদাহরণ পরীক্ষা করতে:</p>
+<ol>
+<li>consumer চালু করতে একটি টার্মিনালে receiver script চালান।</li>
+<li>বার্তা পাঠাতে আরেকটি টার্মিনালে sender script চালান।</li>
+</ol>
+<p>এমন consumer-এর ক্ষেত্রে একটি বিষয় মনে রাখতে হবে: <code>model_validate_json</code> একটি
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> তুললে, যে বার্তার কারণে এটি হলো সেটি আপনি তদন্ত শুরুর সময় হয়তো আর
+queue-তে নেই, ফলে ব্যর্থতাটি আবার ঘটিয়ে দেখা কঠিন। তাই ব্যর্থ যাচাই ঘটার সাথে সাথে রেকর্ড করা ভালো,
+যেমন <a href="/blog/pydantic/errors/troubleshooting">Logfire</a> দিয়ে, যা গোছানো এররে তাদের ফিল্ডের অবস্থান আর প্রত্যাখ্যাত মান
+ধরে রাখে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logfire</span>
+<span class="n">logfire</span><span class="o">.</span><span class="n">configure</span><span class="p">()</span>
+<span class="n">logfire</span><span class="o">.</span><span class="n">instrument_pydantic</span><span class="p">(</span><span class="n">record</span><span class="o">=</span><span class="s1">'failure'</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p>consumer-এ যাচাই এরর না ধরলে পুরো consumer প্রসেস থেমে যেতে পারে, আর বাকি সব বার্তা আটকে থাকে। <code>try/except ValidationError</code> দিয়ে ভুল বার্তা লগ করুন (বা আলাদা একটি "dead letter" queue-তে পাঠান), তারপর পরেরটিতে চলে যান।</p>
+</div>
+<h2 id="arq">ARQ</h2>
+<p>ARQ হলো Python-এর জন্য Redis-ভিত্তিক একটি দ্রুত job queue।
+এটি Redis-এর ওপর তৈরি আর ব্যাকগ্রাউন্ড কাজ সামলানোর একটি সহজ উপায় দেয়।</p>
+<p>এই উদাহরণটি নিজের কম্পিউটারে চালাতে, আপনাকে <a href="https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/" rel="noopener noreferrer" target="_blank">Redis ইনস্টল</a> করে সার্ভার চালু করতে হবে।</p>
+<p>ARQ-এর সাথে Pydantic দিয়ে কীভাবে করা যায় তার একটি সহজ উদাহরণ:</p>
+<ol>
+<li>আপনার job ডেটার জন্য একটি মডেল সংজ্ঞায়িত করা</li>
+<li>job queue-তে দেওয়ার সময় ডেটা সিরিয়ালাইজ করা</li>
+<li>job প্রক্রিয়ার সময় ডেটা যাচাই আর deserialize করা</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">arq</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_pool</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">arq.connections</span><span class="w"> </span><span class="kn">import</span> <span class="n">RedisSettings</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">EmailStr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">EmailStr</span>
+<span class="n">REDIS_SETTINGS</span> <span class="o">=</span> <span class="n">RedisSettings</span><span class="p">()</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">process_user</span><span class="p">(</span><span class="n">ctx</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">user_data</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">user_data</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Processing user: </span><span class="si">{</span><span class="nb">repr</span><span class="p">(</span><span class="n">user</span><span class="p">)</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">enqueue_jobs</span><span class="p">(</span><span class="n">redis</span><span class="p">):</span>
+    <span class="n">user1</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'John Doe'</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s1">'john@example.com'</span><span class="p">)</span>
+    <span class="n">user2</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'Jane Doe'</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s1">'jane@example.com'</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">redis</span><span class="o">.</span><span class="n">enqueue_job</span><span class="p">(</span><span class="s1">'process_user'</span><span class="p">,</span> <span class="n">user1</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Enqueued user: </span><span class="si">{</span><span class="nb">repr</span><span class="p">(</span><span class="n">user1</span><span class="p">)</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">redis</span><span class="o">.</span><span class="n">enqueue_job</span><span class="p">(</span><span class="s1">'process_user'</span><span class="p">,</span> <span class="n">user2</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Enqueued user: </span><span class="si">{</span><span class="nb">repr</span><span class="p">(</span><span class="n">user2</span><span class="p">)</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">WorkerSettings</span><span class="p">:</span>
+    <span class="n">functions</span> <span class="o">=</span> <span class="p">[</span><span class="n">process_user</span><span class="p">]</span>
+    <span class="n">redis_settings</span> <span class="o">=</span> <span class="n">REDIS_SETTINGS</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="n">redis</span> <span class="o">=</span> <span class="k">await</span> <span class="n">create_pool</span><span class="p">(</span><span class="n">REDIS_SETTINGS</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">enqueue_jobs</span><span class="p">(</span><span class="n">redis</span><span class="p">)</span>
+<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s1">'__main__'</span><span class="p">:</span>
+    <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</code></pre></div>
+<p>এই script সম্পূর্ণ।
+job queue-তে দেওয়া আর প্রক্রিয়া করা দুটোর জন্যই এটি "যেমন আছে তেমন" চলার কথা।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>পাঠানোর আগে: <code>model.model_dump_json()</code> → queue।</li>
+<li>নেওয়ার পরে: queue → <code>Model.model_validate_json(data)</code>।</li>
+<li>consumer-এ <code>ValidationError</code> ধরুন আর লগ করুন, যাতে একটি ভুল বার্তায় পুরো সারি থেমে না যায়।</li>
+</ul>
+</div>

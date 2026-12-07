@@ -1,0 +1,411 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা পাবেন</p>
+<ul>
+<li><code>jsonable_encoder</code> কী করে, আর কখন নিজে ডাকতে হয়।</li>
+<li>কোন টাইপ কী রূপে বদলে যায় (রূপান্তর সারণি)।</li>
+<li>প্রতিটি প্যারামিটার (<code>include</code>, <code>exclude</code>, <code>by_alias</code>, <code>exclude_unset</code>, <code>exclude_defaults</code>, <code>exclude_none</code>, <code>custom_encoder</code>, <code>sqlalchemy_safe</code>) উদাহরণসহ।</li>
+<li>সবশেষে স্বয়ংক্রিয়ভাবে তৈরি পূর্ণ API তালিকা।</li>
+</ul>
+</div>
+<h2 id="bn-overview">এক নজরে</h2>
+<p><code>jsonable_encoder</code> যেকোনো ডেটাকে (Pydantic মডেল, <code>datetime</code>, <code>UUID</code>, <code>Decimal</code>, <code>set</code> ইত্যাদি) এমন সাধারণ Python রূপে আনে যা সরাসরি JSON-এ রাখা যায়: <code>dict</code>, <code>list</code>, <code>str</code>, <code>int</code>, <code>float</code>, <code>bool</code>, <code>None</code>।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>বিদেশে পার্সেল পাঠানোর আগে সব জিনিস মানক বাক্সে ভরতে হয়। <code>datetime</code> বা <code>UUID</code> হলো অদ্ভুত আকারের জিনিস যা JSON-এর বাক্সে ঢোকে না; <code>jsonable_encoder</code> এগুলোকে লেখা (স্ট্রিং) বা সংখ্যায় বদলে মানক বাক্সে ভরে দেয়।</p>
+</div>
+<p>FastAPI রেসপন্স পাঠানোর সময় নিজেই এটি ব্যবহার করে। নিজে ডাকতে হয় মূলত তখন, যখন:</p>
+<ul>
+<li>ডেটাবেসে (যেমন JSON কলাম বা NoSQL) সংরক্ষণের আগে সাধারণ <code>dict</code> দরকার।</li>
+<li>সরাসরি <code>JSONResponse(content=...)</code> ফেরত দিচ্ছেন।</li>
+<li>অন্য সার্ভিসে পাঠানোর জন্য <code>json.dumps()</code> করবেন।</li>
+</ul>
+<h3 id="bn-conversions">রূপান্তর সারণি</h3>
+<p>সাধারণ Python মান (ডিকশনারি, তালিকার ভেতরের মান) এভাবে বদলায়:</p>
+<table>
+<thead>
+<tr>
+<th>মূল টাইপ</th>
+<th>কী হয়ে যায়</th>
+<th>উদাহরণ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pydantic মডেল</td>
+<td><code>dict</code></td>
+<td><code>{"name": "বই"}</code></td>
+</tr>
+<tr>
+<td><code>datetime</code>, <code>date</code>, <code>time</code></td>
+<td>ISO স্ট্রিং</td>
+<td><code>"2024-01-01T10:30:00"</code></td>
+</tr>
+<tr>
+<td><code>timedelta</code></td>
+<td>মোট সেকেন্ড (<code>float</code>)</td>
+<td><code>90.0</code></td>
+</tr>
+<tr>
+<td><code>UUID</code>, <code>Path</code>, URL, ইমেইল</td>
+<td><code>str</code></td>
+<td><code>"4f1c..."</code></td>
+</tr>
+<tr>
+<td><code>Decimal</code></td>
+<td>দশমিক না থাকলে <code>int</code>, থাকলে <code>float</code></td>
+<td><code>12</code> বা <code>12.5</code></td>
+</tr>
+<tr>
+<td><code>Enum</code></td>
+<td>তার মান</td>
+<td><code>"active"</code></td>
+</tr>
+<tr>
+<td><code>set</code>, <code>frozenset</code>, <code>deque</code>, জেনারেটর</td>
+<td><code>list</code></td>
+<td><code>[1, 2]</code></td>
+</tr>
+<tr>
+<td><code>bytes</code></td>
+<td><code>str</code></td>
+<td><code>"abc"</code></td>
+</tr>
+<tr>
+<td><code>SecretStr</code></td>
+<td>লুকানো স্ট্রিং</td>
+<td><code>"**********"</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition info">
+<p class="admonition-title">Pydantic মডেলের ভেতরে</p>
+<p>মডেল পেলে <code>jsonable_encoder</code> আসলে <code>model.model_dump(mode="json")</code> ডাকে, তাই মডেলের ফিল্ডগুলো <strong>Pydantic-এর নিজের JSON নিয়মে</strong> বদলায়। পার্থক্য চোখে পড়ে কয়েক জায়গায়: মডেলের ভেতরের <code>Decimal("12.50")</code> হয় স্ট্রিং <code>"12.50"</code>, আর <code>timedelta</code> হয় ISO সময়কাল স্ট্রিং, যেমন <code>"PT1M30S"</code>।</p>
+</div>
+<h2 id="bn-parameters">প্যারামিটার</h2>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>ডিফল্ট</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>obj</code></td>
+<td>(বাধ্যতামূলক)</td>
+<td>যে ডেটা রূপান্তর করবেন</td>
+</tr>
+<tr>
+<td><code>include</code></td>
+<td><code>None</code></td>
+<td>শুধু এই ফিল্ডগুলো রাখবে, যেমন <code>{"name", "price"}</code></td>
+</tr>
+<tr>
+<td><code>exclude</code></td>
+<td><code>None</code></td>
+<td>এই ফিল্ডগুলো বাদ দেবে</td>
+</tr>
+<tr>
+<td><code>by_alias</code></td>
+<td><code>True</code></td>
+<td>Pydantic মডেলে alias থাকলে alias নামটি key হবে</td>
+</tr>
+<tr>
+<td><code>exclude_unset</code></td>
+<td><code>False</code></td>
+<td>যে ফিল্ড ব্যবহারকারী দেয়নি (শুধু ডিফল্ট মান আছে) সেগুলো বাদ</td>
+</tr>
+<tr>
+<td><code>exclude_defaults</code></td>
+<td><code>False</code></td>
+<td>যে ফিল্ডের মান ডিফল্টের সমান সেগুলো বাদ</td>
+</tr>
+<tr>
+<td><code>exclude_none</code></td>
+<td><code>False</code></td>
+<td>যে ফিল্ডের মান <code>None</code> সেগুলো বাদ</td>
+</tr>
+<tr>
+<td><code>custom_encoder</code></td>
+<td><code>None</code></td>
+<td>নির্দিষ্ট টাইপ কীভাবে রূপান্তর হবে, তার নিজের নিয়ম: <code>{টাইপ: ফাংশন}</code>; সাধারণ ডিকশনারি/তালিকার মানে কাজ করে, Pydantic মডেলের ভেতরের ফিল্ডে নয়</td>
+</tr>
+<tr>
+<td><code>sqlalchemy_safe</code></td>
+<td><code>True</code></td>
+<td>SQLAlchemy-র ভেতরের <code>_sa_</code> দিয়ে শুরু key বাদ দেয়</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bn-examples">উদাহরণ</h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.encoders</span><span class="w"> </span><span class="kn">import</span> <span class="n">jsonable_encoder</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Product</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">UUID</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">price</span><span class="p">:</span> <span class="n">Decimal</span>
+    <span class="n">created</span><span class="p">:</span> <span class="n">datetime</span>
+    <span class="n">note</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">internal_code</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="s2">"X1"</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="s2">"internalCode"</span><span class="p">)</span>
+<span class="n">p</span> <span class="o">=</span> <span class="n">Product</span><span class="p">(</span>
+    <span class="nb">id</span><span class="o">=</span><span class="n">UUID</span><span class="p">(</span><span class="s2">"12345678-1234-5678-1234-567812345678"</span><span class="p">),</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"কলম"</span><span class="p">,</span>
+    <span class="n">price</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"12.50"</span><span class="p">),</span>
+    <span class="n">created</span><span class="o">=</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2024</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">30</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">jsonable_encoder</span><span class="p">(</span><span class="n">p</span><span class="p">))</span>
+<span class="c1"># {'id': '12345678-1234-5678-1234-567812345678', 'name': 'কলম', 'price': '12.50',</span>
+<span class="c1">#  'created': '2024-01-01T10:30:00', 'note': None, 'internalCode': 'X1'}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">jsonable_encoder</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">exclude_none</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">by_alias</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<span class="c1"># ... 'note' নেই, আর 'internalCode'-এর বদলে 'internal_code'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">jsonable_encoder</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">include</span><span class="o">=</span><span class="p">{</span><span class="s2">"name"</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">}))</span>
+<span class="c1"># {'name': 'কলম', 'price': '12.50'}</span>
+</code></pre></div>
+<h3 id="bn-exclude-unset"><code>exclude_unset</code>: PATCH-এর জন্য খুব কাজের</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.encoders</span><span class="w"> </span><span class="kn">import</span> <span class="n">jsonable_encoder</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ItemUpdate</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">price</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="n">update</span> <span class="o">=</span> <span class="n">ItemUpdate</span><span class="p">(</span><span class="n">price</span><span class="o">=</span><span class="mi">99</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">jsonable_encoder</span><span class="p">(</span><span class="n">update</span><span class="p">))</span>                      <span class="c1"># {'name': None, 'price': 99.0}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">jsonable_encoder</span><span class="p">(</span><span class="n">update</span><span class="p">,</span> <span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>  <span class="c1"># {'price': 99.0}</span>
+</code></pre></div>
+<p>দ্বিতীয়টি দিয়ে শুধু ব্যবহারকারীর পাঠানো ফিল্ডগুলো আপডেট করা যায়, বাকিগুলো <code>None</code> দিয়ে মুছে যায় না। দেখুন <a href="/blog/fastapi/tutorial/body-updates">বডি - আপডেট</a>।</p>
+<h3 id="bn-custom-encoder"><code>custom_encoder</code></h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.encoders</span><span class="w"> </span><span class="kn">import</span> <span class="n">jsonable_encoder</span>
+<span class="n">data</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"at"</span><span class="p">:</span> <span class="n">datetime</span><span class="p">(</span><span class="mi">2024</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">jsonable_encoder</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">custom_encoder</span><span class="o">=</span><span class="p">{</span><span class="n">datetime</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">d</span><span class="p">:</span> <span class="n">d</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"</span><span class="si">%d</span><span class="s2">/%m/%Y"</span><span class="p">)}))</span>
+<span class="c1"># {'at': '01/01/2024'}</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p><code>jsonable_encoder</code> JSON <strong>স্ট্রিং</strong> ফেরত দেয় না, ফেরত দেয় JSON-যোগ্য Python অবজেক্ট (<code>dict</code> ইত্যাদি)। স্ট্রিং লাগলে তারপর <code>json.dumps(...)</code> করুন।</p>
+</div>
+<p>বিস্তারিত দেখুন <a href="/blog/fastapi/tutorial/encoder">JSON উপযোগী এনকোডার</a> পেজে।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>jsonable_encoder(obj)</code> → JSON-যোগ্য <code>dict</code>/<code>list</code>/<code>str</code>...।</li>
+<li><code>datetime</code> → ISO স্ট্রিং, <code>UUID</code> → স্ট্রিং, <code>set</code> → তালিকা, মডেল → <code>dict</code>।</li>
+<li>ফিল্টার করতে <code>include</code>, <code>exclude</code>, <code>exclude_unset</code>, <code>exclude_none</code>; নিজের নিয়মে <code>custom_encoder</code>।</li>
+</ul>
+</div>
+<h2 id="bn-full-api">পূর্ণ API তালিকা</h2>
+<div class="doc doc-object doc-function">
+<h2 class="doc doc-heading" id="fastapi.encoders.jsonable_encoder">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code> <span class="doc doc-object-name doc-function-name">fastapi.encoders.jsonable_encoder</span>
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">jsonable_encoder</span><span class="p">(</span>
+    <span class="n">obj</span><span class="p">,</span>
+    <span class="n">include</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">exclude</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">by_alias</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">exclude_unset</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">exclude_defaults</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">exclude_none</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">custom_encoder</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">sqlalchemy_safe</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p>যেকোনো অবজেক্টকে JSON-এ এনকোড করা যায় এমন কিছুতে রূপান্তর করুন।</p>
+<p>আপনি যা রিটার্ন করেন তা ক্লায়েন্টকে পাঠানোর আগে JSON হিসেবে এনকোড করা যায় তা নিশ্চিত করতে FastAPI অভ্যন্তরীণভাবে এটি ব্যবহার করে।</p>
+<p>আপনি নিজেও এটি ব্যবহার করতে পারেন, যেমন কেবল JSON সাপোর্ট করে এমন একটি ডেটাবেসে সংরক্ষণের আগে অবজেক্ট রূপান্তর করতে।</p>
+<p>এ সম্পর্কে আরও পড়ুন
+<a href="/blog/fastapi/tutorial/encoder">JSON সামঞ্জস্যপূর্ণ এনকোডারের জন্য FastAPI ডকুমেন্টেশনে</a>।</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>obj</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>JSON-এ রূপান্তর করার ইনপুট অবজেক্ট।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>include</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Pydantic-এর <code>include</code> প্যারামিটার, যা অন্তর্ভুক্ত করার ফিল্ডগুলো সেট করতে Pydantic মডেলে পাঠানো হয়।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="fastapi.types.IncEx">IncEx</span> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Pydantic-এর <code>exclude</code> প্যারামিটার, যা বাদ দেওয়ার ফিল্ডগুলো সেট করতে Pydantic মডেলে পাঠানো হয়।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="fastapi.types.IncEx">IncEx</span> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>by_alias</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Pydantic-এর <code>by_alias</code> প্যারামিটার, যা Pydantic মডেলে পাঠানো হয় এটি নির্ধারণ করতে যে আউটপুটে alias নাম (দেওয়া থাকলে) নাকি Python অ্যাট্রিবিউটের নাম ব্যবহার হবে। একটি API-তে আপনি যদি একটি alias সেট করেন, তাহলে সম্ভবত আপনি ফলাফলে সেটিই ব্যবহার করতে চান, তাই সম্ভবত আপনি এটি <code>True</code> সেট রাখতে চাইবেন।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>True</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_unset</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Pydantic-এর <code>exclude_unset</code> প্যারামিটার, যা Pydantic মডেলে পাঠানো হয় এটি নির্ধারণ করতে যে আউটপুট থেকে সেই ফিল্ডগুলো বাদ দেওয়া হবে কিনা যেগুলো স্পষ্টভাবে সেট করা হয়নি (এবং যেগুলোতে কেবল ডিফল্ট ভ্যালু ছিল)।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_defaults</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Pydantic-এর <code>exclude_defaults</code> প্যারামিটার, যা Pydantic মডেলে পাঠানো হয় এটি নির্ধারণ করতে যে আউটপুট থেকে সেই ফিল্ডগুলো বাদ দেওয়া হবে কিনা যেগুলোর ভ্যালু ডিফল্টের মতোই ছিল, এমনকি সেগুলো স্পষ্টভাবে সেট করা হলেও।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>exclude_none</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Pydantic-এর <code>exclude_none</code> প্যারামিটার, যা Pydantic মডেলে পাঠানো হয় এটি নির্ধারণ করতে যে আউটপুট থেকে <code>None</code> ভ্যালুসহ যেকোনো ফিল্ড বাদ দেওয়া হবে কিনা।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>False</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>custom_encoder</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Pydantic-এর <code>custom_encoder</code> প্যারামিটার, যা একটি কাস্টম এনকোডার সংজ্ঞায়িত করতে Pydantic মডেলে পাঠানো হয়।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a>[[<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>], <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>]] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>sqlalchemy_safe</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>আউটপুট থেকে <code>_sa</code> নাম দিয়ে শুরু হওয়া যেকোনো ফিল্ড বাদ দিন।</p>
+<p>এটি মূলত SQLAlchemy অবজেক্টের সাথে সামঞ্জস্যের জন্য একটি কৌশল, এগুলো <code>_sa</code> নামের অ্যাট্রিবিউটে অভ্যন্তরীণ SQLAlchemy-নির্দিষ্ট অবস্থা সংরক্ষণ করে, এবং ওই অবজেক্টগুলো JSON-এ সিরিয়ালাইজ করা যায় না (এবং করা উচিতও নয়)।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>True</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/fastapi/fastapi/blob/master/fastapi/encoders.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: fastapi/encoders.py</a></p>
+</div>
+</div>

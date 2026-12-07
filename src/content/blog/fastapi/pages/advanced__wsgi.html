@@ -1,0 +1,77 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>WSGI আর ASGI কী, সহজ ভাষায়।</li>
+<li>একটি পুরনো Flask বা Django অ্যাপকে FastAPI-এর ভেতরে mount করা।</li>
+<li>কেন <code>a2wsgi</code> প্যাকেজ ব্যবহার করতে হয়।</li>
+</ul>
+</div>
+<p><a href="/blog/fastapi/advanced/sub-applications">সাব অ্যাপ্লিকেশন - Mount</a>, <a href="/blog/fastapi/advanced/behind-a-proxy">প্রক্সির পেছনে</a>-এ যেমন দেখেছেন, আপনি WSGI অ্যাপ্লিকেশন mount করতে পারেন।</p>
+<p>এর জন্য <code>WSGIMiddleware</code> ব্যবহার করে আপনার WSGI অ্যাপ্লিকেশনকে (যেমন Flask, Django ইত্যাদি) মুড়ে দিতে পারেন।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>WSGI</strong> হলো Python ওয়েব অ্যাপ আর সার্ভারের মধ্যে কথা বলার পুরনো নিয়ম (Flask, Django এটি ব্যবহার করে)। <strong>ASGI</strong> হলো নতুন নিয়ম, যা <code>async</code> সাপোর্ট করে (FastAPI এটি ব্যবহার করে)। দুটো আলাদা প্লাগের মতো। <code>WSGIMiddleware</code> হলো একটি অ্যাডাপ্টার (কনভার্টার প্লাগ), যা দিয়ে পুরনো প্লাগ নতুন সকেটে লাগানো যায়। ফলে পুরনো Flask অ্যাপ পুরোটা নতুন করে না লিখেই ধীরে ধীরে FastAPI-তে সরাতে পারেন।</p>
+</div>
+<h2 id="using-wsgimiddleware"><code>WSGIMiddleware</code> ব্যবহার করা</h2>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>এর জন্য আপনার প্রজেক্টে <code>a2wsgi</code> যোগ করতে হবে, যেমন <code>uv add a2wsgi</code> দিয়ে।</p>
+</div>
+<p><code>a2wsgi</code> থেকে <code>WSGIMiddleware</code> ইমপোর্ট করতে হবে।</p>
+<p>তারপর WSGI (যেমন Flask) অ্যাপটিকে middleware দিয়ে মুড়ে দিন।</p>
+<p>আর তারপর এটিকে একটি পাথের নিচে mount করুন।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">a2wsgi</span><span class="w"> </span><span class="kn">import</span> <span class="n">WSGIMiddleware</span>
+</span><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">flask</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flask</span><span class="p">,</span> <span class="n">request</span>
+</span><span class="kn">from</span><span class="w"> </span><span class="nn">markupsafe</span><span class="w"> </span><span class="kn">import</span> <span class="n">escape</span>
+<span class="n">flask_app</span> <span class="o">=</span> <span class="n">Flask</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+<span class="nd">@flask_app</span><span class="o">.</span><span class="n">route</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">flask_main</span><span class="p">():</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="s2">"World"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s2">"Hello, </span><span class="si">{</span><span class="n">escape</span><span class="p">(</span><span class="n">name</span><span class="p">)</span><span class="si">}</span><span class="s2"> from Flask!"</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/v2"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">read_main</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Hello World"</span><span class="p">}</span>
+<span class="hll"><span class="n">app</span><span class="o">.</span><span class="n">mount</span><span class="p">(</span><span class="s2">"/v1"</span><span class="p">,</span> <span class="n">WSGIMiddleware</span><span class="p">(</span><span class="n">flask_app</span><span class="p">))</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ১: <code>a2wsgi</code> থেকে <code>WSGIMiddleware</code> ইমপোর্ট।</li>
+<li>লাইন ৩, ৬–১২: একটি সাধারণ Flask অ্যাপ, যার <code>/</code> রাউট "Hello, World from Flask!" ফেরত দেয়। <code>escape</code> ব্যবহার করা হয়েছে যাতে ইউজারের দেওয়া নাম নিরাপদে দেখানো যায়।</li>
+<li>লাইন ১৫–২০: FastAPI অ্যাপ, যার <code>/v2</code> রাউট আছে।</li>
+<li>লাইন ২৩: <code>app.mount("/v1", WSGIMiddleware(flask_app))</code> মানে "<code>/v1</code> দিয়ে শুরু হওয়া সব রিকোয়েস্ট Flask অ্যাপের কাছে পাঠাও।"</li>
+</ul>
+</div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>আগে <code>fastapi.middleware.wsgi</code> থেকে <code>WSGIMiddleware</code> ব্যবহার করার পরামর্শ দেওয়া হতো, কিন্তু এখন সেটি পুরনো (deprecated)।</p>
+<p>এর বদলে <code>a2wsgi</code> প্যাকেজ ব্যবহার করার পরামর্শ দেওয়া হয়। ব্যবহারের পদ্ধতি একই থাকে।</p>
+<p>শুধু নিশ্চিত করুন যে <code>a2wsgi</code> প্যাকেজ ইনস্টল করা আছে আর <code>WSGIMiddleware</code> সঠিকভাবে <code>a2wsgi</code> থেকে ইমপোর্ট করছেন।</p>
+</div>
+<h2 id="check-it">যাচাই করুন</h2>
+<p>এখন <code>/v1/</code> পাথের নিচের প্রতিটি রিকোয়েস্ট Flask অ্যাপ্লিকেশন সামলাবে।</p>
+<p>আর বাকিগুলো সামলাবে <strong>FastAPI</strong>।</p>
+<p>এটি চালিয়ে <a href="http://localhost:8000/v1/" rel="noopener noreferrer" target="_blank">http://localhost:8000/v1/</a>-এ গেলে Flask-এর রেসপন্স দেখবেন:</p>
+<div class="highlight"><pre><span></span><code>Hello, World from Flask!
+</code></pre></div>
+<p>আর <a href="http://localhost:8000/v2" rel="noopener noreferrer" target="_blank">http://localhost:8000/v2</a>-এ গেলে FastAPI-এর রেসপন্স দেখবেন:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">    </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Hello World"</span>
+<span class="p">}</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>পুরনো WSGI অ্যাপ (Flask, Django) FastAPI-এর সাথে একসাথে চালানো যায়।</li>
+<li><code>uv add a2wsgi</code> করে <code>from a2wsgi import WSGIMiddleware</code> ব্যবহার করুন।</li>
+<li><code>app.mount("/পাথ", WSGIMiddleware(পুরনো_অ্যাপ))</code> দিয়ে একটি পাথ পুরনো অ্যাপকে দিয়ে দিন।</li>
+</ul>
+</div>
