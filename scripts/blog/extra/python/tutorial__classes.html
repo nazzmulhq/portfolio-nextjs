@@ -1,0 +1,312 @@
+<!-- {"title": "টিউটোরিয়াল ৭: class, inheritance, iterator আর generator", "description": "অফিসিয়াল টিউটোরিয়ালের Classes অধ্যায়: নাম আর অবজেক্ট, scope ও namespace (LEGB, global, nonlocal), class বানানো, class ও instance অবজেক্ট, bound method আর self, class বনাম instance ভেরিয়েবল, inheritance ও super(), multiple inheritance ও MRO, private নাম (name mangling), dataclass, iterator প্রোটোকল, generator আর generator expression।", "group": "টিউটোরিয়াল", "order": 16, "eyebrow": "টিউটোরিয়াল · ৭"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>অফিসিয়াল টিউটোরিয়ালের অধ্যায় ৯, <a href="https://docs.python.org/3.15/tutorial/classes.html" target="_blank" rel="noopener noreferrer">Classes</a>। আরও গভীরে: <a href="/blog/python/pythonic/oop">Pythonic OOP</a>, <a href="/blog/python/reference/special-methods">special methods</a>, <a href="/blog/python/howto/descriptors-mro">descriptor ও MRO</a>।</p>
+</div>
+
+<p>class মানে ডেটা আর সেই ডেটার উপর কাজ করা ফাংশনকে একসাথে বাঁধা। প্রতিটি class একটা নতুন <strong>টাইপ</strong> তৈরি করে, যার <strong>instance</strong> বানানো যায়। Python-এর class ব্যবস্থা C++ আর Modula-3-এর মিশ্রণ, তবে অনেক হালকা: সব method "virtual", একাধিক base class থাকতে পারে, আর class নিজেও চালানোর সময় তৈরি হওয়া একটা অবজেক্ট, যা পরেও বদলানো যায়।</p>
+
+<h2 id="names-objects">১. নাম আর অবজেক্ট (আবারও)</h2>
+<p>একটা অবজেক্টে একাধিক নাম লাগানো যায় (aliasing)। int, str, tuple-এর মতো immutable-এ এটা টের পাওয়া যায় না, কিন্তু list, dict বা নিজের class-এর instance-এর মতো mutable অবজেক্টে aliasing-ই আসল শক্তি: ফাংশনে অবজেক্ট পাঠানো সস্তা (শুধু pointer যায়), আর ফাংশন অবজেক্ট বদলালে ডাকার জায়গাতেও সেই বদল দেখা যায়। বিস্তারিত মডেল: <a href="/blog/python/how-python-runs#names-objects">নাম আর অবজেক্ট</a>।</p>
+
+<h2 id="scopes">২. scope আর namespace</h2>
+<p><strong>namespace</strong> হলো নাম থেকে অবজেক্টের একটা ম্যাপিং (বেশিরভাগ ক্ষেত্রে ভেতরে আসলেই dict)। কয়েকটা namespace:</p>
+<ul>
+<li><strong>built-in</strong> (<code>len</code>, <code>print</code>, <code>ValueError</code>…): interpreter চালু হলে তৈরি, কখনো মোছে না;</li>
+<li>প্রতিটি মডিউলের <strong>global</strong> namespace: মডিউল লোড হলে তৈরি;</li>
+<li>প্রতিটি ফাংশন কলের <strong>local</strong> namespace: কল শুরু হলে তৈরি, return বা unhandled exception-এ শেষ (recursion-এ প্রতিটি কলের আলাদা)।</li>
+</ul>
+<p>দুটো ভিন্ন namespace-এর একই নামের মধ্যে কোনো সম্পর্ক নেই: <code>math.sqrt</code> আর আপনার <code>sqrt</code> আলাদা। <strong>scope</strong> হলো কোডের সেই অংশ যেখানে একটা namespace সরাসরি (prefix ছাড়া) দেখা যায়। নাম খোঁজার ক্রম <strong>LEGB</strong>:</p>
+<ol>
+<li><strong>L</strong>ocal: বর্তমান ফাংশন;</li>
+<li><strong>E</strong>nclosing: বাইরের ফাংশন(গুলো), ভেতর থেকে বাইরে;</li>
+<li><strong>G</strong>lobal: বর্তমান মডিউল;</li>
+<li><strong>B</strong>uilt-in।</li>
+</ol>
+<p>নাম <em>পড়া</em> হয় এই ক্রমে, কিন্তু <em>মান বসানো</em> (assignment, <code>del</code>, <code>import</code>, <code>def</code>) সবসময় সবচেয়ে ভেতরের scope-এ হয়, যদি না <code>global</code> বা <code>nonlocal</code> বলা থাকে। গুরুত্বপূর্ণ: scope নির্ধারিত হয় <strong>লেখার ভিত্তিতে</strong> (কোড কোথায় লেখা), চালানোর সময় কে ডাকল তার ভিত্তিতে নয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def scope_test():
+...     def do_local():
+...         spam = "local spam"
+...     def do_nonlocal():
+...         nonlocal spam
+...         spam = "nonlocal spam"
+...     def do_global():
+...         global spam
+...         spam = "global spam"
+...     spam = "test spam"
+...     do_local()
+...     print("After local assignment:", spam)
+...     do_nonlocal()
+...     print("After nonlocal assignment:", spam)
+...     do_global()
+...     print("After global assignment:", spam)
+...
+&gt;&gt;&gt; scope_test()
+After local assignment: test spam
+After nonlocal assignment: nonlocal spam
+After global assignment: nonlocal spam
+&gt;&gt;&gt; print("In global scope:", spam)
+In global scope: global spam</code></pre></div>
+<ul>
+<li><code>do_local</code>-এর <code>spam</code> তার নিজের local, বাইরেরটায় হাত দেয়নি।</li>
+<li><code>nonlocal</code> বাইরের ফাংশনের (<code>scope_test</code>) <code>spam</code> বদলেছে।</li>
+<li><code>global</code> মডিউল-স্তরের <code>spam</code> বানিয়েছে; <code>scope_test</code>-এর নিজেরটা অপরিবর্তিত, তাই তৃতীয় লাইনেও "nonlocal spam"।</li>
+</ul>
+
+<h2 id="first-class">৩. প্রথম class</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class MyClass:
+...     """A simple example class"""
+...     i = 12345
+...
+...     def f(self):
+...         return 'hello world'
+...
+&gt;&gt;&gt; MyClass.i
+12345
+&gt;&gt;&gt; MyClass.__doc__
+'A simple example class'
+&gt;&gt;&gt; x = MyClass()            # class-কে ফাংশনের মতো ডাকলে instance
+&gt;&gt;&gt; x.f()
+'hello world'</code></pre></div>
+<p><code>class</code> statement চললে কী হয়: একটা নতুন namespace তৈরি হয়, class body-র সব কোড সেখানে চলে (তাই <code>i</code> আর <code>f</code> সেই namespace-এ বসে), শেষে সেই namespace দিয়ে একটা <strong>class অবজেক্ট</strong> তৈরি হয়ে <code>MyClass</code> নামে বাঁধা হয়। class অবজেক্ট দুটো কাজ করে: attribute পড়া (<code>MyClass.i</code>) আর instance তৈরি (<code>MyClass()</code>)।</p>
+<p>instance-এর শুরুর অবস্থা ঠিক করতে <code>__init__</code>; instance তৈরির পর Python নিজেই এটা ডাকে, আর class-এ দেওয়া আর্গুমেন্টগুলো এখানে আসে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Complex:
+...     def __init__(self, realpart, imagpart):
+...         self.r = realpart
+...         self.i = imagpart
+...
+&gt;&gt;&gt; x = Complex(3.0, -4.5)
+&gt;&gt;&gt; x.r, x.i
+(3.0, -4.5)</code></pre></div>
+
+<h3 id="instance-objects">৩.১ instance অবজেক্ট</h3>
+<p>instance শুধু attribute পড়া-লেখা বোঝে। দুই রকম attribute: <strong>data attribute</strong> (ঘোষণা লাগে না, প্রথম বসালেই তৈরি) আর <strong>method</strong>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; x = MyClass()
+&gt;&gt;&gt; x.counter = 1                   # আগে কোথাও ঘোষণা নেই
+&gt;&gt;&gt; while x.counter &lt; 10:
+...     x.counter = x.counter * 2
+...
+&gt;&gt;&gt; print(x.counter)
+16
+&gt;&gt;&gt; del x.counter</code></pre></div>
+
+<h3 id="methods">৩.২ method আর <code>self</code>: আসলে কী ঘটে</h3>
+<p><code>x.f</code> আর <code>MyClass.f</code> এক জিনিস নয়: <code>MyClass.f</code> একটা সাধারণ ফাংশন, কিন্তু <code>x.f</code> একটা <strong>bound method</strong>, অর্থাৎ ফাংশন আর instance <code>x</code> একসাথে বাঁধা। ডাকলে <code>x.f()</code> আসলে হয় <code>MyClass.f(x)</code>: instance-টা প্রথম আর্গুমেন্ট হিসেবে চলে যায়। এই কারণেই সংজ্ঞায় <code>self</code> লাগে। (নামটা <code>self</code> নিছক প্রথা, কিন্তু সবাই মানে।)</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; x = MyClass()
+&gt;&gt;&gt; x.f
+&lt;bound method MyClass.f of &lt;__main__.MyClass object at 0x...&gt;&gt;
+&gt;&gt;&gt; MyClass.f
+&lt;function MyClass.f at 0x...&gt;
+&gt;&gt;&gt; xf = x.f                        # method অবজেক্ট রেখে পরে ডাকা যায়
+&gt;&gt;&gt; xf()
+'hello world'
+&gt;&gt;&gt; MyClass.f(x)                    # x.f()-এর আসল রূপ
+'hello world'
+&gt;&gt;&gt; x.f.__self__ is x, x.f.__func__ is MyClass.f
+(True, True)</code></pre></div>
+<p>ভেতরের কৌশল: function অবজেক্ট একটা <a href="/blog/python/howto/descriptors-mro">descriptor</a>; instance-এর মাধ্যমে পড়লে তার <code>__get__</code> একটা bound method বানিয়ে দেয়।</p>
+
+<h3 id="class-vs-instance-vars">৩.৩ class ভেরিয়েবল বনাম instance ভেরিয়েবল</h3>
+<p>class body-তে বসানো ভেরিয়েবল <strong>সব instance-এ শেয়ার</strong> হয়; <code>self.x = ...</code> দিয়ে বসানো ভেরিয়েবল প্রতিটি instance-এর নিজের।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Dog:
+...     kind = 'canine'                 # class ভেরিয়েবল: সবার
+...     def __init__(self, name):
+...         self.name = name            # instance ভেরিয়েবল: প্রত্যেকের নিজের
+...
+&gt;&gt;&gt; d, e = Dog('Fido'), Dog('Buddy')
+&gt;&gt;&gt; d.kind, e.kind, d.name, e.name
+('canine', 'canine', 'Fido', 'Buddy')</code></pre></div>
+<p>সাবধান: mutable class ভেরিয়েবল অনিচ্ছায় সবার মধ্যে ভাগ হয়ে যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Dog:
+...     tricks = []                     # ভুল: সব কুকুরের একটাই list
+...     def __init__(self, name):
+...         self.name = name
+...     def add_trick(self, trick):
+...         self.tricks.append(trick)
+...
+&gt;&gt;&gt; d, e = Dog('Fido'), Dog('Buddy')
+&gt;&gt;&gt; d.add_trick('roll over')
+&gt;&gt;&gt; e.add_trick('play dead')
+&gt;&gt;&gt; d.tricks
+['roll over', 'play dead']
+&gt;&gt;&gt; class Dog:
+...     def __init__(self, name):
+...         self.name = name
+...         self.tricks = []            # সঠিক: প্রত্যেকের নতুন list
+...     def add_trick(self, trick):
+...         self.tricks.append(trick)
+...
+&gt;&gt;&gt; d, e = Dog('Fido'), Dog('Buddy')
+&gt;&gt;&gt; d.add_trick('roll over')
+&gt;&gt;&gt; e.add_trick('play dead')
+&gt;&gt;&gt; d.tricks, e.tricks
+(['roll over'], ['play dead'])</code></pre></div>
+<p>attribute পড়ার সময় Python আগে instance-এর নিজের <code>__dict__</code>-এ খোঁজে, না পেলে class-এ, তারপর base class-গুলোতে। তাই instance-এ একই নামে বসালে class-এর মানটা সেই instance-এর জন্য ঢাকা পড়ে।</p>
+
+<h2 id="remarks">৪. কিছু টুকিটাকি</h2>
+<ul>
+<li>Python-এ ডেটা লুকানোর জোর নেই: সবকিছু প্রথা নির্ভর। ব্যবহারকারীরা data attribute সরাসরি বদলাতে পারে, তাই নামকরণের প্রথা (নিচে) গুরুত্বপূর্ণ।</li>
+<li>method-এর ভেতর থেকে অন্য method ডাকতে <code>self.other()</code>; সংক্ষেপ নেই।</li>
+<li>যেকোনো function অবজেক্ট class attribute হলেই method। class-এর বাইরে লেখা ফাংশনও class-এ বসানো যায় (যদিও তা পাঠকের জন্য বিভ্রান্তিকর)।</li>
+<li>প্রতিটি মান একটা অবজেক্ট, তাই তার class আছে: <code>object.__class__</code>।</li>
+</ul>
+
+<h2 id="inheritance">৫. inheritance</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Animal:
+...     def __init__(self, name):
+...         self.name = name
+...     def speak(self):
+...         return f"{self.name} কিছু একটা বলে"
+...     def intro(self):
+...         return "আমি " + self.speak()      # self.speak: subclass-এরটা ডাকবে
+...
+&gt;&gt;&gt; class Cat(Animal):                         # Animal থেকে উত্তরাধিকার
+...     def speak(self):                       # override
+...         return f"{self.name} বলে মিউ"
+...
+&gt;&gt;&gt; class Kitten(Cat):
+...     def __init__(self, name, age):
+...         super().__init__(name)             # base-এর __init__ ডাকো
+...         self.age = age
+...     def speak(self):
+...         return super().speak() + " (আস্তে)"   # base-এর সংস্করণ বাড়াও
+...
+&gt;&gt;&gt; Animal("টমি").intro()
+'আমি টমি কিছু একটা বলে'
+&gt;&gt;&gt; Cat("মিনি").intro()
+'আমি মিনি বলে মিউ'
+&gt;&gt;&gt; Kitten("পুচকি", 1).intro()
+'আমি পুচকি বলে মিউ (আস্তে)'
+&gt;&gt;&gt; isinstance(Kitten("x", 1), Animal), issubclass(Cat, Animal), issubclass(bool, int)
+(True, True, True)</code></pre></div>
+<ul>
+<li>attribute খোঁজা হয় derived class থেকে উপরে base-এর দিকে।</li>
+<li>base class-এর method যখন <code>self.speak()</code> ডাকে, তখন আসলে subclass-এর override করা সংস্করণ চলে (সব method "virtual")।</li>
+<li>base-এর সংস্করণ সরাসরি ডাকতে <code>super().method(...)</code> (বা <code>BaseClass.method(self, ...)</code>)।</li>
+<li><code>isinstance(obj, cls)</code> আর <code>issubclass(sub, cls)</code> দিয়ে সম্পর্ক পরীক্ষা।</li>
+</ul>
+
+<h3 id="multiple-inheritance">৫.১ multiple inheritance আর MRO</h3>
+<p>একাধিক base: <code>class Derived(Base1, Base2, Base3)</code>। সহজ ক্ষেত্রে খোঁজা হয় গভীরতা-আগে, বাঁ থেকে ডানে। কিন্তু "হীরা" আকৃতি (দুটো base-এর একই পূর্বপুরুষ, শেষে সবার <code>object</code>) থাকলে একই class দুবার না দেখতে Python একটা রৈখিক ক্রম বানায়: <strong>MRO</strong> (Method Resolution Order, C3 অ্যালগরিদম)। <code>super()</code> এই ক্রমের <em>পরের</em> class-কে ডাকে, শুধু সরাসরি parent-কে নয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class A:
+...     def hello(self): return ["A"]
+...
+&gt;&gt;&gt; class B(A):
+...     def hello(self): return ["B"] + super().hello()
+...
+&gt;&gt;&gt; class C(A):
+...     def hello(self): return ["C"] + super().hello()
+...
+&gt;&gt;&gt; class D(B, C):
+...     def hello(self): return ["D"] + super().hello()
+...
+&gt;&gt;&gt; [k.__name__ for k in D.__mro__]
+['D', 'B', 'C', 'A', 'object']
+&gt;&gt;&gt; D().hello()                 # B-এর super() গেল C-তে, A-তে নয়!
+['D', 'B', 'C', 'A']</code></pre></div>
+<p>MRO-র পূর্ণ ব্যাখ্যা: <a href="/blog/python/howto/descriptors-mro#mro">MRO গাইড</a>।</p>
+
+<h2 id="private">৬. "private" নাম আর name mangling</h2>
+<p>Python-এ সত্যিকারের private নেই। প্রথা: <code>_name</code> (একটা underscore) মানে "ভেতরের জিনিস, বাইরে থেকে ব্যবহার করবেন না, যেকোনো সময় বদলাতে পারে"। <code>__name</code> (দুটো underscore, শেষে দুটোর কম) হলে Python নামটা বদলে দেয় <code>_ClassName__name</code>-এ: একে বলে <strong>name mangling</strong>। উদ্দেশ্য লুকানো নয়, subclass-এর একই নামের সাথে সংঘাত এড়ানো:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Mapping:
+...     def __init__(self, iterable):
+...         self.items_list = []
+...         self.__update(iterable)
+...     def update(self, iterable):
+...         for item in iterable:
+...             self.items_list.append(item)
+...     __update = update               # মূল update-এর private কপি
+...
+&gt;&gt;&gt; class MappingSubclass(Mapping):
+...     def update(self, keys, values):   # নতুন সিগনেচার, কিন্তু __init__ ভাঙে না
+...         for item in zip(keys, values):
+...             self.items_list.append(item)
+...
+&gt;&gt;&gt; m = MappingSubclass([1, 2])
+&gt;&gt;&gt; m.items_list
+[1, 2]
+&gt;&gt;&gt; [n for n in vars(Mapping) if "update" in n]
+['update', '_Mapping__update']</code></pre></div>
+<p><code>Mapping.__init__</code>-এর <code>self.__update</code> আসলে <code>self._Mapping__update</code>, তাই subclass <code>update</code> বদলালেও <code>__init__</code> মূলটাই ডাকে।</p>
+
+<h2 id="dataclass">৭. ছোট ডেটা রেকর্ড: dataclass</h2>
+<p>কয়েকটা নামযুক্ত ডেটা একসাথে রাখতে <code>dataclasses</code>: <code>__init__</code>, <code>__repr__</code>, <code>__eq__</code> নিজেই তৈরি হয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from dataclasses import dataclass
+&gt;&gt;&gt; @dataclass
+... class Employee:
+...     name: str
+...     dept: str
+...     salary: int
+...
+&gt;&gt;&gt; john = Employee('john', 'computer lab', 1000)
+&gt;&gt;&gt; john.dept, john.salary
+('computer lab', 1000)
+&gt;&gt;&gt; john
+Employee(name='john', dept='computer lab', salary=1000)
+&gt;&gt;&gt; john == Employee('john', 'computer lab', 1000)
+True</code></pre></div>
+<p>সব অপশন (frozen, slots, default_factory, field…): <a href="/blog/python/stdlib/dataclasses-contextlib">dataclasses</a>।</p>
+<p>আরেকটা প্রয়োগ "duck typing": যে কোড কোনো নির্দিষ্ট ডেটা টাইপ আশা করে, তাকে একই method-ওয়ালা অন্য class দেওয়া যায়। যেমন যে ফাংশন ফাইল থেকে পড়ে, তাকে <code>read()</code> আর <code>readline()</code>-ওয়ালা যেকোনো অবজেক্ট দিলেই চলে (যেমন <code>io.StringIO</code>)।</p>
+
+<h2 id="iterators">৮. iterator: <code>for</code>-এর পেছনের প্রোটোকল</h2>
+<p>list, tuple, str, dict, ফাইল, সবকিছুর উপর <code>for</code> চলে কারণ সবাই একই প্রোটোকল মানে: <code>for</code> প্রথমে <code>iter(obj)</code> ডেকে একটা <strong>iterator</strong> নেয়; iterator-এর <code>__next__()</code> একটা একটা মান দেয়, শেষ হলে <code>StopIteration</code> তোলে আর <code>for</code> থেমে যায়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; s = 'abc'
+&gt;&gt;&gt; it = iter(s)
+&gt;&gt;&gt; it
+&lt;str_ascii_iterator object at 0x...&gt;
+&gt;&gt;&gt; next(it), next(it), next(it)
+('a', 'b', 'c')
+&gt;&gt;&gt; next(it)
+Traceback (most recent call last):
+  ...
+StopIteration</code></pre></div>
+<p>নিজের class-কে iterable বানাতে: <code>__iter__()</code> একটা অবজেক্ট ফেরত দেবে যার <code>__next__()</code> আছে (প্রায়ই নিজেই, তখন <code>return self</code>)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Reverse:
+...     """একটা sequence উল্টো দিক থেকে দেয়।"""
+...     def __init__(self, data):
+...         self.data = data
+...         self.index = len(data)
+...     def __iter__(self):
+...         return self
+...     def __next__(self):
+...         if self.index == 0:
+...             raise StopIteration
+...         self.index = self.index - 1
+...         return self.data[self.index]
+...
+&gt;&gt;&gt; for char in Reverse('spam'):
+...     print(char, end=' ')
+...
+m a p s </code></pre></div>
+
+<h2 id="generators">৯. generator: সহজে iterator বানানো</h2>
+<p>উপরের class-টা লিখতে অনেক কিছু হাতে সামলাতে হলো (<code>index</code>, <code>StopIteration</code>)। <strong>generator</strong> ফাংশন একই কাজ করে অনেক কম কোডে: সাধারণ ফাংশন, কিন্তু <code>return</code>-এর বদলে <code>yield</code>। প্রতিবার <code>next()</code> ডাকলে ফাংশন যেখানে থেমেছিল সেখান থেকে চলে, সব local ভেরিয়েবল আর অবস্থান মনে রেখে, পরের <code>yield</code>-এ আবার থামে। ফাংশন শেষ হলে নিজেই <code>StopIteration</code>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def reverse(data):
+...     for index in range(len(data) - 1, -1, -1):
+...         yield data[index]
+...
+&gt;&gt;&gt; for char in reverse('golf'):
+...     print(char, end=' ')
+...
+f l o g
+&gt;&gt;&gt; g = reverse('ab')
+&gt;&gt;&gt; g
+&lt;generator object reverse at 0x...&gt;
+&gt;&gt;&gt; next(g), next(g)
+('b', 'a')</code></pre></div>
+<p>generator <strong>lazy</strong>: পুরো ফলাফল একবারে মেমরিতে না রেখে চাহিদামতো একটা একটা মান তৈরি করে। তাই অসীম ক্রমও সম্ভব, আর বিশাল ফাইল লাইন ধরে প্রসেস করা যায়। গভীর আলোচনা (<code>send</code>, <code>yield from</code>, generator-এর অবস্থা): <a href="/blog/python/types/iterators-generators">iterator ও generator গভীরে</a>।</p>
+
+<h2 id="generator-expressions">১০. generator expression</h2>
+<p>list comprehension-এর মতো, কিন্তু বর্গবন্ধনীর বদলে গোল বন্ধনী: list তৈরি না করে একটা generator দেয়। কোনো ফাংশনে সরাসরি পাঠালে বাড়তি বন্ধনীও লাগে না।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sum(i*i for i in range(10))                 # বর্গের যোগফল
+285
+&gt;&gt;&gt; xvec, yvec = [10, 20, 30], [7, 5, 3]
+&gt;&gt;&gt; sum(x*y for x, y in zip(xvec, yvec))       # dot product
+260
+&gt;&gt;&gt; unique_words = set(word for line in ["a b", "b c"] for word in line.split())
+&gt;&gt;&gt; sorted(unique_words)
+['a', 'b', 'c']
+&gt;&gt;&gt; data = 'golf'
+&gt;&gt;&gt; list(data[i] for i in range(len(data)-1, -1, -1))
+['f', 'l', 'o', 'g']</code></pre></div>
+<p>শুধু একবার লুপ চালিয়ে যোগ/সর্বোচ্চ/খোঁজা হলে list comprehension-এর বদলে generator expression: মেমরি বাঁচে। পরের অধ্যায়: <a href="/blog/python/tutorial/stdlib-tour">টিউটোরিয়াল ৮: standard library ভ্রমণ</a>।</p>
