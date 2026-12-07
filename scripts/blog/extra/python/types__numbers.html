@@ -1,0 +1,356 @@
+<!-- {"title": "সংখ্যা: int, float, complex একদম ভেতর থেকে", "description": "Python-এর তিন সংখ্যা টাইপ: লিটারাল লেখার সব উপায়, mixed arithmetic আর a + b চালানোর সময় ভেতরে কী ঘটে, //, %, divmod, pow, round-এর নিয়ম, bitwise অপারেশন, int আর float-এর সব মেথড, মেমোরিতে int কীভাবে থাকে, int-str সীমা, সংখ্যার hash আর 3.15-এর math.integer।", "group": "Built-in টাইপ: গভীরে", "order": 31, "eyebrow": "টাইপ · ২"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/library/stdtypes.html#numeric-types-int-float-complex" target="_blank" rel="noopener noreferrer">Numeric Types</a> অংশ, <a href="https://docs.python.org/3.15/library/math.integer.html" target="_blank" rel="noopener noreferrer">math.integer</a> (3.15-এ নতুন) আর int-str রূপান্তরের সীমা। সব উদাহরণ Python 3.15-এ চালিয়ে দেখা। ভগ্নাংশ কেন অদ্ভুত আচরণ করে, তা আগেই <a href="/blog/python/tutorial/floating-point">floating-point অধ্যায়ে</a> দেখেছি।</p>
+</div>
+
+<h2 id="three-types">১. তিনটা টাইপ, আর একটা "লুকানো" চতুর্থ</h2>
+<ul>
+<li><strong><code>int</code></strong>: পূর্ণসংখ্যা, <em>সীমাহীন</em> নির্ভুলতা। মেমোরি যতক্ষণ আছে, সংখ্যা ততক্ষণ বড় হতে পারে; overflow বলে কিছু নেই।</li>
+<li><strong><code>float</code></strong>: দশমিক সংখ্যা, ভেতরে C-এর <code>double</code> (64-bit IEEE 754): মোটামুটি ১৫-১৭ অঙ্ক পর্যন্ত নির্ভুল।</li>
+<li><strong><code>complex</code></strong>: জটিল সংখ্যা, দুটো float দিয়ে তৈরি: <code>z.real</code> আর <code>z.imag</code>।</li>
+<li><strong><code>bool</code></strong> হলো <code>int</code>-এর subclass: <code>True</code> আসলে 1, <code>False</code> আসলে 0।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; type(10), type(10.0), type(10j)
+(&lt;class 'int'&gt;, &lt;class 'float'&gt;, &lt;class 'complex'&gt;)
+&gt;&gt;&gt; isinstance(True, int), True + True
+(True, 2)
+&gt;&gt;&gt; 2 ** 100                   # overflow নেই
+1267650600228229401496703205376</code></pre></div>
+<p>standard library-তে আরও দুটো আছে: <code>fractions.Fraction</code> (নির্ভুল ভগ্নাংশ) আর <code>decimal.Decimal</code> (নিজের ঠিক করা নির্ভুলতার দশমিক, টাকা-পয়সার হিসাবে)। এরা built-in নয়, import করতে হয়।</p>
+
+<h2 id="literals">২. সংখ্যা লেখার সব উপায়</h2>
+<table>
+<thead><tr><th>লেখা</th><th>মান</th><th>কী</th></tr></thead>
+<tbody>
+<tr><td><code>42</code>, <code>-7</code></td><td>42, -7</td><td>দশভিত্তিক int (শুরুতে 0 দেওয়া যায় না: <code>042</code> SyntaxError)</td></tr>
+<tr><td><code>0x2A</code>, <code>0o52</code>, <code>0b101010</code></td><td>সবই 42</td><td>hex, octal, binary</td></tr>
+<tr><td><code>1_000_000</code></td><td>1000000</td><td>underscore শুধু চোখের আরামের জন্য</td></tr>
+<tr><td><code>3.14</code>, <code>.5</code>, <code>5.</code></td><td>float</td><td>দশমিক বিন্দু থাকলেই float</td></tr>
+<tr><td><code>1e3</code>, <code>2.5E-4</code></td><td>1000.0, 0.00025</td><td>বৈজ্ঞানিক রূপ, সবসময় float</td></tr>
+<tr><td><code>3j</code>, <code>1 + 2j</code></td><td>complex</td><td><code>j</code> বা <code>J</code> লাগালে imaginary</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; 0x_ff, 0o17, 0b1010, 1_000_000, 1e3, 1.5e-3
+(255, 15, 10, 1000000, 1000.0, 0.0015)</code></pre></div>
+<p>মনে রাখুন: <code>-7</code> আসলে একটা লিটারাল নয়, <code>7</code>-এর উপর unary <code>-</code> অপারেটর। compiler এটা আগেই হিসাব করে ফেলে (constant folding), তাই খরচ নেই।</p>
+
+<h3 id="constructors">২.১ constructor দিয়ে বানানো: <code>int()</code>, <code>float()</code>, <code>complex()</code></h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; int("42"), int("  42\n"), int("1_000")      # দুপাশের whitespace আর underscore চলে
+(42, 42, 1000)
+&gt;&gt;&gt; int("ff", 16), int("777", 8), int("z", 36)   # base 2 থেকে 36
+(255, 511, 35)
+&gt;&gt;&gt; int("0b101", 0), int("0x1f", 0)              # base 0: prefix দেখে নিজে বুঝে নাও
+(5, 31)
+&gt;&gt;&gt; int("১২৩"), float("৩.৫")                     # বাংলা অঙ্কও চলে (Unicode "Nd" ডিজিট)
+(123, 3.5)
+&gt;&gt;&gt; int(3.99), int(-3.99)                         # float থেকে int: শূন্যের দিকে কেটে ফেলে
+(3, -3)
+&gt;&gt;&gt; float("nan"), float("-inf"), float("1e-3")
+(nan, -inf, 0.001)
+&gt;&gt;&gt; complex("1+2j"), complex(3, -4)               # স্ট্রিং-এ + এর দুপাশে space চলবে না
+((1+2j), (3-4j))
+&gt;&gt;&gt; float.from_number(5), complex.from_number(2)  # 3.14+: শুধু সংখ্যা নেয়, স্ট্রিং নয়
+(5.0, (2+0j))</code></pre></div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; int("3.5")
+Traceback (most recent call last):
+  ...
+ValueError: invalid literal for int() with base 10: '3.5'
+&gt;&gt;&gt; int(float("3.5"))       # দুই ধাপে
+3</code></pre></div>
+
+<h2 id="mixed">৩. মিশ্র হিসাব আর <code>a + b</code>-এর ভেতরের গল্প</h2>
+<p>দুই ভিন্ন টাইপের সংখ্যা যোগ করলে "সরু" টাইপটা "চওড়া" টাইপে উন্নীত হয়: <strong>int → float → complex</strong>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; 1 + 2.0, 1 + 2j, 1.5 + 2j
+(3.0, (1+2j), (1.5+2j))
+&gt;&gt;&gt; 3 == 3.0 == 3 + 0j        # তুলনা হয় আসল গাণিতিক মান দিয়ে
+True</code></pre></div>
+<p>কিন্তু এই "উন্নীত" কাজটা কে করে? চলুন bytecode দেখি:</p>
+<div class="highlight"><pre><code class="language-text">&gt;&gt;&gt; import dis
+&gt;&gt;&gt; dis.dis("c = a + b * 2")
+  0           RESUME                   0
+
+  1           LOAD_NAME                0 (a)
+              LOAD_NAME                1 (b)
+              LOAD_SMALL_INT           2
+              BINARY_OP                5 (*)
+              BINARY_OP                0 (+)
+              STORE_NAME               2 (c)
+              LOAD_COMMON_CONSTANT     7 (None)
+              RETURN_VALUE</code></pre></div>
+<p><code>BINARY_OP (+)</code> চালানোর সময় interpreter এই নিয়ম মানে:</p>
+<ol>
+<li>প্রথমে বাম অপারেন্ডকে জিজ্ঞেস করে: <code>a.__add__(b)</code>।</li>
+<li>সে যদি বিশেষ মান <code>NotImplemented</code> ফেরত দেয় ("আমি এই টাইপের সাথে যোগ জানি না"), তখন ডান অপারেন্ডকে বলে: <code>b.__radd__(a)</code>।</li>
+<li>দুজনেই না পারলে <code>TypeError</code>।</li>
+</ol>
+<div class="highlight"><pre><code>&gt;&gt;&gt; (2).__add__(3.0)          # int জানে না float-এর সাথে কীভাবে যোগ করতে হয়
+NotImplemented
+&gt;&gt;&gt; (3.0).__radd__(2)         # float জানে: int-কে float বানিয়ে যোগ
+5.0
+&gt;&gt;&gt; 2 + "3"
+Traceback (most recent call last):
+  ...
+TypeError: unsupported operand type(s) for +: 'int' and 'str'</code></pre></div>
+<p>এটাই Python-এর ধরন: কোনো কেন্দ্রীয় "টাইপ-রূপান্তর টেবিল" নেই; প্রতিটা টাইপ নিজে ঠিক করে সে কার সাথে কাজ করতে পারে। আপনার নিজের ক্লাসেও <code>__add__</code>/<code>__radd__</code> লিখে একই খেলা খেলা যায় (বিস্তারিত: <a href="/blog/python/reference/special-methods">special methods</a>)। বাস্তবে CPython 3.11+ এর adaptive interpreter ঘনঘন চলা <code>int + int</code> দেখলে <code>BINARY_OP</code>-কে একটা বিশেষায়িত দ্রুত সংস্করণে বদলে নেয়, কিন্তু ফলাফল একই থাকে।</p>
+
+<h2 id="operations">৪. অপারেশন: টেবিল আর ফাঁদগুলো</h2>
+<table>
+<thead><tr><th>অপারেশন</th><th>ফল</th><th>খেয়াল রাখুন</th></tr></thead>
+<tbody>
+<tr><td><code>x + y</code>, <code>x - y</code>, <code>x * y</code></td><td>যোগ, বিয়োগ, গুণ</td><td></td></tr>
+<tr><td><code>x / y</code></td><td>ভাগ</td><td>সবসময় float, এমনকি <code>4 / 2</code> হলেও <code>2.0</code></td></tr>
+<tr><td><code>x // y</code></td><td>floor division</td><td>−∞ এর দিকে গোল করে; complex-এ নেই</td></tr>
+<tr><td><code>x % y</code></td><td>ভাগশেষ</td><td>চিহ্ন হয় <code>y</code>-এর মতো</td></tr>
+<tr><td><code>-x</code>, <code>+x</code>, <code>abs(x)</code></td><td>উল্টো, অপরিবর্তিত, পরম মান</td><td>complex-এ <code>abs</code> মানে দৈর্ঘ্য</td></tr>
+<tr><td><code>divmod(x, y)</code></td><td><code>(x // y, x % y)</code></td><td>দুটো একসাথে, একবারে</td></tr>
+<tr><td><code>x ** y</code>, <code>pow(x, y)</code></td><td>ঘাত</td><td><code>0 ** 0 == 1</code></td></tr>
+<tr><td><code>pow(x, y, m)</code></td><td><code>(x ** y) % m</code></td><td>অনেক দ্রুত, শুধু int</td></tr>
+<tr><td><code>round(x[, n])</code></td><td>গোল করা</td><td>"banker's rounding": .5 হলে জোড়ের দিকে</td></tr>
+<tr><td><code>math.floor</code>, <code>math.ceil</code>, <code>math.trunc</code></td><td>নিচে, উপরে, শূন্যের দিকে</td><td>ফল int</td></tr>
+</tbody>
+</table>
+
+<h3 id="floor-division">৪.১ <code>//</code> আর <code>%</code>: ঋণাত্মক সংখ্যায় চমক</h3>
+<p>অনেক ভাষায় (C, Java) <code>-7 / 2</code> হয় <code>-3</code> (শূন্যের দিকে কাটা)। Python-এ <code>-7 // 2</code> হয় <code>-4</code>, কারণ <code>//</code> সবসময় <em>নিচের দিকে</em> (−∞) গোল করে। আর <code>%</code> এমনভাবে সংজ্ঞায়িত যে এই সমীকরণ সবসময় সত্য থাকে: <code>x == (x // y) * y + (x % y)</code>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; 7 // 2, -7 // 2, 7 // -2, -7 // -2
+(3, -4, -4, 3)
+&gt;&gt;&gt; 7 % 3, -7 % 3, 7 % -3                   # ফলের চিহ্ন = ভাজকের চিহ্ন
+(1, 2, -2)
+&gt;&gt;&gt; x, y = -7, 3
+&gt;&gt;&gt; (x // y) * y + (x % y) == x
+True
+&gt;&gt;&gt; divmod(-7, 2), divmod(7.5, 2)
+((-4, 1), (3.0, 1.5))
+&gt;&gt;&gt; 7 // 2.0                                # float থাকলে ফলও float, তবে মান পূর্ণ
+3.0</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">কেন এই নিয়ম কাজের</p>
+<p>ঘড়ি বা সপ্তাহের দিনের মতো চক্রাকার হিসাবে <code>%</code> সবসময় <code>0</code> থেকে <code>y-1</code>-এর মধ্যে থাকে: আজ বুধবার (৩), ১০ দিন আগে কী বার? <code>(3 - 10) % 7 == 0</code>, মানে রবিবার। C-এর মতো শূন্যের দিকে কাটা ভাগশেষ লাগলে <code>math.fmod(-7, 3)</code> (ফল <code>-1.0</code>)।</p>
+</div>
+
+<h3 id="pow">৪.২ ঘাত আর মডুলার ঘাত</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; 2 ** 10, 2 ** -1, 0 ** 0
+(1024, 0.5, 1)
+&gt;&gt;&gt; -2 ** 2                 # ** আগে বাঁধে, তারপর unary -: মানে -(2 ** 2)
+-4
+&gt;&gt;&gt; (-2) ** 2
+4
+&gt;&gt;&gt; 2 ** 3 ** 2             # ডান থেকে বাঁধে: 2 ** (3 ** 2)
+512
+&gt;&gt;&gt; pow(2, 10, 1000)        # (2**10) % 1000, বিশাল সংখ্যা না বানিয়েই
+24
+&gt;&gt;&gt; pow(3, -1, 7)           # 7-এর মডুলোতে 3-এর বিপরীত: 3 * 5 = 15 ≡ 1
+5
+&gt;&gt;&gt; (-8) ** (1/3)           # ঋণাত্মক সংখ্যার ভগ্নাংশ ঘাত complex দেয়
+(1.0000000000000002+1.7320508075688772j)</code></pre></div>
+
+<h3 id="rounding">৪.৩ গোল করার চার রকম</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import math
+&gt;&gt;&gt; x = -3.7
+&gt;&gt;&gt; int(x), math.trunc(x), math.floor(x), math.ceil(x), round(x)
+(-3, -3, -4, -3, -4)
+&gt;&gt;&gt; round(0.5), round(1.5), round(2.5), round(-0.5)   # .5 হলে জোড় সংখ্যার দিকে
+(0, 2, 2, 0)
+&gt;&gt;&gt; round(1234.5678, 2), round(1234.5678, -2), round(7, -1)
+(1234.57, 1200.0, 10)
+&gt;&gt;&gt; round(2.675, 2)         # 2.68 নয়! 2.675 আসলে 2.67499999... হিসেবে জমা
+2.67</code></pre></div>
+<p>"Banker's rounding" (half to even) কেন? অনেকগুলো .5 সংখ্যা যোগ করলে সবসময় উপরে গোল করলে মোট যোগফল ধীরে ধীরে বেড়ে যায়; জোড়ের দিকে করলে উপর-নিচ সমান হয়ে পক্ষপাত কাটে। স্কুলের "সবসময় উপরে" নিয়ম লাগলে <code>decimal</code> মডিউলের <code>ROUND_HALF_UP</code> ব্যবহার করুন।</p>
+
+<h2 id="bitwise">৫. Bitwise অপারেশন (শুধু int)</h2>
+<p>Python এমনভাবে হিসাব করে যেন সংখ্যাটা two's complement-এ লেখা আর বাম দিকে <em>অসীম</em> সংখ্যক চিহ্ন-বিট আছে। তাই ঋণাত্মক সংখ্যাতেও bitwise কাজ করে, কোনো নির্দিষ্ট ৩২/৬৪ বিট সীমা ছাড়াই।</p>
+<table>
+<thead><tr><th>অপারেশন</th><th>মানে</th><th>উদাহরণ (6 = 0b110, 3 = 0b011)</th></tr></thead>
+<tbody>
+<tr><td><code>x | y</code></td><td>OR: যেকোনো একটায় 1</td><td><code>6 | 3 == 7</code></td></tr>
+<tr><td><code>x ^ y</code></td><td>XOR: ঠিক একটায় 1</td><td><code>6 ^ 3 == 5</code></td></tr>
+<tr><td><code>x &amp; y</code></td><td>AND: দুটোতেই 1</td><td><code>6 &amp; 3 == 2</code></td></tr>
+<tr><td><code>x &lt;&lt; n</code></td><td>বামে সরানো = <code>x * 2**n</code></td><td><code>5 &lt;&lt; 2 == 20</code></td></tr>
+<tr><td><code>x &gt;&gt; n</code></td><td>ডানে সরানো = <code>x // 2**n</code></td><td><code>-6 &gt;&gt; 1 == -3</code></td></tr>
+<tr><td><code>~x</code></td><td>সব বিট উল্টানো = <code>-x - 1</code></td><td><code>~5 == -6</code></td></tr>
+</tbody>
+</table>
+<p>অগ্রাধিকার: গাণিতিক অপারেটরের চেয়ে কম, তুলনার চেয়ে বেশি; নিজেদের মধ্যে <code>|</code> &lt; <code>^</code> &lt; <code>&amp;</code> &lt; shift। তাই <code>x &amp; 1 == 0</code> মানে <code>x &amp; (1 == 0)</code> <em>নয়</em>, বরং <code>(x &amp; 1) == 0</code>; তবু সন্দেহ হলে বন্ধনী দিন।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; 6 | 3, 6 ^ 3, 6 &amp; 3, 5 &lt;&lt; 2, -6 &gt;&gt; 1, ~5
+(7, 5, 2, 20, -3, -6)
+&gt;&gt;&gt; bin(6), bin(-5), hex(255), oct(8)
+('0b110', '-0b101', '0xff', '0o10')
+&gt;&gt;&gt; READ, WRITE, EXEC = 1, 2, 4            # flag হিসেবে বিট
+&gt;&gt;&gt; perm = READ | WRITE
+&gt;&gt;&gt; bool(perm &amp; WRITE), bool(perm &amp; EXEC)
+(True, False)
+&gt;&gt;&gt; perm &amp;= ~WRITE                          # একটা বিট বন্ধ
+&gt;&gt;&gt; perm
+1
+&gt;&gt;&gt; 1 &lt;&lt; -1
+Traceback (most recent call last):
+  ...
+ValueError: negative shift count</code></pre></div>
+<p>flag-এর জন্য আসল কোডে <code>enum.Flag</code> ভালো, কারণ নাম দেখায় (<a href="/blog/python/howto/enum">enum গাইড</a>)।</p>
+
+<h2 id="int-methods">৬. <code>int</code>-এর মেথডগুলো</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; n = -37
+&gt;&gt;&gt; bin(n), n.bit_length()        # চিহ্ন আর শুরুর শূন্য বাদে কয় বিট লাগে
+('-0b100101', 6)
+&gt;&gt;&gt; (19).bit_count(), bin(19)     # কয়টা 1 আছে (population count)
+(3, '0b10011')
+&gt;&gt;&gt; (1024).to_bytes(2, "big"), (1024).to_bytes(2, "little")
+(b'\x04\x00', b'\x00\x04')
+&gt;&gt;&gt; (-1024).to_bytes(2, "big", signed=True)
+b'\xfc\x00'
+&gt;&gt;&gt; (65).to_bytes()               # ডিফল্ট: 1 বাইট, big-endian
+b'A'
+&gt;&gt;&gt; int.from_bytes(b"\x00\x10"), int.from_bytes(b"\x00\x10", "little")
+(16, 4096)
+&gt;&gt;&gt; int.from_bytes(b"\xfc\x00", signed=True), int.from_bytes([255, 0, 0])
+(-1024, 16711680)
+&gt;&gt;&gt; (5).as_integer_ratio(), (5).is_integer()   # float-এর সাথে duck typing-এর জন্য
+((5, 1), True)
+&gt;&gt;&gt; (5).real, (5).imag, (5).numerator, (5).denominator, (5).conjugate()
+(5, 0, 5, 1, 5)</code></pre></div>
+<p>বাইট লাগবে কয়টা? <code>(n.bit_length() + 7) // 8</code>। নেটওয়ার্ক প্রোটোকল আর ফাইল ফরম্যাটে <code>to_bytes</code>/<code>from_bytes</code> খুব কাজের; একসাথে অনেক মান হলে <code>struct</code> মডিউল।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; (1000).to_bytes()             # ডিফল্ট 1 বাইটে 255-এর বেশি ধরে না
+Traceback (most recent call last):
+  ...
+OverflowError: int too big to convert</code></pre></div>
+
+<h2 id="int-internals">৭. মেমোরিতে int: "সীমাহীন" কীভাবে সম্ভব</h2>
+<p>CPython-এ একটা int হলো একটা object: হেডার (reference count, টাইপ পয়েন্টার) + "ডিজিট"-এর একটা অ্যারে, যেখানে প্রতিটা ডিজিট 30 বিটের। সংখ্যা বড় হলে অ্যারে লম্বা হয়, এটুকুই "সীমাহীন" হওয়ার রহস্য। দাম হলো: ছোট সংখ্যাও একটা পূর্ণ object, আর বিশাল সংখ্যার গুণ ধীর।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; sys.int_info.bits_per_digit
+30
+&gt;&gt;&gt; sys.getsizeof(1), sys.getsizeof(2 ** 30), sys.getsizeof(2 ** 60), sys.getsizeof(10 ** 100)
+(28, 32, 36, 72)
+&gt;&gt;&gt; sys.getsizeof(1.0)            # float সবসময় একই মাপের
+24</code></pre></div>
+<ul>
+<li><strong>int immutable</strong>: <code>x += 1</code> পুরোনো object বদলায় না, নতুন একটা বানিয়ে নাম <code>x</code>-কে সেদিকে সরায় (<a href="/blog/python/how-python-runs#names-objects">নাম আর object</a>)।</li>
+<li><strong>ছোট int-এর cache</strong>: যেহেতু 0, 1, 2… সব জায়গায় লাগে, CPython এগুলো শুরুতেই বানিয়ে রাখে আর বারবার একই object দেয়। পুরোনো সংস্করণে পরিসর ছিল −5 থেকে 256; 3.15 beta-তে পরীক্ষা করে 1024 পর্যন্ত পেলাম। এটা implementation detail, তাই সংখ্যা তুলনায় কখনো <code>is</code> নয়, সবসময় <code>==</code>।</li>
+</ul>
+
+<h3 id="int-str-limit">৭.১ int ↔ str রূপান্তরের সীমা (৪৩০০ অঙ্ক)</h3>
+<p>দশভিত্তিক স্ট্রিং থেকে বিশাল int বানানো (বা উল্টোটা) সংখ্যার দৈর্ঘ্যের বর্গ অনুপাতে সময় নেয়। কেউ একটা ওয়েব ফর্মে দশ লাখ অঙ্কের সংখ্যা পাঠিয়ে সার্ভার আটকে দিতে পারত (DoS)। তাই 3.11 থেকে ডিফল্ট সীমা ৪৩০০ অঙ্ক:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; int("9" * 5000)
+Traceback (most recent call last):
+  ...
+ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; use sys.set_int_max_str_digits() to increase the limit
+&gt;&gt;&gt; big = 10 ** 5000              # হিসাব করতে কোনো সমস্যা নেই
+&gt;&gt;&gt; big.bit_length()
+16610
+&gt;&gt;&gt; len(hex(big))                 # hex/binary-তে সীমা নেই (দ্রুত, রৈখিক)
+4155</code></pre></div>
+<p>সত্যিই লাগলে <code>sys.set_int_max_str_digits(0)</code> (সীমা তুলে দেয়), পরিবেশ চলক <code>PYTHONINTMAXSTRDIGITS</code> বা <code>-X int_max_str_digits</code>।</p>
+
+<h2 id="float">৮. <code>float</code> গভীরে</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sys.float_info.max, sys.float_info.epsilon, sys.float_info.dig
+(1.7976931348623157e+308, 2.220446049250313e-16, 15)
+&gt;&gt;&gt; 1e308 * 10, -1e308 * 10, float("inf") - float("inf")
+(inf, -inf, nan)
+&gt;&gt;&gt; nan = float("nan")
+&gt;&gt;&gt; nan == nan, math.isnan(nan)   # NaN নিজের সমানও নয়!
+(False, True)
+&gt;&gt;&gt; -0.0, 0.0 == -0.0, math.copysign(1, -0.0)   # ঋণাত্মক শূন্যও আছে
+(-0.0, True, -1.0)
+&gt;&gt;&gt; 0.1 + 0.2 == 0.3, math.isclose(0.1 + 0.2, 0.3)
+(False, True)
+&gt;&gt;&gt; 2 ** 53 + 1 == float(2 ** 53 + 1)           # 2**53-এর পর সব পূর্ণসংখ্যা float-এ ধরে না
+False</code></pre></div>
+<p>সংখ্যাকে 0 দিয়ে ভাগ করলে <code>ZeroDivisionError</code> (float-এও; IEEE-র মতো <code>inf</code> দেয় না)। কিন্তু overflow হলে <code>inf</code> আসে, আর কিছু math ফাংশন <code>OverflowError</code> তোলে (<code>math.exp(1000)</code>)।</p>
+
+<h3 id="float-methods">৮.১ float-এর মেথড</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; (-2.0).is_integer(), (3.2).is_integer()
+(True, False)
+&gt;&gt;&gt; (0.75).as_integer_ratio()     # একদম নির্ভুল ভগ্নাংশ
+(3, 4)
+&gt;&gt;&gt; (0.1).as_integer_ratio()      # 0.1 আসলে এটা!
+(3602879701896397, 36028797018963968)
+&gt;&gt;&gt; (0.1).hex()                   # ভেতরের বিটগুলো hex-এ, কোনো গোলমাল ছাড়া
+'0x1.999999999999ap-4'
+&gt;&gt;&gt; float.fromhex("0x3.a7p10")    # (3 + 10/16 + 7/256) * 2**10
+3740.0
+&gt;&gt;&gt; float.hex(3740.0)
+'0x1.d380000000000p+11'</code></pre></div>
+<p><code>hex()</code> instance method, <code>fromhex()</code> class method। দশমিক স্ট্রিং-এ রূপান্তর প্রায়ই সামান্য গোল করে, কিন্তু hex রূপ হুবহু: ডিবাগিং আর এক প্রোগ্রাম থেকে আরেকটায় (C-এর <code>%a</code>) float পাঠাতে কাজের।</p>
+<p><code>repr(float)</code> সবচেয়ে ছোট দশমিক স্ট্রিং দেখায় যেটা থেকে হুবহু একই float ফেরত আসে, তাই <code>0.1</code> লেখা দেখায়, যদিও ভেতরে মান একটু আলাদা।</p>
+
+<h2 id="complex">৯. <code>complex</code></h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; z = 3 + 4j
+&gt;&gt;&gt; z.real, z.imag, abs(z), z.conjugate()
+(3.0, 4.0, 5.0, (3-4j))
+&gt;&gt;&gt; z * 1j                        # 90 ডিগ্রি ঘোরানো
+(-4+3j)
+&gt;&gt;&gt; import cmath
+&gt;&gt;&gt; cmath.sqrt(-1), cmath.polar(1j)
+(1j, (1.0, 1.5707963267948966))
+&gt;&gt;&gt; math.sqrt(-1)                 # math শুধু বাস্তব সংখ্যা
+Traceback (most recent call last):
+  ...
+ValueError: expected a nonnegative input, got -1.0</code></pre></div>
+<p>complex-এ <code>&lt;</code>, <code>//</code>, <code>%</code> নেই (জটিল সংখ্যার "বড়-ছোট" নেই)। সিগন্যাল প্রসেসিং, তড়িৎ প্রকৌশল আর জ্যামিতিতে ঘোরানোর হিসাবে কাজে লাগে।</p>
+
+<h2 id="hashing">১০. সংখ্যার hash: কেন <code>{1: "a", 1.0: "b"}</code>-এ একটাই key</h2>
+<p>নিয়ম: <code>x == y</code> হলে <code>hash(x) == hash(y)</code> হতেই হবে, টাইপ আলাদা হলেও। Python এটা নিশ্চিত করে একটা গাণিতিক সূত্রে: যেকোনো মূলদ সংখ্যা <code>m/n</code>-এর hash হলো একটা বড় মৌলিক সংখ্যা <code>P</code> (64-bit-এ <code>2**61 - 1</code>)-এর মডুলোতে হিসাব। ফলে int, float, Fraction, Decimal সবাই একই মানের জন্য একই hash দেয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; hash(1), hash(1.0), hash(True), hash(1 + 0j)
+(1, 1, 1, 1)
+&gt;&gt;&gt; {1: "int", 1.0: "float", True: "bool"}   # তিনটাই একই key; প্রথম key থাকে, শেষ মান থাকে
+{1: 'bool'}
+&gt;&gt;&gt; hash(-1)                      # -1 CPython-এ "এরর" বোঝায়, তাই -2
+-2
+&gt;&gt;&gt; sys.hash_info.modulus == 2 ** 61 - 1
+True
+&gt;&gt;&gt; from fractions import Fraction
+&gt;&gt;&gt; hash(0.5) == hash(Fraction(1, 2))
+True</code></pre></div>
+
+<h2 id="math-integer">১১. 3.15-এ নতুন: <code>math.integer</code></h2>
+<p>পূর্ণসংখ্যার জন্য বিশেষ ফাংশনগুলো এখন একটা আলাদা সাবমডিউলে (PEP 791)। এরা শুধু int (বা <code>__index__</code> আছে এমন object) নেয় আর ফলও নির্ভুল int। <code>math.gcd</code>, <code>math.comb</code> ইত্যাদি পুরোনো নাম এখনো আছে, তবে "soft deprecated": নতুন কোডে <code>math.integer</code> ব্যবহার করুন।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from math import integer as mi
+&gt;&gt;&gt; mi.gcd(12, 18, 30), mi.lcm(4, 6), mi.gcd()
+(6, 12, 0)
+&gt;&gt;&gt; mi.isqrt(17), 1 + mi.isqrt(17 - 1)   # √17 ≈ 4.12: floor আর ceil বর্গমূল
+(4, 5)
+&gt;&gt;&gt; mi.comb(5, 2), mi.perm(5, 2), mi.perm(4), mi.factorial(5)
+(10, 20, 24, 120)
+&gt;&gt;&gt; math.sqrt(10 ** 40) == 10 ** 20, mi.isqrt(10 ** 40 + 1) == 10 ** 20
+(True, True)</code></pre></div>
+<p><code>isqrt</code> কেন? <code>int(math.sqrt(n))</code> বিশাল n-এ ভুল দেয়, কারণ মাঝখানে float-এ যায় আর ৫৩ বিটের বেশি ধরে না। <code>isqrt</code> পুরোটা int-এ হিসাব করে।</p>
+
+<h2 id="many-ways">১২. একই কাজ, অনেক উপায় (আর কোনটা Pythonic)</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th><th>পছন্দ</th></tr></thead>
+<tbody>
+<tr><td>জোড় কিনা</td><td><code>n % 2 == 0</code>, <code>not n &amp; 1</code></td><td><code>n % 2 == 0</code>: পড়তে সহজ</td></tr>
+<tr><td>ভাগফল আর ভাগশেষ</td><td><code>q = a // b; r = a % b</code>, <code>q, r = divmod(a, b)</code></td><td><code>divmod</code></td></tr>
+<tr><td>অঙ্কগুলোর যোগফল</td><td>লুপে <code>% 10</code>, <code>sum(map(int, str(n)))</code></td><td>ছোট n-এ <code>sum(map(int, str(n)))</code></td></tr>
+<tr><td>২-এর ঘাত কিনা</td><td><code>n &gt; 0 and n &amp; (n - 1) == 0</code>, <code>n.bit_count() == 1</code></td><td><code>n.bit_count() == 1</code> (n &gt; 0 হলে)</td></tr>
+<tr><td>পরিসরে আটকানো</td><td><code>if</code>-চেইন, <code>max(lo, min(x, hi))</code></td><td><code>max(lo, min(x, hi))</code></td></tr>
+<tr><td>float সমান কিনা</td><td><code>a == b</code>, <code>abs(a - b) &lt; 1e-9</code>, <code>math.isclose(a, b)</code></td><td><code>math.isclose</code></td></tr>
+<tr><td>অনেক float-এর যোগফল</td><td><code>sum(xs)</code>, <code>math.fsum(xs)</code></td><td>দুটোই নির্ভুল (3.12+ এ <code>sum</code>-ও compensated)</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; n = 2026
+&gt;&gt;&gt; sum(map(int, str(n)))
+10
+&gt;&gt;&gt; [x for x in (1, 6, 8, 12, 16) if x.bit_count() == 1]
+[1, 8, 16]
+&gt;&gt;&gt; max(0, min(150, 100))
+100
+&gt;&gt;&gt; sum([0.1] * 10) == 1.0, math.fsum([0.1] * 10) == 1.0
+(True, True)
+&gt;&gt;&gt; f"{2 ** 32:,}  {255:#x}  {255:08b}  {0.256:.1%}  {12345.678:.2e}"
+'4,294,967,296  0xff  11111111  25.6%  1.23e+04'</code></pre></div>
+<p>সংখ্যা ফরম্যাট করার পূর্ণ ব্যাকরণ (<code>,</code>, <code>_</code>, <code>%</code>, <code>e</code>, প্রস্থ, প্যাডিং) আছে <a href="/blog/python/types/string-formatting">স্ট্রিং ফরম্যাটিং পোস্টে</a>।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li><code>/</code> সবসময় float; পূর্ণসংখ্যার ভাগ লাগলে <code>//</code>।</li>
+<li><code>//</code> আর <code>%</code> নিচের দিকে গোল করে, ঋণাত্মক সংখ্যায় সাবধান।</li>
+<li><code>round</code> .5-এ জোড়ের দিকে যায়।</li>
+<li>float কখনো <code>==</code> দিয়ে নয়, <code>math.isclose</code> দিয়ে তুলনা; টাকার হিসাব <code>Decimal</code> বা পয়সায় int।</li>
+<li>সংখ্যা তুলনায় <code>is</code> নয়।</li>
+<li>int-এর আকার সীমাহীন, কিন্তু দশমিক স্ট্রিং রূপান্তর ৪৩০০ অঙ্কে আটকায়।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/str">স্ট্রিং (str): প্রতিটা মেথড</a>।</p>
