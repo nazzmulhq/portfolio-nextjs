@@ -6,7 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 /** [slug, title, [[headingId, headingText], ...]] — see searchIndex(). */
-export interface SearchEntry {
+interface SearchEntry {
     s: string;
     t: string;
     h: [string, string][];

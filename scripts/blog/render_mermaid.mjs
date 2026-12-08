@@ -40,7 +40,6 @@ for (const [key, src] of Object.entries(todo)) {
     for (const theme of ["default", "dark"]) {
         const svg = await page.evaluate(
             async ({ src, theme, id }) => {
-                // eslint-disable-next-line no-undef
                 mermaid.initialize({
                     startOnLoad: false,
                     theme,
@@ -48,7 +47,6 @@ for (const [key, src] of Object.entries(todo)) {
                     fontFamily:
                         "'Noto Sans Bengali', 'Inter', system-ui, sans-serif",
                 });
-                // eslint-disable-next-line no-undef
                 const r = await mermaid.render(id, src);
                 return r.svg;
             },

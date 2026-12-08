@@ -14,7 +14,7 @@ export const SERIES_KEYS = [
 ] as const;
 export type SeriesKey = (typeof SERIES_KEYS)[number];
 
-export interface SeriesInfo {
+interface SeriesInfo {
     key: SeriesKey;
     /** Short name, used in the header switcher and breadcrumbs. */
     name: string;

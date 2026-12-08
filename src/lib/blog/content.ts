@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-    SERIES,
     SERIES_KEYS,
     type SeriesKey,
     postHref,
@@ -12,13 +11,13 @@ import {
  * here runs at build time only: every blog page is prerendered.
  */
 
-export interface TocEntry {
+interface TocEntry {
     id: string;
     text: string;
     level: number;
 }
 
-export interface PostMeta {
+interface PostMeta {
     title: string;
     /** Title with inline markup (e.g. <code>), when it has any. */
     titleHtml?: string;
@@ -30,7 +29,7 @@ export interface PostMeta {
     toc: TocEntry[];
 }
 
-export interface NavNode {
+interface NavNode {
     title: string;
     slug?: string;
     children?: NavNode[];
@@ -118,7 +117,7 @@ export function sidebarNav(key: SeriesKey): NavNode[] {
     return strip(seriesMeta(key).nav);
 }
 
-export interface SearchEntry {
+interface SearchEntry {
     /** Post slug. */
     s: string;
     /** Post title. */
@@ -163,5 +162,3 @@ function firstSlug(n: NavNode): string | undefined {
     }
     return undefined;
 }
-
-export const seriesInfo = (key: SeriesKey) => SERIES[key];
