@@ -25,7 +25,8 @@ const config = [
             },
         },
         rules: {
-            "no-console": "warn",
+            // console.warn/error are how server code reports failures to the host's logs.
+            "no-console": ["warn", { allow: ["warn", "error"] }],
             "dot-notation": "error",
             "no-else-return": "error",
             "prefer-const": "error",
@@ -41,6 +42,16 @@ const config = [
             "react-hooks/static-components": "off",
             "react-hooks/preserve-manual-memoization": "off",
             "react-hooks/immutability": "warn",
+            // next.config sets images.unoptimized, so <Image> would add no
+            // optimization over a plain <img loading="lazy">.
+            "@next/next/no-img-element": "off",
+        },
+    },
+    {
+        // Command-line tools: printing progress is their output.
+        files: ["scripts/**"],
+        rules: {
+            "no-console": "off",
         },
     },
 ];

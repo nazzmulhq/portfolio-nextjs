@@ -128,6 +128,9 @@ export default function RootLayout({
                     href="https://fonts.gstatic.com"
                     crossOrigin="anonymous"
                 />
+                {/* This is the App Router root layout, so the fonts load on every page
+                    (the rule only knows the Pages Router's _document). */}
+                {/* eslint-disable-next-line @next/next/no-page-custom-font */}
                 <link
                     href="https://fonts.googleapis.com/css2?family=Archivo:wght@600..900&family=Geist:wght@100..900&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@300..700&display=swap"
                     rel="stylesheet"

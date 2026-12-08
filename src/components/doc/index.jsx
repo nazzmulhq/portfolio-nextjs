@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import ReactCodeBlocks from "./ReactCodeBlocks";
 
 function Card({ children, step }) {
@@ -159,15 +159,24 @@ export default function QuickCiCdDoc({ data, title }) {
 
 function TabsCard({ item }) {
     const [activeTab, setActiveTab] = useState(item.tabs[0]);
+    const id = useId();
+    const activeIndex = item.tabs.indexOf(activeTab);
     return (
         <Card step={item.step}>
             <div className="flex flex-col justify-between gap-4 border-b border-line pb-5 sm:flex-row sm:items-center">
                 <Heading>Setup Guides</Heading>
-                <div className="flex flex-wrap gap-1.5 self-center rounded-xl border border-line bg-[color-mix(in_srgb,var(--surface-2)_70%,transparent)] p-1.5 sm:self-start">
+                <div
+                    aria-label="Setup guides"
+                    className="flex flex-wrap gap-1.5 self-center rounded-xl border border-line bg-[color-mix(in_srgb,var(--surface-2)_70%,transparent)] p-1.5 sm:self-start"
+                    role="tablist"
+                >
                     {item.tabs.map((tab, index) => (
                         <button
                             key={index}
+                            aria-controls={`${id}-panel`}
                             aria-selected={activeTab.title === tab.title}
+                            id={`${id}-tab-${index}`}
+                            role="tab"
                             className={`rounded-lg px-4 py-2 text-xs font-bold transition-all duration-300 sm:text-sm ${
                                 activeTab.title === tab.title
                                     ? "bg-[linear-gradient(120deg,var(--accent-strong),var(--accent-2))] text-[var(--accent-contrast)] shadow-[0_0_15px_-3px_var(--glow)]"
@@ -182,7 +191,12 @@ function TabsCard({ item }) {
                 </div>
             </div>
 
-            <div className="space-y-4 pt-2">
+            <div
+                aria-labelledby={`${id}-tab-${activeIndex}`}
+                className="space-y-4 pt-2"
+                id={`${id}-panel`}
+                role="tabpanel"
+            >
                 {activeTab.title && (
                     <h4 className="font-display text-lg font-extrabold text-fg sm:text-xl">
                         {activeTab.title} Config
