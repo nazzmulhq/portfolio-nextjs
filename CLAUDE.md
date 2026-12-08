@@ -19,6 +19,8 @@ npm run qdb:make-admin <email>        # promote a user who has signed in once
 npm run qdb:generate-keys             # Ed25519 auth/lease keys + AES field key for .env
 ```
 
+Node 26 LTS (`.nvmrc`, `engines`, Netlify's `NODE_VERSION`). TypeScript follows Microsoft's 7.0 side-by-side setup: `@typescript/native` is TypeScript 7 (`npx tsc`), while `typescript` is aliased to `@typescript/typescript6` because typescript-eslint and Next's build type check still need the TS 6 API (`npx tsc6`). npm 11 skips dependency install scripts that aren't approved; nothing here needs them. After changing the TypeScript packages, delete `.next` before building (a stale webpack cache crashes the build).
+
 `npm test` runs `tests/*.test.ts` (node:test via tsx): security unit checks plus a layering rule that forbids `executeSql`/`queryOne`/`queryRows` anywhere in `src/lib/qdb/services` or `src/app/api/quickdb` (SQL lives only in repositories). `npm install` requires `legacy-peer-deps=true` (set in `.npmrc`) because of React 19 peer-dependency conflicts.
 
 ## Architecture

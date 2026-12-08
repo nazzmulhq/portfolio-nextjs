@@ -93,7 +93,8 @@ class MinimalRedisClient {
             });
 
             socket.on("data", chunk => {
-                buffer = Buffer.concat([buffer, chunk]);
+                // Always a Buffer (no setEncoding); the Node 26 types also allow string.
+                buffer = Buffer.concat([buffer, typeof chunk === "string" ? Buffer.from(chunk) : chunk]);
                 try {
                     while (responsesNeeded > 0) {
                         const parsed = this.parseResponse(buffer);
