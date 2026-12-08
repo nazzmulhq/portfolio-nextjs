@@ -7,7 +7,7 @@ import { getPlatformPolicy, plansVisibleToMembers } from "./platformPolicyServic
 import { toBool } from "./types";
 import { recordAuditLog } from "./userService";
 
-export type ActivateTrialOutcome =
+type ActivateTrialOutcome =
     | {
           ok: true;
           plan: string;

@@ -6,7 +6,7 @@
  *   **bold**   `code`   [[Ctrl+Enter]] (a key)   [label](/href)   {{2}} (marker 2 of the nearest screenshot)
  */
 
-export interface Mark {
+interface Mark {
     /** Number shown on the screenshot and in its legend. */
     n: number;
     /** Position as a percentage of the image width / height. */
@@ -33,7 +33,7 @@ export interface Clip {
     alt: string;
 }
 
-export interface Step {
+interface Step {
     title: string;
     body?: string;
     list?: string[];

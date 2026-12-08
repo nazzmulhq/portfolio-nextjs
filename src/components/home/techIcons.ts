@@ -26,7 +26,7 @@ import {
     siTypescript,
 } from "simple-icons";
 
-export interface TechIcon {
+interface TechIcon {
     /** Path data. Brand marks are single filled paths; concept glyphs are stroked. */
     paths: string[];
     /** Brand colour, revealed on hover. Concept glyphs inherit the accent instead. */
@@ -124,4 +124,3 @@ const ICONS: Record<string, TechIcon> = { ...BRANDS, ...CONCEPT };
 export const iconFor = (name: string): TechIcon | undefined =>
     ICONS[name] ?? ICONS[name.replace(/\s+\d+$/, "")];
 
-export default ICONS;

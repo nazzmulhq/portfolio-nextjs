@@ -1,7 +1,7 @@
 import { randomUuid } from "../crypto";
 import { executeSql, withTransaction } from "../db";
 
-export interface RateLimitCounterOutcome {
+interface RateLimitCounterOutcome {
     allowed: boolean;
     remaining: number;
 }

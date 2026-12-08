@@ -85,7 +85,7 @@ export async function findActivePlan(code: string): Promise<PlanWithFeatures | n
     return plans.find(p => p.code === code) ?? null;
 }
 
-export interface EffectivePlanLimits {
+interface EffectivePlanLimits {
     subscriptionId: string | null;
     planCode: string;
     planName: string;
@@ -308,7 +308,7 @@ export async function invalidateEntitlementCache(userId: string): Promise<void> 
     await kvDel(`entitlements:${userId}`);
 }
 
-export type FeatureCheckOutcome =
+type FeatureCheckOutcome =
     | { ok: true; entitlements: EffectiveEntitlements }
     | { ok: false; status: 403 | 429; code: string; message: string };
 

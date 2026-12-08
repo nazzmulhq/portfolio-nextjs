@@ -5,13 +5,13 @@ import { down0001, MIGRATION_0001_NAME, up0001 } from "./0001_initial_platform_s
 import { down0002, MIGRATION_0002_NAME, up0002 } from "./0002_plan_catalog_controls";
 import { down0003, MIGRATION_0003_NAME, up0003 } from "./0003_plan_feature_gates";
 
-export interface MigrationDef {
+interface MigrationDef {
     name: string;
     up: (db: QueryExecutor) => Promise<void>;
     down?: (db: QueryExecutor) => Promise<void>;
 }
 
-export const MIGRATIONS: MigrationDef[] = [
+const MIGRATIONS: MigrationDef[] = [
     {
         name: MIGRATION_0001_NAME,
         up: up0001,

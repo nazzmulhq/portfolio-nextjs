@@ -99,7 +99,7 @@ const globalForPolicy = globalThis as unknown as {
     __qdbPolicyCache?: { value: PlatformPolicy; expiresAt: number };
 };
 
-export function invalidatePlatformPolicyCache(): void {
+function invalidatePlatformPolicyCache(): void {
     globalForPolicy.__qdbPolicyCache = undefined;
 }
 
@@ -175,7 +175,7 @@ export function isAdminMfaForcedByEnv(): boolean {
     return getQdbConfig().requireAdminMfa;
 }
 
-export function isEmailDomainAllowed(policy: PlatformPolicy, email: string): boolean {
+function isEmailDomainAllowed(policy: PlatformPolicy, email: string): boolean {
     if (policy.allowedEmailDomains.length === 0) return true;
     const domain = email.trim().toLowerCase().split("@")[1] || "";
     return policy.allowedEmailDomains.some(d => domain === d || domain.endsWith(`.${d}`));
@@ -216,7 +216,7 @@ export function parseDomainList(raw: string): { domains: string[]; invalid: stri
     return { domains, invalid };
 }
 
-export interface OnboardingStepDescriptor {
+interface OnboardingStepDescriptor {
     key: "step-1" | "step-2" | "step-3";
     label: string;
 }

@@ -187,7 +187,7 @@ export async function registerExtensionDeviceAndIssueTokens(input: {
     });
 }
 
-export type RefreshRotateResult =
+type RefreshRotateResult =
     | {
           ok: true;
           accessToken: string;
@@ -505,8 +505,4 @@ export async function revokeAllUserSessions(userId: string): Promise<void> {
     await withTransaction(async tx => {
         await authRepository.revokeAllForUser(userId, tx);
     });
-}
-
-export async function listUserDevices(userId: string) {
-    return authRepository.listDevicesForUser(userId);
 }

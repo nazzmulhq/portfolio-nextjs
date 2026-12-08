@@ -5,7 +5,7 @@ import { getEffectiveEntitlements } from "./entitlementService";
 import { ensureFallbackPlan } from "./onboardingService";
 import type { ExtensionAuthContext } from "./types";
 
-export const FREE_EXTENSION_FEATURES = [
+const FREE_EXTENSION_FEATURES = [
     "connections",
     "table_viewer",
     "query_console",
@@ -18,7 +18,7 @@ export const FREE_EXTENSION_FEATURES = [
     "ml_playground",
 ] as const;
 
-export const PRO_PRODUCTIVITY_AND_INSIGHTS_FEATURES = [
+const PRO_PRODUCTIVITY_AND_INSIGHTS_FEATURES = [
     "data_compare",
     "schema_compare",
     "pivot",
@@ -38,7 +38,7 @@ export const PRO_PRODUCTIVITY_AND_INSIGHTS_FEATURES = [
     "user_privileges",
 ] as const;
 
-export const PRO_AI_FEATURES = [
+const PRO_AI_FEATURES = [
     "ai_sql",
     "ai_chat",
     "ai_advisor",

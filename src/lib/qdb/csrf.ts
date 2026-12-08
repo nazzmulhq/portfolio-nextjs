@@ -29,7 +29,7 @@ export function extractVerifiedCsrfCookie(cookieValue: string | undefined): stri
     return raw;
 }
 
-export function verifyOriginHeader(req: NextRequest): boolean {
+function verifyOriginHeader(req: NextRequest): boolean {
     const cfg = getQdbConfig();
     const origin = req.headers.get("origin");
     const referer = req.headers.get("referer");

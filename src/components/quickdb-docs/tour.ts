@@ -3,7 +3,7 @@
  * in the order a new user meets them. `clip` is an id from clips.ts; `slug`
  * is the guide page the card opens.
  */
-export interface TourStop {
+interface TourStop {
     clip: string;
     title: string;
     text: string;

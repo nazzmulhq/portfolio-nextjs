@@ -8,7 +8,7 @@ import { revokeAllUserSessions, revokeDeviceForUser } from "./sessionService";
 import { toBool, toIso } from "./types";
 import { findUserById, recordAuditLog, toSafeUserDto } from "./userService";
 
-export const USERS_PAGE_SIZE = 25;
+const USERS_PAGE_SIZE = 25;
 
 // Strict allowlist for dynamic ORDER BY (prevents SQLi)
 const ALLOWED_USER_SORT_COLUMNS: Record<string, string> = {
@@ -80,8 +80,6 @@ export async function getAdminOverviewStats() {
         recentEvents,
     };
 }
-
-export type AdminUserStatusFilter = "active" | "suspended" | "pending" | "admins";
 
 export async function listAdminUsersPage(input: {
     search?: string;

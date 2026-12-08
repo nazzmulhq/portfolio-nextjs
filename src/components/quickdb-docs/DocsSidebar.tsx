@@ -13,7 +13,7 @@ export interface SidePage {
     icon?: string;
     color?: string;
 }
-export interface SideGroup {
+interface SideGroup {
     title: string;
     icon: string;
     color: string;

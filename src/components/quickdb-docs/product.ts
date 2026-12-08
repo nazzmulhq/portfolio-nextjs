@@ -1,6 +1,6 @@
 /** Product facts shared by the QuickDB user guide: supported engines and install links. */
 
-export interface DbCategory {
+interface DbCategory {
     label: string;
     icon: string;
     items: string[];

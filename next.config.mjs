@@ -60,14 +60,6 @@ const nextConfig = {
                 source: "/p/quickdb/:path*",
                 destination: "/quickdb/:path*",
             },
-            {
-                source: "/quickdb/telemetry",
-                destination: "/quickdb/activity",
-            },
-            {
-                source: "/quickdb/analytics",
-                destination: "/quickdb/activity",
-            },
         ];
     },
 };

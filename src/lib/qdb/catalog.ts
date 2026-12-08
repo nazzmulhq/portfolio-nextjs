@@ -1,4 +1,4 @@
-export interface PlanCatalogEntry {
+interface PlanCatalogEntry {
     code: string;
     name: string;
     priceCents: number;

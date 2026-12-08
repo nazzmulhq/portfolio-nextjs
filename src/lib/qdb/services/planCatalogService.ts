@@ -12,7 +12,7 @@ import { recordAuditLog } from "./userService";
 
 export const PLAN_FEATURE_KEYS = Object.keys(FEATURE_DESCRIPTIONS);
 export const PLAN_CURRENCIES = ["usd", "eur", "gbp", "inr", "bdt", "cad", "aud"] as const;
-export const PLAN_INTERVALS = ["month", "year"] as const;
+const PLAN_INTERVALS = ["month", "year"] as const;
 
 export interface AdminPlanRow extends PlanWithFeatures {
     activeSubscribers: number;
@@ -111,7 +111,7 @@ const planFormSchema = z.object({
     is_public: z.boolean(),
 });
 
-export type PlanFormResult =
+type PlanFormResult =
     | {
           ok: true;
           value: z.infer<typeof planFormSchema> & {

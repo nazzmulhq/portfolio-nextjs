@@ -16,7 +16,7 @@ export function featureLabel(key: string): string {
     return FEATURE_LABELS[key] ?? key;
 }
 
-export function PlanPrice({ plan }: { plan: Pick<PlanWithFeatures, "priceCents" | "currency" | "billingInterval"> }) {
+function PlanPrice({ plan }: { plan: Pick<PlanWithFeatures, "priceCents" | "currency" | "billingInterval"> }) {
     if (plan.priceCents === 0) {
         return (
             <span className="qdb-plan-price">

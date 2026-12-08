@@ -66,7 +66,7 @@ export const onboardingStep3Schema = z.strictObject({
     csrf_token: z.string().min(10).max(256),
 });
 
-export const clientDeviceMetadataSchema = z.strictObject({
+const clientDeviceMetadataSchema = z.strictObject({
     install_id: z.string().trim().min(8).max(128).optional(),
     name: z.string().trim().min(1).max(120).optional(),
     os: z.string().trim().min(1).max(64).optional(),
@@ -171,10 +171,6 @@ export const accessLeaseSchema = z.strictObject({
     client_version: z.string().trim().min(1).max(64).optional().default("0.0.0"),
 });
 
-export const billingCheckoutSchema = z.strictObject({
-    plan_code: planCodeSchema,
-});
-
 export const billingCheckoutFlexibleSchema = z
     .strictObject({
         plan_code: planCodeSchema.optional(),
@@ -220,7 +216,7 @@ export const dataPrivacyControlsSchema = z.strictObject({
     csrf_token: z.string().min(10).max(256),
 });
 
-export interface MagicByteValidationResult {
+interface MagicByteValidationResult {
     valid: boolean;
     detectedMime: string;
     reason?: string;

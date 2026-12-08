@@ -74,7 +74,7 @@ export class FieldEncryptor {
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-export function base32Encode(buf: Buffer): string {
+function base32Encode(buf: Buffer): string {
     let bits = 0;
     let value = 0;
     let output = "";
@@ -92,7 +92,7 @@ export function base32Encode(buf: Buffer): string {
     return output;
 }
 
-export function base32Decode(str: string): Buffer {
+function base32Decode(str: string): Buffer {
     const cleaned = str.toUpperCase().replace(/=+$/, "").replace(/\s+/g, "");
     let bits = 0;
     let value = 0;

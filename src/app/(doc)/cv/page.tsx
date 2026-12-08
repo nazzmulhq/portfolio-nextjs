@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     },
 };
 
-export interface IPage {}
+interface IPage {}
 
 export const dynamic = "force-static";
 

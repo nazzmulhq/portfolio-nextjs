@@ -47,10 +47,6 @@ export function formatMoney(cents: number, currency = "usd"): string {
     }
 }
 
-export function formatInterval(interval: string): string {
-    return interval === "year" ? "year" : "month";
-}
-
 export function formatStorage(mb: number): string {
     if (mb >= 1024) {
         const gb = mb / 1024;

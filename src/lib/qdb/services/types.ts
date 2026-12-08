@@ -66,7 +66,7 @@ export interface PlanSummary {
     badgeLabel: string | null;
 }
 
-export interface PlanFeatureSummary {
+interface PlanFeatureSummary {
     featureKey: string;
     enabled: boolean;
     limitValue: number | null;
@@ -116,8 +116,6 @@ export interface EffectiveEntitlements {
         limit_mb: number;
     };
 }
-
-export const ADMIN_ROLE_CODES = ["super_admin", "admin", "support"] as const;
 
 export function hasAdminAccess(user: SafeUserDto, permission = "admin.access"): boolean {
     return user.roles.includes("super_admin") || user.permissions.includes(permission);
