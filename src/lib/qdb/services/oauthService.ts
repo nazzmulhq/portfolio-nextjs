@@ -138,6 +138,7 @@ export async function completeGoogleOAuth(input: {
         email?: string;
         email_verified?: boolean;
         name?: string;
+        picture?: string;
     };
     if (!profile.sub || !profile.email || !profile.email_verified) {
         throw new Error("Google account must have a verified email.");
@@ -148,6 +149,7 @@ export async function completeGoogleOAuth(input: {
         providerUserId: profile.sub,
         verifiedEmail: profile.email,
         displayName: profile.name,
+        avatarUrl: profile.picture,
     });
 
     await recordLoginHistory({
@@ -208,7 +210,12 @@ export async function completeGitHubOAuth(input: {
         throw new Error("Failed to fetch GitHub profile or verified emails.");
     }
 
-    const ghUser = (await userRes.json()) as { id?: number; name?: string; login?: string };
+    const ghUser = (await userRes.json()) as {
+        id?: number;
+        name?: string;
+        login?: string;
+        avatar_url?: string;
+    };
     const ghEmails = (await emailsRes.json()) as {
         email: string;
         primary: boolean;
@@ -226,6 +233,7 @@ export async function completeGitHubOAuth(input: {
         providerUserId: String(ghUser.id),
         verifiedEmail: primaryVerified.email,
         displayName: ghUser.name || ghUser.login || null,
+        avatarUrl: ghUser.avatar_url,
     });
 
     await recordLoginHistory({

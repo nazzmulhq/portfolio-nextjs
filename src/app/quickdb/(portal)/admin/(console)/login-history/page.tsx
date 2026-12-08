@@ -29,6 +29,7 @@ export default async function AdminLoginHistoryPage({ searchParams }: PageProps<
         <>
             <PageHeader
                 title="Sign-in history"
+                eyebrow="Admin console"
                 description="Web and VS Code sign-ins across all methods. Latest 200 shown."
             />
             <Panel flush>

@@ -19,12 +19,15 @@ export default async function AdminFeaturesPage({ searchParams }: PageProps<"/qu
     const session = await requireAdminPortalSession("admin.features.manage");
     const [matrix, plans] = await Promise.all([listPlanFeaturesMatrix(), listActivePlans()]);
     const cell = new Map(matrix.map(row => [`${row.plan_code}:${row.feature_key}`, row]));
-    const featureKeys = Array.from(new Set([...Object.keys(FEATURE_DESCRIPTIONS), ...matrix.map(r => r.feature_key)]));
+    const featureKeys = Array.from(
+        new Set([...Object.keys(FEATURE_DESCRIPTIONS), ...matrix.map(r => r.feature_key)]),
+    ).filter(key => key !== "voice_assistant");
 
     return (
         <>
             <PageHeader
                 title="Feature matrix"
+                eyebrow="Admin console"
                 description={
                     <>
                         Switch a feature on or off for a whole plan in one click; members on that plan get the change within a minute.

@@ -31,6 +31,7 @@ export default function PlanForm({
         <form method="post" action={action} className="qdb-stack">
             <CsrfInput token={csrfToken} />
             {plan && <input type="hidden" name="action" value="update" />}
+            <input type="hidden" name="storage_limit_mb" value={plan?.storageLimitMb ?? 100} />
 
             <div className="qdb-cols">
                 <Panel title="Details" description="What members see on the plan card.">
@@ -151,18 +152,6 @@ export default function PlanForm({
                                     max={1000}
                                     required
                                     defaultValue={plan?.deviceLimit ?? 1}
-                                    className="qdb-input"
-                                />
-                            </Field>
-                            <Field label="Cloud storage (MB)" htmlFor="storage_limit_mb" hint="1024 MB = 1 GB">
-                                <input
-                                    id="storage_limit_mb"
-                                    name="storage_limit_mb"
-                                    type="number"
-                                    min={0}
-                                    max={10000000}
-                                    required
-                                    defaultValue={plan?.storageLimitMb ?? 100}
                                     className="qdb-input"
                                 />
                             </Field>

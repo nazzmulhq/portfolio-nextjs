@@ -4,9 +4,9 @@ import type { WebSessionContext } from "@src/lib/qdb/services/types";
 import NavLink from "./client/NavLink";
 import NavToggle from "./client/NavToggle";
 import SubmitButton from "./client/SubmitButton";
-import { initials } from "./format";
 import { Icon } from "./icons";
 import type { NavGroup } from "./nav";
+import ProfileAvatar from "./ProfileAvatar";
 
 const ROLE_LABELS: Record<string, string> = {
     super_admin: "Super administrator",
@@ -42,7 +42,7 @@ export default function AppShell({
     const displayName = user.name || user.email;
 
     return (
-        <div className="qdb-shell" id="qdb-shell" data-nav-open="false">
+        <div className="qdb-shell" id="qdb-shell" data-nav-open="false" data-variant={variant}>
             <aside className="qdb-sidebar" id="qdb-sidebar" aria-label="Main navigation">
                 <div className="qdb-sidebar-head">
                     <Link href={variant === "admin" ? "/quickdb/admin" : "/quickdb/dashboard"} className="qdb-brand">
@@ -118,6 +118,12 @@ export default function AppShell({
                         <Icon name="menu" />
                         <span className="qdb-sr-only">Open menu</span>
                     </NavToggle>
+                    {variant === "admin" && (
+                        <div className="qdb-topbar-context">
+                            <span>CONTROL PLANE</span>
+                            <strong>Administrator workspace</strong>
+                        </div>
+                    )}
                     <div className="qdb-topbar-spacer" />
                     {user.mfaEnabled && (
                         <span className="qdb-badge qdb-badge-green" title="Two-factor authentication is on">
@@ -125,9 +131,7 @@ export default function AppShell({
                         </span>
                     )}
                     <div className="qdb-user">
-                        <span className="qdb-avatar" aria-hidden="true">
-                            {initials(displayName)}
-                        </span>
+                        <ProfileAvatar name={displayName} avatarUrl={user.avatarUrl} />
                         <span className="qdb-user-text">
                             <span className="qdb-user-name">{displayName}</span>
                             <span className="qdb-user-mail">{user.email}</span>

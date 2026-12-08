@@ -22,6 +22,7 @@ export default async function AdminDevicesPage({ searchParams }: PageProps<"/qui
         <>
             <PageHeader
                 title="Devices"
+                eyebrow="Admin console"
                 description={`VS Code installs signed in to QuickDB, most recently seen first. ${active} active.`}
             />
             <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />

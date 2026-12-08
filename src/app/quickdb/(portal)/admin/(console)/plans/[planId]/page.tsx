@@ -26,6 +26,7 @@ export default async function AdminEditPlanPage({ params, searchParams }: PagePr
         <>
             <PageHeader
                 title={plan.name}
+                eyebrow="Admin console"
                 description={
                     <>
                         <span className="qdb-data">{plan.code}</span>, {formatNumber(plan.activeSubscribers)} active{" "}

@@ -21,6 +21,7 @@ export default async function AdminSecurityEventsPage({ searchParams }: PageProp
         <>
             <PageHeader
                 title="Security events"
+                eyebrow="Admin console"
                 description="Blocked requests and suspicious activity: token reuse, failed CSRF checks, refused admin sign-ins, rate limits. Latest 200 shown."
             />
             <Panel flush>

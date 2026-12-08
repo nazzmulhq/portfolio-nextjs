@@ -51,14 +51,6 @@ export function formatInterval(interval: string): string {
     return interval === "year" ? "year" : "month";
 }
 
-export function formatStorage(mb: number): string {
-    if (mb >= 1024) {
-        const gb = mb / 1024;
-        return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB`;
-    }
-    return `${mb} MB`;
-}
-
 export function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

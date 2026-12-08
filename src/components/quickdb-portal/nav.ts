@@ -41,7 +41,6 @@ export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
                 { href: "/quickdb/settings/app/appearance", label: "Appearance", icon: "sliders" },
                 { href: "/quickdb/settings/app/notifications", label: "Notifications", icon: "mail" },
                 { href: "/quickdb/settings/app/personalization", label: "AI personalization", icon: "sliders" },
-                { href: "/quickdb/settings/app/voice", label: "Voice", icon: "sliders" },
                 { href: "/quickdb/settings/app/keyboard", label: "Keyboard", icon: "sliders" },
                 { href: "/quickdb/settings/app/pets", label: "Companion", icon: "sliders" },
             ],
@@ -49,7 +48,6 @@ export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
         {
             title: "Data & privacy",
             items: [
-                { href: "/quickdb/settings/data/storage", label: "Storage", icon: "database" },
                 { href: "/quickdb/settings/data/archived-chats", label: "Archived chats", icon: "archive" },
                 { href: "/quickdb/settings/data/controls", label: "Privacy & export", icon: "shield" },
             ],
@@ -59,12 +57,9 @@ export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
 
 const ADMIN_GROUPS: NavGroup[] = [
     {
-        title: "Console",
-        items: [{ href: "/quickdb/admin", label: "Overview", icon: "dashboard", exact: true }],
-    },
-    {
-        title: "People",
+        title: "Workspace",
         items: [
+            { href: "/quickdb/admin", label: "Overview", icon: "dashboard", exact: true },
             { href: "/quickdb/admin/users", label: "Users & roles", icon: "users", permission: "admin.users.read" },
             {
                 href: "/quickdb/admin/devices",
@@ -93,7 +88,7 @@ const ADMIN_GROUPS: NavGroup[] = [
         ],
     },
     {
-        title: "Platform",
+        title: "Access & security",
         items: [
             {
                 href: "/quickdb/admin/access",
@@ -101,11 +96,6 @@ const ADMIN_GROUPS: NavGroup[] = [
                 icon: "gate",
                 permission: "admin.settings.manage",
             },
-        ],
-    },
-    {
-        title: "Security",
-        items: [
             { href: "/quickdb/admin/audit-logs", label: "Audit log", icon: "log", permission: "admin.security.read" },
             {
                 href: "/quickdb/admin/login-history",

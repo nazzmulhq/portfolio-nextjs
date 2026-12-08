@@ -11,7 +11,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const CATEGORY_META: Record<AppPreferenceCategory, { title: string; description: string }> = {
+type VisiblePreferenceCategory = Exclude<AppPreferenceCategory, "voice">;
+
+const CATEGORY_META: Record<VisiblePreferenceCategory, { title: string; description: string }> = {
     general: {
         title: "General",
         description: "Language, region and what happens when the extension starts.",
@@ -23,10 +25,6 @@ const CATEGORY_META: Record<AppPreferenceCategory, { title: string; description:
     notifications: {
         title: "Notifications",
         description: "Choose which emails and in-app alerts you receive.",
-    },
-    voice: {
-        title: "Voice",
-        description: "Voice model, languages and speaking speed for the voice assistant.",
     },
     personalization: {
         title: "AI personalization",
@@ -42,7 +40,7 @@ const CATEGORY_META: Record<AppPreferenceCategory, { title: string; description:
     },
 };
 
-function isCategory(value: string): value is AppPreferenceCategory {
+function isCategory(value: string): value is VisiblePreferenceCategory {
     return value in CATEGORY_META;
 }
 
@@ -194,44 +192,6 @@ export default async function SettingsAppCategoryPage({
                                     defaultChecked={prefs.notifications.webhook_alerts}
                                 />
                             </div>
-                        )}
-
-                        {category === "voice" && (
-                            <>
-                                <Switch
-                                    name="enabled"
-                                    title="Voice assistant"
-                                    description="Talk to the AI assistant in the extension and portal."
-                                    defaultChecked={prefs.voice.enabled}
-                                />
-                                <div className="qdb-form-grid">
-                                    <Field label="Voice" htmlFor="voice_model">
-                                        <select id="voice_model" name="voice_model" defaultValue={prefs.voice.voice_model} className="qdb-select">
-                                            <option value="alloy-studio">Alloy Studio</option>
-                                            <option value="echo-calm">Echo Calm</option>
-                                            <option value="nova-crisp">Nova Crisp</option>
-                                        </select>
-                                    </Field>
-                                    <Field label="Speaking speed" htmlFor="speech_speed" hint="0.5 to 2.0">
-                                        <input
-                                            id="speech_speed"
-                                            name="speech_speed"
-                                            type="number"
-                                            step="0.1"
-                                            min={0.5}
-                                            max={2.0}
-                                            defaultValue={prefs.voice.speech_speed}
-                                            className="qdb-input"
-                                        />
-                                    </Field>
-                                    <Field label="Input language" htmlFor="input_language">
-                                        <input id="input_language" name="input_language" defaultValue={prefs.voice.input_language} className="qdb-input" />
-                                    </Field>
-                                    <Field label="Output language" htmlFor="output_language">
-                                        <input id="output_language" name="output_language" defaultValue={prefs.voice.output_language} className="qdb-input" />
-                                    </Field>
-                                </div>
-                            </>
                         )}
 
                         {category === "personalization" && (

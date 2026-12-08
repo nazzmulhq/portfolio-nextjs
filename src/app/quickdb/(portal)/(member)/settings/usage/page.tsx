@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { formatNumber, formatStorage } from "@src/components/quickdb-portal/format";
+import { formatNumber } from "@src/components/quickdb-portal/format";
 import { featureLabel } from "@src/components/quickdb-portal/PlanCard";
 import { EmptyRow, PageHeader, Panel, Readout, ReadoutCell } from "@src/components/quickdb-portal/ui";
 import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
@@ -19,12 +19,13 @@ export default async function SettingsUsagePage() {
         getUserUsageSummary(session.user.id),
     ]);
     const ai = entitlements.features.ai_generation;
+    const history = usage.history.filter(item => item.featureKey !== "voice_assistant");
 
     return (
         <>
             <PageHeader
                 title="Usage & limits"
-                description="Daily limits reset at midnight UTC. Device and storage limits come from your plan."
+                description="Daily request limits reset at midnight UTC. Active device limits come from your plan."
             />
             <Readout label="Usage against limits">
                 <ReadoutCell
@@ -42,12 +43,6 @@ export default async function SettingsUsagePage() {
                         value: entitlements.device.active_devices_count,
                         max: entitlements.device.device_limit,
                     }}
-                />
-                <ReadoutCell
-                    label="Cloud storage"
-                    value={formatStorage(Math.round(entitlements.storage.used_mb))}
-                    unit={`of ${formatStorage(entitlements.storage.limit_mb)}`}
-                    meter={{ value: entitlements.storage.used_mb, max: entitlements.storage.limit_mb }}
                 />
                 <ReadoutCell
                     label="Tokens, last 60 days"
@@ -68,7 +63,7 @@ export default async function SettingsUsagePage() {
                             </tr>
                         </thead>
                         <tbody>
-                            {usage.history.map(item => (
+                            {history.map(item => (
                                 <tr key={`${item.periodDate}-${item.featureKey}`}>
                                     <td className="qdb-data">{item.periodDate}</td>
                                     <td>{featureLabel(item.featureKey)}</td>
@@ -76,7 +71,7 @@ export default async function SettingsUsagePage() {
                                     <td className="qdb-num">{formatNumber(item.tokensUsed)}</td>
                                 </tr>
                             ))}
-                            {usage.history.length === 0 && (
+                            {history.length === 0 && (
                                 <EmptyRow colSpan={4} title="No usage yet">
                                     Requests from the extension and AI assistant show up here.
                                 </EmptyRow>

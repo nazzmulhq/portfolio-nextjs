@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import type { PlanWithFeatures } from "@src/lib/qdb/services/types";
-import { formatMoney, formatNumber, formatStorage } from "./format";
+import { formatMoney, formatNumber } from "./format";
 import { Badge } from "./ui";
 
 export const FEATURE_LABELS: Record<string, string> = {
     basic_tools: "Schema explorer and query console",
     ai_generation: "AI SQL assistant",
     advanced_analysis: "Query profiler and index advisor",
-    voice_assistant: "Voice assistant",
     team_features: "Team policies and governance",
     pets_companion: "Workspace companion",
 };
@@ -42,7 +41,7 @@ export default function PlanCard({
     current?: boolean;
     children?: ReactNode;
 }) {
-    const features = [...plan.features].sort(
+    const features = plan.features.filter(f => f.featureKey !== "voice_assistant").sort(
         (a, b) => Object.keys(FEATURE_LABELS).indexOf(a.featureKey) - Object.keys(FEATURE_LABELS).indexOf(b.featureKey),
     );
     const classes = ["qdb-plan"];
@@ -69,7 +68,6 @@ export default function PlanCard({
                 <li>
                     {plan.deviceLimit === 1 ? "1 device" : `${formatNumber(plan.deviceLimit)} devices`}
                 </li>
-                <li>{formatStorage(plan.storageLimitMb)} cloud storage</li>
                 {features.map(f => (
                     <li key={f.featureKey} className={f.enabled ? undefined : "off"}>
                         {featureLabel(f.featureKey)}

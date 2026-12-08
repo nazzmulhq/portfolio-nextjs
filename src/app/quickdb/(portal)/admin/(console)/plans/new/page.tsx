@@ -16,6 +16,7 @@ export default async function AdminNewPlanPage({ searchParams }: PageProps<"/qui
         <>
             <PageHeader
                 title="Create plan"
+                eyebrow="Admin console"
                 description="New plans start visible to members. Hide them to grant them only from the admin console."
                 crumbs={[{ href: "/quickdb/admin/plans", label: "Plans" }]}
             />
