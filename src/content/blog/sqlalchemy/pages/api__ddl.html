@@ -1,0 +1,1271 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p>ডেটাবেসের <strong>গঠন</strong> বদলানোর স্টেটমেন্ট (DDL) বানানোর সব ক্লাস ও তাদের সদস্য:</p>
+<ul>
+<li><code>DDL</code> (কাঁচা DDL), <code>ExecutableDDLElement</code> (সবার মূল), <code>BaseDDLElement</code>, আর পুরোনো নাম <code>DDLElement</code>।</li>
+<li>টেবিল: <code>CreateTable</code>, <code>DropTable</code>, আর ২.১-এর নতুন <code>CreateTableAs</code>, <code>CreateView</code>, <code>DropView</code>।</li>
+<li><code>CreateIndex</code>, <code>DropIndex</code>, <code>AddConstraint</code>, <code>DropConstraint</code>, <code>CreateSchema</code>, <code>DropSchema</code>, <code>CreateSequence</code>, <code>DropSequence</code>, <code>CreateColumn</code>।</li>
+<li>comment: <code>SetTableComment</code>, <code>DropTableComment</code>, <code>SetColumnComment</code>, <code>DropColumnComment</code>, <code>SetConstraintComment</code>, <code>DropConstraintComment</code>।</li>
+<li><code>HasConditionalDDL</code>।</li>
+</ul>
+</div>
+<p>সাধারণত <code>metadata.create_all()</code> বা Alembic মাইগ্রেশন এগুলো ভেতরে ব্যবহার করে। নিজে ব্যবহার করবেন তখন, যখন: তৈরি হওয়া SQL দেখতে চান (<code>print(CreateTable(t))</code>), একটি নির্দিষ্ট অবজেক্ট আলাদা করে তৈরি/মুছতে চান, <code>IF NOT EXISTS</code> লাগবে, বা টেবিল তৈরির পর বাড়তি SQL (trigger, extension) চালাতে চান (<code>DDL</code> + event)। প্রতিটি অবজেক্ট <code>conn.execute(...)</code> দিয়ে চালানো যায়।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="n">md</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">users</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">,</span> <span class="n">md</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">),</span> <span class="n">comment</span><span class="o">=</span><span class="s2">"পুরো নাম"</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"active"</span><span class="p">,</span> <span class="n">Boolean</span><span class="p">,</span> <span class="n">server_default</span><span class="o">=</span><span class="n">true</span><span class="p">()),</span>
+    <span class="n">CheckConstraint</span><span class="p">(</span><span class="s2">"length(name) &gt; 0"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ck_name_nonempty"</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="n">ix_name</span> <span class="o">=</span> <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_users_name"</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<p><code>pg(ddl)</code> PostgreSQL-এর জন্য তৈরি SQL দেখায়; <code>run(ddl)</code> সেটি চালায়। প্রতিটি উদাহরণ খালি PostgreSQL 16 ডেটাবেসে চালিয়ে দেখা।</p>
+</div>
+<h2 id="executableddlelement-group">মূল ক্লাস ও কাঁচা DDL</h2>
+<h2 id="executableddlelement"><code>ExecutableDDLElement</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExecutableDDLElement</span>
+</code></pre></div>
+<p>চালানো যায় এমন সব DDL অবজেক্টের মূল ক্লাস (<code>CreateTable</code>, <code>DDL</code> …)। <code>conn.execute(ddl)</code> দিয়ে চলে, আর <code>against()</code> / <code>execute_if()</code> দিয়ে event-এ শর্তসাপেক্ষে বসানো যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">CreateTable</span><span class="p">(</span><span class="n">users</span><span class="p">),</span> <span class="n">ExecutableDDLElement</span><span class="p">),</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">DDL</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">),</span> <span class="n">ExecutableDDLElement</span><span class="p">))</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="executableddlelement-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#executableddlelement-against"><code>against()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি টার্গেট (টেবিল/কনস্ট্রেইন্ট) বসানো কপি দেয়; ফলে <code>DDL</code>-এর ভেতরে <code>%(table)s</code> ইত্যাদি টোকেন সেই টেবিলের নামে বদলায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#executableddlelement-execute-if"><code>execute_if()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">শর্তসাপেক্ষে চালানোর মোড়ক দেয়: শুধু নির্দিষ্ট ডায়ালেক্টে (<code>dialect="postgresql"</code>), বা একটি ফাংশন <code>True</code> দিলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#executableddlelement-target"><code>target</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>against()</code> বা event-এর মাধ্যমে বসানো টার্গেট অবজেক্ট (না থাকলে <code>None</code>)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ২৭টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ExecutableDDLElement</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h3 id="executableddlelement-against"><code>ExecutableDDLElement.against()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ExecutableDDLElement</span><span class="o">.</span><span class="n">against</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি টার্গেট (টেবিল/কনস্ট্রেইন্ট) বসানো কপি দেয়; ফলে <code>DDL</code>-এর ভেতরে <code>%(table)s</code> ইত্যাদি টোকেন সেই টেবিলের নামে বদলায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">d</span> <span class="o">=</span> <span class="n">DDL</span><span class="p">(</span><span class="s2">"COMMENT ON TABLE </span><span class="si">%(table)s</span><span class="s2"> IS 'ইউজার টেবিল'"</span><span class="p">)</span><span class="o">.</span><span class="n">against</span><span class="p">(</span><span class="n">users</span><span class="p">)</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">d</span><span class="p">)</span>   <span class="c1"># COMMENT ON TABLE users IS 'ইউজার টেবিল'</span>
+</code></pre></div>
+<h3 id="executableddlelement-execute-if"><code>ExecutableDDLElement.execute_if()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ExecutableDDLElement</span><span class="o">.</span><span class="n">execute_if</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">callable_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">state</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>শর্তসাপেক্ষে চালানোর মোড়ক দেয়: শুধু নির্দিষ্ট ডায়ালেক্টে (<code>dialect="postgresql"</code>), বা একটি ফাংশন <code>True</code> দিলে। সাধারণত <code>after_create</code>/<code>before_drop</code> event listener হিসেবে বসানো হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"docs"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"body"</span><span class="p">,</span> <span class="n">String</span><span class="p">))</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"after_create"</span><span class="p">,</span>
+             <span class="n">DDL</span><span class="p">(</span><span class="s2">"CREATE INDEX ix_docs_fts ON docs USING gin (to_tsvector('simple', body))"</span><span class="p">)</span><span class="o">.</span><span class="n">execute_if</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="s2">"postgresql"</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"docs"</span><span class="p">)])</span>   <span class="c1"># ['ix_docs_fts']</span>
+</code></pre></div>
+<h3 id="executableddlelement-target"><code>ExecutableDDLElement.target</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>against()</code> বা event-এর মাধ্যমে বসানো টার্গেট অবজেক্ট (না থাকলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">DDL</span><span class="p">(</span><span class="s2">"x"</span><span class="p">)</span><span class="o">.</span><span class="n">against</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">target</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h2 id="ddl"><code>DDL</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DDL</span>
+</code></pre></div>
+<p>কাঁচা DDL স্ট্রিং চালানোর অবজেক্ট: trigger, extension, function, বা SQLAlchemy যা নিজে বানায় না এমন যেকোনো কিছু। <code>%(table)s</code>, <code>%(schema)s</code>, <code>%(fullname)s</code> টোকেন টার্গেটের নামে বদলায় (তাই আসল <code>%</code> লিখতে <code>%%</code>)। সাধারণত টেবিলের <code>after_create</code> event-এ যুক্ত করা হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"posts"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"updated"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">))</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"after_create"</span><span class="p">,</span> <span class="n">DDL</span><span class="p">(</span><span class="s2">"COMMENT ON TABLE </span><span class="si">%(table)s</span><span class="s2"> IS 'ব্লগ পোস্ট'"</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_table_comment</span><span class="p">(</span><span class="s2">"posts"</span><span class="p">)[</span><span class="s2">"text"</span><span class="p">])</span>   <span class="c1"># ব্লগ পোস্ট</span>
+</code></pre></div>
+<h3 id="ddl-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DDL</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>statement</code></td>
+<td style="text-align: left;">DDL স্ট্রিং; <code>%(table)s</code> ইত্যাদি টোকেন থাকতে পারে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>context</code></td>
+<td style="text-align: left;">টোকেন বদলানোর জন্য বাড়তি মানের dict।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ddl-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#ddl-context"><code>context</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">টোকেনের বাড়তি মানগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#ddl-statement"><code>statement</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">মূল DDL স্ট্রিং।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩০টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DDL</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h3 id="ddl-context"><code>DDL.context</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>টোকেনের বাড়তি মানগুলো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">d</span> <span class="o">=</span> <span class="n">DDL</span><span class="p">(</span><span class="s2">"CREATE SCHEMA </span><span class="si">%(name)s</span><span class="s2">"</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"reports"</span><span class="p">})</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">d</span><span class="p">)</span>   <span class="c1"># CREATE SCHEMA reports</span>
+</code></pre></div>
+<h3 id="ddl-statement"><code>DDL.statement</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>মূল DDL স্ট্রিং।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">DDL</span><span class="p">(</span><span class="s2">"VACUUM ANALYZE"</span><span class="p">)</span><span class="o">.</span><span class="n">statement</span><span class="p">)</span>   <span class="c1"># VACUUM ANALYZE</span>
+</code></pre></div>
+<h2 id="baseddlelement"><code>BaseDDLElement</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseDDLElement</span>
+</code></pre></div>
+<p>সব DDL কনস্ট্রাক্টের (চালানো যায় না এমন <code>CreateColumn</code> সহ) সবচেয়ে নিচের মূল ক্লাস। নিজস্ব নতুন সদস্য নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">CreateColumn</span><span class="p">,</span> <span class="n">BaseDDLElement</span><span class="p">),</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">CreateTable</span><span class="p">,</span> <span class="n">BaseDDLElement</span><span class="p">))</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="baseddlelement-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>BaseDDLElement</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a></p>
+</details>
+<h2 id="ddlelement"><code>DDLElement</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DDLElement</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>ExecutableDDLElement</code>-এর পুরোনো নাম (২.০-তে নাম বদলেছে); একই ক্লাস।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">DDLElement</span> <span class="ow">is</span> <span class="n">ExecutableDDLElement</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#executableddlelement-summary"><code>ExecutableDDLElement</code></a>-এর মতো।</p>
+<h2 id="hasconditionalddl"><code>HasConditionalDDL</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">HasConditionalDDL</span>
+</code></pre></div>
+<p>যেসব স্কিমা অবজেক্টে শর্তসাপেক্ষ DDL দেওয়া যায় (<code>Index</code>, <code>Constraint</code>) তাদের মিক্সিন। একমাত্র সদস্য <code>ddl_if()</code>; ব্যাখ্যা <a href="/blog/sqlalchemy/api/constraints#constraint-ddl-if">কনস্ট্রেইন্ট পেজে</a>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">ix_name</span><span class="p">,</span> <span class="n">HasConditionalDDL</span><span class="p">),</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ck</span><span class="p">(),</span> <span class="n">HasConditionalDDL</span><span class="p">))</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="hasconditionalddl-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>HasConditionalDDL</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Constraint</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/constraints#constraint-ddl-if"><code>ddl_if()</code></a></p>
+</details>
+<h2 id="createtable-group">টেবিল ও ভিউ</h2>
+<h2 id="createtable"><code>CreateTable</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">CreateTable</span>
+</code></pre></div>
+<p>একটি টেবিলের <code>CREATE TABLE</code> (কলাম, primary key, কনস্ট্রেইন্টসহ; ইনডেক্স আলাদা)। <code>print()</code> করে SQL দেখার সবচেয়ে সহজ উপায়, মাইগ্রেশন লেখার আগে যাচাইয়ে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">CreateTable</span><span class="p">(</span><span class="n">users</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="c1"># CREATE TABLE IF NOT EXISTS users (</span>
+<span class="c1">#   id SERIAL NOT NULL,</span>
+<span class="c1">#   name VARCHAR(50),</span>
+<span class="c1">#   active BOOLEAN DEFAULT true,</span>
+<span class="c1">#   PRIMARY KEY (id),</span>
+<span class="c1">#   CONSTRAINT ck_name_nonempty CHECK (length(name) &gt; 0)</span>
+<span class="c1"># )</span>
+</code></pre></div>
+<h3 id="createtable-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateTable</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">include_foreign_key_constraints</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Table</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>include_foreign_key_constraints</code></td>
+<td style="text-align: left;">কোন ফরেন কি কনস্ট্রেইন্টগুলো CREATE-এর ভেতরে বসবে (তালিকা); <code>None</code> মানে সব। বাকিগুলো পরে <code>AddConstraint</code> দিয়ে যোগ করতে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_not_exists</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>CREATE TABLE IF NOT EXISTS</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createtable-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#createtable-columns"><code>columns</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">প্রতিটি কলামের জন্য একটি <code>CreateColumn</code>-এর তালিকা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtable-element"><code>element</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে স্কিমা-অবজেক্টের DDL (এখানে টেবিল)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtable-if-not-exists"><code>if_not_exists</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>IF NOT EXISTS</code> বসবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtable-include-foreign-key-constraints"><code>include_foreign_key_constraints</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কনস্ট্রাক্টরে দেওয়া FK-তালিকা (না দিলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtable-to-metadata"><code>to_metadata()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;"><code>Table.to_metadata()</code> দিয়ে টেবিল কপির সময় <code>set_creator_ddl()</code>-এ দেওয়া DDL-টিও নতুন টেবিলের জন্য কপি করতে ব্যবহৃত হয়।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩০টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>CreateTable</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h3 id="createtable-columns"><code>CreateTable.columns</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>প্রতিটি কলামের জন্য একটি <code>CreateColumn</code>-এর তালিকা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="nb">type</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">CreateTable</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">columns</span><span class="p">][:</span><span class="mi">2</span><span class="p">])</span>   <span class="c1"># ['CreateColumn', 'CreateColumn']</span>
+</code></pre></div>
+<h3 id="createtable-element"><code>CreateTable.element</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে স্কিমা-অবজেক্টের DDL (এখানে টেবিল)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CreateTable</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">element</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users</span>
+</code></pre></div>
+<h3 id="createtable-if-not-exists"><code>CreateTable.if_not_exists</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>IF NOT EXISTS</code> বসবে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CreateTable</span><span class="p">(</span><span class="n">users</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">if_not_exists</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="createtable-include-foreign-key-constraints"><code>CreateTable.include_foreign_key_constraints</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কনস্ট্রাক্টরে দেওয়া FK-তালিকা (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CreateTable</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">include_foreign_key_constraints</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="createtable-to-metadata"><code>CreateTable.to_metadata()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateTable</span><span class="o">.</span><span class="n">to_metadata</span><span class="p">(</span><span class="n">metadata</span><span class="p">,</span> <span class="n">table</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>Table.to_metadata()</code> দিয়ে টেবিল কপির সময় <code>set_creator_ddl()</code>-এ দেওয়া DDL-টিও নতুন টেবিলের জন্য কপি করতে ব্যবহৃত হয়।</p>
+<h2 id="droptable"><code>DropTable</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropTable</span>
+</code></pre></div>
+<p>একটি টেবিলের <code>DROP TABLE</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">DropTable</span><span class="p">(</span><span class="n">users</span><span class="p">),</span> <span class="n">DropTable</span><span class="p">(</span><span class="n">users</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>   <span class="c1"># দ্বিতীয়টি IF EXISTS, তাই এরর নেই</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">has_table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="droptable-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropTable</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Table</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_exists</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>DROP TABLE IF EXISTS</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="droptable-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#droptable-if-exists"><code>if_exists</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>IF EXISTS</code> বসবে কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropTable</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a> · <a href="#createtable-to-metadata"><code>to_metadata()</code></a></p>
+</details>
+<h3 id="droptable-if-exists"><code>DropTable.if_exists</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>IF EXISTS</code> বসবে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">DropTable</span><span class="p">(</span><span class="n">users</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">if_exists</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="createtableas"><code>CreateTableAs</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">CreateTableAs</span>
+</code></pre></div>
+<p>(২.১-এ নতুন) <code>CREATE TABLE নাম AS SELECT ...</code>: একটি SELECT-এর ফল থেকে নতুন টেবিল (গঠন + ডেটা) বানায়। ভিউ নয়: পরে মূল টেবিল বদলালে এটি বদলায় না (রিপোর্টের snapshot, ব্যাকআপ)। <code>.table</code>-এ নতুন টেবিলের <code>Table</code> অবজেক্ট সাথে সাথেই পাওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">),</span> <span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"করিম"</span><span class="p">,</span> <span class="n">active</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<span class="n">cta</span> <span class="o">=</span> <span class="n">CreateTableAs</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">active</span><span class="p">),</span> <span class="s2">"active_users"</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">cta</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">cta</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">))</span><span class="o">.</span><span class="n">scalars</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="createtableas-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateTableAs</span><span class="p">(</span><span class="n">selectable</span><span class="p">,</span> <span class="n">table_name</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">temporary</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>selectable</code></td>
+<td style="text-align: left;">যে <code>select()</code> থেকে টেবিল বানানো হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>table_name</code></td>
+<td style="text-align: left;">নতুন টেবিলের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>metadata</code></td>
+<td style="text-align: left;">দিলে নতুন <code>Table</code>-টি এই MetaData-তে নিবন্ধিত হয় (তখন <code>create_all()</code>-এও তৈরি হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>schema</code></td>
+<td style="text-align: left;">নতুন টেবিলের স্কিমা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>temporary</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>CREATE TEMPORARY TABLE ... AS</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_not_exists</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>IF NOT EXISTS</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kwargs</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createtableas-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#createtableas-element"><code>element</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">ভেতরে বানানো নতুন <code>Table</code> (অর্থাৎ <code>table</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtableas-metadata"><code>metadata</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">নিবন্ধিত <code>MetaData</code> (না দিলে একটি আলাদা নতুন MetaData)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtableas-schema"><code>schema</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">নতুন টেবিলের স্কিমা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtableas-selectable"><code>selectable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">উৎস <code>select()</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtableas-table"><code>table</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">নতুন টেবিলের <code>Table</code> অবজেক্ট, SELECT-এর কলাম থেকে বানানো; এখনই কুয়েরিতে ব্যবহারযোগ্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtableas-table-name"><code>table_name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">নতুন টেবিলের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createtableas-temporary"><code>temporary</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>TEMPORARY</code> কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩৮টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>CreateTableAs</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-if-not-exists"><code>if_not_exists</code></a> · <a href="#createtable-to-metadata"><code>to_metadata()</code></a></p>
+</details>
+<h3 id="createtableas-element"><code>CreateTableAs.element</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>ভেতরে বানানো নতুন <code>Table</code> (অর্থাৎ <code>table</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">cta</span> <span class="o">=</span> <span class="n">CreateTableAs</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"snap"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">cta</span><span class="o">.</span><span class="n">element</span> <span class="ow">is</span> <span class="n">cta</span><span class="o">.</span><span class="n">table</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="createtableas-metadata"><code>CreateTableAs.metadata</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>নিবন্ধিত <code>MetaData</code> (না দিলে একটি আলাদা নতুন MetaData)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">CreateTableAs</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"snap"</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="n">m</span><span class="p">)</span><span class="o">.</span><span class="n">metadata</span> <span class="ow">is</span> <span class="n">m</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="createtableas-schema"><code>CreateTableAs.schema</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>নতুন টেবিলের স্কিমা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CreateTableAs</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"snap"</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="s2">"reports"</span><span class="p">)</span><span class="o">.</span><span class="n">schema</span><span class="p">)</span>   <span class="c1"># reports</span>
+</code></pre></div>
+<h3 id="createtableas-selectable"><code>CreateTableAs.selectable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>উৎস <code>select()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CreateTableAs</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"snap"</span><span class="p">)</span><span class="o">.</span><span class="n">selectable</span><span class="p">)</span>   <span class="c1"># SELECT users.id FROM users</span>
+</code></pre></div>
+<h3 id="createtableas-table"><code>CreateTableAs.table</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>নতুন টেবিলের <code>Table</code> অবজেক্ট, SELECT-এর কলাম থেকে বানানো; এখনই কুয়েরিতে ব্যবহারযোগ্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">cta</span> <span class="o">=</span> <span class="n">CreateTableAs</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">),</span> <span class="s2">"snap"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cta</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">c</span><span class="p">])</span>   <span class="c1"># ['id', 'name']</span>
+</code></pre></div>
+<h3 id="createtableas-table-name"><code>CreateTableAs.table_name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>নতুন টেবিলের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CreateTableAs</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"snap"</span><span class="p">)</span><span class="o">.</span><span class="n">table_name</span><span class="p">)</span>   <span class="c1"># snap</span>
+</code></pre></div>
+<h3 id="createtableas-temporary"><code>CreateTableAs.temporary</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>TEMPORARY</code> কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CreateTableAs</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"snap"</span><span class="p">,</span> <span class="n">temporary</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">temporary</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="createview"><code>CreateView</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">CreateView</span>
+</code></pre></div>
+<p>(২.১-এ নতুন) <code>CREATE VIEW নাম AS SELECT ...</code>: একটি সংরক্ষিত কুয়েরি যা টেবিলের মতো পড়া যায়; প্রতিবার পড়ার সময় SELECT নতুন করে চলে। <code>materialized=True</code> দিলে <code>MATERIALIZED VIEW</code> (ফল সংরক্ষিত; PostgreSQL-এ <code>REFRESH MATERIALIZED VIEW</code> দিয়ে হালনাগাদ)। <code>.table</code>-এ ভিউয়ের <code>Table</code> অবজেক্ট (তার <code>is_view</code> = <code>True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">),</span> <span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"করিম"</span><span class="p">,</span> <span class="n">active</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<span class="n">cv</span> <span class="o">=</span> <span class="n">CreateView</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">active</span><span class="p">),</span> <span class="s2">"active_users_v"</span><span class="p">,</span> <span class="n">or_replace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">cv</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"সুমি"</span><span class="p">))</span>          <span class="c1"># ভিউ নিজে থেকেই হালনাগাদ থাকে</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">cv</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">cv</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">scalars</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">cv</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">is_view</span><span class="p">,</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_view_names</span><span class="p">())</span>   <span class="c1"># True ['active_users_v']</span>
+</code></pre></div>
+<h3 id="createview-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateView</span><span class="p">(</span><span class="n">selectable</span><span class="p">,</span> <span class="n">view_name</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">temporary</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">or_replace</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">materialized</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">dialect_kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>selectable</code></td>
+<td style="text-align: left;">ভিউয়ের <code>select()</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>view_name</code></td>
+<td style="text-align: left;">ভিউয়ের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>metadata</code></td>
+<td style="text-align: left;">দিলে ভিউয়ের <code>Table</code> এই MetaData-তে নিবন্ধিত হয় (<code>create_all()</code>-এ ভিউও তৈরি হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>schema</code></td>
+<td style="text-align: left;">স্কিমা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>temporary</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>TEMPORARY VIEW</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>or_replace</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>CREATE OR REPLACE VIEW</code> (থাকলে বদলায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>materialized</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>MATERIALIZED VIEW</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect_kwargs</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createview-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#createview-materialized"><code>materialized</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">materialized view কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createview-or-replace"><code>or_replace</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>OR REPLACE</code> বসবে কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪৫টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>CreateView</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>Table</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/schema#table-argument-for"><code>argument_for()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-kwargs"><code>dialect_kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-dialect-options"><code>dialect_options</code></a> · <a href="/blog/sqlalchemy/api/schema#table-get-dialect-option"><code>get_dialect_option()</code></a> · <a href="/blog/sqlalchemy/api/schema#table-kwargs"><code>kwargs</code></a> · <a href="/blog/sqlalchemy/api/schema#table-reflect-only-elements"><code>reflect_only_elements</code></a></p>
+<p><strong><code>CreateTableAs</code> থেকে:</strong> <a href="#createtableas-element"><code>element</code></a> · <a href="#createtableas-metadata"><code>metadata</code></a> · <a href="#createtableas-schema"><code>schema</code></a> · <a href="#createtableas-selectable"><code>selectable</code></a> · <a href="#createtableas-table"><code>table</code></a> · <a href="#createtableas-table-name"><code>table_name</code></a> · <a href="#createtableas-temporary"><code>temporary</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-if-not-exists"><code>if_not_exists</code></a> · <a href="#createtable-to-metadata"><code>to_metadata()</code></a></p>
+</details>
+<h3 id="createview-materialized"><code>CreateView.materialized</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>materialized view কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">cv</span> <span class="o">=</span> <span class="n">CreateView</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"mv"</span><span class="p">,</span> <span class="n">materialized</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">cv</span><span class="p">)</span>   <span class="c1"># CREATE MATERIALIZED VIEW mv AS SELECT users.id FROM users</span>
+</code></pre></div>
+<h3 id="createview-or-replace"><code>CreateView.or_replace</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>OR REPLACE</code> বসবে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">CreateView</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"v"</span><span class="p">,</span> <span class="n">or_replace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">or_replace</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="dropview"><code>DropView</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropView</span>
+</code></pre></div>
+<p>(২.১-এ পাবলিক হয়েছে) <code>DROP VIEW</code> (<code>materialized=True</code> দিলে <code>DROP MATERIALIZED VIEW</code>)। ভিউয়ের <code>Table</code> অবজেক্ট দিন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">cv</span> <span class="o">=</span> <span class="n">CreateView</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">),</span> <span class="s2">"v_ids"</span><span class="p">)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">cv</span><span class="p">,</span> <span class="n">DropView</span><span class="p">(</span><span class="n">cv</span><span class="o">.</span><span class="n">table</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_view_names</span><span class="p">())</span>   <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="dropview-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropView</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">materialized</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">ভিউয়ের <code>Table</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_exists</code></td>
+<td style="text-align: left;"><code>IF EXISTS</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>materialized</code></td>
+<td style="text-align: left;">materialized view মুছতে <code>True</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dropview-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropView</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a> · <a href="#createtable-to-metadata"><code>to_metadata()</code></a></p>
+<p><strong><code>DropTable</code> থেকে:</strong> <a href="#droptable-if-exists"><code>if_exists</code></a></p>
+<p><strong><code>CreateView</code> থেকে:</strong> <a href="#createview-materialized"><code>materialized</code></a></p>
+</details>
+<h2 id="createindex-group">ইনডেক্স, কনস্ট্রেইন্ট, স্কিমা ও sequence</h2>
+<h2 id="createindex"><code>CreateIndex</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">CreateIndex</span>
+</code></pre></div>
+<p>একটি ইনডেক্সের <code>CREATE INDEX</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">CreateIndex</span><span class="p">(</span><span class="n">ix_name</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>   <span class="c1"># CREATE INDEX IF NOT EXISTS ix_users_name ON users (name)</span>
+</code></pre></div>
+<h3 id="createindex-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateIndex</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Index</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_not_exists</code></td>
+<td style="text-align: left;"><code>IF NOT EXISTS</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createindex-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>CreateIndex</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a> · <a href="#createtable-if-not-exists"><code>if_not_exists</code></a></p>
+</details>
+<h2 id="dropindex"><code>DropIndex</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropIndex</span>
+</code></pre></div>
+<p>একটি ইনডেক্সের <code>DROP INDEX</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">DropIndex</span><span class="p">(</span><span class="n">ix_name</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>   <span class="c1"># DROP INDEX IF EXISTS ix_users_name</span>
+</code></pre></div>
+<h3 id="dropindex-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropIndex</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Index</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_exists</code></td>
+<td style="text-align: left;"><code>IF EXISTS</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dropindex-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropIndex</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+<p><strong><code>DropTable</code> থেকে:</strong> <a href="#droptable-if-exists"><code>if_exists</code></a></p>
+</details>
+<h2 id="addconstraint"><code>AddConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">AddConstraint</span>
+</code></pre></div>
+<p><code>ALTER TABLE ... ADD CONSTRAINT</code>: বিদ্যমান টেবিলে কনস্ট্রেইন্ট যোগ। ডিফল্টে (<code>isolate_from_table=True</code>) কনস্ট্রেইন্টটিকে টেবিলের CREATE TABLE থেকে আলাদা করে দেয়, যাতে পরে দুবার তৈরি না হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"items"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"sku"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">)))</span>
+<span class="n">t</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">uq</span> <span class="o">=</span> <span class="n">UniqueConstraint</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">sku</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"uq_items_sku"</span><span class="p">)</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">AddConstraint</span><span class="p">(</span><span class="n">uq</span><span class="p">))</span>   <span class="c1"># ALTER TABLE items ADD CONSTRAINT uq_items_sku UNIQUE (sku)</span>
+<span class="n">run</span><span class="p">(</span><span class="n">AddConstraint</span><span class="p">(</span><span class="n">uq</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_unique_constraints</span><span class="p">(</span><span class="s2">"items"</span><span class="p">)])</span>   <span class="c1"># ['uq_items_sku']</span>
+</code></pre></div>
+<h3 id="addconstraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">AddConstraint</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">isolate_from_table</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে কনস্ট্রেইন্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>isolate_from_table</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট) হলে কনস্ট্রেইন্টটি টেবিলের CREATE TABLE-এ আর বসবে না।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="addconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>AddConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a> · <a href="#createtable-if-not-exists"><code>if_not_exists</code></a></p>
+</details>
+<h2 id="dropconstraint"><code>DropConstraint</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropConstraint</span>
+</code></pre></div>
+<p><code>ALTER TABLE ... DROP CONSTRAINT</code>। নাম থাকা কনস্ট্রেইন্টেই কাজ করে (তাই naming convention জরুরি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">DropConstraint</span><span class="p">(</span><span class="n">ck</span><span class="p">(),</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">cascade</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>   <span class="c1"># ALTER TABLE users DROP CONSTRAINT IF EXISTS ck_name_nonempty CASCADE</span>
+<span class="n">run</span><span class="p">(</span><span class="n">DropConstraint</span><span class="p">(</span><span class="n">ck</span><span class="p">()))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_check_constraints</span><span class="p">(</span><span class="s2">"users"</span><span class="p">))</span>   <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="dropconstraint-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropConstraint</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">cascade</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">isolate_from_table</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে কনস্ট্রেইন্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cascade</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>CASCADE</code> (নির্ভরশীল অবজেক্টও মুছবে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_exists</code></td>
+<td style="text-align: left;"><code>IF EXISTS</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>isolate_from_table</code></td>
+<td style="text-align: left;"><code>True</code> দিলে কনস্ট্রেইন্টটি টেবিলের পরের CREATE TABLE-এ আর বসবে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;">ডায়ালেক্ট-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dropconstraint-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#dropconstraint-cascade"><code>cascade</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>CASCADE</code> বসবে কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropConstraint</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+<p><strong><code>DropTable</code> থেকে:</strong> <a href="#droptable-if-exists"><code>if_exists</code></a></p>
+</details>
+<h3 id="dropconstraint-cascade"><code>DropConstraint.cascade</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>CASCADE</code> বসবে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">DropConstraint</span><span class="p">(</span><span class="n">ck</span><span class="p">(),</span> <span class="n">cascade</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">cascade</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="createschema"><code>CreateSchema</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">CreateSchema</span>
+</code></pre></div>
+<p><code>CREATE SCHEMA নাম</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">run</span><span class="p">(</span><span class="n">CreateSchema</span><span class="p">(</span><span class="s2">"reports"</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">CreateSchema</span><span class="p">(</span><span class="s2">"reports"</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"reports"</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_schema_names</span><span class="p">())</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="createschema-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateSchema</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">স্কিমার নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_not_exists</code></td>
+<td style="text-align: left;"><code>IF NOT EXISTS</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createschema-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>CreateSchema</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a> · <a href="#createtable-if-not-exists"><code>if_not_exists</code></a></p>
+</details>
+<h2 id="dropschema"><code>DropSchema</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropSchema</span>
+</code></pre></div>
+<p><code>DROP SCHEMA নাম</code> (<code>cascade=True</code> দিলে ভেতরের সব টেবিলসহ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">run</span><span class="p">(</span><span class="n">CreateSchema</span><span class="p">(</span><span class="s2">"reports"</span><span class="p">),</span> <span class="n">DropSchema</span><span class="p">(</span><span class="s2">"reports"</span><span class="p">,</span> <span class="n">cascade</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"reports"</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_schema_names</span><span class="p">())</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="dropschema-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropSchema</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">cascade</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">স্কিমার নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>cascade</code></td>
+<td style="text-align: left;"><code>CASCADE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_exists</code></td>
+<td style="text-align: left;"><code>IF EXISTS</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dropschema-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩৩টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropSchema</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>DropConstraint</code> থেকে:</strong> <a href="#dropconstraint-cascade"><code>cascade</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+<p><strong><code>DropTable</code> থেকে:</strong> <a href="#droptable-if-exists"><code>if_exists</code></a></p>
+</details>
+<h2 id="createsequence"><code>CreateSequence</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">CreateSequence</span>
+</code></pre></div>
+<p><code>CREATE SEQUENCE</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">CreateSequence</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"order_seq"</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">increment</span><span class="o">=</span><span class="mi">5</span><span class="p">)))</span>   <span class="c1"># CREATE SEQUENCE order_seq INCREMENT BY 5 START WITH 1000</span>
+</code></pre></div>
+<h3 id="createsequence-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateSequence</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">if_not_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Sequence</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_not_exists</code></td>
+<td style="text-align: left;"><code>IF NOT EXISTS</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createsequence-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>CreateSequence</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a> · <a href="#createtable-if-not-exists"><code>if_not_exists</code></a></p>
+</details>
+<h2 id="dropsequence"><code>DropSequence</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropSequence</span>
+</code></pre></div>
+<p><code>DROP SEQUENCE</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">DropSequence</span><span class="p">(</span><span class="n">Sequence</span><span class="p">(</span><span class="s2">"order_seq"</span><span class="p">),</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>   <span class="c1"># DROP SEQUENCE IF EXISTS order_seq</span>
+</code></pre></div>
+<h3 id="dropsequence-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropSequence</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">if_exists</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Sequence</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>if_exists</code></td>
+<td style="text-align: left;"><code>IF EXISTS</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dropsequence-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropSequence</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+<p><strong><code>DropTable</code> থেকে:</strong> <a href="#droptable-if-exists"><code>if_exists</code></a></p>
+</details>
+<h2 id="createcolumn"><code>CreateColumn</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">CreateColumn</span>
+</code></pre></div>
+<p>CREATE TABLE-এর ভেতরে একটি কলামের অংশ। নিজে চালানো যায় না; <code>sqlalchemy.ext.compiler</code>-এর <code>@compiles(CreateColumn)</code> দিয়ে কলামের DDL বদলাতে (যেমন কিছু কলাম বাদ দিতে বা বাড়তি শব্দ বসাতে) ব্যবহার হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.compiler</span><span class="w"> </span><span class="kn">import</span> <span class="n">compiles</span>
+<span class="nd">@compiles</span><span class="p">(</span><span class="n">CreateColumn</span><span class="p">,</span> <span class="s2">"postgresql"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_maybe_skip</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">compiler</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">element</span><span class="o">.</span><span class="n">element</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"skip_ddl"</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>                      <span class="c1"># এই কলাম CREATE TABLE-এ বসবে না</span>
+    <span class="k">return</span> <span class="n">compiler</span><span class="o">.</span><span class="n">visit_create_column</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"tmp"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="p">{</span><span class="s2">"skip_ddl"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"tmp"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">CreateTable</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">postgresql</span><span class="o">.</span><span class="n">dialect</span><span class="p">())))</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="createcolumn-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateColumn</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Column</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createcolumn-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১৭টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>CreateColumn</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ColumnElement</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/elements#columnelement-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/elements#columnelement-unique-params"><code>unique_params()</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+</details>
+<h2 id="settablecomment-group">comment DDL</h2>
+<h2 id="settablecomment"><code>SetTableComment</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">SetTableComment</span>
+</code></pre></div>
+<p><code>COMMENT ON TABLE ... IS '...'</code>: টেবিলের <code>comment</code> ডেটাবেসে বসায় (টেবিল আগে থেকে থাকলে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">comment</span><span class="o">=</span><span class="s2">"সব অর্ডার"</span><span class="p">)</span>
+<span class="n">t</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">SetTableComment</span><span class="p">(</span><span class="n">t</span><span class="p">))</span>   <span class="c1"># COMMENT ON TABLE orders IS 'সব অর্ডার'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_table_comment</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)[</span><span class="s2">"text"</span><span class="p">])</span>   <span class="c1"># সব অর্ডার</span>
+</code></pre></div>
+<h3 id="settablecomment-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">SetTableComment</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Table</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="settablecomment-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>SetTableComment</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+</details>
+<h2 id="droptablecomment"><code>DropTableComment</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropTableComment</span>
+</code></pre></div>
+<p>টেবিলের comment মুছে দেয় (<code>COMMENT ON TABLE ... IS NULL</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">DropTableComment</span><span class="p">(</span><span class="n">users</span><span class="p">))</span>   <span class="c1"># COMMENT ON TABLE users IS NULL</span>
+</code></pre></div>
+<h3 id="droptablecomment-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropTableComment</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Table</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="droptablecomment-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropTableComment</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+</details>
+<h2 id="setcolumncomment"><code>SetColumnComment</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">SetColumnComment</span>
+</code></pre></div>
+<p><code>COMMENT ON COLUMN ... IS '...'</code>: কলামের <code>comment</code> বসায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">SetColumnComment</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>   <span class="c1"># COMMENT ON COLUMN users.name IS 'পুরো নাম'</span>
+</code></pre></div>
+<h3 id="setcolumncomment-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">SetColumnComment</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Column</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="setcolumncomment-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>SetColumnComment</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+</details>
+<h2 id="dropcolumncomment"><code>DropColumnComment</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropColumnComment</span>
+</code></pre></div>
+<p>কলামের comment মুছে দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">DropColumnComment</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>   <span class="c1"># COMMENT ON COLUMN users.name IS NULL</span>
+</code></pre></div>
+<h3 id="dropcolumncomment-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropColumnComment</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে <code>Column</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dropcolumncomment-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropColumnComment</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+</details>
+<h2 id="setconstraintcomment"><code>SetConstraintComment</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">SetConstraintComment</span>
+</code></pre></div>
+<p>(২.০) কনস্ট্রেইন্টের comment বসায় (<code>COMMENT ON CONSTRAINT</code>; PostgreSQL সমর্থন করে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">CheckConstraint</span><span class="p">(</span><span class="s2">"id &gt; 0"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ck_pos"</span><span class="p">,</span> <span class="n">comment</span><span class="o">=</span><span class="s2">"ধনাত্মক id"</span><span class="p">)</span>
+<span class="n">Table</span><span class="p">(</span><span class="s2">"t"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">c</span><span class="p">)</span>
+<span class="n">pg</span><span class="p">(</span><span class="n">SetConstraintComment</span><span class="p">(</span><span class="n">c</span><span class="p">))</span>   <span class="c1"># COMMENT ON CONSTRAINT ck_pos ON t IS 'ধনাত্মক id'</span>
+</code></pre></div>
+<h3 id="setconstraintcomment-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">SetConstraintComment</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে কনস্ট্রেইন্ট।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="setconstraintcomment-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>SetConstraintComment</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+</details>
+<h2 id="dropconstraintcomment"><code>DropConstraintComment</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">DropConstraintComment</span>
+</code></pre></div>
+<p>কনস্ট্রেইন্টের comment মুছে দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pg</span><span class="p">(</span><span class="n">DropConstraintComment</span><span class="p">(</span><span class="n">ck</span><span class="p">()))</span>   <span class="c1"># COMMENT ON CONSTRAINT ck_name_nonempty ON users IS NULL</span>
+</code></pre></div>
+<h3 id="dropconstraintcomment-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DropConstraintComment</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে কনস্ট্রেইন্ট।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dropconstraintcomment-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>DropConstraintComment</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ExecutableDDLElement</code> থেকে:</strong> <a href="#executableddlelement-against"><code>against()</code></a> · <a href="#executableddlelement-execute-if"><code>execute_if()</code></a> · <a href="#executableddlelement-target"><code>target</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+<p><strong><code>CreateTable</code> থেকে:</strong> <a href="#createtable-element"><code>element</code></a></p>
+</details>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>SQL দেখতে: <code>print(CreateTable(t).compile(dialect=postgresql.dialect()))</code>।</li>
+<li><code>IF NOT EXISTS</code> / <code>IF EXISTS</code>: <code>CreateTable(t, if_not_exists=True)</code>, <code>DropTable(t, if_exists=True)</code> …</li>
+<li>টেবিল তৈরির পর বাড়তি SQL: <code>event.listen(t, "after_create", DDL("...").execute_if(dialect="postgresql"))</code>।</li>
+<li>২.১: SELECT থেকে টেবিল <code>CreateTableAs</code>, ভিউ <code>CreateView</code> (materialized সহ), <code>DropView</code>।</li>
+<li>প্রোডাকশনে স্কিমা বদলের জন্য এগুলো হাতে না চালিয়ে Alembic মাইগ্রেশন ব্যবহার করুন।</li>
+</ul>
+</div>

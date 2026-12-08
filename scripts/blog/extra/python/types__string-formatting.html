@@ -1,0 +1,304 @@
+<!-- {"title": "স্ট্রিং ফরম্যাটিং: f-string, format, %, Template আর t-string", "description": "স্ট্রিং-এ মান বসানোর পাঁচটা উপায় আর কোনটা কখন: f-string-এর পুরো ব্যাকরণ আর bytecode-এ কী হয়, format spec mini-language-এর প্রতিটা অপশন (fill, align, sign, z, #, 0, width, grouping, precision, type), str.format, পুরোনো % স্টাইল, string.Template আর 3.14-এর t-string (Template, Interpolation) দিয়ে নিরাপদ HTML বানানো।", "group": "Built-in টাইপ: গভীরে", "order": 33, "eyebrow": "টাইপ · ৪"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>অফিসিয়াল ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/builtins/stdtypes.html#formatted-string-literals-f-strings" target="_blank" rel="noopener noreferrer">f-strings</a>, <a href="https://docs.python.org/3.15/library/string.html#format-specification-mini-language" target="_blank" rel="noopener noreferrer">Format specification mini-language</a>, <a href="https://docs.python.org/3.15/library/string.html#format-string-syntax" target="_blank" rel="noopener noreferrer">Format string syntax</a>, <a href="https://docs.python.org/3.15/builtins/stdtypes.html#printf-style-string-formatting" target="_blank" rel="noopener noreferrer">printf-style formatting</a>, <code>string.Template</code> আর <a href="https://docs.python.org/3.15/library/string.templatelib.html" target="_blank" rel="noopener noreferrer">string.templatelib</a> (t-string)।</p>
+</div>
+
+<h2 id="five-ways">১. পাঁচটা উপায়, এক নজরে</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; name, n = "Python", 2
+&gt;&gt;&gt; f"{name} has {n} quote types."                       # ১. f-string (3.6+)
+'Python has 2 quote types.'
+&gt;&gt;&gt; "{} has {} quote types.".format(name, n)             # ২. str.format (3.0+)
+'Python has 2 quote types.'
+&gt;&gt;&gt; "%s has %d quote types." % (name, n)                 # ৩. % / printf স্টাইল (সবচেয়ে পুরোনো)
+'Python has 2 quote types.'
+&gt;&gt;&gt; from string import Template
+&gt;&gt;&gt; Template("$name has $n quote types.").substitute(name=name, n=n)   # ৪. $-Template
+'Python has 2 quote types.'
+&gt;&gt;&gt; t"{name} has {n} quote types."                       # ৫. t-string (3.14+): str নয়!
+Template(strings=('', ' has ', ' quote types.'), interpolations=(Interpolation('Python', 'name', None, ''), Interpolation(2, 'n', None, '')))</code></pre></div>
+<table>
+<thead><tr><th>উপায়</th><th>কখন বেছে নেবেন</th></tr></thead>
+<tbody>
+<tr><td>f-string</td><td>প্রায় সবসময়: সবচেয়ে পড়ার যোগ্য, সবচেয়ে দ্রুত। মান যেখানে, টেমপ্লেটও সেখানে।</td></tr>
+<tr><td><code>str.format</code></td><td>টেমপ্লেট আলাদা জায়গায় থাকে (কনফিগ, অনুবাদ ফাইল), পরে মান বসানো হয়।</td></tr>
+<tr><td><code>%</code></td><td>পুরোনো কোড পড়তে; আর <code>logging</code>-এ, যেখানে বার্তা দরকার হলে তবেই তৈরি হয়।</td></tr>
+<tr><td><code>string.Template</code></td><td>ইউজার নিজে টেমপ্লেট লিখবে (সহজ, নিরাপদ, কোনো এক্সপ্রেশন চলে না)।</td></tr>
+<tr><td>t-string</td><td>মান বসানোর আগে প্রসেস করতে হবে: HTML escape, SQL প্যারামিটার, structured logging।</td></tr>
+</tbody>
+</table>
+
+<h2 id="f-strings">২. f-string: পুরো ব্যাকরণ</h2>
+<p>একটা replacement field-এর গঠন: <code>{এক্সপ্রেশন[=][!রূপান্তর][:ফরম্যাট]}</code>। ভেতরে <em>যেকোনো</em> Python এক্সপ্রেশন চলে: ফাংশন কল, গণিত, শর্ত, method chain।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; items = ["x", "y"]
+&gt;&gt;&gt; f"{len(items)} items: {', '.join(items)}, upper={items[0].upper()}"
+'2 items: x, y, upper=X'
+&gt;&gt;&gt; score = 72
+&gt;&gt;&gt; f"ফল: {'পাস' if score &gt;= 40 else 'ফেল'}"
+'ফল: পাস'
+&gt;&gt;&gt; f"{{এটা আক্ষরিক বন্ধনী}} {score}"            # {{ আর }} মানে আসল { }
+'{এটা আক্ষরিক বন্ধনী} 72'</code></pre></div>
+
+<h3 id="debug-specifier">২.১ ডিবাগের জাদু: <code>=</code></h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; number = 14.3
+&gt;&gt;&gt; f"{number=}"
+'number=14.3'
+&gt;&gt;&gt; f"{ number  -  4  = }"                       # space-ও হুবহু থাকে
+' number  -  4  = 10.3'
+&gt;&gt;&gt; f"{number = :.0f}"                           # = আর ফরম্যাট একসাথে
+'number = 14'
+&gt;&gt;&gt; from fractions import Fraction
+&gt;&gt;&gt; one_third = Fraction(1, 3)
+&gt;&gt;&gt; f"{one_third}", f"{one_third = }"            # = থাকলে ডিফল্টে repr
+('1/3', 'one_third = Fraction(1, 3)')</code></pre></div>
+<p><code>print(f"{x=}, {y=}")</code> হলো দ্রুত ডিবাগিং-এর সবচেয়ে ছোট উপায়।</p>
+
+<h3 id="conversion">২.২ রূপান্তর: <code>!s</code>, <code>!r</code>, <code>!a</code></h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; f"{one_third!s} is {one_third!r}"
+'1/3 is Fraction(1, 3)'
+&gt;&gt;&gt; word = "বাংলা"
+&gt;&gt;&gt; f"{word!r} {word!a}"                          # !a = ascii(): non-ASCII escape
+"'বাংলা' '\\u09ac\\u09be\\u0982\\u09b2\\u09be'"
+&gt;&gt;&gt; f"{one_third!r:_^20}"                         # আগে রূপান্তর, তারপর ফরম্যাট
+'___Fraction(1, 3)___'</code></pre></div>
+
+<h3 id="f-312">২.৩ 3.12-এর মুক্তি: নেস্টেড উদ্ধৃতি, backslash, কমেন্ট</h3>
+<p>3.12-এর আগে f-string-এর ভেতরে বাইরের উদ্ধৃতি চিহ্ন, backslash বা কমেন্ট লেখা যেত না। PEP 701-এর পর f-string আসল ব্যাকরণের অংশ, তাই এগুলো সব চলে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; songs = ["Take me back", "Beautiful"]
+&gt;&gt;&gt; f"{"\n".join(songs)!r}"                       # একই " ভেতরে, আর \n
+"'Take me back\\nBeautiful'"
+&gt;&gt;&gt; f"{len(songs)  # এখানে কমেন্টও চলে
+... }"
+'2'
+&gt;&gt;&gt; f"{f"{1 + 1}" * 3}"                           # f-string-এর ভেতরে f-string
+'222'</code></pre></div>
+<p>তবু পড়ার সুবিধার জন্য জটিল এক্সপ্রেশন আগে একটা ভেরিয়েবলে রাখুন।</p>
+
+<h3 id="f-runtime">২.৪ চালানোর সময় ভেতরে কী ঘটে</h3>
+<p>f-string কোনো ফাংশন কল নয়; compiler এটাকে কয়েকটা সরাসরি bytecode নির্দেশে ভেঙে ফেলে। তাই এটা <code>format()</code>-এর চেয়ে দ্রুত (মেথড খোঁজা আর আর্গুমেন্ট পার্স করার খরচ নেই):</p>
+<div class="highlight"><pre><code class="language-text">&gt;&gt;&gt; dis.dis('s = f"{name!r:&gt;10} = {x + 1}"')
+  1           LOAD_NAME                0 (name)
+              CONVERT_VALUE            2 (repr)      # !r
+              LOAD_CONST               0 ('&gt;10')
+              FORMAT_WITH_SPEC                       # format(value, '&gt;10')
+              LOAD_CONST               1 (' = ')
+              LOAD_NAME                1 (x)
+              LOAD_SMALL_INT           1
+              BINARY_OP                0 (+)
+              FORMAT_SIMPLE                          # format(value) = str-এর মতো
+              BUILD_STRING             3             # তিন টুকরা একবারে জোড়া
+              STORE_NAME               2 (s)</code></pre></div>
+<p>লক্ষ্য করুন: এক্সপ্রেশনগুলো f-string লেখা লাইনটা চলার <em>মুহূর্তে</em>, বাম থেকে ডানে মূল্যায়ন হয়। আর <code>FORMAT_WITH_SPEC</code> আসলে মানের <code>type(value).__format__(value, spec)</code> ডাকে, তাই প্রতিটা টাইপ নিজের ফরম্যাট ভাষা ঠিক করতে পারে (নিচে datetime দেখুন)।</p>
+
+<h2 id="format-spec">৩. Format specification mini-language</h2>
+<p><code>:</code>-এর পরের অংশটা f-string, <code>str.format</code> আর built-in <code>format(value, spec)</code> তিন জায়গাতেই একই। পূর্ণ গঠন:</p>
+<div class="highlight"><pre><code class="language-text">[[fill]align][sign]["z"]["#"]["0"][width][grouping]["." precision[grouping]][type]
+
+  fill      যেকোনো একটা অক্ষর (ডিফল্ট space)
+  align     &lt; বামে   &gt; ডানে   ^ মাঝে   = চিহ্নের পরে প্যাডিং (শুধু সংখ্যা)
+  sign      + সবসময় চিহ্ন   - শুধু ঋণাত্মকে (ডিফল্ট)   space ধনাত্মকে একটা ফাঁকা
+  z         -0.00 কে 0.00 দেখাও (3.11+)
+  #         বিকল্প রূপ: 0b/0o/0x prefix, float-এ সবসময় দশমিক বিন্দু
+  0         চিহ্ন বুঝে শূন্য দিয়ে প্যাডিং
+  width     সর্বনিম্ন প্রস্থ
+  grouping  , অথবা _ হাজারের বিভাজক (3.14+ দশমিকের পরের অংশেও)
+  precision float-এ দশমিকের পর কত অঙ্ক; str-এ সর্বোচ্চ কত অক্ষর
+  type      s | d b o x X c n | e E f F g G % n</code></pre></div>
+
+<h3 id="align">৩.১ প্রস্থ, সারিবদ্ধতা, ভরাট</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; f"[{'hi':&lt;8}] [{'hi':&gt;8}] [{'hi':^8}] [{'hi':*^8}]"
+'[hi      ] [      hi] [   hi   ] [***hi***]'
+&gt;&gt;&gt; f"[{42:8}] [{'42':8}]"                       # সংখ্যা ডিফল্টে ডানে, স্ট্রিং বামে
+'[      42] [42      ]'
+&gt;&gt;&gt; f"[{-42:=8}] [{-42:08}] [{42:08}]"           # = আর 0: চিহ্নের পরে প্যাডিং
+'[-     42] [-0000042] [00000042]'
+&gt;&gt;&gt; f"{'abcdefgh':.3}"                           # স্ট্রিং-এ precision = কেটে ফেলা
+'abc'</code></pre></div>
+
+<h3 id="numbers-fmt">৩.২ সংখ্যা: চিহ্ন, ভিত্তি, বিভাজক</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; f"{42:+} {-42:+} {42: } {-42: }"
+'+42 -42  42 -42'
+&gt;&gt;&gt; f"{42:b} {42:o} {42:x} {42:X} {42:#b} {42:#o} {42:#x} {97:c}"
+'101010 52 2a 2A 0b101010 0o52 0x2a a'
+&gt;&gt;&gt; f"{1234567:,} {1234567:_} {0xffff:_b}"        # binary/hex-এ _ প্রতি ৪ অঙ্কে
+'1,234,567 1_234_567 1111_1111_1111_1111'
+&gt;&gt;&gt; f"{1234567.891011:,.4_f}"                     # 3.14+: দশমিকের পরেও বিভাজক
+'1,234,567.891_0'
+&gt;&gt;&gt; f"{-0.0001:.2f} {-0.0001:z.2f}"              # z: "-0.00" এর বিব্রতকর ঝামেলা দূর
+'-0.00 0.00'</code></pre></div>
+
+<h3 id="float-types">৩.৩ float-এর type: f, e, g, %</h3>
+<table>
+<thead><tr><th>type</th><th>মানে</th><th>উদাহরণ (<code>x = 1234.5678</code>)</th></tr></thead>
+<tbody>
+<tr><td><code>f</code></td><td>স্থির দশমিক, ডিফল্ট ৬ অঙ্ক</td><td><code>{x:.2f}</code> → <code>1234.57</code></td></tr>
+<tr><td><code>e</code> / <code>E</code></td><td>বৈজ্ঞানিক</td><td><code>{x:.2e}</code> → <code>1.23e+03</code></td></tr>
+<tr><td><code>g</code> / <code>G</code></td><td>"সাধারণ": p টা অর্থপূর্ণ অঙ্ক, মাপ বুঝে f বা e; বাড়তি শূন্য বাদ</td><td><code>{x:.3g}</code> → <code>1.23e+03</code></td></tr>
+<tr><td><code>%</code></td><td>100 দিয়ে গুণ করে f, শেষে %</td><td><code>{0.256:.1%}</code> → <code>25.6%</code></td></tr>
+<tr><td><code>n</code></td><td>g-এর মতো, কিন্তু locale-এর বিভাজক</td><td></td></tr>
+<tr><td>(কিছু না)</td><td><code>repr</code>-এর মতো সবচেয়ে ছোট সঠিক রূপ</td><td><code>{x}</code> → <code>1234.5678</code></td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; x = 1234.5678
+&gt;&gt;&gt; f"{x:.2f} {x:.2e} {x:.3g} {x:g} {0.256:.1%} {3:.2f}"
+'1234.57 1.23e+03 1.23e+03 1234.57 25.6% 3.00'
+&gt;&gt;&gt; f"{1e-5:g} {123456789:g} {1.5:#g} {float('inf'):F}"
+'1e-05 1.23457e+08 1.50000 INF'</code></pre></div>
+
+<h3 id="nested-spec">৩.৪ ফরম্যাটও ডায়নামিক: নেস্টেড field</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; value, width, prec = 3.14159, 10, 2
+&gt;&gt;&gt; f"[{value:{width}.{prec}f}]"
+'[      3.14]'
+&gt;&gt;&gt; rows = [("আম", 120), ("কাঁঠাল", 85)]
+&gt;&gt;&gt; w = max(len(name) for name, _ in rows)
+&gt;&gt;&gt; for name, price in rows:
+...     print(f"{name:&lt;{w}} | {price:&gt;5,}৳")
+আম     |   120৳
+কাঁঠাল |    85৳</code></pre></div>
+
+<h3 id="dunder-format">৩.৫ প্রতিটা টাইপের নিজের ভাষা: <code>__format__</code></h3>
+<p><code>:</code>-এর পরের অংশটা Python নিজে বোঝে না; সে শুধু <code>value.__format__(spec)</code>-কে দিয়ে দেয়। তাই datetime-এর ফরম্যাট সম্পূর্ণ আলাদা (strftime কোড):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import datetime
+&gt;&gt;&gt; d = datetime.datetime(2026, 12, 7, 9, 5)
+&gt;&gt;&gt; f"{d:%Y-%m-%d %H:%M} | {d:%A, %d %B} | {d:%j}"
+'2026-12-07 09:05 | Monday, 07 December | 341'
+&gt;&gt;&gt; class Taka:
+...     def __init__(self, amount):
+...         self.amount = amount
+...     def __format__(self, spec):
+...         if spec == "bn":                       # নিজের বানানো ফরম্যাট কোড
+...             digits = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+...             return f"৳{self.amount:,}".translate(digits)
+...         return format(self.amount, spec)       # বাকিটা int-এর হাতে
+&gt;&gt;&gt; f"{Taka(1500000):bn} / {Taka(1500000):,}"
+'৳১,৫০০,০০০ / 1,500,000'</code></pre></div>
+
+<h2 id="str-format">৪. <code>str.format()</code></h2>
+<p>একই mini-language, তবে মানগুলো আর্গুমেন্ট হিসেবে আসে। field-এর নাম হতে পারে অবস্থান, নাম, attribute বা index:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "{0}{1}{0}".format("ab", "cd")                # একই আর্গুমেন্ট বারবার
+'abcdab'
+&gt;&gt;&gt; "{name} is {age}".format(name="রহিম", age=30)
+'রহিম is 30'
+&gt;&gt;&gt; point = {"x": 3, "y": 4}
+&gt;&gt;&gt; "({p[x]}, {p[y]})".format(p=point)            # index (key উদ্ধৃতি ছাড়া!)
+'(3, 4)'
+&gt;&gt;&gt; c = 3 - 5j
+&gt;&gt;&gt; "real={0.real}, imag={0.imag}".format(c)      # attribute
+'real=3.0, imag=-5.0'
+&gt;&gt;&gt; "{:{fill}^{w}}".format("mid", fill="-", w=9)  # নেস্টেড
+'---mid---'
+&gt;&gt;&gt; "{x}, {y}".format_map(point), "{x}, {y}".format(**point)
+('3, 4', '3, 4')</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">ইউজারের দেওয়া format string কখনো নয়</p>
+<p>টেমপ্লেটটা যদি ইউজার লেখে, তাহলে <code>"{user.__class__.__init__.__globals__}"</code> জাতীয় field দিয়ে সে আপনার প্রোগ্রামের ভেতরের ডেটা (সিক্রেট কী-সহ) পড়ে ফেলতে পারে। ইউজারের টেমপ্লেটের জন্য <code>string.Template</code> (নিচে)।</p>
+</div>
+
+<h2 id="printf">৫. পুরোনো <code>%</code> ফরম্যাটিং</h2>
+<p>C-এর <code>printf</code> থেকে আসা। কোড: <code>%s</code> (str), <code>%r</code> (repr), <code>%d</code> (int), <code>%f</code>, <code>%e</code>, <code>%g</code>, <code>%x</code>, <code>%o</code>, <code>%c</code>, <code>%%</code> (আক্ষরিক %)। ফ্ল্যাগ আর প্রস্থ <code>%</code> আর অক্ষরের মাঝে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "%5.2f|%-5d|%05d|%x|%r|%%" % (3.14159, 42, 42, 255, "a")
+" 3.14|42   |00042|ff|'a'|%"
+&gt;&gt;&gt; "%(lang)s %(ver)s" % {"lang": "Python", "ver": "3.15"}    # dict দিয়ে নাম ধরে
+'Python 3.15'
+&gt;&gt;&gt; "%s" % (1, 2)                     # ফাঁদ: tuple-কে আর্গুমেন্টের তালিকা ভাবে
+Traceback (most recent call last):
+  ...
+TypeError: not all arguments converted during string formatting (required 1, got 2)
+&gt;&gt;&gt; "%s" % ((1, 2),)                  # tuple দেখাতে চাইলে আরেকটা tuple-এ মুড়ে দিন
+'(1, 2)'</code></pre></div>
+<p>কোথায় এখনো দেখবেন: <code>logging</code>। <code>log.debug("user %s", user)</code> লিখলে বার্তাটা শুধু তখনই তৈরি হয় যখন debug লেভেল চালু থাকে; f-string হলে লগ বন্ধ থাকলেও প্রতিবার তৈরি হতো (<a href="/blog/python/howto/logging">logging গাইড</a>)।</p>
+
+<h2 id="template">৬. <code>string.Template</code>: ইউজারের জন্য নিরাপদ</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from string import Template
+&gt;&gt;&gt; t = Template("$who likes ${what}s")              # ${} যখন পরে অক্ষর লেগে থাকে
+&gt;&gt;&gt; t.substitute(who="tim", what="kung pao")
+'tim likes kung paos'
+&gt;&gt;&gt; Template("$a $b").substitute(a=1)
+Traceback (most recent call last):
+  ...
+KeyError: 'b'
+&gt;&gt;&gt; Template("$a $b").safe_substitute(a=1)            # অজানাটা যেমন আছে রেখে দেয়
+'1 $b'
+&gt;&gt;&gt; Template("দাম: $$5").substitute()                 # $$ মানে আক্ষরিক $
+'দাম: $5'</code></pre></div>
+<p>শুধু নাম বসানো যায়; কোনো attribute, index বা ফরম্যাট নেই। ঠিক এই সীমাবদ্ধতাই এটাকে ইউজারের লেখা টেমপ্লেট (ইমেইল টেমপ্লেট, অনুবাদ) এর জন্য নিরাপদ করে।</p>
+
+<h2 id="t-strings">৭. t-string (3.14+, PEP 750): মান বসানোর আগে হাতে পাওয়া</h2>
+<p>f-string সঙ্গে সঙ্গে একটা তৈরি str দেয়: বসানো মানে কী ছিল, তা আর জানার উপায় নেই। <code>t"…"</code> একই ব্যাকরণ, কিন্তু ফল একটা <code>string.templatelib.Template</code> object যেখানে আক্ষরিক টুকরা আর বসানো মান <em>আলাদা</em> থাকে। তারপর আপনার কোড ঠিক করে প্রতিটা মান কীভাবে বসবে: escape করবে, প্যারামিটার বানাবে, নাকি log-এর structured field।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from string.templatelib import Template, Interpolation
+&gt;&gt;&gt; name, age = "রহিম", 30
+&gt;&gt;&gt; tpl = t"নাম {name!r:&gt;8}, বয়স {age}"
+&gt;&gt;&gt; type(tpl).__name__
+'Template'
+&gt;&gt;&gt; tpl.strings                                       # আক্ষরিক অংশ (সবসময় মান+১ টা)
+('নাম ', ', বয়স ', '')
+&gt;&gt;&gt; tpl.values                                        # বসানো মানগুলো, যেমন ছিল তেমন
+('রহিম', 30)
+&gt;&gt;&gt; first = tpl.interpolations[0]
+&gt;&gt;&gt; first.value, first.expression, first.conversion, first.format_spec
+('রহিম', 'name', 'r', '&gt;8')
+&gt;&gt;&gt; list(tpl)                                         # লুপ করলে ক্রমানুসারে, খালি স্ট্রিং বাদ
+['নাম ', Interpolation('রহিম', 'name', 'r', '&gt;8'), ', বয়স ', Interpolation(30, 'age', None, '')]</code></pre></div>
+<p>Template-এর <code>str()</code> করলে ফরম্যাট করা লেখা <em>পাওয়া যায় না</em> (ইচ্ছে করে: আপনাকে প্রসেস করার সিদ্ধান্ত নিতে বাধ্য করে)। নিচে একটা ছোট HTML renderer: আক্ষরিক অংশ বিশ্বাসযোগ্য (আপনার লেখা), কিন্তু প্রতিটা বসানো মান escape হয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import html
+&gt;&gt;&gt; from string.templatelib import convert
+&gt;&gt;&gt; def render_html(template: Template) -&gt; str:
+...     out = []
+...     for part in template:
+...         if isinstance(part, Interpolation):
+...             value = convert(part.value, part.conversion)   # !r/!s/!a মানো
+...             value = format(value, part.format_spec)        # :spec মানো
+...             out.append(html.escape(value))                 # তারপর escape
+...         else:
+...             out.append(part)
+...     return "".join(out)
+&gt;&gt;&gt; comment = "&lt;script&gt;alert('hack')&lt;/script&gt;"
+&gt;&gt;&gt; render_html(t"&lt;p&gt;{comment}&lt;/p&gt;")
+'&lt;p&gt;&amp;lt;script&amp;gt;alert(&amp;#x27;hack&amp;#x27;)&amp;lt;/script&amp;gt;&lt;/p&gt;'
+&gt;&gt;&gt; f"&lt;p&gt;{comment}&lt;/p&gt;"                                    # f-string হলে: XSS!
+"&lt;p&gt;&lt;script&gt;alert('hack')&lt;/script&gt;&lt;/p&gt;"</code></pre></div>
+<p>একই কৌশলে একটা DB লাইব্রেরি <code>db.execute(t"SELECT * FROM users WHERE name = {name}")</code> নিতে পারে আর ভেতরে <code>name</code>-কে স্ট্রিং-এ না জুড়ে আলাদা প্যারামিটার হিসেবে পাঠাতে পারে: দেখতে f-string-এর মতো আরামদায়ক, কিন্তু SQL injection অসম্ভব। কিছু নিয়ম:</p>
+<ul>
+<li><code>{x=}</code> দিলে <code>"x="</code> লেখাটা আগের আক্ষরিক অংশে যোগ হয়, আর conversion ডিফল্টে <code>"r"</code>।</li>
+<li>নেস্টেড ফরম্যাট (<code>{amount:.{precision}f}</code>) আগেই মূল্যায়ন হয়ে <code>format_spec</code>-এ <code>".2f"</code> হয়ে বসে।</li>
+<li>দুটো Template <code>+</code> দিয়ে জোড়া যায়, কিন্তু Template + str নয় (ভুল করে অবিশ্বস্ত str মিশে যাওয়া আটকাতে)।</li>
+<li>বানাতে হলে হাতেও পারেন: <code>Template("Hello ", Interpolation(name, "name"))</code>।</li>
+</ul>
+
+<h2 id="security">৮. নিরাপত্তার সারকথা</h2>
+<ul>
+<li>SQL-এ কখনো f-string বা <code>%</code> দিয়ে মান জুড়বেন না; ড্রাইভারের প্যারামিটার (<code>cursor.execute("… WHERE id = ?", (uid,))</code>) বা t-string সমর্থনকারী লাইব্রেরি।</li>
+<li>HTML-এ মান বসানোর আগে escape (<code>html.escape</code>, বা টেমপ্লেট ইঞ্জিনের auto-escape)।</li>
+<li>ইউজারের লেখা টেমপ্লেট: <code>string.Template</code>, কখনো <code>str.format</code> নয়।</li>
+<li>শেল কমান্ডে স্ট্রিং জুড়বেন না; <code>subprocess.run([...])</code>-এ list দিন।</li>
+</ul>
+
+<h2 id="many-ways">৯. একই কাজ, অনেক উপায়</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th></tr></thead>
+<tbody>
+<tr><td>দুই দশমিক</td><td><code>f"{x:.2f}"</code>, <code>format(x, ".2f")</code>, <code>"%.2f" % x</code>, <code>"{:.2f}".format(x)</code>, <code>str(round(x, 2))</code> (শেষেরটা <code>3.0</code> দেখায়, <code>3.00</code> নয়)</td></tr>
+<tr><td>বামে শূন্য</td><td><code>f"{n:05}"</code>, <code>str(n).zfill(5)</code>, <code>"%05d" % n</code></td></tr>
+<tr><td>হাজারের কমা</td><td><code>f"{n:,}"</code>, <code>format(n, ",")</code>, <code>locale</code> দিয়ে <code>f"{n:n}"</code></td></tr>
+<tr><td>ভেরিয়েবলের নাম-সহ ছাপা</td><td><code>f"{x=}"</code>, <code>f"x={x!r}"</code></td></tr>
+<tr><td>টেবিল কলাম</td><td><code>f"{s:&lt;10}"</code>, <code>s.ljust(10)</code>, <code>"%-10s" % s</code></td></tr>
+<tr><td>dict থেকে বসানো</td><td><code>"{a}".format(**d)</code>, <code>"{a}".format_map(d)</code>, <code>"%(a)s" % d</code>, <code>Template("$a").substitute(d)</code></td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; x, n = 3.0, 42
+&gt;&gt;&gt; f"{x:.2f}", format(x, ".2f"), "%.2f" % x, str(round(x, 2))
+('3.00', '3.00', '3.00', '3.0')
+&gt;&gt;&gt; f"{n:05}", str(n).zfill(5), "%05d" % n
+('00042', '00042', '00042')</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>ডিফল্ট পছন্দ f-string; ডিবাগে <code>{x=}</code>।</li>
+<li><code>:</code>-এর পরের ভাষা: <code>[[fill]align][sign][z][#][0][width][,_][.precision][type]</code>।</li>
+<li>টেমপ্লেট আলাদা জায়গায় থাকলে <code>str.format</code>; ইউজারের টেমপ্লেটে <code>string.Template</code>।</li>
+<li>লগিং-এ <code>%s</code> আর আর্গুমেন্ট, f-string নয়।</li>
+<li>মান প্রসেস করে বসাতে (escape, প্যারামিটার) t-string।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/list">list: প্রতিটা অপারেশন আর ভেতরের dynamic array</a>।</p>

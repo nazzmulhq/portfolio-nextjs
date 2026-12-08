@@ -1,0 +1,153 @@
+<div class="page-meta"><span>⏱ ৪০ মিনিট</span> · <span>মূল পাতা: <a href="https://developers.google.com/machine-learning/crash-course/fairness/programming-exercise" rel="noopener" target="_blank">Fairness: Programming exercise</a></span></div><p>এই programming exercise-এ আপনি শিখবেন <strong>ন্যায্যতার কথা মাথায় রেখে dataset audit</strong> করা আর <strong>bias দূর করার কৌশল</strong> প্রয়োগ করা। মূল অনুশীলনী চলে Google Colab-এ: <a href="https://colab.research.google.com/github/google/eng-edu/blob/main/ml/cc/exercises/fairness_income.ipynb" rel="noopener noreferrer" target="_blank">fairness_income.ipynb খুলুন (Colab)</a>। নিচে notebook-এর ধাপগুলো, কোড আর notebook-এ দেওয়া সম্ভাব্য উত্তরগুলোর বাংলা সারাংশ।</p>
+<blockquote class="note">
+<p><strong>নোট:</strong> Notebook-টা চালাতে Colab-এ TensorFlow Model Analysis, TensorFlow Model Remediation আর Fairness Indicators install করতে হয় (প্রথম cell-এ 10–15 মিনিট লাগতে পারে; runtime restart চাইলে করে নিন)। এটা Colab-এর একটা পুরোনো runtime version ব্যবহার করে।</p>
+</blockquote>
+<h2 id="m8-p9-1">লক্ষ্য</h2>
+<p>Notebook-টা <strong>ACSIncome</strong> dataset ব্যবহার করে (বিখ্যাত <a href="https://archive.ics.uci.edu/dataset/2/adult" rel="noopener noreferrer" target="_blank">UCI Adult</a> dataset-এর হালনাগাদ, পুনর্গঠিত রূপ), যাতে:</p>
+<ul>
+<li>একটা model train করা যায়, যেটা শিক্ষা, চাকরি আর বৈবাহিক অবস্থা, সেইসাথে বয়স, লিঙ্গ (sex) আর জাতিগোষ্ঠীর (race) মতো <strong>sensitive attribute</strong>-এর ভিত্তিতে অনুমান করে একজন ব্যক্তির আয় <strong>50,000 মার্কিন ডলারের বেশি</strong> কি না।</li>
+<li>প্রচলিত fairness metric হিসাব করে দেখা যায় model বিভিন্ন জনমিতিক দলের জন্য কেমন করছে।</li>
+<li>একটা model remediation (সংশোধন) কৌশল প্রয়োগ করে জনমিতিক দলগুলোর মধ্যে <strong>ভুলের হারের পার্থক্য</strong> কমানো যায়।</li>
+</ul>
+<p><strong>শেখার উদ্দেশ্য:</strong> <a href="https://www.tensorflow.org/tfx/model_analysis/get_started" rel="noopener noreferrer" target="_blank">TensorFlow Model Analysis</a> আর <a href="https://www.tensorflow.org/tfx/guide/fairness_indicators" rel="noopener noreferrer" target="_blank">Fairness Indicators</a> দিয়ে একটা train করা model-এর ন্যায্যতা মূল্যায়ন করা; আর <a href="https://www.tensorflow.org/responsible_ai/model_remediation" rel="noopener noreferrer" target="_blank">TensorFlow Model Remediation</a> দিয়ে bias সমস্যার সমাধান করা।</p>
+<blockquote class="note">
+<p><strong>উদ্দিষ্ট ব্যবহার ও বিবেচনা:</strong> এই notebook দেখায় একটা train করা model-এর অবাঞ্ছিত bias কীভাবে কমানো যায়। বাস্তবে এই model আর prediction-এর কাজটা বাস্তবসম্মত নয়; জোর দেওয়া হয়েছে মূল্যায়ন আর ভুলের হারের পার্থক্য কমানোর <strong>পদ্ধতির</strong> উপর। ঋণ, বিমা বা সহায়তা কর্মসূচির মতো ক্ষেত্রে প্রতিষ্ঠানগুলো ML model দিয়ে আয় অনুমান করে না; সম্ভব হলে আবেদনকারীর কাছ থেকে সরাসরি তথ্য নেয়। <strong>এই notebook শুধু শিক্ষার উদ্দেশ্যে; এই model অনুশীলনীর বাইরে কোনো প্রেক্ষাপটে ব্যবহার করা উচিত নয়।</strong></p>
+</blockquote>
+<h2 id="m8-p9-2">ACSIncome dataset সম্পর্কে</h2>
+<ul>
+<li>Dataset-এ <strong>1,664,500টা</strong> data point, যুক্তরাষ্ট্রব্যাপী ২০১৮ সালের <strong>American Community Survey (ACS)</strong>-এর Public Use Microdata Sample (PUMS) থেকে নেওয়া।</li>
+<li>যুক্তরাষ্ট্রের ৫০টা অঙ্গরাজ্য আর পুয়ের্তো রিকো সবই আছে।</li>
+<li>প্রতিটা সারি একজন ব্যক্তি, নানা feature দিয়ে বর্ণিত, যার মধ্যে বয়স, জাতিগোষ্ঠী আর লিঙ্গ আছে; এগুলো যুক্তরাষ্ট্রের বৈষম্যবিরোধী আইনে বিভিন্ন ক্ষেত্রে সুরক্ষিত শ্রেণি।</li>
+<li>শুধু ১৬ বছরের বেশি বয়সী, গত বছর সপ্তাহে অন্তত ১ ঘণ্টা কাজ করেছেন আর অন্তত 100 ডলার আয় করেছেন এমন ব্যক্তিরা অন্তর্ভুক্ত।</li>
+<li>সূত্র: Ding, Hardt, Miller ও Schmidt, <em>Retiring Adult: New datasets for fair machine learning</em> (NeurIPS 2021)।</li>
+</ul>
+<p><strong>Feature-গুলো:</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>বর্ণনা</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AGEP</td>
+<td>বয়স</td>
+</tr>
+<tr>
+<td>COW</td>
+<td>কর্মীর শ্রেণি (সরকারি কর্মচারী, স্বনিযুক্ত, বেসরকারি কর্মচারী)</td>
+</tr>
+<tr>
+<td>SCHL</td>
+<td>শিক্ষাগত অর্জন (হাইস্কুল ডিপ্লোমা, স্নাতক, ডক্টরেট)</td>
+</tr>
+<tr>
+<td>MAR</td>
+<td>বৈবাহিক অবস্থা</td>
+</tr>
+<tr>
+<td>OCCP</td>
+<td>পেশা</td>
+</tr>
+<tr>
+<td>POBP</td>
+<td>জন্মস্থান</td>
+</tr>
+<tr>
+<td>RELP</td>
+<td>পরিবারপ্রধানের সাথে সম্পর্ক (স্বামী/স্ত্রী, সহবাসী, নার্সিং হোম ইত্যাদি)</td>
+</tr>
+<tr>
+<td>WKHP</td>
+<td>গত ১২ মাসে সপ্তাহে সাধারণত কত ঘণ্টা কাজ</td>
+</tr>
+<tr>
+<td>SEX</td>
+<td>পুরুষ বা নারী</td>
+</tr>
+<tr>
+<td>RAC1P</td>
+<td>লিপিবদ্ধ বিস্তারিত জাতিগোষ্ঠী কোড</td>
+</tr>
+<tr>
+<td>ST</td>
+<td>ব্যক্তির অবস্থান বোঝানো মার্কিন অঙ্গরাজ্য কোড</td>
+</tr>
+<tr>
+<td>PINCP</td>
+<td>ব্যক্তির মোট বার্ষিক আয় (target)</td>
+</tr>
+</tbody>
+</table></div>
+<p>সব feature সংখ্যায় লেখা, যদিও কিছু আসলে <strong>কোড</strong> (যেমন <code>COW</code>-এ <code>1.0</code> মানে লাভজনক বেসরকারি প্রতিষ্ঠানের বেতনভোগী কর্মী, <code>2.0</code> মানে অলাভজনক প্রতিষ্ঠানের কর্মী)।</p>
+<h2 id="m8-p9-3">ধাপ ১: Target-কে binary করা</h2>
+<p><code>PINCP</code> (বার্ষিক আয়) হলো target। প্রতিটা নমুনার label হবে <code>1</code> যদি <code>PINCP &gt; 50000</code>, নইলে <code>0</code>:</p>
+<pre class="code"><code>LABEL_KEY = 'PINCP'
+LABEL_THRESHOLD = 50000.0
+acs_df[LABEL_KEY] = acs_df[LABEL_KEY].apply(
+    lambda income: 1 if income &gt; LABEL_THRESHOLD else 0)</code></pre>
+<h2 id="m8-p9-4">ধাপ ২: Base model বানানো ও train করা</h2>
+<p>একটা সরল, হালকা-tune করা <code>keras.Model</code> (Functional API দিয়ে preprocessing) base model হিসেবে কাজ করে। Binary classification বলে loss হলো <strong>binary cross-entropy</strong> (log loss); metric: accuracy আর AUC। Optimizer: Adam।</p>
+<pre class="code"><code>METRICS = [
+  tf.keras.metrics.BinaryAccuracy(name='accuracy'),
+  tf.keras.metrics.AUC(name='auc'),
+]
+base_model.compile(optimizer='adam',
+                   loss=tf.keras.losses.BinaryCrossentropy(),
+                   metrics=METRICS)</code></pre>
+<p>পরে <code>MinDiffModel</code> ব্যবহার করতে হবে, যেটা <code>tf.data.Dataset</code> input চায়; তাই DataFrame-কে Dataset-এ রূপান্তরের একটা helper function লেখা হয়। তারপর data-র <strong>80%</strong> দিয়ে training set বানিয়ে train (batch size 100, 10 epoch; 10–15 মিনিট লাগতে পারে):</p>
+<pre class="code"><code>RANDOM_STATE = 200
+BATCH_SIZE = 100
+EPOCHS = 10
+acs_train_df = acs_df.sample(frac=0.8, random_state=RANDOM_STATE)
+acs_train_ds = dataframe_to_dataset(acs_train_df)
+acs_train_batches = acs_train_ds.batch(BATCH_SIZE)
+base_model.fit(acs_train_batches, epochs=EPOCHS)</code></pre>
+<p>বাকি <strong>20%</strong> দিয়ে test set বানিয়ে মূল্যায়ন করলে, ন্যূনতম tuning আর সাধারণ architecture-এও সামগ্রিক <strong>accuracy প্রায় 80%</strong> হওয়া উচিত (Ding et al.-এর ফলাফলের সাথে সামঞ্জস্যপূর্ণ)।</p>
+<h2 id="m8-p9-5">ধাপ ৩: Fairness-এর জন্য মূল্যায়ন</h2>
+<p>Test set-এর উপর base model-এর prediction তৈরি করে একটা column হিসেবে যোগ করা হয়, তারপর <strong>Fairness Indicators</strong> দিয়ে জনমিতিক দল অনুযায়ী metric হিসাব আর visualize করা হয়।</p>
+<p><strong>Sensitive attribute নিয়ে একটা কথা:</strong> এই অনুশীলনীতে <code>SEX</code> attribute বেছে নেওয়া হয়েছে (আংশিকভাবে config সংক্ষিপ্ত রাখতে)। মার্কিন আদমশুমারি জরিপে <code>SEX</code> attribute-টা জৈবিক লিঙ্গ ধরার জন্য, gender নয়; এই ধারণাগুলোর দ্ব্যর্থতা data সংগ্রহে কিছু ভুল প্রতিনিধিত্ব ঘটাতে পারে। বাস্তবে সুপারিশ হলো, dataset-এ পাওয়া যায় আর train করা model-এ ক্ষতিগ্রস্ত হতে পারে এমন <strong>যেকোনো দলের</strong> জন্য মূল্যায়ন করা: জাতিগোষ্ঠী, কর্মসংস্থানের অবস্থা, শিক্ষাগত পটভূমি, এমনকি অঙ্গরাজ্যও।</p>
+<p>Fairness Indicators চালাতে একটা <code>eval_config</code> লাগে, যেখানে থাকে: prediction আর label column-এর নাম, হিসাব করার metric-এর তালিকা (ExampleCount, BinaryAccuracy, AUC, ConfusionMatrixPlot, আর threshold 0.5-এ FairnessIndicators), আর কোন sensitive attribute দিয়ে slice করতে হবে (<code>SEX</code>)।</p>
+<h3>Task 1: Fairness-এর উদ্বেগ চিহ্নিত করুন</h3>
+<p>Fairness Indicators widget-এ বাঁ দিক থেকে কয়েকটা metric বেছে নিন। প্রতিটা graph-এ একটা bar দেখায় সামগ্রিক performance, তারপর sensitive attribute অনুযায়ী প্রতিটা দলের bar।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> (১) এমন কোনো metric আছে কি, যেটা সব জনমিতিক দলে সমান ভালো করেছে? (২) এমন কোনো metric আছে কি, যেটা সামগ্রিকভাবে আশাব্যঞ্জক মনে হলেও জনমিতিক দলগুলোর মধ্যে অসমান?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p><strong>(১)</strong> Base model-এর সামগ্রিক <strong>AUC প্রায় 0.88</strong>, আর পুরুষ ও নারী দল প্রায় সমান: যথাক্রমে <strong>0.87</strong> আর <strong>0.88</strong>। AUC-র মতো performance metric দেখে মনে হবে model সব দলে ভালো করছে। <strong>(২)</strong> কিন্তু <strong>false negative rate (FNR)</strong> দেখলে বোঝা যায় performance অসমভাবে পুরুষদের পক্ষে: নারীদের performance সামগ্রিক baseline-এর চেয়ে প্রায় <strong>27% খারাপ</strong>, আর পুরুষদের performance baseline-এর চেয়ে প্রায় <strong>16% ভালো</strong>। (notebook-এর "সম্ভাব্য উত্তর" থেকে)</p></details></div></div>
+<h2 id="m8-p9-6">Fairness সমস্যাটা</h2>
+<p>Fairness Indicators দিয়ে <code>SEX</code> অনুযায়ী মূল্যায়ন করে দেখা গেল, <code>Male</code> আর <code>Female</code> দলের <strong>false negative rate (FNR)</strong> অসমান। এখানে FNR মানে positive example-গুলোর (বছরে 50,000 ডলার বা বেশি আয়) কত শতাংশকে ভুল করে negative (50,000-এর কম) অনুমান করা হয়েছে। এটা <strong>equality of opportunity</strong>-র সাথে সম্পর্কিত।</p>
+<div class="math"><span class="katex"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>FNR</mtext><mo>=</mo><mfrac><mrow><mi>F</mi><mi>N</mi></mrow><mrow><mi>F</mi><mi>N</mi><mo>+</mo><mi>T</mi><mi>P</mi></mrow></mfrac><mo>=</mo><mn>1</mn><mo>−</mo><mtext>TPR (recall)</mtext></mrow><annotation encoding="application/x-tex">\text{FNR} = \frac{FN}{FN + TP} = 1 - \text{TPR (recall)}</annotation></semantics></math></span></div>
+<p>দলগুলোর মধ্যে সুযোগ সমান করতে, training-এর লক্ষ্য হওয়া উচিত <code>Male</code> আর <code>Female</code> দলের FNR-এর <strong>ফারাক কমানো</strong>। TensorFlow Model Remediation-এর মতো tool দিয়ে training-এর সময় হস্তক্ষেপ করে দলগুলোর ভুলের হার কমানো যায়। এর জন্য প্রথমে dataset-এর একটা উপসেট বানাতে হয় শুধু <strong>positive label-এর <code>Female</code></strong> example দিয়ে (যাকে বলে <strong>sensitive group</strong> বা সুরক্ষিত শ্রেণি, যার জন্য performance বাড়াতে চাই), আর আরেকটা শুধু <strong>positive label-এর <code>Male</code></strong> example দিয়ে (<strong>non-sensitive group</strong>)।</p>
+<h3>Task 2: Positive-label উপসেট বানান</h3>
+<pre class="code"><code>sensitive_group_pos = acs_train_df[ ? ]      # ? জায়গায় positive Female example ফিল্টার করুন
+non_sensitive_group_pos = acs_train_df[ ? ]  # ? জায়গায় positive Male example ফিল্টার করুন</code></pre>
+<p><strong>সম্ভাব্য উত্তর</strong> (pandas-এর boolean indexing; <code>SEX</code> কোডে 1.0 = Male, 2.0 = Female):</p>
+<pre class="code"><code>sensitive_group_pos = acs_train_df[
+    (acs_train_df[SENSITIVE_ATTRIBUTE_KEY] == 2.0) &amp; (acs_train_df[LABEL_KEY] == 1)]
+non_sensitive_group_pos = acs_train_df[
+    (acs_train_df[SENSITIVE_ATTRIBUTE_KEY] == 1.0) &amp; (acs_train_df[LABEL_KEY] == 1)]</code></pre>
+<h2 id="m8-p9-7">MinDiff-এর data প্রস্তুত করা</h2>
+<p>Sensitive আর non-sensitive উপসেট তৈরি হলে, <strong>MinDiff</strong> দিয়ে তাদের distribution সমান করার চেষ্টা করা যায়। MinDiff (minimizing the differences) training-এর সময় distribution-এর পার্থক্যকে শাস্তি দিয়ে দলগুলোর (<code>Male</code> ও <code>Female</code>) ভুলের হার (এখানে FNR) ভারসাম্যে আনে। উপসেটগুলোকেও <code>tf.data.Dataset</code>-এ রূপান্তর করে batch করা হয় (batch size 50, <code>drop_remainder=True</code>)।</p>
+<h3>Task 3: MinDiff model-এর জন্য dataset প্যাক করা</h3>
+<p>মূল training set, sensitive উপসেট আর non-sensitive উপসেট একটা dataset-এ প্যাক করতে হবে <code>min_diff.keras.utils.pack_min_diff_data()</code> দিয়ে। (সব dataset প্যাক করার <strong>আগে</strong> batch করা থাকতে হবে, নইলে input tensor-এর shape নিয়ে error হয়।)</p>
+<p><strong>সম্ভাব্য উত্তর:</strong></p>
+<pre class="code"><code>acs_train_min_diff_ds = min_diff.keras.utils.pack_min_diff_data(
+    original_dataset = acs_train_batches,
+    sensitive_group_dataset = sensitive_group_batches,
+    nonsensitive_group_dataset = non_sensitive_group_batches)</code></pre>
+<h2 id="m8-p9-8">MinDiff model train করা</h2>
+<p>Base model-কে <code>MinDiffModel</code>-এ মুড়ে (wrap) compile করা হয়; configuration base model-এর মতোই। Train করার সময় প্যাক করা dataset দিতে হবে (প্রায় 5 মিনিট লাগতে পারে):</p>
+<pre class="code"><code>min_diff_model = min_diff.keras.MinDiffModel(
+    original_model=base_model,
+    loss=min_diff.losses.MMDLoss(),   # দুই distribution-এর পার্থক্য মাপার loss
+    loss_weight=1)                    # MinDiff শাস্তির গুরুত্ব
+min_diff_model.compile(
+    optimizer='adam',
+    loss=tf.keras.losses.BinaryCrossentropy(from_logits=False),
+    metrics=METRICS)
+min_diff_model.fit(acs_train_min_diff_ds, epochs=EPOCHS)</code></pre>
+<p>সামগ্রিক performance-এ MinDiff model-এর ফল base model-এর কাছাকাছি হওয়া উচিত; accuracy বা AUC সামান্য এদিক-ওদিক হতে পারে। তারপর একই eval_config দিয়ে MinDiff model-এর prediction Fairness Indicators-এ মূল্যায়ন করা হয়।</p>
+<h3>Task 4: MinDiff-এর ফলাফল পর্যালোচনা</h3>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> (১) AUC দেখে, base model-এর তুলনায়, ভুলের হারের পার্থক্যের জন্য training-এ শাস্তি দেওয়ার ফলে model-এর performance কি বেড়েছে না কমেছে? (২) False negative rate-এ MinDiff model আর base model-এর মধ্যে কোনো লক্ষণীয় পার্থক্য আছে কি?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p><strong>(১)</strong> MinDiff প্রয়োগে মূল কাজের performance-এ কিছুটা ছাড় দিতে হতে পারে, কিন্তু এই অনুশীলনীতে MinDiff model অন্তত AUC-র দিক থেকে base model-এর <strong>প্রায় সমান</strong> ভালো করেছে। অর্থাৎ, এই প্রেক্ষাপটে MinDiff সামগ্রিক performance খারাপ না করেই কার্যকর হতে পারে। <strong>(২)</strong> এখানেই MinDiff base model-এর চেয়ে ভালো: শুধু পুরুষ আর নারীর ভুলের হারের ফারাকই কমেনি, নারীদের <strong>FNR প্রায় 35% থেকে 30%-এ</strong> নেমে এসেছে, অথচ সামগ্রিক performance প্রায় একই আছে (MinDiff-এ 29% বনাম base-এ 28%)। (notebook-এর "সম্ভাব্য উত্তর" থেকে)</p></details></div></div>
+<h2 id="m8-p9-9">বিবেচ্য বিষয়</h2>
+<p>এই অনুশীলনী MLCC-র মূল ধারণাগুলোর উপর দাঁড়িয়ে ন্যায্যতার জন্য একটা model train আর মূল্যায়নের একটা সহজ উপায় দেখিয়েছে। Task-গুলো দেখিয়েছে দুই জনমিতিক দলের মধ্যে একটা performance metric-এর ফারাক কীভাবে model-এর অন্যায্য বিকৃতির সংকেত হতে পারে।</p>
+<p>তবে, MLCC-র অন্য অংশে যেমন আলোচনা হয়েছে, বাস্তব জগতের production ML system বিশাল ecosystem, আর model তার একটা অংশ মাত্র। ফলে model-এর performance-কে প্রভাবিত করতে পারে এমন অনেক উপাদান (বা <strong>confound</strong>) আছে। তাছাড়া ML আর AI প্রযুক্তির ভিত্তিতে আর চারপাশে রয়েছে অসংখ্য সামাজিক ও প্রযুক্তিগত প্রক্রিয়া, জানা ও অজানা। <strong>একটা নির্দিষ্ট metric-এ সমতা অর্জন করলেই model সামগ্রিকভাবে ন্যায্য হয়ে যায় না।</strong></p>
+<p>বাস্তবে ধরে নেওয়া হয় যে sensitive attribute জুড়ে performance তুলনার feature-গুলো সহজে পাওয়া যায়, বা নির্ভুলভাবে অনুমান করা যায়। কিন্তু আসলে dataset-এ প্রায়ই sensitive attribute থাকে না, আর সেগুলো <strong>অনুমান করে বসানো (impute) সাধারণত ভালো ধারণা নয়</strong>।</p>

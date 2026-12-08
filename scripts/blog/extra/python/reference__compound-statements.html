@@ -1,0 +1,616 @@
+<!-- {"title": "কম্পাউন্ড স্টেটমেন্ট: if, লুপ, try, with, match, def, class, async", "description": "যেসব স্টেটমেন্টের ভেতরে ব্লক থাকে তাদের পূর্ণ নিয়ম: for লুপ bytecode-এ কী করে, for-else দিয়ে খোঁজা, except কীভাবে মিল খোঁজে, else আর finally ঠিক কখন চলে, with-এর সমতুল্য try কোড, match-এর প্রতিটা pattern আর তার ফাঁদ, decorator আর default কখন হিসাব হয়, class body চলা, MRO, async for/with আর generic type parameter।", "group": "ল্যাঙ্গুয়েজ রেফারেন্স", "order": 67, "eyebrow": "রেফারেন্স · ৮"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/reference/compound_stmts.html" target="_blank" rel="noopener noreferrer">Compound statements</a> অধ্যায়। এদের একটা "হেডার" লাইন থাকে (<code>if …:</code>, <code>for …:</code>), তারপর ইনডেন্ট করা একটা ব্লক (ডকুমেন্টেশনে বলে <em>suite</em>)। প্রথম পরিচয় হয়েছিল <a href="/blog/python/tutorial/control-flow">কন্ট্রোল ফ্লো</a> আর <a href="/blog/python/tutorial/errors">এরর</a> পোস্টে; এখানে সেই একই জিনিস আরও গভীরে: ঠিক কোন ধাপে কী হয়, আর কোথায় মানুষ ভুল করে।</p>
+</div>
+
+<h2 id="if">১. <code>if</code> / <code>elif</code> / <code>else</code></h2>
+<p>শর্তগুলো ওপর থেকে একটা একটা করে হিসাব হয়, প্রথম যেটা truthy সেটার ব্লক চলে, বাকি শর্তগুলো <strong>হিসাবই হয় না</strong>। শর্ত <code>True</code>/<code>False</code> হওয়ার দরকার নেই; যেকোনো অবজেক্টের truthiness চলে (খালি container, <code>0</code>, <code>None</code> মিথ্যা; দেখুন <a href="/blog/python/reference/special-methods#bool">__bool__</a>)। শর্তে <code>:=</code> চলে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def grade(n):
+...     if n &gt;= 80:
+...         return "A+"
+...     elif n &gt;= 60:          # এখানে আসা মানে n &lt; 80 নিশ্চিত
+...         return "A"
+...     else:
+...         return "অন্য"
+&gt;&gt;&gt; [grade(n) for n in (95, 70, 10)]
+['A+', 'A', 'অন্য']</code></pre></div>
+<p>Python-এ <code>switch</code> নেই; অনেক <code>elif</code>-এর বদলে dict দিয়ে খোঁজা বা <a href="#match"><code>match</code></a> ব্যবহার হয়।</p>
+
+<h2 id="while">২. <code>while</code></h2>
+<p>শর্ত সত্য থাকা পর্যন্ত ব্লক চলে। প্রতিবার ব্লক শেষে শর্ত আবার পরীক্ষা হয়। <code>else</code> ব্লক চলে যখন শর্ত মিথ্যা হয়ে লুপ স্বাভাবিকভাবে থামে, কিন্তু <code>break</code> দিয়ে বেরোলে চলে না। "পড়ো যতক্ষণ কিছু আসে" ধরনের লুপে <code>:=</code> খুব কাজের:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; data = iter(["x", "y", ""])
+&gt;&gt;&gt; while (line := next(data)):       # খালি স্ট্রিং এলে থামে
+...     print("লাইন", line)
+লাইন x
+লাইন y</code></pre></div>
+
+<h2 id="for">৩. <code>for</code>: ভেতরে আসলে কী হয়</h2>
+<p><code>for x in items:</code>-এর ধাপ:</p>
+<ol>
+<li><code>items</code> এক্সপ্রেশন <strong>একবারই</strong> হিসাব হয়।</li>
+<li>তার ওপর <code>iter()</code> ডেকে একটা iterator নেওয়া হয় (<code>GET_ITER</code>)।</li>
+<li>প্রতিবার <code>next()</code> (<code>FOR_ITER</code>), পাওয়া মান সাধারণ assignment-এর নিয়মে লক্ষ্যে বসে (তাই <code>for k, v in d.items()</code>-এ unpacking চলে)।</li>
+<li>iterator শেষ (<code>StopIteration</code>) হলে <code>else</code> থাকলে সেটা চলে, তারপর লুপ শেষ।</li>
+</ol>
+<div class="highlight"><pre><code class="language-text">  3           LOAD_FAST                0 (items)
+              GET_ITER                 0             ← iter(items), একবার
+      L1:     FOR_ITER                14 (to L2)     ← next(); শেষ হলে L2-তে লাফ
+              STORE_FAST               1 (x)         ← x = পাওয়া মান
+  4           ...print(x)...
+              JUMP_BACKWARD           16 (to L1)
+  3   L2:     END_FOR
+              POP_ITER
+  6           ...print("done")...                    ← else ব্লক</code></pre></div>
+<p>এই ছবি থেকে তিনটা জিনিস বোঝা যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; for i in range(3):
+...     print(i, end=" ")
+...     i = 99                  # পরের বার FOR_ITER আবার i-তে লেখে, তাই প্রভাব নেই
+0 1 2
+&gt;&gt;&gt; i                           # লুপের পরেও ভেরিয়েবল থেকে যায় (শেষ মান)
+99
+&gt;&gt;&gt; for never in []:            # খালি হলে কখনো বসানোই হয় না
+...     pass
+&gt;&gt;&gt; never
+Traceback (most recent call last):
+  ...
+NameError: name 'never' is not defined</code></pre></div>
+<h3 id="for-else">for-else: "পাওয়া যায়নি" লেখার Pythonic উপায়</h3>
+<p><code>else</code> নামটা বিভ্রান্তিকর; একে "<code>break</code> না হলে" পড়ুন। খোঁজার লুপে flag ভেরিয়েবলের দরকার পড়ে না:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def find(items, target):
+...     for idx, item in enumerate(items):
+...         if item == target:
+...             print("পাওয়া গেল, index", idx)
+...             break
+...     else:                    # break হয়নি = পুরো লুপ ঘুরেও পাওয়া যায়নি
+...         print("নেই")
+&gt;&gt;&gt; find([5, 7, 9], 7)
+পাওয়া গেল, index 1
+&gt;&gt;&gt; find([5, 7, 9], 4)
+নেই</code></pre></div>
+<h3 id="loop-pitfalls">লুপের ভেতরে collection বদলানো</h3>
+<p>list-এর iterator একটা index ধরে এগোয়। লুপের মধ্যে উপাদান মুছলে পরের উপাদান বাম দিকে সরে আসে, আর iterator সেটা টপকে যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; nums = [1, 2, 2, 3]
+&gt;&gt;&gt; for x in nums:
+...     if x == 2:
+...         nums.remove(x)       # দ্বিতীয় 2 টপকে গেল!
+&gt;&gt;&gt; nums
+[1, 2, 3]
+&gt;&gt;&gt; nums = [1, 2, 2, 3]
+&gt;&gt;&gt; [x for x in nums if x != 2]  # ঠিক উপায়: ছাঁকা নতুন list
+[1, 3]
+&gt;&gt;&gt; d = {"a": 1}
+&gt;&gt;&gt; for k in d:
+...     d["b"] = 2               # dict আর set সরাসরি আটকায়
+Traceback (most recent call last):
+  ...
+RuntimeError: dictionary changed size during iteration</code></pre></div>
+<p>নিয়ম: লুপ চালাতে চালাতে বদলাতে চাইলে কপির ওপর লুপ চালান (<code>for x in nums[:]</code>, <code>for k in list(d)</code>), অথবা নতুন collection বানান।</p>
+<h3 id="nested-exit">ভেতরের লুপ থেকে একসাথে দুটো লুপের বাইরে</h3>
+<p><code>break</code> শুধু সবচেয়ে ভেতরের লুপ ভাঙে। উপায়গুলো, পছন্দের ক্রমে:</p>
+<ol>
+<li>লুপ দুটো একটা ফাংশনে রেখে <code>return</code> করা (সবচেয়ে পরিষ্কার)।</li>
+<li><code>itertools.product</code> দিয়ে দুটো লুপকে একটা বানানো, তখন একটা <code>break</code>-ই যথেষ্ট।</li>
+<li>for-else-continue-break কৌশল (কাজ করে, কিন্তু পড়তে কঠিন):</li>
+</ol>
+<div class="highlight"><pre><code>&gt;&gt;&gt; for i in range(3):
+...     for j in range(3):
+...         if i * j == 2:
+...             print("পাওয়া গেল", i, j)
+...             break
+...     else:
+...         continue             # ভেতরের লুপ break ছাড়া শেষ: বাইরেরটা চালিয়ে যাও
+...     break                    # ভেতরে break হয়েছিল: বাইরেরটাও ভাঙো
+পাওয়া গেল 1 2
+&gt;&gt;&gt; import itertools
+&gt;&gt;&gt; next((i, j) for i, j in itertools.product(range(3), repeat=2) if i * j == 2)
+(1, 2)</code></pre></div>
+
+<h2 id="try">৪. <code>try</code> স্টেটমেন্ট: পুরো নিয়ম</h2>
+<p>তিনটা রূপ: <code>try/except[/else][/finally]</code>, <code>try/except*[/else][/finally]</code>, আর <code>try/finally</code>। একই try-তে <code>except</code> আর <code>except*</code> মেশানো যায় না।</p>
+<h3 id="except-search">except কীভাবে মিল খোঁজে</h3>
+<ul>
+<li>except হেডারগুলো ওপর থেকে <strong>একটা একটা করে হিসাব হয়</strong>, এক্সেপশন আসার পরেই, আগে নয়।</li>
+<li>মিল মানে <code>isinstance(exc, ধরন)</code>: ক্লাস নিজে বা তার যেকোনো পূর্বপুরুষ। তাই সাধারণ ক্লাস (<code>LookupError</code>) আগে লিখলে নির্দিষ্টটা (<code>KeyError</code>) কখনো পৌঁছায় না।</li>
+<li>প্রথম মিলেই থামে; একটাই handler চলে।</li>
+<li>খালি <code>except:</code> সব ধরে (এমনকি <code>KeyboardInterrupt</code>), তাই সবার শেষে থাকতে হয়, আর প্রায় কখনো লেখা উচিত নয়।</li>
+<li>হেডারের এক্সপ্রেশন হিসাব করতেই এরর হলে মূল এক্সেপশন খোঁজা বাতিল, নতুনটা পুরো try থেকে উঠেছে ধরা হয়।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def typ(name, t):
+...     print("পরীক্ষা:", name)
+...     return t
+&gt;&gt;&gt; try:
+...     raise KeyError("x")
+... except typ("ValueError", ValueError):
+...     pass
+... except typ("LookupError", LookupError):
+...     print("LookupError হিসেবে ধরা পড়ল")
+... except typ("KeyError", KeyError):
+...     print("এখানে কখনো আসবে না")
+পরীক্ষা: ValueError
+পরীক্ষা: LookupError
+LookupError হিসেবে ধরা পড়ল</code></pre></div>
+<p>তৃতীয় হেডারটা হিসাবই হয়নি। একাধিক ধরন একসাথে: <code>except (KeyError, IndexError):</code>, আর 3.14 থেকে <code>as</code> না থাকলে বন্ধনী ছাড়াও <code>except KeyError, IndexError:</code> (PEP 758)। <code>as e</code> নামটা handler শেষে মুছে ফেলা হয় (কারণ <a href="/blog/python/builtins/constants-exceptions#as-deleted">এক্সেপশন পোস্টে</a>)।</p>
+<h3 id="sys-exception">handler-এর ভেতরে "বর্তমান এক্সেপশন"</h3>
+<p>handler চলার সময় এক্সেপশনটা <code>sys.exception()</code>-এ পাওয়া যায়; handler থেকে বেরোলে আগের মানে ফিরে যায়। নেস্টেড handler-এ এটা একটা স্ট্যাকের মতো আচরণ করে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; print(sys.exception())
+None
+&gt;&gt;&gt; try:
+...     raise TypeError
+... except TypeError:
+...     print(repr(sys.exception()))
+...     try:
+...         raise ValueError
+...     except ValueError:
+...         print(repr(sys.exception()))
+...     print(repr(sys.exception()))     # ভেতরেরটা শেষ, আবার TypeError
+TypeError()
+ValueError()
+TypeError()</code></pre></div>
+<p>খালি <code>raise</code> ঠিক এই "বর্তমান এক্সেপশন"-টাই আবার তোলে।</p>
+<h3 id="except-star"><code>except*</code>: এক্সেপশন গ্রুপ ভাগ করে ধরা</h3>
+<p><code>except*</code> পুরো গ্রুপ নয়, গ্রুপের <em>ভেতরের</em> এক্সেপশনগুলোর সাথে মেলায়। প্রতিটা ক্লজ গ্রুপকে <code>split()</code> করে মিলে-যাওয়া অংশ নিজে নেয়, বাকিটা পরের ক্লজে পাঠায়; ফলে একাধিক <code>except*</code> ক্লজ চলতে পারে। শেষে যা কেউ ধরেনি সেটা গ্রুপ হয়ে আবার ওঠে। বিস্তারিত উদাহরণ <a href="/blog/python/builtins/constants-exceptions#groups">এক্সেপশন পোস্টে</a>; এখানে নিয়মগুলো:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; try:
+...     raise BlockingIOError            # গ্রুপ নয়, সাধারণ এক্সেপশন
+... except* BlockingIOError as e:
+...     print(repr(e))                   # তবু e সবসময় গ্রুপ
+ExceptionGroup('', (BlockingIOError(),))
+&gt;&gt;&gt; try:
+...     raise ExceptionGroup("eg", [ValueError(1)])
+... except* ExceptionGroup:              # গ্রুপের ধরন দিয়ে মেলানো অর্থহীন
+...     pass
+Traceback (most recent call last):
+  ...
+TypeError: catching ExceptionGroup with except* is not allowed. Use except instead.</code></pre></div>
+<ul>
+<li><code>except*:</code> (ধরন ছাড়া) SyntaxError।</li>
+<li><code>except*</code> ব্লকে <code>break</code>, <code>continue</code>, <code>return</code> চলে না, কারণ একাধিক ক্লজ চলতে পারে, আর মাঝপথে বেরিয়ে গেলে বাকি এক্সেপশনগুলোর কী হবে তা অস্পষ্ট।</li>
+</ul>
+<h3 id="try-else"><code>else</code>: শুধু সফল হলে, আর তার এরর ধরা হয় না</h3>
+<p>try ব্লক কোনো এক্সেপশন ছাড়া, এবং <code>return</code>/<code>break</code>/<code>continue</code> ছাড়া শেষ হলে <code>else</code> চলে। মূল কথা: <code>else</code>-এর ভেতরের এরর <strong>ওই try-এর except ধরে না</strong>। এ কারণেই try ব্লক ছোট রেখে "সফল হলে যা করার" কোড else-এ রাখা হয়: যাতে ভুল জায়গার এরর ভুল handler-এ গিয়ে চাপা না পড়ে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; try:
+...     try:
+...         pass
+...     except ZeroDivisionError:
+...         print("এখানে আসবে না")
+...     else:
+...         1 / 0                        # ভেতরের except এটা দেখে না
+... except ZeroDivisionError:
+...     print("else-এর এরর বাইরের try ধরল")
+else-এর এরর বাইরের try ধরল</code></pre></div>
+<h3 id="finally"><code>finally</code>: সবসময়, এবং কোন ক্রমে</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def demo(x):
+...     try:
+...         print("try")
+...         r = 10 / x
+...     except ZeroDivisionError:
+...         print("except")
+...         return "এরর"
+...     else:
+...         print("else")
+...         return r
+...     finally:
+...         print("finally")             # return-এর মান ঠিক হওয়ার পর, ফেরার ঠিক আগে
+&gt;&gt;&gt; demo(2)
+try
+else
+finally
+5.0
+&gt;&gt;&gt; demo(0)
+try
+except
+finally
+'এরর'</code></pre></div>
+<ul>
+<li>কোনো ক্লজে না-ধরা এক্সেপশন হলে সেটা সাময়িকভাবে রাখা হয়, finally চলে, তারপর আবার তোলা হয়।</li>
+<li>finally নিজেই এক্সেপশন তুললে আগেরটা নতুনটার <code>__context__</code> হয়ে যায়।</li>
+<li>finally-তে <code>return</code>/<code>break</code>/<code>continue</code> থাকলে রাখা এক্সেপশন বাতিল, আর return-এর মান ওভাররাইড হয়ে যায় (3.14 থেকে SyntaxWarning; দেখুন <a href="/blog/python/reference/simple-statements#return-yield">আগের পোস্ট</a>)।</li>
+<li>finally চলার সময় এক্সেপশনের তথ্য প্রোগ্রাম দেখতে পায় না: <code>sys.exception()</code> সেখানে চলমান এক্সেপশন দেখায় না।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; try:
+...     try:
+...         raise ValueError("প্রথম")
+...     finally:
+...         raise TypeError("দ্বিতীয়")
+... except TypeError as e:
+...     print(repr(e), "←", repr(e.__context__))
+TypeError('দ্বিতীয়') ← ValueError('প্রথম')</code></pre></div>
+
+<h2 id="with">৫. <code>with</code>: try/finally-কে পুনর্ব্যবহারযোগ্য করা</h2>
+<p><code>with EXPR as TARGET: SUITE</code> মোটামুটি এই কোডের সমান (ডকুমেন্টেশনের সমতুল্য রূপ, সামান্য সরল করে):</p>
+<div class="highlight"><pre><code class="language-python">manager = EXPR
+enter = type(manager).__enter__        # দুটোই আগে ক্লাস থেকে তুলে রাখা
+exit = type(manager).__exit__
+value = enter(manager)
+hit_except = False
+try:
+    TARGET = value                     # এখানে এরর হলেও exit ডাকা হবে
+    SUITE
+except BaseException as exc:
+    hit_except = True
+    if not exit(manager, type(exc), exc, exc.__traceback__):
+        raise                          # exit সত্য ফেরত দিলে এক্সেপশন গিলে ফেলা হয়
+finally:
+    if not hit_except:
+        exit(manager, None, None, None)</code></pre></div>
+<p>গুরুত্বপূর্ণ নিশ্চয়তা: <code>__enter__</code> সফল হলে <code>__exit__</code> <strong>অবশ্যই</strong> ডাকা হবে, ব্লক যেভাবেই শেষ হোক (return, break, এক্সেপশন)। আর <code>__enter__</code> নিজেই ব্যর্থ হলে <code>__exit__</code> ডাকা হয় না। মেথড দুটো ক্লাস থেকে খোঁজা হয় (special method lookup), instance-এ বসালে চলে না।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class CM:
+...     def __init__(self, name, swallow=False):
+...         self.name, self.swallow = name, swallow
+...     def __enter__(self):
+...         print("enter", self.name)
+...         return self.name.upper()          # as-এর লক্ষ্য এটাই পায়, CM নিজে নয়
+...     def __exit__(self, et, ev, tb):
+...         print("exit", self.name, et.__name__ if et else None)
+...         return self.swallow
+&gt;&gt;&gt; with CM("a") as x, CM("b") as y:          # নেস্টেড with-এর সমান
+...     print("body", x, y)
+enter a
+enter b
+body A B
+exit b None
+exit a None
+&gt;&gt;&gt; with CM("c", swallow=True):
+...     1 / 0
+enter c
+exit c ZeroDivisionError
+&gt;&gt;&gt; print("এরর গিলে ফেলা হয়েছে, কোড চলছে")
+এরর গিলে ফেলা হয়েছে, কোড চলছে</code></pre></div>
+<ul>
+<li>একাধিক item: বাম থেকে ডানে enter, উল্টো ক্রমে exit (স্ট্যাকের মতো)। দ্বিতীয়টার enter ব্যর্থ হলে প্রথমটার exit ঠিকই চলে।</li>
+<li>লম্বা হলে বন্ধনীতে ভাগ করে লেখা যায় (3.10): <code>with (open(a) as f, open(b) as g):</code>।</li>
+<li>সংখ্যা আগে থেকে জানা না থাকলে <code>contextlib.ExitStack</code>।</li>
+<li>নিজের context manager বানানোর সহজ উপায় <code>@contextlib.contextmanager</code>; দেখুন <a href="/blog/python/stdlib/dataclasses-contextlib">contextlib পোস্ট</a>।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Obj: pass
+&gt;&gt;&gt; o = Obj()
+&gt;&gt;&gt; o.__enter__ = lambda: 1                   # instance-এ: কাজ করবে না
+&gt;&gt;&gt; o.__exit__ = lambda *a: None
+&gt;&gt;&gt; with o:
+...     pass
+Traceback (most recent call last):
+  ...
+TypeError: 'Obj' object does not support the context manager protocol (missed __exit__ method)</code></pre></div>
+
+<h2 id="match">৬. <code>match</code>: structural pattern matching</h2>
+<p><code>match</code> শুধু "switch" নয়: এটা একটা মানের <strong>আকৃতি</strong> পরীক্ষা করে আর একই সাথে ভেতরের অংশগুলো নামে বসায়। <code>match</code>, <code>case</code> আর pattern-এর ভেতরের <code>_</code> হলো soft keyword, অন্য জায়গায় সাধারণ নাম।</p>
+<h3 id="match-flow">চলার ধাপ</h3>
+<ol>
+<li>subject (match-এর পরের এক্সপ্রেশন) একবার হিসাব হয়। কমা থাকলে tuple: <code>match x, y:</code>।</li>
+<li>case-গুলো ওপর থেকে চেষ্টা হয়। pattern মিললে নামগুলো বসে, তারপর guard (<code>if …</code>) থাকলে সেটা হিসাব হয়।</li>
+<li>guard সত্য (বা নেই) হলে সেই ব্লক চলে, match শেষ। guard মিথ্যা হলে পরের case।</li>
+<li>কোনো case না মিললে কিছুই হয় না: কোনো এরর নেই।</li>
+</ol>
+<p>সফল match-এ বসানো নামগুলো match-এর পরেও থাকে (এগুলো সাধারণ লোকাল ভেরিয়েবল)। ব্যর্থ চেষ্টার মাঝপথে কোনো নাম বসেছে কি না, তার ওপর নির্ভর করবেন না।</p>
+<h3 id="patterns">সব ধরনের pattern</h3>
+<table>
+<thead><tr><th>pattern</th><th>উদাহরণ</th><th>কখন মেলে</th></tr></thead>
+<tbody>
+<tr><td>literal</td><td><code>case 0:</code> <code>case "quit":</code></td><td><code>subject == literal</code>; শুধু <code>None</code>/<code>True</code>/<code>False</code>-এ <code>is</code></td></tr>
+<tr><td>capture</td><td><code>case x:</code></td><td>সবসময়; <code>x = subject</code></td></tr>
+<tr><td>wildcard</td><td><code>case _:</code></td><td>সবসময়; কিছু বসায় না</td></tr>
+<tr><td>value</td><td><code>case Color.RED:</code></td><td><code>subject == Color.RED</code> (নামে অবশ্যই একটা ডট থাকতে হবে)</td></tr>
+<tr><td>sequence</td><td><code>case [x, y, *rest]:</code></td><td>sequence (কিন্তু str/bytes নয়), দৈর্ঘ্য মেলে, প্রতিটা উপাদান মেলে</td></tr>
+<tr><td>mapping</td><td><code>case {"id": i, **others}:</code></td><td>mapping, key-গুলো আছে, মানগুলো মেলে; বাড়তি key উপেক্ষিত</td></tr>
+<tr><td>class</td><td><code>case Point(x=0, y=y):</code></td><td><code>isinstance</code>, তারপর অ্যাট্রিবিউটগুলো মেলে</td></tr>
+<tr><td>OR</td><td><code>case "y" | "yes":</code></td><td>যেকোনো একটা; সবগুলো একই নাম বসাতে হবে</td></tr>
+<tr><td>AS</td><td><code>case [_, _] as pair:</code></td><td>বামেরটা মিললে পুরো subject নামে বসে</td></tr>
+<tr><td>group</td><td><code>case (1 | 2):</code></td><td>শুধু গঠন স্পষ্ট করতে বন্ধনী</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def kind(v):
+...     match v:
+...         case str() | bytes():
+...             return "লেখা"
+...         case [x, y]:
+...             return f"জোড়া {x},{y}"
+...         case [first, *rest]:
+...             return f"ক্রম: প্রথম={first}, বাকি={rest}"
+...         case {"type": "user", "id": int(uid)}:
+...             return f"ইউজার {uid}"
+...         case {"type": t, **others}:
+...             return f"ধরন={t}, বাকি={others}"
+...         case int(0 | 1) as bit:
+...             return f"বিট {bit!r}"
+...         case float(f):
+...             return f"float {f}"
+...         case _:
+...             return "অন্য কিছু"
+&gt;&gt;&gt; for v in ["ab", (1, 2), [1, 2, 3], range(2), iter([1, 2])]:
+...     print(repr(v), "→", kind(v))
+'ab' → লেখা
+(1, 2) → জোড়া 1,2
+[1, 2, 3] → ক্রম: প্রথম=1, বাকি=[2, 3]
+range(0, 2) → জোড়া 0,1
+&lt;list_iterator object at 0x...&gt; → অন্য কিছু
+&gt;&gt;&gt; kind({"type": "user", "id": 7, "x": 1})
+'ইউজার 7'
+&gt;&gt;&gt; kind({"type": "admin", "level": 3})
+"ধরন=admin, বাকি={'level': 3}"
+&gt;&gt;&gt; kind(1), kind(True), kind(1.0), kind(None)
+('বিট 1', 'বিট True', 'float 1.0', 'অন্য কিছু')</code></pre></div>
+<p>লক্ষ করার মতো বিষয়:</p>
+<ul>
+<li><strong>str sequence pattern-এ মেলে না</strong>, যদিও str একটা sequence। নইলে <code>case [a, b]</code> দুই অক্ষরের স্ট্রিংও ধরে ফেলত।</li>
+<li>iterator (<code>iter([1, 2])</code>) sequence নয়, তাই মেলে না। sequence মানে list, tuple, range, deque, array, memoryview, বা <code>collections.abc.Sequence</code>-এর সন্তান।</li>
+<li>starred অংশ (<code>*rest</code>) সবসময় list পায়, subject tuple হলেও।</li>
+<li>mapping pattern বাড়তি key উপেক্ষা করে। সব বাড়তি key চাইলে <code>**rest</code>। খালি <code>{}</code> যেকোনো mapping-এ মেলে।</li>
+<li><code>int(0 | 1)</code> <code>True</code>-তেও মেলে, কারণ <code>bool</code> হলো <code>int</code>-এর সন্তান আর <code>True == 1</code>। <code>bool</code>, <code>int</code>, <code>float</code>, <code>str</code>, <code>bytes</code>, <code>bytearray</code>, <code>list</code>, <code>tuple</code>, <code>dict</code>, <code>set</code>, <code>frozenset</code>, <code>frozendict</code>-এর ক্ষেত্রে একমাত্র positional sub-pattern পুরো মানটার সাথে মেলে।</li>
+</ul>
+<p>mapping pattern key খোঁজে <code>get()</code> দিয়ে, তাই <code>defaultdict</code> মেলানোর সময় নতুন key তৈরি হয় না:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import defaultdict
+&gt;&gt;&gt; dd = defaultdict(int)
+&gt;&gt;&gt; match dd:
+...     case {"k": v}:
+...         print("মিলেছে", v)
+...     case _:
+...         print("মেলেনি; key-গুলো:", list(dd))
+মেলেনি; key-গুলো: []</code></pre></div>
+<h3 id="class-patterns">class pattern আর <code>__match_args__</code></h3>
+<p>positional sub-pattern (<code>Point(x, 0)</code>) কোন অ্যাট্রিবিউটের সাথে মিলবে, তা ক্লাসের <code>__match_args__</code> বলে দেয়। dataclass আর namedtuple এটা নিজে থেকে বানায়; নিজের ক্লাসে নিজে লিখতে হয় (দেখুন <a href="/blog/python/reference/special-methods#match-args">special method পোস্ট</a>)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from dataclasses import dataclass
+&gt;&gt;&gt; @dataclass
+... class Point:
+...     x: int
+...     y: int
+&gt;&gt;&gt; Point.__match_args__
+('x', 'y')
+&gt;&gt;&gt; def where(p):
+...     match p:
+...         case Point(0, 0):
+...             return "মূলবিন্দু"
+...         case Point(x=0, y=y):                # keyword রূপ
+...             return f"y-অক্ষে, y={y}"
+...         case Point(x, 0):
+...             return f"x-অক্ষে, x={x}"
+...         case Point(x, y) if x == y:          # guard
+...             return f"কর্ণে, {x}"
+...         case Point():                        # শুধু isinstance
+...             return "অন্য কোথাও"
+&gt;&gt;&gt; [where(Point(*xy)) for xy in [(0, 0), (0, 5), (3, 0), (2, 2), (1, 7)]]
+['মূলবিন্দু', 'y-অক্ষে, y=5', 'x-অক্ষে, x=3', 'কর্ণে, 2', 'অন্য কোথাও']
+&gt;&gt;&gt; class NoArgs:
+...     pass
+&gt;&gt;&gt; match NoArgs():
+...     case NoArgs(1):
+...         pass
+Traceback (most recent call last):
+  ...
+TypeError: NoArgs() accepts 0 positional sub-patterns (1 given)</code></pre></div>
+<h3 id="match-pitfalls">সবচেয়ে বড় ফাঁদ: খালি নাম মানে capture, তুলনা নয়</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; RED = "red"
+&gt;&gt;&gt; color = "blue"
+&gt;&gt;&gt; match color:
+...     case RED:                 # "color == RED?" নয়! মানে: RED = color
+...         print("মিলে গেল!", RED)
+মিলে গেল! blue
+&gt;&gt;&gt; RED                       # আর ধ্রুবকটাই নষ্ট হয়ে গেল
+'blue'</code></pre></div>
+<p>এরপর আরেকটা case থাকলে কম্পাইলার ধরে ফেলে ("name capture 'RED' makes remaining patterns unreachable"), কিন্তু শেষ case হলে নিঃশব্দে চলে। প্রতিকার: ধ্রুবক সবসময় ডটসহ নামে রাখুন (<code>Color.RED</code>, <code>config.MODE</code>), অথবা guard দিয়ে তুলনা করুন (<code>case c if c == RED:</code>)। Enum ঠিক এই কাজের জন্য আদর্শ (<a href="/blog/python/howto/enum">Enum পোস্ট</a>)।</p>
+<p>কম্পাইলারের অন্য কিছু নিয়ম:</p>
+<ul>
+<li>একটা pattern-এ একই নাম দুবার বসানো যায় না: <code>case [a, a]:</code> SyntaxError।</li>
+<li>OR-এর প্রতিটা বিকল্পকে একই নামগুলো বসাতে হবে: <code>case [a] | b:</code> SyntaxError, কিন্তু <code>case [x] | x:</code> চলে।</li>
+<li>pattern-এ f-string, ফাংশন কল বা হিসাব চলে না: শুধু literal আর ডট-নাম।</li>
+<li>mapping pattern-এ একই literal key দুবার SyntaxError।</li>
+<li>সব-মেলানো case (<code>_</code>, খালি নাম) শুধু শেষে থাকতে পারে, আর guard ছাড়া একটাই।</li>
+</ul>
+<p>কখন match, কখন if/dict? ডেটার আকৃতি দেখে সিদ্ধান্ত (JSON, AST, কমান্ড পার্স, ইভেন্ট) হলে match উজ্জ্বল। শুধু একটা মান কয়েকটা ধ্রুবকের সাথে তুলনা করলে dict দিয়ে খোঁজা বা if/elif প্রায়ই সহজ।</p>
+
+<h2 id="def">৭. <code>def</code>: ফাংশন সংজ্ঞা একটা চলমান স্টেটমেন্ট</h2>
+<p><code>def</code> চললে বডি চলে না; শুধু একটা ফাংশন অবজেক্ট তৈরি হয়ে নামে বসে। সংজ্ঞার মুহূর্তে যা হিসাব হয়: decorator এক্সপ্রেশন, default মান (বাম থেকে ডানে), আর ফাংশনটা কোন global namespace দেখবে। annotation 3.14 থেকে তখন হিসাব হয় না (lazy)।</p>
+<h3 id="decorators">decorator-এর ক্রম</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def deco(name):
+...     print("factory চলল:", name)
+...     def wrap(f):
+...         print("প্রয়োগ:", name)
+...         return f
+...     return wrap
+&gt;&gt;&gt; @deco("বাইরের")
+... @deco("ভেতরের")
+... def func():
+...     pass
+factory চলল: বাইরের
+factory চলল: ভেতরের
+প্রয়োগ: ভেতরের
+প্রয়োগ: বাইরের</code></pre></div>
+<p>decorator <em>এক্সপ্রেশন</em>গুলো ওপর থেকে নিচে হিসাব হয়, কিন্তু <em>প্রয়োগ</em> হয় নিচ থেকে ওপরে (ফাংশনের সবচেয়ে কাছেরটা আগে)। মানে <code>func = বাইরের(ভেতরের(func))</code>। 3.9 থেকে <code>@</code>-এর পরে যেকোনো এক্সপ্রেশন চলে (<code>@buttons[0].clicked</code>)। decorator লেখার পূর্ণ কৌশল <a href="/blog/python/pythonic/functions-deep">ফাংশন গভীরে পোস্টে</a>।</p>
+<h3 id="defaults">default মান একবারই হিসাব হয়</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def show(v):
+...     print("default হিসাব:", v)
+...     return v
+&gt;&gt;&gt; def g(a=show(1), b=show(2)):
+...     return a, b
+default হিসাব: 1
+default হিসাব: 2
+&gt;&gt;&gt; g(), g()                  # আর কখনো হিসাব হয় না
+((1, 2), (1, 2))</code></pre></div>
+<p>এই কারণেই mutable default (<code>def f(x=[])</code>) সব কলে একই list শেয়ার করে; বিস্তারিত <a href="/blog/python/reference/data-model#defaults-trap">data model পোস্টে</a>। প্রতিকার: <code>x=None</code>, তারপর বডিতে <code>if x is None: x = []</code>।</p>
+<h3 id="params">প্যারামিটারের পাঁচ ধরন একসাথে</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def f(pos_only, /, normal, *args, kw_only, **kwargs):
+...     return pos_only, normal, args, kw_only, kwargs
+&gt;&gt;&gt; f(1, 2, 3, 4, kw_only=5, extra=6)
+(1, 2, (3, 4), 5, {'extra': 6})
+&gt;&gt;&gt; f(pos_only=1, normal=2, kw_only=3)
+Traceback (most recent call last):
+  ...
+TypeError: f() missing 1 required positional argument: 'pos_only'</code></pre></div>
+<p><code>/</code>-এর আগে শুধু অবস্থান দিয়ে, <code>*</code> বা <code>*args</code>-এর পরে শুধু নাম দিয়ে। কোন আর্গুমেন্ট কোন প্যারামিটারে যায় তার পূর্ণ অ্যালগরিদম <a href="/blog/python/reference/expressions#calls">expressions পোস্টে</a>।</p>
+
+<h2 id="class">৮. <code>class</code>: বডি চলে, তারপর ক্লাস জন্মায়</h2>
+<p>class স্টেটমেন্টও চলমান কোড। ধাপগুলো:</p>
+<ol>
+<li>base ক্লাস আর keyword (<code>metaclass=…</code>) হিসাব হয়, metaclass ঠিক হয়।</li>
+<li>একটা নতুন namespace তৈরি হয়, আর ক্লাসের বডি সাধারণ কোডের মতো <strong>তখনই চলে</strong>, সেই namespace-এ।</li>
+<li>বডি শেষে <code>metaclass(name, bases, namespace)</code> ডেকে ক্লাস অবজেক্ট তৈরি।</li>
+<li>decorator থাকলে প্রয়োগ, তারপর নামটা বসে।</li>
+</ol>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class K:
+...     print("class body চলছে")      # import-এর সময়ই ছাপা হবে
+...     x = 1
+...     def m(self):
+...         self.y = 2
+class body চলছে
+&gt;&gt;&gt; [k for k in K.__dict__ if not k.startswith("__")]   # সংজ্ঞার ক্রম রক্ষিত
+['x', 'm']
+&gt;&gt;&gt; K.__static_attributes__                             # মেথডে self.?? = যা লেখা হয়
+('y',)</code></pre></div>
+<p>ক্লাস তৈরির প্রতিটা hook (<code>__init_subclass__</code>, <code>__set_name__</code>, metaclass) <a href="/blog/python/reference/special-methods#class-creation">special method পোস্টে</a>, আর ক্লাস scope-এর অদ্ভুত নিয়ম (মেথড ক্লাস ভেরিয়েবল সরাসরি দেখে না) <a href="/blog/python/reference/execution-model#class-scope">execution model পোস্টে</a>।</p>
+<h3 id="mro">multiple inheritance কখন অসম্ভব</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class A: pass
+&gt;&gt;&gt; class B(A): pass
+&gt;&gt;&gt; class C(A): pass
+&gt;&gt;&gt; class D(B, C): pass
+&gt;&gt;&gt; [c.__name__ for c in D.__mro__]         # হীরা আকৃতি: A একবারই, সবার শেষে
+['D', 'B', 'C', 'A', 'object']
+&gt;&gt;&gt; class Bad(A, B): pass                   # A আগে চাই, অথচ A হলো B-র বাবা
+Traceback (most recent call last):
+  ...
+TypeError: Cannot create a consistent method resolution order (MRO) for bases A, B
+&gt;&gt;&gt; class SubBool(bool): pass
+Traceback (most recent call last):
+  ...
+TypeError: type 'bool' is not an acceptable base type</code></pre></div>
+<p>ক্লাস তৈরি ব্যর্থ হওয়ার চারটা কারণ: কোনো base সন্তান নিতে দেয় না (<code>bool</code>), সামঞ্জস্যপূর্ণ MRO নেই, metaclass-গুলো মেলে না, অথবা instance-এর মেমরি গঠন সংঘর্ষ করে (যেমন দুটো আলাদা অ-খালি <code>__slots__</code>-ওয়ালা base: "multiple bases have instance lay-out conflict")। MRO কীভাবে হিসাব হয় (C3) তা <a href="/blog/python/howto/descriptors-mro#mro">descriptor ও MRO পোস্টে</a>।</p>
+
+<h2 id="async">৯. <code>async def</code>, <code>async for</code>, <code>async with</code></h2>
+<ul>
+<li><code>async def</code> সবসময় coroutine ফাংশন, ভেতরে <code>await</code> না থাকলেও। ডাকলে বডি চলে না; একটা coroutine অবজেক্ট ফেরত আসে, যা event loop চালায়।</li>
+<li>ভেতরে <code>yield from</code> SyntaxError; <code>await</code>, <code>async for</code>, <code>async with</code> শুধু async ফাংশনের ভেতরে (REPL-এর <code>python -m asyncio</code> ছাড়া)।</li>
+<li><code>async for</code> = <code>for</code>, কিন্তু <code>iter()</code>/<code>next()</code>-এর জায়গায় <code>__aiter__()</code> আর <code>await __anext__()</code>, আর শেষ বোঝায় <code>StopAsyncIteration</code>।</li>
+<li><code>async with</code> = <code>with</code>, কিন্তু <code>await __aenter__()</code> আর <code>await __aexit__(...)</code>: খোলা/বন্ধের সময় অপেক্ষা করা যায় (নেটওয়ার্ক সংযোগ, লক)।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import asyncio
+&gt;&gt;&gt; class Ticker:
+...     def __init__(self, n):
+...         self.n, self.i = n, 0
+...     def __aiter__(self):
+...         return self
+...     async def __anext__(self):
+...         if self.i &gt;= self.n:
+...             raise StopAsyncIteration
+...         self.i += 1
+...         await asyncio.sleep(0)            # এখানে অন্য কাজ চলার সুযোগ পায়
+...         return self.i
+&gt;&gt;&gt; class Conn:
+...     async def __aenter__(self):
+...         print("সংযোগ খোলা")
+...         return self
+...     async def __aexit__(self, *exc):
+...         print("সংযোগ বন্ধ")
+&gt;&gt;&gt; async def main():
+...     async with Conn():
+...         async for t in Ticker(2):
+...             print("টিক", t)
+...         else:
+...             print("টিকার শেষ")
+...     return [t async for t in Ticker(3)]   # async comprehension
+&gt;&gt;&gt; asyncio.run(main())
+সংযোগ খোলা
+টিক 1
+টিক 2
+টিকার শেষ
+সংযোগ বন্ধ
+[1, 2, 3]</code></pre></div>
+<p>event loop, task আর সমান্তরালতার পূর্ণ ছবি <a href="/blog/python/howto/asyncio">asyncio পোস্টে</a>।</p>
+
+<h2 id="type-params">১০. type parameter: জেনেরিক ফাংশন, ক্লাস, alias (3.12+)</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def first[T](items: list[T]) -&gt; T:       # T: যেকোনো একটা টাইপ
+...     return items[0]
+&gt;&gt;&gt; first.__type_params__, first([3, 4])
+((T,), 3)
+&gt;&gt;&gt; T                                        # T শুধু ফাংশনের "annotation scope"-এ
+Traceback (most recent call last):
+  ...
+NameError: name 'T' is not defined
+&gt;&gt;&gt; class Bag[T]:
+...     def __init__(self):
+...         self.items: list[T] = []
+&gt;&gt;&gt; Bag.__mro__                              # typing.Generic নিজে থেকে যোগ হয়
+(&lt;class '__main__.Bag'&gt;, &lt;class 'typing.Generic'&gt;, &lt;class 'object'&gt;)</code></pre></div>
+<p>তিন ধরনের type parameter, আর প্রতিটায় default (3.13):</p>
+<table>
+<thead><tr><th>লেখা</th><th>ধরন</th><th>অর্থ</th></tr></thead>
+<tbody>
+<tr><td><code>T</code>, <code>T: int</code>, <code>T: (str, bytes)</code></td><td>TypeVar</td><td>একটা টাইপ; bound (int বা তার সন্তান) বা constraint (ঠিক এগুলোর একটা)</td></tr>
+<tr><td><code>*Ts</code></td><td>TypeVarTuple</td><td>যতগুলো খুশি টাইপের tuple</td></tr>
+<tr><td><code>**P</code></td><td>ParamSpec</td><td>একটা callable-এর পুরো প্যারামিটার তালিকা (decorator টাইপ করতে)</td></tr>
+<tr><td><code>T = int</code></td><td>default</td><td>টাইপ না দিলে এটা ধরা হবে; default-এর পরে default ছাড়া parameter চলে না</td></tr>
+</tbody>
+</table>
+<p>bound, constraint আর default সংজ্ঞার সময় হিসাব হয় না, প্রথমবার চাইলে তখন। তাই পরে সংজ্ঞায়িত নামও নির্দেশ করা যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def lazy[T: NotYetDefined](x: T):
+...     return x
+&gt;&gt;&gt; lazy.__type_params__[0].__bound__        # এখন চাইলাম, তাই এখন হিসাব
+Traceback (most recent call last):
+  ...
+NameError: name 'NotYetDefined' is not defined</code></pre></div>
+<p>ভেতরে কী হয়: Python একটা লুকানো ফাংশন-সদৃশ scope বানায়, তার ভেতরে <code>T = TypeVar("T")</code> তৈরি করে, তারপর আসল ফাংশন/ক্লাস সংজ্ঞায়িত করে ফেরত দেয়। এজন্যই T বাইরে দেখা যায় না, আর decorator আর default সেই scope-এর <em>বাইরে</em> হিসাব হয়। টাইপ চেকারের দৃষ্টিতে এদের ব্যবহার <a href="/blog/python/howto/typing">টাইপিং পোস্টে</a>।</p>
+
+<h2 id="annotations">১১. annotation: 3.14 থেকে lazy</h2>
+<p>annotation যেকোনো এক্সপ্রেশন হতে পারে; Python নিজে এর অর্থ দেয় না, আর রানটাইম আচরণও বদলায় না (dataclass বা <code>functools.singledispatch</code>-এর মতো কিছু নিজে পড়লে আলাদা কথা)। 3.14 থেকে annotation সংজ্ঞার সময় হিসাব হয় না; চাইলে তখন হিসাব হয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def ann(x: Undefined) -&gt; int:            # Undefined কোথাও নেই, তবু ঠিক আছে
+...     return 1
+&gt;&gt;&gt; ann.__annotations__
+Traceback (most recent call last):
+  ...
+NameError: name 'Undefined' is not defined
+&gt;&gt;&gt; import annotationlib
+&gt;&gt;&gt; annotationlib.get_annotations(ann, format=annotationlib.Format.STRING)
+{'x': 'Undefined', 'return': 'int'}</code></pre></div>
+<p><code>Format.FORWARDREF</code> যা হিসাব করা যায় তা করে, বাকিগুলো <code>ForwardRef</code> রাখে। পুরোনো <code>from __future__ import annotations</code> সব annotation স্ট্রিং বানায়; নতুন কোডে সাধারণত আর দরকার নেই (<a href="/blog/python/reference/data-model#lazy-annotations">data model পোস্টে আরও</a>)।</p>
+
+<h2 id="many-ways">১২. একই কাজ, অনেক উপায়: কমান্ড পার্স করা</h2>
+<p>ব্যবহারকারীর লেখা <code>"go north"</code>, <code>"take lamp"</code>, <code>"quit"</code> বুঝতে চাই।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def by_if(text):                                  # ১. if/elif
+...     words = text.split()
+...     if words == ["quit"]:
+...         return "বিদায়"
+...     elif len(words) == 2 and words[0] == "go":
+...         return f"{words[1]} দিকে হাঁটা"
+...     elif len(words) &gt;= 2 and words[0] == "take":
+...         return f"তুলে নেওয়া: {', '.join(words[1:])}"
+...     return "বুঝিনি"
+&gt;&gt;&gt; def by_match(text):                               # ২. match: আকৃতি সরাসরি লেখা
+...     match text.split():
+...         case ["quit"]:
+...             return "বিদায়"
+...         case ["go", direction]:
+...             return f"{direction} দিকে হাঁটা"
+...         case ["take", *items] if items:
+...             return f"তুলে নেওয়া: {', '.join(items)}"
+...         case _:
+...             return "বুঝিনি"
+&gt;&gt;&gt; HANDLERS = {                                      # ৩. dict dispatch: নতুন কমান্ড = নতুন এন্ট্রি
+...     "quit": lambda args: "বিদায়" if not args else "বুঝিনি",
+...     "go": lambda args: f"{args[0]} দিকে হাঁটা" if len(args) == 1 else "বুঝিনি",
+...     "take": lambda args: f"তুলে নেওয়া: {', '.join(args)}" if args else "বুঝিনি",
+... }
+&gt;&gt;&gt; def by_dict(text):
+...     cmd, *args = text.split() or [""]
+...     return HANDLERS.get(cmd, lambda a: "বুঝিনি")(args)
+&gt;&gt;&gt; tests = ["quit", "go north", "take lamp key", "take", "dance", ""]
+&gt;&gt;&gt; [by_match(t) for t in tests]
+['বিদায়', 'north দিকে হাঁটা', 'তুলে নেওয়া: lamp, key', 'বুঝিনি', 'বুঝিনি', 'বুঝিনি']
+&gt;&gt;&gt; [by_if(t) for t in tests] == [by_match(t) for t in tests] == [by_dict(t) for t in tests]
+True</code></pre></div>
+<p>কোনটা কখন: আকৃতি জটিল হলে (দৈর্ঘ্য, ভেতরের গঠন, টাইপ) match সবচেয়ে পরিষ্কার পড়া যায়; কমান্ড যদি চলার সময় যোগ হয় (plugin) তাহলে dict; দু-তিনটা সরল শর্তে if/elif-ই যথেষ্ট।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li><code>for</code>: <code>iter()</code> একবার, তারপর বারবার <code>next()</code>; লুপ ভেরিয়েবল লুপের পরেও থাকে।</li>
+<li>লুপের <code>else</code> = "break হয়নি"।</li>
+<li>লুপ চলার সময় সেই list/dict বদলাবেন না; কপি বা নতুন collection।</li>
+<li>except ওপর থেকে নিচে, প্রথম মিলেই থামে; নির্দিষ্টটা আগে।</li>
+<li>try ছোট রাখুন; সফল হলে যা করার তা <code>else</code>-এ।</li>
+<li><code>finally</code> সবসময় চলে, কিন্তু তাতে return করবেন না।</li>
+<li><code>__enter__</code> সফল হলে <code>__exit__</code> নিশ্চিত; একাধিক item উল্টো ক্রমে বন্ধ হয়।</li>
+<li>match-এ খালি নাম = capture; ধ্রুবক ডটসহ লিখুন।</li>
+<li>str sequence pattern-এ মেলে না; mapping pattern বাড়তি key উপেক্ষা করে।</li>
+<li>decorator নিচ থেকে ওপরে প্রয়োগ হয়; default একবারই হিসাব হয়।</li>
+<li>class body তখনই চলে; type parameter শুধু নিজের scope-এ।</li>
+</ul>
+</div>
+<p>এর মাধ্যমে ল্যাঙ্গুয়েজ রেফারেন্স শেষ। পরের ধাপ: <a href="/blog/python/pythonic/comprehensions">Pythonic ভাবে চিন্তা: comprehension-এর সব রূপ</a>।</p>

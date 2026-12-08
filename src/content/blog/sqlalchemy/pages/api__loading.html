@@ -1,0 +1,1613 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><strong>রিলেশনশিপ লোডিং অপশন:</strong> <code>selectinload()</code>, <code>joinedload()</code>, <code>subqueryload()</code>, <code>lazyload()</code>, <code>immediateload()</code>, <code>noload()</code>, <code>raiseload()</code>, <code>defaultload()</code>, <code>contains_eager()</code>।</li>
+<li><strong>কলাম লোডিং অপশন:</strong> <code>load_only()</code>, <code>defer()</code>, <code>undefer()</code>, <code>undefer_group()</code>, <code>with_expression()</code>।</li>
+<li><strong>অন্যান্য অপশন:</strong> <code>selectin_polymorphic()</code>, <code>with_loader_criteria()</code>, আর <code>Load</code> ক্লাসের <strong>সব</strong> সদস্য।</li>
+<li><strong>ORM কুয়েরি হেল্পার:</strong> <code>aliased()</code>, <code>with_polymorphic()</code>, <code>with_parent()</code>, <code>join()</code>, <code>outerjoin()</code>, আর <code>Bundle</code>-এর সব সদস্য।</li>
+</ul>
+</div>
+<p><strong>লোডার অপশন</strong> কুয়েরিকে বলে দেয় সম্পর্কিত ডেটা (রিলেশনশিপ) বা ভারী কলাম <strong>কখন ও কীভাবে</strong> লোড হবে। মডেলে <code>relationship(lazy=...)</code> দিয়ে একটা ডিফল্ট ঠিক করা থাকে; প্রতিটি কুয়েরিতে <code>.options(...)</code> দিয়ে সেটা বদলানো যায়। N+1 সমস্যা কী আর কোন অপশন কখন বেছে নেবেন, তা ধাপে ধাপে দেখুন <a href="/blog/sqlalchemy/relationships#s16">Relationship অধ্যায়ের ১৬ ও ১৭ নম্বর অংশে</a>।</p>
+<div class="admonition tip">
+<p class="admonition-title">কোনটা কখন: এক লাইনে</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">অবস্থা</th>
+<th style="text-align: left;">অপশন</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">one-to-many / many-to-many কালেকশন (সবচেয়ে ভালো ডিফল্ট)</td>
+<td style="text-align: left;"><code>selectinload()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">many-to-one বা one-to-one (একটি অবজেক্ট)</td>
+<td style="text-align: left;"><code>joinedload()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">কুয়েরিতে আগেই JOIN করেছেন, সেই JOIN থেকেই ভরাতে চান</td>
+<td style="text-align: left;"><code>contains_eager()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">async-এ ভুল করে lazy load আটকাতে</td>
+<td style="text-align: left;"><code>raiseload("*")</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">বড় কলাম (যেমন <code>bio</code>) বাদ দিয়ে হালকা কুয়েরি</td>
+<td style="text-align: left;"><code>load_only()</code> / <code>defer()</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">bio</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">deferred</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">deferred_group</span><span class="o">=</span><span class="s2">"profile"</span><span class="p">)</span>      <span class="c1"># ভারী কলাম</span>
+    <span class="n">avatar</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">deferred</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">deferred_group</span><span class="o">=</span><span class="s2">"profile"</span><span class="p">)</span>
+    <span class="n">score</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">query_expression</span><span class="p">()</span>                                       <span class="c1"># কুয়েরিতে হিসাব হবে</span>
+    <span class="n">addresses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"Address"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"user"</span><span class="p">)</span>
+    <span class="n">posts</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"Post"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"author"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Address</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>          <span class="c1"># id, email, user_id, user (← User.addresses)</span>
+    <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Post</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>             <span class="c1"># id, title, published (bool), user_id, author (← User.posts)</span>
+    <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Node</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>             <span class="c1"># self-referential ট্রি: id, name, parent_id, children</span>
+    <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Employee</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>         <span class="c1"># joined inheritance: Engineer (lang), Manager (team)</span>
+    <span class="o">...</span>
+</code></pre></div>
+<p>ডেটা: রহিম (id ১, দুটি ঠিকানা, দুটি পোস্ট: একটি প্রকাশিত, একটি খসড়া), করিম (id ২, কোনো ঠিকানা নেই, একটি প্রকাশিত পোস্ট), সুমি (id ৩, একটি ঠিকানা)। ট্রি: মূল → শাখা → পাতা। কর্মী: আলিফ (Engineer), বৃষ্টি (Manager), চয়ন (Employee)।</p>
+<p>কয়টি SQL কুয়েরি চলল তা গুনতে উদাহরণে <code>count_sql()</code> নামের একটি ছোট হেল্পার আছে (ভেতরে <code>before_cursor_execute</code> event শোনে)। সব উদাহরণ PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="selectinload-group">রিলেশনশিপ লোডিং অপশন</h2>
+<h2 id="selectinload"><code>selectinload()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">selectinload</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">selectinload</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">,</span> <span class="n">recursion_depth</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">chunksize</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><strong>সবচেয়ে বেশি ব্যবহৃত eager loader।</strong> মূল কুয়েরির পরে <strong>একটি</strong> আলাদা <code>SELECT ... WHERE user_id IN (১, ২, ৩)</code> চালিয়ে সব অবজেক্টের রিলেশনশিপ একসাথে ভরে দেয়। ১০০ জন ইউজার হলে ১০১টি কুয়েরির (N+1) বদলে মাত্র ২টি কুয়েরি। কালেকশনের (one-to-many, many-to-many) জন্য প্রথম পছন্দ, async-এ নিরাপদ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">([</span><span class="nb">len</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>   <span class="c1"># [2, 0, 1]</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>                                  <span class="c1"># 2  (ইউজার + এক কুয়েরিতে সব ঠিকানা)</span>
+</code></pre></div>
+<h3 id="selectinload-params"><code>selectinload()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">কোন রিলেশনশিপ লোড হবে: <code>User.addresses</code>। একাধিক দিলে চেইন হয়: <code>selectinload(User.posts, Post.author)</code> মানে পোস্ট, তারপর প্রতিটি পোস্টের লেখক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>recursion_depth</code></td>
+<td style="text-align: left;">self-referential রিলেশনশিপে (ট্রি) কত স্তর গভীর পর্যন্ত একই অপশন বারবার প্রয়োগ হবে। <code>-1</code> মানে যতক্ষণ ডেটা আছে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>chunksize</code></td>
+<td style="text-align: left;">(২.১-এ নতুন) <code>IN (...)</code>-এর ভেতরে এক কুয়েরিতে সর্বোচ্চ কয়টি primary key যাবে (ডিফল্ট ৫০০)। বেশি হলে একাধিক কুয়েরিতে ভাগ হয়।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>চেইন: পোস্ট, তারপর প্রতিটি পোস্টের লেখক</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span><span class="o">.</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">author</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">p</span><span class="o">.</span><span class="n">author</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="p">])</span>   <span class="c1"># ['রহিম', 'রহিম']</span>
+</code></pre></div>
+<p><strong>recursion_depth: পুরো ট্রি এক ধাক্কায়</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">root</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Node</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Node</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span>
+                           <span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Node</span><span class="o">.</span><span class="n">children</span><span class="p">,</span> <span class="n">recursion_depth</span><span class="o">=-</span><span class="mi">1</span><span class="p">)))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">root</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">children</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># পাতা</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># 4  (মূল + প্রতিটি স্তরের জন্য একটি করে; শেষটি খালি স্তর যাচাই করে)</span>
+</code></pre></div>
+<h2 id="joinedload"><code>joinedload()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">joinedload</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">joinedload</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>মূল কুয়েরিতেই <code>LEFT OUTER JOIN</code> জুড়ে দিয়ে রিলেশনশিপ একই কুয়েরিতে আনে। <strong>many-to-one / one-to-one</strong> (যেমন <code>Address.user</code>) এর জন্য সবচেয়ে ভালো। কালেকশনে ব্যবহার করলে রো সংখ্যা বেড়ে যায় (একজন ইউজার × তার সব ঠিকানা), তাই তখন <code>.unique()</code> লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">addrs</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">joinedload</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">([</span><span class="n">a</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">addrs</span><span class="p">])</span>   <span class="c1"># ['রহিম', 'রহিম', 'সুমি']</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">),</span> <span class="s2">"JOIN"</span> <span class="ow">in</span> <span class="n">q</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>             <span class="c1"># 1 True</span>
+</code></pre></div>
+<h3 id="joinedload-params"><code>joinedload()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">কোন রিলেশনশিপ (চেইনও করা যায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>innerjoin=True</code> দিলে <code>LEFT OUTER JOIN</code>-এর বদলে <code>INNER JOIN</code> (রিলেশনশিপ কখনো খালি না হলে দ্রুততর)। <code>innerjoin="unnested"</code> নেস্টেড চেইনে প্রয়োগের নিয়ম বদলায়।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>কালেকশনে joinedload: unique() বাধ্যতামূলক</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">joinedload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="n">users</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">unique</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>        <span class="c1"># unique() না দিলে InvalidRequestError</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>       <span class="c1"># ['রহিম', 'করিম', 'সুমি']</span>
+</code></pre></div>
+<h2 id="subqueryload"><code>subqueryload()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">subqueryload</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">subqueryload</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(পুরোনো ধাঁচ) মূল কুয়েরিটিকেই সাবকুয়েরি বানিয়ে তার সাথে JOIN করে দ্বিতীয় একটি কুয়েরিতে রিলেশনশিপ আনে। এখন প্রায় সব ক্ষেত্রে <code>selectinload()</code> ভালো ও সরল; <code>subqueryload</code> শুধু খুব বড় composite primary key-র মতো বিশেষ ক্ষেত্রে দরকার হতে পারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">subqueryload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">([</span><span class="nb">len</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>   <span class="c1"># [2, 0, 1]</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>                                  <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="subqueryload-params"><code>subqueryload()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">কোন রিলেশনশিপ।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="lazyload"><code>lazyload()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">lazyload</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">lazyload</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>রিলেশনশিপকে "lazy" (ডিফল্ট) করে: অ্যাট্রিবিউট প্রথমবার পড়ার সময় তখনই আলাদা SELECT চলে। মডেলে <code>lazy="selectin"</code> বা <code>"joined"</code> দেওয়া থাকলে কোনো একটি কুয়েরিতে সেটা বন্ধ করতে কাজে লাগে। <strong>async-এ lazy load চলে না</strong> (এরর <code>MissingGreenlet</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">lazyload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>               <span class="c1"># 1  (এখনো ঠিকানা লোড হয়নি)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span>     <span class="c1"># 2</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>               <span class="c1"># 2  (পড়ার সময় আরেকটি SELECT চলল)</span>
+</code></pre></div>
+<h3 id="lazyload-params"><code>lazyload()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">কোন রিলেশনশিপ।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="immediateload"><code>immediateload()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">immediateload</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">immediateload</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">,</span> <span class="n">recursion_depth</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>মূল কুয়েরির পরপরই <strong>প্রতিটি অবজেক্টের জন্য আলাদা</strong> SELECT চালিয়ে রিলেশনশিপ ভরে দেয় (মানে N+1, কিন্তু আগেভাগে)। সাধারণত <code>selectinload()</code> ভালো; এটি মূলত self-referential ট্রি বা বিশেষ ক্ষেত্রে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">immediateload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>                                 <span class="c1"># 4  (ইউজার ১টি + প্রতি ইউজারে ১টি)</span>
+<span class="nb">print</span><span class="p">([</span><span class="nb">len</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>      <span class="c1"># [2, 0, 1]  (আর নতুন কুয়েরি লাগে না)</span>
+</code></pre></div>
+<h3 id="immediateload-params"><code>immediateload()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">কোন রিলেশনশিপ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>recursion_depth</code></td>
+<td style="text-align: left;">self-referential রিলেশনশিপে কত স্তর পর্যন্ত (<code>-1</code> মানে সীমাহীন)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="noload"><code>noload()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">noload</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">noload</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(পুরোনো, ব্যবহার নিরুৎসাহিত) রিলেশনশিপ <strong>কখনো লোড হবে না</strong>: কালেকশন খালি তালিকা, একক রিলেশনশিপ <code>None</code> দেখাবে, ডেটাবেসে থাকলেও। ভুল ডেটা দেখানোর ঝুঁকি আছে বলে এর বদলে <code>raiseload()</code> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">noload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span>   <span class="c1"># []  (ডেটাবেসে দুটি ঠিকানা থাকা সত্ত্বেও!)</span>
+</code></pre></div>
+<h3 id="noload-params"><code>noload()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">কোন রিলেশনশিপ।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="raiseload"><code>raiseload()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">raiseload</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">raiseload</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>রিলেশনশিপ আগেভাগে লোড করা না থাকলে পড়তে গেলেই <strong>এরর</strong> দেয়, চুপচাপ lazy load হতে দেয় না। async কোডে আর পারফরম্যান্স-সচেতন API-তে N+1 ধরার সেরা উপায়। <code>raiseload("*")</code> দিলে বাকি সব রিলেশনশিপে প্রযোজ্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">),</span> <span class="n">raiseload</span><span class="p">(</span><span class="s2">"*"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span>   <span class="c1"># 2  (আগে লোড করা, তাই চলবে)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">u</span><span class="o">.</span><span class="n">posts</span>
+<span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># InvalidRequestError  ('User.posts' is not available due to lazy='raise')</span>
+</code></pre></div>
+<h3 id="raiseload-params"><code>raiseload()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">কোন রিলেশনশিপ, বা সব বোঝাতে <code>"*"</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>sql_only=True</code> দিলে শুধু তখনই এরর যখন সত্যিই SQL চালাতে হতো; identity map থেকে পাওয়া গেলে (যেমন many-to-one যার অবজেক্ট আগেই সেশনে আছে) এরর দেয় না।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="defaultload"><code>defaultload()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">defaultload</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">defaultload</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>এই রিলেশনশিপের নিজের লোডিং <strong>যেমন আছে তেমনই থাকবে</strong>; শুধু চেইনের পথ হিসেবে ব্যবহার হয়, যাতে আরও ভেতরের কোনো অ্যাট্রিবিউটে অপশন দেওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="c1"># User.posts নিজের ডিফল্টে (lazy) থাকবে, কিন্তু পোস্ট লোড হলে প্রতিটির author joined হবে</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">defaultload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span><span class="o">.</span><span class="n">joinedload</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">author</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">author</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># করিম</span>
+</code></pre></div>
+<h3 id="defaultload-params"><code>defaultload()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">পথের রিলেশনশিপ।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="contains-eager"><code>contains_eager()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">contains_eager</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">contains_eager</span><span class="p">(</span><span class="o">*</span><span class="n">keys</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>কুয়েরিতে আপনি <strong>নিজেই</strong> JOIN করেছেন (সাধারণত ফিল্টার করতে); সেই JOIN-এর কলাম দিয়েই রিলেশনশিপ ভরে দিতে বলে, আলাদা কুয়েরি ছাড়া। সতর্কতা: ফিল্টার করা JOIN হলে রিলেশনশিপে শুধু ফিল্টারে টেকা রো থাকবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"%work%"</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">contains_eager</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">unique</span><span class="p">()</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="p">[</span><span class="n">a</span><span class="o">.</span><span class="n">email</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">])</span>   <span class="c1"># রহিম ['rahim@work.com']  (শুধু ফিল্টার হওয়া ঠিকানা)</span>
+</code></pre></div>
+<h3 id="contains-eager-params"><code>contains_eager()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">কোন রিলেশনশিপ (চেইন করা যায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>alias=</code> : JOIN-এ <code>aliased()</code> টার্গেট ব্যবহার করলে সেই alias দিন, যাতে SQLAlchemy সঠিক কলাম থেকে পড়ে।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>aliased টার্গেটের সাথে</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">of_type</span><span class="p">(</span><span class="n">a</span><span class="p">))</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">contains_eager</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">of_type</span><span class="p">(</span><span class="n">a</span><span class="p">)))</span>
+<span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">unique</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>   <span class="c1"># [('রহিম', 2), ('সুমি', 1)]</span>
+</code></pre></div>
+<h2 id="load-only-group">কলাম লোডিং অপশন</h2>
+<h2 id="load-only"><code>load_only()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_only</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">load_only</span><span class="p">(</span><span class="o">*</span><span class="n">attrs</span><span class="p">,</span> <span class="n">raiseload</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>শুধু দেওয়া কলামগুলো (আর primary key) লোড করে; বাকি সব কলাম deferred হয়, পরে পড়লে আলাদা SELECT চলে। বড় টেবিলের তালিকা-পেজে হালকা কুয়েরির জন্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">load_only</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"bio"</span> <span class="ow">in</span> <span class="n">q</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># False  (bio আনা হয়নি)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">bio</span><span class="p">)</span>           <span class="c1"># রহিমের লম্বা জীবনী  (এখন আলাদা SELECT চলল)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>              <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="load-only-params"><code>load_only()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>attrs</code></td>
+<td style="text-align: left;">যে কলামগুলো লোড হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>raiseload</code></td>
+<td style="text-align: left;"><code>True</code> দিলে বাদ পড়া কলাম পড়তে গেলে lazy load না করে এরর দেবে (async-এ দরকারি)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="defer"><code>defer()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">defer</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">defer</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">raiseload</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>load_only()</code>-এর উল্টো: শুধু দেওয়া কলামটি বাদ দেয়, বাকি সব লোড হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Post</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">defer</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">title</span><span class="p">,</span> <span class="n">raiseload</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">published</span><span class="p">)</span>   <span class="c1"># True</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">u</span><span class="o">.</span><span class="n">title</span>
+<span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># InvalidRequestError</span>
+</code></pre></div>
+<h3 id="defer-params"><code>defer()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">যে কলামটি লোড হবে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>raiseload</code></td>
+<td style="text-align: left;"><code>True</code> দিলে সেটি পড়তে গেলে এরর (lazy load নয়)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="undefer"><code>undefer()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">undefer</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">undefer</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>মডেলে <code>deferred=True</code> দেওয়া কলামকে এই কুয়েরিতে সাথেই লোড করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">undefer</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">bio</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">bio</span><span class="p">)</span>   <span class="c1"># রহিমের লম্বা জীবনী</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>      <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="undefer-params"><code>undefer()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;">যে deferred কলামটি লোড হবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="undefer-group"><code>undefer_group()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">undefer_group</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">undefer_group</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একই <code>deferred_group</code>-এর সব deferred কলাম একসাথে লোড করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">undefer_group</span><span class="p">(</span><span class="s2">"profile"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">bio</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">avatar</span><span class="p">)</span>   <span class="c1"># রহিমের লম্বা জীবনী r.png</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>                <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="undefer-group-params"><code>undefer_group()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">গ্রুপের নাম (মডেলে <code>deferred_group=</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="with-expression"><code>with_expression()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">with_expression</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">with_expression</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">expression</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>মডেলের <code>query_expression()</code> অ্যাট্রিবিউটে এই কুয়েরির জন্য একটি SQL এক্সপ্রেশনের মান বসায়। একই মডেলে কুয়েরি-ভেদে ভিন্ন হিসাব (যেমন সার্চ-স্কোর) দেখাতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">n_posts</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">scalar_subquery</span><span class="p">()</span>
+<span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">with_expression</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">score</span><span class="p">,</span> <span class="n">n_posts</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">score</span><span class="p">)</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>   <span class="c1"># [('রহিম', 2), ('করিম', 1), ('সুমি', 0)]</span>
+</code></pre></div>
+<h3 id="with-expression-params"><code>with_expression()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;"><code>query_expression()</code> দিয়ে বানানো অ্যাট্রিবিউট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expression</code></td>
+<td style="text-align: left;">যে SQL এক্সপ্রেশনের মান বসবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="selectin-polymorphic-group">অন্যান্য অপশন ও Load</h2>
+<h2 id="selectin-polymorphic"><code>selectin_polymorphic()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">selectin_polymorphic</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">selectin_polymorphic</span><span class="p">(</span><span class="n">base_cls</span><span class="p">,</span> <span class="n">classes</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>inheritance-এ বেস ক্লাস কুয়েরি করলে সাবক্লাসের নিজস্ব কলামগুলো (যেমন <code>Engineer.lang</code>) প্রতিটি সাবক্লাসের জন্য একটি করে <code>SELECT ... WHERE id IN (...)</code> দিয়ে আগেভাগে লোড করে। না দিলে প্রতিটি অবজেক্টের সাবক্লাস-কলাম পড়ার সময় আলাদা কুয়েরি চলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">count_sql</span><span class="p">()</span> <span class="k">as</span> <span class="n">q</span><span class="p">:</span>
+    <span class="n">emps</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Employee</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectin_polymorphic</span><span class="p">(</span><span class="n">Employee</span><span class="p">,</span> <span class="p">[</span><span class="n">Engineer</span><span class="p">,</span> <span class="n">Manager</span><span class="p">]))</span>
+                           <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Employee</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">([</span><span class="nb">getattr</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="s2">"lang"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="s2">"team"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">emps</span><span class="p">])</span>   <span class="c1"># ['Python', 'ব্যাকএন্ড', None]</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># 3  (বেস + Engineer-এর জন্য ১ + Manager-এর জন্য ১)</span>
+</code></pre></div>
+<h3 id="selectin-polymorphic-params"><code>selectin_polymorphic()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>base_cls</code></td>
+<td style="text-align: left;">বেস ক্লাস।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>classes</code></td>
+<td style="text-align: left;">যেসব সাবক্লাসের কলাম আগেভাগে লোড হবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="with-loader-criteria"><code>with_loader_criteria()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">with_loader_criteria</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">with_loader_criteria</span><span class="p">(</span><span class="n">entity_or_base</span><span class="p">,</span> <span class="n">where_criteria</span><span class="p">,</span> <span class="n">loader_only</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">include_aliases</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">propagate_to_loaders</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">track_closure_variables</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি মডেলের <strong>প্রতিটি</strong> লোডে (মূল কুয়েরি, JOIN, আর রিলেশনশিপ লোড, সবখানে) একটি অতিরিক্ত WHERE শর্ত জুড়ে দেয়। soft delete (<code>deleted_at IS NULL</code>) বা multi-tenant (<code>tenant_id == x</code>) ফিল্টার সব জায়গায় নিশ্চিত করার সেরা উপায়; সাধারণত <code>do_orm_execute</code> event-এ বসানো হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">),</span> <span class="n">with_loader_criteria</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="n">Post</span><span class="o">.</span><span class="n">published</span> <span class="o">==</span> <span class="kc">True</span><span class="p">)))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">p</span><span class="o">.</span><span class="n">title</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="p">])</span>   <span class="c1"># ['প্রথম পোস্ট']  (খসড়া বাদ)</span>
+</code></pre></div>
+<h3 id="with-loader-criteria-params"><code>with_loader_criteria()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>entity_or_base</code></td>
+<td style="text-align: left;">কোন মডেলে শর্ত বসবে। একটি বেস/মিক্সিন ক্লাস দিলে তার সব সাবক্লাসে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>where_criteria</code></td>
+<td style="text-align: left;">শর্ত। একটি lambda-ও দেওয়া যায়: <code>lambda cls: cls.deleted_at.is_(None)</code>, তখন বেস/মিক্সিন দিয়ে সব মডেলে কাজ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>loader_only</code></td>
+<td style="text-align: left;"><code>True</code> দিলে শুধু রিলেশনশিপ লোডে প্রযোজ্য, মূল কুয়েরিতে নয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>include_aliases</code></td>
+<td style="text-align: left;"><code>True</code> দিলে <code>aliased()</code> রূপেও শর্ত বসবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>propagate_to_loaders</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট) হলে পরে চলা lazy load-এও শর্ত বহাল থাকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>track_closure_variables</code></td>
+<td style="text-align: left;">lambda শর্তে বাইরের ভেরিয়েবল ক্যাশ-key-তে ধরা হবে কি না (ডিফল্ট <code>True</code>)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>event দিয়ে সব কুয়েরিতে soft-delete/tenant ফিল্টার</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">Session</span><span class="p">,</span> <span class="s2">"do_orm_execute"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_only_published</span><span class="p">(</span><span class="n">state</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">state</span><span class="o">.</span><span class="n">is_select</span><span class="p">:</span>
+        <span class="n">state</span><span class="o">.</span><span class="n">statement</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">statement</span><span class="o">.</span><span class="n">options</span><span class="p">(</span>
+            <span class="n">with_loader_criteria</span><span class="p">(</span><span class="n">Post</span><span class="p">,</span> <span class="k">lambda</span> <span class="bp">cls</span><span class="p">:</span> <span class="bp">cls</span><span class="o">.</span><span class="n">published</span> <span class="o">==</span> <span class="kc">True</span><span class="p">,</span> <span class="n">include_aliases</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Post</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()))</span>   <span class="c1"># 2  (খসড়া আপনাআপনি বাদ)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">Session</span><span class="p">,</span> <span class="s2">"do_orm_execute"</span><span class="p">,</span> <span class="n">_only_published</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="load"><code>Load</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Load</span>
+</code></pre></div>
+<p>লোডার অপশনের "চেইন" অবজেক্ট। <code>selectinload(...)</code> ইত্যাদি ফাংশন আসলে ভেতরে একটি <code>Load</code> বানায়। সরাসরি <code>Load(User)</code> লিখলে নির্দিষ্ট এন্টিটি থেকে শুরু করে অপশন দেওয়া যায়, যা একাধিক এন্টিটির কুয়েরিতে (যেমন <code>select(User, Address)</code>) কাজে লাগে। নিচের প্রতিটি মেথড একই নামের ফাংশনের মতো কাজ করে এবং নতুন <code>Load</code> ফেরত দেয়, তাই চেইন করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">load_only</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"bio"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="load-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="p">(</span><span class="n">entity</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>entity</code></td>
+<td style="text-align: left;">যে মডেল (বা aliased) থেকে অপশনের পথ শুরু।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="load-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#load-additional-source-entities"><code>additional_source_entities</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের: পথ মেলাতে আর কোন কোন এন্টিটি বিবেচনা হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-contains-eager"><code>contains_eager()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>contains_eager()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-context"><code>context</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের: এই চেইনের প্রতিটি ধাপের অপশন-তথ্যের tuple।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-defaultload"><code>defaultload()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>defaultload()</code> প্রয়োগ করে (শুধু পথ, লোডিং বদলায় না)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-defer"><code>defer()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>defer()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-get-children"><code>get_children()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">ক্যাশ/traversal ব্যবস্থার জন্য ভেতরের child এলিমেন্ট দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-immediateload"><code>immediateload()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>immediateload()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-inherit-cache"><code>inherit_cache</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ক্যাশ-key ব্যবস্থার ভেতরের ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-joinedload"><code>joinedload()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>joinedload()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-lazyload"><code>lazyload()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>lazyload()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-load-only"><code>load_only()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>load_only()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-noload"><code>noload()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">চেইনে <code>noload()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-options"><code>options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই পথের নিচে একসাথে একাধিক উপ-অপশন বসায়: একই রিলেশনশিপের ভেতরে কয়েকটি জিনিস একবারে বলতে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-path"><code>path</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের: অপশনটি কোন এন্টিটি-পথে প্রযোজ্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-process-compile-state"><code>process_compile_state()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">কুয়েরি কম্পাইলের সময় SQLAlchemy নিজে ডাকে, অপশনটি প্রয়োগ করতে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-process-compile-state-replaced-entities"><code>process_compile_state_replaced_entities()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;"><code>with_only_columns()</code> ইত্যাদিতে এন্টিটি বদলালে কম্পাইলের সময় SQLAlchemy নিজে ডাকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-propagate-to-loaders"><code>propagate_to_loaders</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">অপশনটি পরের lazy load-এও বহাল থাকবে কি না (লোডার অপশনে <code>True</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-raiseload"><code>raiseload()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>raiseload()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-selectin-polymorphic"><code>selectin_polymorphic()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>selectin_polymorphic()</code> প্রয়োগ করে (বেস ক্লাস থেকে শুরু করা <code>Load</code>-এ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-selectinload"><code>selectinload()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>selectinload()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-subqueryload"><code>subqueryload()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">চেইনে <code>subqueryload()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-undefer"><code>undefer()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>undefer()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-undefer-group"><code>undefer_group()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>undefer_group()</code> প্রয়োগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#load-with-expression"><code>with_expression()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চেইনে <code>with_expression()</code> প্রয়োগ করে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="load-additional-source-entities"><code>Load.additional_source_entities</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের: পথ মেলাতে আর কোন কোন এন্টিটি বিবেচনা হবে।</p>
+<h3 id="load-contains-eager"><code>Load.contains_eager()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">contains_eager</span><span class="p">(</span><span class="n">attr</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>contains_eager()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">contains_eager</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">unique</span><span class="p">()</span><span class="o">.</span><span class="n">all</span><span class="p">()))</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="load-context"><code>Load.context</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের: এই চেইনের প্রতিটি ধাপের অপশন-তথ্যের tuple।</p>
+<h3 id="load-defaultload"><code>Load.defaultload()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">defaultload</span><span class="p">(</span><span class="n">attr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>defaultload()</code> প্রয়োগ করে (শুধু পথ, লোডিং বদলায় না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">opt</span> <span class="o">=</span> <span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">defaultload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span><span class="o">.</span><span class="n">joinedload</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">author</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">opt</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">posts</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">author</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># করিম</span>
+</code></pre></div>
+<h3 id="load-defer"><code>Load.defer()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">defer</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">raiseload</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>defer()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">defer</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"name"</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="load-get-children"><code>Load.get_children()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">get_children</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">omit_attrs</span><span class="o">=</span><span class="p">(),</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ক্যাশ/traversal ব্যবস্থার জন্য ভেতরের child এলিমেন্ট দেয়।</p>
+<h3 id="load-immediateload"><code>Load.immediateload()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">immediateload</span><span class="p">(</span><span class="n">attr</span><span class="p">,</span> <span class="n">recursion_depth</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>immediateload()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">immediateload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"posts"</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="load-inherit-cache"><code>Load.inherit_cache</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ক্যাশ-key ব্যবস্থার ভেতরের ফ্ল্যাগ।</p>
+<h3 id="load-joinedload"><code>Load.joinedload()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">joinedload</span><span class="p">(</span><span class="n">attr</span><span class="p">,</span> <span class="n">innerjoin</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>joinedload()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">joinedload</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user</span><span class="p">,</span> <span class="n">innerjoin</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+                    <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># সুমি</span>
+</code></pre></div>
+<h3 id="load-lazyload"><code>Load.lazyload()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">lazyload</span><span class="p">(</span><span class="n">attr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>lazyload()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">lazyload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"posts"</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="load-load-only"><code>Load.load_only()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">load_only</span><span class="p">(</span><span class="o">*</span><span class="n">attrs</span><span class="p">,</span> <span class="n">raiseload</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>load_only()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">load_only</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="vm">__dict__</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">k</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"_"</span><span class="p">)))</span>   <span class="c1"># ['id', 'name']</span>
+</code></pre></div>
+<h3 id="load-noload"><code>Load.noload()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">noload</span><span class="p">(</span><span class="n">attr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>চেইনে <code>noload()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">noload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span>   <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="load-options"><code>Load.options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="o">*</span><span class="n">opts</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই পথের নিচে একসাথে একাধিক উপ-অপশন বসায়: একই রিলেশনশিপের ভেতরে কয়েকটি জিনিস একবারে বলতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">opt</span> <span class="o">=</span> <span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">load_only</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">title</span><span class="p">),</span> <span class="n">joinedload</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">author</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">opt</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">p</span><span class="o">.</span><span class="n">title</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="p">],</span> <span class="n">u</span><span class="o">.</span><span class="n">posts</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">author</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># ['প্রথম পোস্ট', 'খসড়া'] রহিম</span>
+</code></pre></div>
+<h3 id="load-path"><code>Load.path</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের: অপশনটি কোন এন্টিটি-পথে প্রযোজ্য।</p>
+<h3 id="load-process-compile-state"><code>Load.process_compile_state()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">process_compile_state</span><span class="p">(</span><span class="n">compile_state</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>কুয়েরি কম্পাইলের সময় SQLAlchemy নিজে ডাকে, অপশনটি প্রয়োগ করতে।</p>
+<h3 id="load-process-compile-state-replaced-entities"><code>Load.process_compile_state_replaced_entities()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">process_compile_state_replaced_entities</span><span class="p">(</span><span class="n">compile_state</span><span class="p">,</span> <span class="n">mapper_entities</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>with_only_columns()</code> ইত্যাদিতে এন্টিটি বদলালে কম্পাইলের সময় SQLAlchemy নিজে ডাকে।</p>
+<h3 id="load-propagate-to-loaders"><code>Load.propagate_to_loaders</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অপশনটি পরের lazy load-এও বহাল থাকবে কি না (লোডার অপশনে <code>True</code>)।</p>
+<h3 id="load-raiseload"><code>Load.raiseload()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">raiseload</span><span class="p">(</span><span class="n">attr</span><span class="p">,</span> <span class="n">sql_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>raiseload()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">raiseload</span><span class="p">(</span><span class="s2">"*"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">u</span><span class="o">.</span><span class="n">addresses</span>
+<span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># InvalidRequestError</span>
+</code></pre></div>
+<h3 id="load-selectin-polymorphic"><code>Load.selectin_polymorphic()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">selectin_polymorphic</span><span class="p">(</span><span class="n">classes</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>selectin_polymorphic()</code> প্রয়োগ করে (বেস ক্লাস থেকে শুরু করা <code>Load</code>-এ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">emps</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Employee</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">Employee</span><span class="p">)</span><span class="o">.</span><span class="n">selectin_polymorphic</span><span class="p">([</span><span class="n">Engineer</span><span class="p">])))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">emps</span><span class="p">))</span>   <span class="c1"># ['Employee', 'Engineer', 'Manager']</span>
+</code></pre></div>
+<h3 id="load-selectinload"><code>Load.selectinload()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">selectinload</span><span class="p">(</span><span class="n">attr</span><span class="p">,</span> <span class="n">recursion_depth</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">chunksize</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>selectinload()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">,</span> <span class="n">chunksize</span><span class="o">=</span><span class="mi">2</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">))</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="load-subqueryload"><code>Load.subqueryload()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">subqueryload</span><span class="p">(</span><span class="n">attr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>চেইনে <code>subqueryload()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">subqueryload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">))</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="load-undefer"><code>Load.undefer()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">undefer</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>undefer()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">undefer</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">avatar</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"avatar"</span><span class="p">])</span>   <span class="c1"># k.png</span>
+</code></pre></div>
+<h3 id="load-undefer-group"><code>Load.undefer_group()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">undefer_group</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>undefer_group()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">undefer_group</span><span class="p">(</span><span class="s2">"profile"</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">[</span><span class="s2">"bio"</span><span class="p">])</span>   <span class="c1"># সুমির জীবনী</span>
+</code></pre></div>
+<h3 id="load-with-expression"><code>Load.with_expression()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Load</span><span class="o">.</span><span class="n">with_expression</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">expression</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চেইনে <code>with_expression()</code> প্রয়োগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">Load</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">with_expression</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">score</span><span class="p">,</span> <span class="n">literal</span><span class="p">(</span><span class="mi">42</span><span class="p">)))</span>
+                    <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">score</span><span class="p">)</span>   <span class="c1"># 42</span>
+</code></pre></div>
+<h2 id="aliased-group">ORM কুয়েরি হেল্পার</h2>
+<h2 id="aliased"><code>aliased()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">aliased</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">aliased</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">flat</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">adapt_on_names</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি মডেলের "ছদ্মনাম" (SQL-এ <code>AS u2</code>) বানায়, যাতে একই টেবিল কুয়েরিতে দুবার ব্যবহার করা যায় (self-join, দুটি ভিন্ন শর্তে একই টেবিলে JOIN), বা একটি সাবকুয়েরিকে মডেলের মতো ব্যবহার করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a1</span><span class="p">,</span> <span class="n">a2</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">Address</span><span class="p">),</span> <span class="n">aliased</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">a1</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">a2</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">a1</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"</span><span class="si">%e</span><span class="s2">xample%"</span><span class="p">),</span> <span class="n">a2</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"%work%"</span><span class="p">)))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="aliased-params"><code>aliased()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">যে মডেল, টেবিল বা সাবকুয়েরির alias চাই।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alias</code></td>
+<td style="text-align: left;">একটি সাবকুয়েরি/selectable; দিলে মডেলটি সেই সাবকুয়েরির ওপর ম্যাপ হয় (মডেলের মতো ব্যবহার করা যায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">SQL-এ alias-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>flat</code></td>
+<td style="text-align: left;">joined inheritance-এর মডেলে প্রতিটি টেবিলকে আলাদা alias দেয়, সাবকুয়েরিতে মোড়ায় না (JOIN-এ দ্রুততর)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>adapt_on_names</code></td>
+<td style="text-align: left;">সাবকুয়েরির কলাম নাম মিলিয়ে মডেলের অ্যাট্রিবিউটে বসায় (কলাম সরাসরি টেবিল থেকে না এলে, যেমন হিসাব করা কলাম)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সাবকুয়েরিকে মডেল হিসেবে</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">sub</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">subquery</span><span class="p">()</span>
+<span class="n">Later</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">sub</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Later</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Later</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['করিম', 'সুমি']</span>
+</code></pre></div>
+<h2 id="with-polymorphic"><code>with_polymorphic()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">with_polymorphic</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">with_polymorphic</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">classes</span><span class="p">,</span> <span class="n">selectable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">flat</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">polymorphic_on</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">aliased</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">innerjoin</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">adapt_on_names</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>inheritance-এ একটি বিশেষ alias বানায় যাতে বেস আর দেওয়া সাবক্লাসগুলোর টেবিল একসাথে (LEFT OUTER JOIN) কুয়েরি হয়। ফলে সাবক্লাসের কলাম দিয়ে ফিল্টার করা যায় (<code>emp.Engineer.lang == ...</code>) আর সব কলাম এক কুয়েরিতে আসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">emp</span> <span class="o">=</span> <span class="n">with_polymorphic</span><span class="p">(</span><span class="n">Employee</span><span class="p">,</span> <span class="p">[</span><span class="n">Engineer</span><span class="p">,</span> <span class="n">Manager</span><span class="p">])</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">emp</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">((</span><span class="n">emp</span><span class="o">.</span><span class="n">Engineer</span><span class="o">.</span><span class="n">lang</span> <span class="o">==</span> <span class="s2">"Python"</span><span class="p">)</span> <span class="o">|</span> <span class="p">(</span><span class="n">emp</span><span class="o">.</span><span class="n">Manager</span><span class="o">.</span><span class="n">team</span> <span class="o">==</span> <span class="s2">"ব্যাকএন্ড"</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">emp</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">e</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)])</span>   <span class="c1"># ['আলিফ', 'বৃষ্টি']</span>
+</code></pre></div>
+<h3 id="with-polymorphic-params"><code>with_polymorphic()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>base</code></td>
+<td style="text-align: left;">বেস ক্লাস।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>classes</code></td>
+<td style="text-align: left;">যেসব সাবক্লাস JOIN হবে; সব চাইলে <code>"*"</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>selectable</code></td>
+<td style="text-align: left;">নিজের বানানো selectable (যেমন <code>polymorphic_union</code>) ব্যবহার করতে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>flat</code></td>
+<td style="text-align: left;">সাবকুয়েরিতে না মুড়িয়ে প্রতিটি টেবিলকে আলাদা alias দেয়; অন্য JOIN-এর অংশ হলে দরকার।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>polymorphic_on</code></td>
+<td style="text-align: left;">discriminator কলাম বদলে দিতে (বিশেষ ক্ষেত্রে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>aliased</code></td>
+<td style="text-align: left;"><code>True</code> দিলে alias করা রূপ, যাতে একই কুয়েরিতে বেস টেবিল আবার ব্যবহার করা যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>innerjoin</code></td>
+<td style="text-align: left;"><code>True</code> দিলে LEFT OUTER-এর বদলে INNER JOIN।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>adapt_on_names</code></td>
+<td style="text-align: left;"><code>aliased()</code>-এর মতো, কলাম নাম মিলিয়ে বসানো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">alias-এর নাম।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="with-parent"><code>with_parent()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">with_parent</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">with_parent</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">prop</span><span class="p">,</span> <span class="n">from_entity</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি অবজেক্ট আর তার রিলেশনশিপ থেকে WHERE শর্ত বানায়: "এই ইউজারের ঠিকানাগুলো"। রিলেশনশিপ লোড না করেই, অতিরিক্ত ফিল্টার/পেজিনেশনসহ সম্পর্কিত রো আনতে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">rahim</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">with_parent</span><span class="p">(</span><span class="n">rahim</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['rahim@example.com', 'rahim@work.com']</span>
+</code></pre></div>
+<h3 id="with-parent-params"><code>with_parent()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>instance</code></td>
+<td style="text-align: left;">প্যারেন্ট অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>prop</code></td>
+<td style="text-align: left;">রিলেশনশিপ অ্যাট্রিবিউট (যেমন <code>User.addresses</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>from_entity</code></td>
+<td style="text-align: left;">টার্গেট মডেলের একটি <code>aliased()</code> রূপ ব্যবহার করলে সেটি।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="orm-join"><code>join()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">join</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">join</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">onclause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">isouter</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>দুটি মডেল/টেবিলের মধ্যে একটি <code>Join</code> অবজেক্ট বানায় (<code>select_from()</code>-এ দিতে)। Core-এর <code>join()</code>-এর মতো, কিন্তু ON শর্তে রিলেশনশিপ অ্যাট্রিবিউট (<code>User.addresses</code>) দেওয়া যায়। সাধারণত <code>select(...).join(...)</code> লেখাই সহজ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">j</span> <span class="o">=</span> <span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">Address</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">())</span>   <span class="c1"># ('রহিম', 'rahim@example.com')</span>
+</code></pre></div>
+<h3 id="orm-join-params"><code>join()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>left</code></td>
+<td style="text-align: left;">বাম দিক (মডেল, টেবিল বা আগের join)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>right</code></td>
+<td style="text-align: left;">ডান দিক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>onclause</code></td>
+<td style="text-align: left;">ON শর্ত: রিলেশনশিপ অ্যাট্রিবিউট বা SQL এক্সপ্রেশন; না দিলে ফরেন কি থেকে বোঝে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>isouter</code></td>
+<td style="text-align: left;"><code>True</code> দিলে LEFT OUTER JOIN।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>full</code></td>
+<td style="text-align: left;"><code>True</code> দিলে FULL OUTER JOIN।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="orm-outerjoin"><code>outerjoin()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">outerjoin</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">outerjoin</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">onclause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>join(..., isouter=True)</code>-এর ছোট রূপ: LEFT OUTER JOIN।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">j</span> <span class="o">=</span> <span class="n">outerjoin</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">Address</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># [('করিম', 0), ('রহিম', 2), ('সুমি', 1)]</span>
+</code></pre></div>
+<h3 id="orm-outerjoin-params"><code>outerjoin()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>left</code></td>
+<td style="text-align: left;">বাম দিক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>right</code></td>
+<td style="text-align: left;">ডান দিক।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>onclause</code></td>
+<td style="text-align: left;">ON শর্ত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>full</code></td>
+<td style="text-align: left;"><code>True</code> দিলে FULL OUTER JOIN।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bundle"><code>Bundle</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Bundle</span>
+</code></pre></div>
+<p>কয়েকটি কলামকে একটি নামের নিচে "বান্ডিল" করে; রেজাল্টের প্রতিটি রো-তে সেগুলো একটি নেস্টেড tuple-এর মতো আসে (<code>row.user.name</code>)। সাবক্লাস করে <code>create_row_processor()</code> বদলালে বান্ডিল থেকে dict বা নিজের অবজেক্ট বানানো যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">b</span> <span class="o">=</span> <span class="n">Bundle</span><span class="p">(</span><span class="s2">"user"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="n">row</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">row</span><span class="o">.</span><span class="n">email</span><span class="p">)</span>   <span class="c1"># রহিম rahim@example.com</span>
+</code></pre></div>
+<h3 id="bundle-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Bundle</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">*</span><span class="n">exprs</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name</code></td>
+<td style="text-align: left;">বান্ডিলের নাম (রো-তে এই নামে পাওয়া যাবে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>exprs</code></td>
+<td style="text-align: left;">বান্ডিলে যে কলাম/এক্সপ্রেশনগুলো থাকবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>single_entity=True</code> দিলে শুধু এই বান্ডিল select করলে রো-র বদলে সরাসরি বান্ডিলের মান আসে (<code>scalars()</code>-এর মতো)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bundle-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#bundle-allows-lambda"><code>allows_lambda</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের ফ্ল্যাগ: lambda স্টেটমেন্টে ব্যবহারযোগ্য কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-c"><code>c</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>columns</code>-এর ছোট নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-clauses"><code>clauses</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বান্ডিলের এক্সপ্রেশনগুলোর তালিকা (SELECT-এ যে কলামগুলো বসবে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-columns"><code>columns</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">বান্ডিলের কলামগুলো নাম অনুযায়ী, যাতে <code>WHERE</code>/<code>ORDER BY</code>-তে ব্যবহার করা যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-create-row-processor"><code>create_row_processor()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">রো থেকে বান্ডিলের মান কীভাবে বানানো হবে তা ঠিক করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-entity"><code>entity</code></a></td>
+<td style="text-align: left;">প্রপার্টি (internal)</td>
+<td style="text-align: left;">inspection API: বান্ডিলের কলামগুলো যে মডেলের, তার mapper/এন্টিটি (থাকলে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-entity-namespace"><code>entity_namespace</code></a></td>
+<td style="text-align: left;">প্রপার্টি (internal)</td>
+<td style="text-align: left;"><code>filter_by()</code>-এ নাম দিয়ে কলাম খোঁজার নাম-ভান্ডার (এখানে <code>c</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-exprs"><code>exprs</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">বান্ডিলে দেওয়া এক্সপ্রেশনগুলোর তালিকা, যে ক্রমে দেওয়া হয়েছিল।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-extension-type"><code>extension_type</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection API-র ভেতরের টাইপ-চিহ্ন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-get-children"><code>get_children()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">traversal ব্যবস্থার জন্য ভেতরের child এলিমেন্ট দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-inherit-cache"><code>inherit_cache</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ক্যাশ-key ব্যবস্থার ভেতরের ফ্ল্যাগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-is-aliased-class"><code>is_aliased_class</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-is-attribute"><code>is_attribute</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-is-bundle"><code>is_bundle</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">inspection-এ এটি একটি বান্ডিল কি না বোঝায়: এখানে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-is-clause-element"><code>is_clause_element</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-is-instance"><code>is_instance</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-is-mapper"><code>is_mapper</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-is-property"><code>is_property</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-is-selectable"><code>is_selectable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-label"><code>label()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একই কলামের কিন্তু নতুন নামের একটি বান্ডিলের কপি দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-mapper"><code>mapper</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বান্ডিলের কলামগুলো যে মডেলের, তার <code>Mapper</code> (কোনো মডেলের কলাম না থাকলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-memoized-attribute"><code>memoized_attribute</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের ডেকোরেটর।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-memoized-instancemethod"><code>memoized_instancemethod()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">ভেতরের ডেকোরেটর।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-name"><code>name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">বান্ডিলের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-proxy-set"><code>proxy_set</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের: কলাম-মিলানোর (lineage) সেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-single-entity"><code>single_entity</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>single_entity=True</code> দিয়ে বানানো হলে <code>True</code>: তখন শুধু এই বান্ডিল select করলে রো ছাড়াই মান আসে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#bundle-uses-inspection"><code>uses_inspection</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের ফ্ল্যাগ।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bundle-allows-lambda"><code>Bundle.allows_lambda</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের ফ্ল্যাগ: lambda স্টেটমেন্টে ব্যবহারযোগ্য কি না।</p>
+<h3 id="bundle-c"><code>Bundle.c</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>columns</code>-এর ছোট নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># users.name</span>
+</code></pre></div>
+<h3 id="bundle-clauses"><code>Bundle.clauses</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বান্ডিলের এক্সপ্রেশনগুলোর তালিকা (SELECT-এ যে কলামগুলো বসবে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">clauses</span><span class="p">])</span>   <span class="c1"># ['id', 'name']</span>
+</code></pre></div>
+<h3 id="bundle-columns"><code>Bundle.columns</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>বান্ডিলের কলামগুলো নাম অনুযায়ী, যাতে <code>WHERE</code>/<code>ORDER BY</code>-তে ব্যবহার করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">b</span> <span class="o">=</span> <span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">b</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">desc</span><span class="p">()))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span><span class="o">.</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># সুমি</span>
+</code></pre></div>
+<h3 id="bundle-create-row-processor"><code>Bundle.create_row_processor()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Bundle</span><span class="o">.</span><span class="n">create_row_processor</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">procs</span><span class="p">,</span> <span class="n">labels</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>রো থেকে বান্ডিলের মান কীভাবে বানানো হবে তা ঠিক করে। সাবক্লাসে বদলে dict বা নিজের অবজেক্ট ফেরত দেওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">DictBundle</span><span class="p">(</span><span class="n">Bundle</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">create_row_processor</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">query</span><span class="p">,</span> <span class="n">procs</span><span class="p">,</span> <span class="n">labels</span><span class="p">):</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">proc</span><span class="p">(</span><span class="n">row</span><span class="p">):</span>
+            <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="p">(</span><span class="n">p</span><span class="p">(</span><span class="n">row</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">procs</span><span class="p">)))</span>
+        <span class="k">return</span> <span class="n">proc</span>
+<span class="n">b</span> <span class="o">=</span> <span class="n">DictBundle</span><span class="p">(</span><span class="s2">"user"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">b</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one</span><span class="p">())</span>   <span class="c1"># {'id': 2, 'name': 'করিম'}</span>
+</code></pre></div>
+<h3 id="bundle-entity"><code>Bundle.entity</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection API: বান্ডিলের কলামগুলো যে মডেলের, তার mapper/এন্টিটি (থাকলে)।</p>
+<h3 id="bundle-entity-namespace"><code>Bundle.entity_namespace</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>filter_by()</code>-এ নাম দিয়ে কলাম খোঁজার নাম-ভান্ডার (এখানে <code>c</code>)।</p>
+<h3 id="bundle-exprs"><code>Bundle.exprs</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>বান্ডিলে দেওয়া এক্সপ্রেশনগুলোর তালিকা, যে ক্রমে দেওয়া হয়েছিল।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">exprs</span><span class="p">))</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="bundle-extension-type"><code>Bundle.extension_type</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection API-র ভেতরের টাইপ-চিহ্ন।</p>
+<h3 id="bundle-get-children"><code>Bundle.get_children()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Bundle</span><span class="o">.</span><span class="n">get_children</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">omit_attrs</span><span class="o">=</span><span class="p">(),</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>traversal ব্যবস্থার জন্য ভেতরের child এলিমেন্ট দেয়।</p>
+<h3 id="bundle-inherit-cache"><code>Bundle.inherit_cache</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ক্যাশ-key ব্যবস্থার ভেতরের ফ্ল্যাগ।</p>
+<h3 id="bundle-is-aliased-class"><code>Bundle.is_aliased_class</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="bundle-is-attribute"><code>Bundle.is_attribute</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="bundle-is-bundle"><code>Bundle.is_bundle</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>inspection-এ এটি একটি বান্ডিল কি না বোঝায়: এখানে <code>True</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">is_bundle</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="bundle-is-clause-element"><code>Bundle.is_clause_element</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="bundle-is-instance"><code>Bundle.is_instance</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="bundle-is-mapper"><code>Bundle.is_mapper</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="bundle-is-property"><code>Bundle.is_property</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="bundle-is-selectable"><code>Bundle.is_selectable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>inspection টাইপ-ফ্ল্যাগ (<code>False</code>)।</p>
+<h3 id="bundle-label"><code>Bundle.label()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Bundle</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একই কলামের কিন্তু নতুন নামের একটি বান্ডিলের কপি দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">b</span> <span class="o">=</span> <span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="s2">"person"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">b</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span><span class="o">.</span><span class="n">person</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># রহিম</span>
+</code></pre></div>
+<h3 id="bundle-mapper"><code>Bundle.mapper</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বান্ডিলের কলামগুলো যে মডেলের, তার <code>Mapper</code> (কোনো মডেলের কলাম না থাকলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">mapper</span><span class="o">.</span><span class="n">class_</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># User</span>
+</code></pre></div>
+<h3 id="bundle-memoized-attribute"><code>Bundle.memoized_attribute</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের ডেকোরেটর।</p>
+<h3 id="bundle-memoized-instancemethod"><code>Bundle.memoized_instancemethod()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Bundle</span><span class="o">.</span><span class="n">memoized_instancemethod</span><span class="p">(</span><span class="n">fn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের ডেকোরেটর।</p>
+<h3 id="bundle-name"><code>Bundle.name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>বান্ডিলের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># u</span>
+</code></pre></div>
+<h3 id="bundle-proxy-set"><code>Bundle.proxy_set</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের: কলাম-মিলানোর (lineage) সেট।</p>
+<h3 id="bundle-single-entity"><code>Bundle.single_entity</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>single_entity=True</code> দিয়ে বানানো হলে <code>True</code>: তখন শুধু এই বান্ডিল select করলে রো ছাড়াই মান আসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">b</span> <span class="o">=</span> <span class="n">Bundle</span><span class="p">(</span><span class="s2">"u"</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">single_entity</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">b</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># সুমি</span>
+</code></pre></div>
+<h3 id="bundle-uses-inspection"><code>Bundle.uses_inspection</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের ফ্ল্যাগ।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>কালেকশন → <code>selectinload()</code>; একক অবজেক্ট → <code>joinedload()</code>; নিজের JOIN থেকে ভরাতে → <code>contains_eager()</code>।</li>
+<li>async বা API-তে <code>raiseload("*")</code> দিয়ে ভুলে যাওয়া lazy load সাথে সাথে ধরুন।</li>
+<li>চেইন: <code>selectinload(User.posts).joinedload(Post.author)</code>; একই পথে কয়েকটি: <code>.options(...)</code>।</li>
+<li>হালকা কুয়েরি: <code>load_only()</code>, <code>defer()</code>; deferred কলাম আনতে <code>undefer()</code> / <code>undefer_group()</code>।</li>
+<li>সব কুয়েরিতে বাধ্যতামূলক ফিল্টার (soft delete, tenant): <code>with_loader_criteria()</code> + <code>do_orm_execute</code> event।</li>
+<li>একই টেবিল দুবার: <code>aliased()</code>; inheritance-এ সাবক্লাস কলাম দিয়ে ফিল্টার: <code>with_polymorphic()</code>।</li>
+</ul>
+</div>

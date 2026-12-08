@@ -1,0 +1,147 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>চক্রাকার উল্লেখ কী: ডেটা যখন ঘুরে ফিরে নিজেকেই নির্দেশ করে (১ → ২ → ৩ → ১)।</li>
+<li>যাচাইয়ের সময় <code>recursion_loop</code> এরর ধরে চক্র বাদ দিয়ে ফল তৈরি।</li>
+<li>সিরিয়ালাইজেশনের সময় "Circular reference" এরর ধরে সামলানো।</li>
+</ul>
+</div>
+<p><a href="/blog/pydantic/concepts/models#cyclic-references">চক্রাকার উল্লেখ</a> অংশে যেমন বলা হয়েছে, Pydantic যাচাইয়ের ইনপুটে চক্রাকার
+উল্লেখ শনাক্ত করে আর একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#RecursionError" rel="noopener noreferrer" target="_blank"><code>RecursionError</code></a>-এর বদলে <code>recursion_loop</code> এরর ধরনের একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a>
+তোলে। সিরিয়ালাইজেশনের সময়েও একই কথা, সেখানে একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" rel="noopener noreferrer" target="_blank"><code>ValueError</code></a> তোলা হয়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>দুটি আয়না মুখোমুখি রাখলে ছবির ভেতরে ছবি অসীম পর্যন্ত চলতে থাকে। ডেটায় যদি নোড ১-এর সন্তান ২, ২-এর সন্তান ৩, আর ৩-এর সন্তান আবার ১ হয়, তাহলে "সব সন্তান দেখাও" কাজটি কখনো শেষ হবে না। Pydantic এটি টের পেয়ে আগেই থামে আর এরর দেয়, যাতে প্রোগ্রাম ঝুলে না যায়।</p>
+</div>
+<p>এই উদাহরণে দেখানো হয়েছে কীভাবে validator আর serializer-এ এই এররগুলো ধরে চক্রাকার উল্লেখ বাদ দিয়ে
+তবুও একটি ফল তৈরি করা যায়।</p>
+<p>এই <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> আসলে সর্বোচ্চ recursion গভীরতা পার না করেই তোলা হয় বলে,
+বাকি থাকা সীমিত recursion গভীরতা নিয়ে চিন্তা না করেই এটি ধরে সামলাতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Generator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">contextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">is_recursion_validation_error</span><span class="p">(</span><span class="n">exc</span><span class="p">:</span> <span class="n">ValidationError</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="n">errors</span> <span class="o">=</span> <span class="n">exc</span><span class="o">.</span><span class="n">errors</span><span class="p">()</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">errors</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">errors</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s1">'type'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'recursion_loop'</span>
+<span class="nd">@contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">suppress_recursion_validation_error</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">yield</span>
+    <span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">is_recursion_validation_error</span><span class="p">(</span><span class="n">exc</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">exc</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Node</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">children</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Node</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'children'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">drop_cyclic_references</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">children</span><span class="p">,</span> <span class="n">h</span><span class="p">):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">h</span><span class="p">(</span><span class="n">children</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span>
+                <span class="n">is_recursion_validation_error</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
+                <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">children</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span>
+            <span class="p">):</span>
+                <span class="k">raise</span> <span class="n">exc</span>
+            <span class="n">value_without_cyclic_refs</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">children</span><span class="p">:</span>
+                <span class="k">with</span> <span class="n">suppress_recursion_validation_error</span><span class="p">():</span>
+                    <span class="n">value_without_cyclic_refs</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">h</span><span class="p">([</span><span class="n">child</span><span class="p">]))</span>
+            <span class="k">return</span> <span class="n">h</span><span class="p">(</span><span class="n">value_without_cyclic_refs</span><span class="p">)</span>
+<span class="c1"># Create data with cyclic references representing the graph 1 -&gt; 2 -&gt; 3 -&gt; 1</span>
+<span class="n">node_data</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'children'</span><span class="p">:</span> <span class="p">[{</span><span class="s1">'id'</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s1">'children'</span><span class="p">:</span> <span class="p">[{</span><span class="s1">'id'</span><span class="p">:</span> <span class="mi">3</span><span class="p">}]}]}</span>
+<span class="n">node_data</span><span class="p">[</span><span class="s1">'children'</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="s1">'children'</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="s1">'children'</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">node_data</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Node</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">node_data</span><span class="p">))</span>
+<span class="c1">#&gt; id=1 children=[Node(id=2, children=[Node(id=3, children=[])])]</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>children</code> ফিল্ডে একটি <em>wrap</em> validator আছে। প্রথমে <code>h(children)</code> দিয়ে স্বাভাবিক যাচাইয়ের চেষ্টা।</li>
+<li><code>recursion_loop</code> এরর এলে, প্রতিটি সন্তানকে আলাদা করে (<code>h([child])</code>) যাচাই করা হয়; যে সন্তান চক্র তৈরি করে, সেটির এরর চাপা দেওয়া হয় (<code>suppress_recursion_validation_error</code>), ফলে সেটি বাদ পড়ে।</li>
+<li>ফল: <code>1 → 2 → 3</code>, আর ৩-এর সন্তান তালিকা খালি, কারণ ৩ → ১ উল্লেখটি চক্র তৈরি করছিল।</li>
+</ul>
+</div>
+<p>একইভাবে, <em>সিরিয়ালাইজেশনের</em> সময় Pydantic একটি recursive উল্লেখ পেলে, সর্বোচ্চ recursion গভীরতা পার হওয়ার জন্য
+অপেক্ষা না করে সাথে সাথে একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" rel="noopener noreferrer" target="_blank"><code>ValueError</code></a> তোলে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="c1"># Create data with cyclic references representing the graph 1 -&gt; 2 -&gt; 3 -&gt; 1</span>
+<span class="n">node_data</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'id'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'children'</span><span class="p">:</span> <span class="p">[{</span><span class="s1">'id'</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s1">'children'</span><span class="p">:</span> <span class="p">[{</span><span class="s1">'id'</span><span class="p">:</span> <span class="mi">3</span><span class="p">}]}]}</span>
+<span class="n">node_data</span><span class="p">[</span><span class="s1">'children'</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="s1">'children'</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="s1">'children'</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">node_data</span><span class="p">]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="c1"># Try serializing the circular reference as JSON</span>
+    <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">dict</span><span class="p">)</span><span class="o">.</span><span class="n">dump_json</span><span class="p">(</span><span class="n">node_data</span><span class="p">)</span>
+<span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Error serializing to JSON: ValueError: Circular reference detected (id repeated)</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>চাইলে এটিও সামলানো যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span>
+    <span class="n">TypeAdapter</span><span class="p">,</span>
+    <span class="n">field_serializer</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">NodeReference</span><span class="p">:</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Node</span><span class="p">(</span><span class="n">NodeReference</span><span class="p">):</span>
+    <span class="n">children</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="s1">'Node'</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+    <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'children'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">serialize</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">children</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="s1">'Node'</span><span class="p">],</span> <span class="n">handler</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Serialize a list of nodes, handling circular references by excluding the children.</span>
+<span class="sd">        """</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">children</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s1">'Circular reference'</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="n">exc</span>
+            <span class="n">result</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">children</span><span class="p">:</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">serialized</span> <span class="o">=</span> <span class="n">handler</span><span class="p">([</span><span class="n">node</span><span class="p">])</span>
+                <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="ow">not</span> <span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s1">'Circular reference'</span><span class="p">):</span>
+                        <span class="k">raise</span> <span class="n">exc</span>
+                    <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s1">'id'</span><span class="p">:</span> <span class="n">node</span><span class="o">.</span><span class="n">id</span><span class="p">})</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">serialized</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">result</span>
+<span class="c1"># Create a cyclic graph:</span>
+<span class="n">nodes</span> <span class="o">=</span> <span class="p">[</span><span class="n">Node</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">Node</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span> <span class="n">Node</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">3</span><span class="p">)]</span>
+<span class="n">nodes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">nodes</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+<span class="n">nodes</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">nodes</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span>
+<span class="n">nodes</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">children</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">nodes</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">nodes</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+<span class="c1">#&gt; Node(id=1, children=[Node(id=2, children=[Node(id=3, children=[...])])])</span>
+<span class="c1"># Serialize the cyclic graph:</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Node</span><span class="p">)</span><span class="o">.</span><span class="n">dump_python</span><span class="p">(</span><span class="n">nodes</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    'id': 1,</span>
+<span class="sd">    'children': [{'id': 2, 'children': [{'id': 3, 'children': [{'id': 1}]}]}],</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>serializer-ও <em>wrap</em> মোডে: প্রথমে <code>handler(children)</code> দিয়ে স্বাভাবিক সিরিয়ালাইজেশন। "Circular reference" এরর এলে প্রতিটি সন্তান আলাদাভাবে চেষ্টা করা হয়; যেটিতে আবার চক্র, সেটির পুরো বিবরণের বদলে শুধু <code>{'id': ...}</code> রাখা হয়। ফলে শেষে <code>{'id': 1}</code> দেখা যায়, চক্রটি সেখানেই কেটে দেওয়া।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>যাচাইয়ে চক্র: <code>ValidationError</code> যার <code>type</code> হলো <code>'recursion_loop'</code>; সিরিয়ালাইজেশনে: <code>ValueError</code> যার বার্তা <code>'Circular reference ...'</code> দিয়ে শুরু।</li>
+<li>wrap validator/serializer-এ এই এরর ধরে, সন্তানগুলো একে একে চেষ্টা করে চক্র তৈরি করা অংশ বাদ দিন বা ছোট রূপে (শুধু <code>id</code>) রাখুন।</li>
+</ul>
+</div>

@@ -1,0 +1,1577 @@
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p><code>session.query(User).filter(...).all()</code> হলো SQLAlchemy ১.x-এর কুয়েরি লেখার ধরন। ২.০ ও ২.১-এ এটি এখনো <strong>পুরোপুরি চলে</strong> আর শিগগির সরানো হবে না, কিন্তু "legacy": নতুন ফিচার আসে শুধু <code>select()</code>-এ। <strong>নতুন কোডে লিখুন</strong> <code>session.scalars(select(User).where(...)).all()</code>। এই পেজ আছে পুরোনো কোড পড়তে ও ধাপে ধাপে বদলাতে; প্রতিটি মেথডের সাথে তার ২.০ বিকল্প দেওয়া আছে, আর পেজের শেষে একটি রূপান্তর-টেবিল।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><code>Query</code>-এর <strong>প্রতিটি</strong> মেথড ও প্রপার্টি (৯৭টি), উদাহরণ আর ২.০ বিকল্পসহ।</li>
+<li>সংশ্লিষ্ট: <code>scoped_session.query_property()</code>-এর <code>QueryPropertyDescriptor</code>, <code>merge_frozen_result()</code>, <code>merge_result()</code>, <code>contains_alias()</code> / <code>AliasOption</code>, <code>create_session()</code>, আর ORM-এর <code>FromStatement</code>।</li>
+<li><code>Query</code>-কে কাজে লাগায় এমন <code>AppenderQuery</code> (<code>lazy="dynamic"</code>) আছে <a href="/blog/sqlalchemy/api/collections">Relationship Collection পেজে</a>।</li>
+</ul>
+</div>
+<p><code>Query</code>-ও <strong>নতুন অবজেক্ট ফেরত দেয়</strong> (generative): <code>q = q.filter(...)</code> লিখতে হয়। পার্থক্য: <code>Query</code> নিজের সেশন সাথে রাখে, তাই <code>.all()</code>, <code>.first()</code>, <code>.count()</code> ডাকলেই কুয়েরি চলে।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<p><a href="/blog/sqlalchemy/api/select">Select API পেজের</a> মতোই <code>User</code> (<code>id</code>, <code>name</code>, <code>addresses</code>) আর <code>Address</code> (<code>id</code>, <code>email</code>, <code>user_id</code>, <code>user</code>) মডেল, আর তিনজন ইউজার: রহিম (দুটি ঠিকানা), করিম, সুমি। <code>print(q)</code> দিলে তৈরি SQL দেখা যায়। <code>rows(q)</code>: ফলের রোগুলো tuple হিসেবে। PostgreSQL 16-এ চালিয়ে দেখা; legacy মেথডের সতর্কবার্তা উদাহরণে চুপ করিয়ে রাখা।</p>
+</div>
+<h2 id="query"><code>Query</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span>
+</code></pre></div>
+<p><code>session.query(...)</code> যে অবজেক্ট দেয়। আর্গুমেন্ট <code>select()</code>-এর মতো: মডেল, কলাম, এক্সপ্রেশন। একটি মডেল দিলে ফলের প্রতিটি উপাদান সেই অবজেক্ট; একাধিক দিলে <code>Row</code>। নিচের মেথডগুলোর দুই ধরন:</p>
+<ul>
+<li><strong>বানানোর মেথড</strong> (<code>filter()</code>, <code>join()</code>, <code>order_by()</code> …): নতুন <code>Query</code> দেয়, এখনো কিছু চলে না। এগুলোর মানে <code>Select</code>-এর একই নামের মেথডের মতো।</li>
+<li><strong>চালানোর মেথড</strong> (<code>all()</code>, <code>first()</code>, <code>one()</code>, <code>scalar()</code>, <code>count()</code>, <code>get()</code>, <code>update()</code>, <code>delete()</code>, আর <code>for x in q</code>): ডাকা মাত্র SQL চলে।</li>
+</ul>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"র%"</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">q</span><span class="o">.</span><span class="n">all</span><span class="p">()])</span>   <span class="c1"># ['রহিম']</span>
+<span class="c1"># ২.০: session.scalars(select(User).where(User.name.like("র%")).order_by(User.id)).all()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">2</span><span class="p">)))</span>   <span class="c1"># [(1, 'রহিম'), (2, 'করিম')]</span>
+</code></pre></div>
+<h3 id="query-ctor-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="p">(</span><span class="n">entities</span><span class="p">,</span> <span class="n">session</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>entities</code></td>
+<td style="text-align: left;">কী আনবে: মডেল, কলাম, এক্সপ্রেশন (<code>session.query(...)</code>-এর আর্গুমেন্ট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session</code></td>
+<td style="text-align: left;">যে সেশনে চলবে (সাধারণত <code>session.query()</code> নিজে দেয়)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="query-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#query-add-column"><code>add_column()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">(১.৪ থেকে বাতিলের পথে) একটি কলাম যোগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-add-columns"><code>add_columns()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ফলে আরও কলাম/এক্সপ্রেশন যোগ করে; তখন প্রতিটি ফল <code>Row</code> হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-add-entity"><code>add_entity()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ফলে আরও একটি <strong>মডেল</strong> (বা <code>aliased()</code>) যোগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-all"><code>all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরি চালিয়ে সব ফল <code>list</code> হিসেবে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-apply-labels"><code>apply_labels()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">(২.০ থেকে legacy) কলামের নামে টেবিলের নাম জুড়ে দেয় (<code>users_id</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-as-scalar"><code>as_scalar()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">(১.৪ থেকে বাতিলের পথে) <code>scalar_subquery()</code>-এর পুরোনো নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-autoflush"><code>autoflush()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">শুধু এই কুয়েরির জন্য autoflush চালু/বন্ধ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-column-descriptions"><code>column_descriptions</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">ফলে কী কী কলাম/entity আসবে তার বিবরণ: প্রতিটির <code>name</code>, <code>type</code>, <code>aliased</code>, <code>expr</code>, <code>entity</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-correlate"><code>correlate()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সাবকুয়েরি হিসেবে ব্যবহারের সময় কোন বাইরের টেবিলকে নিজের FROM থেকে বাদ দিয়ে বাইরের সাথে যুক্ত (correlate) করবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-count"><code>count()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ফলে কতগুলো রো আসবে তা গোনে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-cte"><code>cte()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরিকে CTE (<code>WITH ...</code>) বানায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-delete"><code>delete()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরির শর্তে মেলা সব রো <strong>একবারে</strong> মোছে (বাল্ক DELETE), মোছা রোর সংখ্যা দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-distinct"><code>distinct()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>SELECT DISTINCT</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-enable-assertions"><code>enable_assertions()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>False</code> দিলে কিছু নিরাপত্তা-পরীক্ষা বন্ধ (যেমন <code>limit()</code>-এর পর <code>filter()</code> দেওয়ায় এরর)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-enable-eagerloads"><code>enable_eagerloads()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>False</code> দিলে eager loading (<code>joinedload</code> ইত্যাদি) বন্ধ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-except-"><code>except_()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>EXCEPT</code>: এই কুয়েরির ফল থেকে অন্যটির ফল বাদ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-except-all"><code>except_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>EXCEPT ALL</code> (ডুপ্লিকেট রেখে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-execution-options"><code>execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চালানোর অপশন: <code>yield_per</code>, <code>populate_existing</code>, <code>autoflush</code>, <code>stream_results</code> ইত্যাদি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-exists"><code>exists()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরিকে <code>EXISTS (SELECT 1 ...)</code> বানায়; সাধারণত <code>session.query(q.exists()).scalar()</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-ext"><code>ext()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) SQL সিনট্যাক্স-এক্সটেনশন যোগ করে, যেমন <code>postgresql.distinct_on()</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-filter"><code>filter()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>WHERE</code> শর্ত যোগ করে (SQL এক্সপ্রেশন দিয়ে); কয়েকটি দিলে বা কয়েকবার ডাকলে <code>AND</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-filter-by"><code>filter_by()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কীওয়ার্ড দিয়ে সমান-শর্ত: <code>filter_by(name="রহিম")</code> মানে <code>WHERE users.name = 'রহিম'</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-first"><code>first()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>LIMIT 1</code> দিয়ে চালিয়ে প্রথম ফল দেয়, না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-from-statement"><code>from_statement()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নিজের লেখা SQL (<code>text()</code>) বা অন্য স্টেটমেন্ট থেকে ORM অবজেক্ট লোড করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-get"><code>get()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">(২.০ থেকে legacy) primary key দিয়ে একটি অবজেক্ট; না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-get-children"><code>get_children()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">ভেতরের এক্সপ্রেশন-গাছের সরাসরি উপাদানগুলো দেয় (SQLAlchemy-র traversal ব্যবস্থার অংশ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-get-execution-options"><code>get_execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>execution_options()</code>-এ দেওয়া অপশনগুলো (immutable dict)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-get-label-style"><code>get_label_style</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বর্তমান label style (<code>set_label_style()</code> দেখুন)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-group-by"><code>group_by()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>GROUP BY</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-having"><code>having()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>HAVING</code> (group-এর ওপর শর্ত)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-instances"><code>instances()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">(২.০ থেকে বাতিলের পথে) একটি কাঁচা <code>CursorResult</code> থেকে ORM অবজেক্ট বানায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-intersect"><code>intersect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>INTERSECT</code>: দুই কুয়েরির সাধারণ ফল।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-intersect-all"><code>intersect_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>INTERSECT ALL</code> (ডুপ্লিকেট রেখে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-is-single-entity"><code>is_single_entity</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">প্রতিটি ফল একটি অবজেক্ট (<code>True</code>) নাকি <code>Row</code> (<code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-join"><code>join()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>INNER JOIN</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-label"><code>label()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরিকে নাম-দেওয়া scalar subquery বানায়: <code>(SELECT ...) AS নাম</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-lazy-loaded-from"><code>lazy_loaded_from</code></a></td>
+<td style="text-align: left;">প্রপার্টি ⚠️ deprecated</td>
+<td style="text-align: left;">(১.৪ থেকে বাতিলের পথে) কুয়েরিটি lazy load-এর জন্য চললে কোন অবজেক্টের (<code>InstanceState</code>) জন্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-limit"><code>limit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>LIMIT n</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-load-options"><code>load_options</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ORM-এর ভেতরের লোড-অপশন (populate_existing, autoflush, yield_per … একসাথে রাখা অবজেক্ট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-logger"><code>logger</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">এই ক্লাসের <code>logging.Logger</code> (<code>sqlalchemy.orm.query.Query</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-logging-name"><code>logging_name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">লগে দেখানোর বাড়তি নাম (সাধারণত <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-merge-result"><code>merge_result()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">(২.০ থেকে legacy) অন্য জায়গা থেকে আনা (যেমন ক্যাশ করা) ফলকে এই সেশনে মিশিয়ে persistent অবজেক্ট বানায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-offset"><code>offset()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>OFFSET n</code> (প্রথম n রো বাদ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-one"><code>one()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ঠিক একটি ফল; না থাকলে <code>NoResultFound</code>, একাধিক হলে <code>MultipleResultsFound</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-one-or-none"><code>one_or_none()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">শূন্য বা একটি ফল (না থাকলে <code>None</code>, একাধিক হলে <code>MultipleResultsFound</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-only-return-tuples"><code>only_return_tuples()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>True</code> দিলে একটি মডেল চাইলেও প্রতিটি ফল <code>Row</code> (tuple) হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-options"><code>options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">লোডার অপশন দেয়: <code>selectinload()</code>, <code>joinedload()</code>, <code>load_only()</code> … ২.০: <code>select(...).options(...)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-order-by"><code>order_by()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>ORDER BY</code>; <code>None</code> দিলে আগের order_by মুছে যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-outerjoin"><code>outerjoin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>LEFT OUTER JOIN</code>: বাঁ দিকের সব রো, মিল না থাকলে ডান দিক <code>NULL</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-params"><code>params()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>text()</code> বা <code>bindparam()</code>-এর নামযুক্ত প্যারামিটারের মান দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-populate-existing"><code>populate_existing()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনে আগে থেকে থাকা অবজেক্টগুলোও ডেটাবেসের নতুন মান দিয়ে <strong>ওভাররাইট</strong> করে (সাধারণত identity map-এর অবজেক্ট আর লোড হয় না)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-prefix-with"><code>prefix_with()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>SELECT</code>-এর ঠিক পরে কিছু বসায়, যেমন MySQL-এর <code>SQL_NO_CACHE</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-reset-joinpoint"><code>reset_joinpoint()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">"join point" আবার মূল entity-তে ফেরায় (পুরোনো <code>join(..., aliased=True)</code> ধারার সাথে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-scalar"><code>scalar()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">প্রথম রো-র প্রথম কলাম; রো না থাকলে <code>None</code>, <strong>একাধিক রো হলে <code>MultipleResultsFound</code></strong>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-scalar-subquery"><code>scalar_subquery()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরিকে scalar subquery বানায় (একটি মান দেয়, অন্য কুয়েরির কলাম/শর্তে বসানোর জন্য)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-select-from"><code>select_from()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">FROM স্পষ্ট করে দেয়; বিশেষত যখন SELECT-এর প্রথম জিনিস দিয়ে join শুরু করা যায় না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-selectable"><code>selectable</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;"><code>statement</code>-এর আরেক নাম: কুয়েরির ভেতরের <code>Select</code> অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-set-label-style"><code>set_label_style()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কলামের নামের ধরন: <code>LABEL_STYLE_TABLENAME_PLUS_COL</code> দিলে <code>users_id</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-slice"><code>slice()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">Python slice-এর মতো <code>LIMIT</code>/<code>OFFSET</code>: <code>slice(1, 3)</code> মানে ২য় আর ৩য়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-statement"><code>statement</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">কুয়েরির <strong>২.০-ধাঁচের <code>Select</code></strong> অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-subquery"><code>subquery()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরিকে নাম-দেওয়া সাবকুয়েরি (<code>(SELECT ...) AS নাম</code>) বানায়, FROM-এ বা join-এ ব্যবহারের জন্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-suffix-with"><code>suffix_with()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুরো স্টেটমেন্টের শেষে কিছু বসায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-tuples"><code>tuples()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">(২.০-তে আসা, ২.১-এ বাতিলের পথে) টাইপ-চেকারের জন্য ফলকে <code>Tuple</code> হিসেবে চিহ্নিত করত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-union"><code>union()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>UNION</code>: দুই কুয়েরির ফল একসাথে (ডুপ্লিকেট বাদ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-union-all"><code>union_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>UNION ALL</code> (ডুপ্লিকেট রেখে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-update"><code>update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরির শর্তে মেলা সব রো <strong>একবারে</strong> হালনাগাদ (বাল্ক UPDATE), বদলানো রোর সংখ্যা দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-value"><code>value()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">(১.৪ থেকে বাতিলের পথে) একটি কলামের প্রথম মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-values"><code>values()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">(১.৪ থেকে বাতিলের পথে) নির্দিষ্ট কলামগুলোর ফলের iterator।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-where"><code>where()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>filter()</code>-এর আরেক নাম (১.৪+), ২.০ ধাঁচের সাথে মিল রাখতে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-whereclause"><code>whereclause</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বর্তমান WHERE শর্ত (এক্সপ্রেশন), না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-with-entities"><code>with_entities()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">SELECT তালিকা পুরো বদলে দেয় (শর্ত, join একই থাকে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-with-for-update"><code>with_for_update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>SELECT ... FOR UPDATE</code> (রো লক)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-with-hint"><code>with_hint()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নির্দিষ্ট টেবিলের জন্য ডেটাবেস-বিশেষ "hint" (যেমন MySQL <code>USE INDEX</code>, Oracle <code>/*+ ... */</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-with-labels"><code>with_labels()</code></a></td>
+<td style="text-align: left;">মেথড ⚠️ deprecated</td>
+<td style="text-align: left;">(২.০ থেকে legacy) <code>apply_labels()</code>-এর মতো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-with-parent"><code>with_parent()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">(২.০ থেকে legacy) একটি অবজেক্টের সাথে relationship-এ যুক্ত রোগুলো: "রহিমের ঠিকানাগুলো"।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-with-session"><code>with_session()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরিটি অন্য একটি সেশনে চালানোর জন্য নতুন <code>Query</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-with-statement-hint"><code>with_statement_hint()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুরো স্টেটমেন্টের জন্য hint (যেমন Oracle-এর optimizer hint)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-with-transformation"><code>with_transformation()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি ফাংশন (<code>Query → Query</code>) প্রয়োগ করে: বারবার লাগে এমন শর্ত বা অপশন এক জায়গায় রাখার কৌশল।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#query-yield-per"><code>yield_per()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বড় ফলাফল একবারে মেমোরিতে না এনে <code>count</code>-টি করে ব্যাচে আনে।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ১২টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>Query</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h3 id="query-add-column"><code>Query.add_column()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">add_column</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(১.৪ থেকে বাতিলের পথে) একটি কলাম যোগ করে। বদলে <code>add_columns()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">add_column</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)))</span>   <span class="c1"># [('করিম', 2)]</span>
+</code></pre></div>
+<h3 id="query-add-columns"><code>Query.add_columns()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">add_columns</span><span class="p">(</span><span class="o">*</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ফলে আরও কলাম/এক্সপ্রেশন যোগ করে; তখন প্রতিটি ফল <code>Row</code> হয়। ২.০: <code>select(...).add_columns(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">add_columns</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">length</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [('রহিম', 4), ('করিম', 4), ('সুমি', 4)]</span>
+</code></pre></div>
+<h3 id="query-add-entity"><code>Query.add_entity()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">add_entity</span><span class="p">(</span><span class="n">entity</span><span class="p">,</span> <span class="n">alias</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ফলে আরও একটি <strong>মডেল</strong> (বা <code>aliased()</code>) যোগ করে। ২.০: <code>select(User, Address)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">add_entity</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">a</span><span class="o">.</span><span class="n">email</span><span class="p">)</span> <span class="k">for</span> <span class="n">u</span><span class="p">,</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">q</span><span class="p">])</span>   <span class="c1"># [('রহিম', 'rahim@example.com'), ('রহিম', 'rahim@work.com')]</span>
+</code></pre></div>
+<h3 id="query-all"><code>Query.all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরি চালিয়ে সব ফল <code>list</code> হিসেবে দেয়। একটি মডেল হলে অবজেক্টের তালিকা, নইলে <code>Row</code>-এর তালিকা। ২.০: <code>session.scalars(stmt).all()</code> বা <code>session.execute(stmt).all()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()),</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># 3 ('রহিম',)</span>
+</code></pre></div>
+<h3 id="query-apply-labels"><code>Query.apply_labels()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">apply_labels</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(২.০ থেকে legacy) কলামের নামে টেবিলের নাম জুড়ে দেয় (<code>users_id</code>)। বদলে <code>set_label_style(LABEL_STYLE_TABLENAME_PLUS_COL)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">apply_labels</span><span class="p">()</span><span class="o">.</span><span class="n">statement</span><span class="p">)</span>   <span class="c1"># SELECT users.id AS users_id</span>
+<span class="c1"># FROM users</span>
+</code></pre></div>
+<h3 id="query-as-scalar"><code>Query.as_scalar()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">as_scalar</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(১.৪ থেকে বাতিলের পথে) <code>scalar_subquery()</code>-এর পুরোনো নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">as_scalar</span><span class="p">())</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># ScalarSelect</span>
+</code></pre></div>
+<h3 id="query-autoflush"><code>Query.autoflush()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">autoflush</span><span class="p">(</span><span class="n">setting</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>শুধু এই কুয়েরির জন্য autoflush চালু/বন্ধ। ২.০: <code>select(...).execution_options(autoflush=False)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"নতুন"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">autoflush</span><span class="p">(</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">(),</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 3 4</span>
+</code></pre></div>
+<h3 id="query-column-descriptions"><code>Query.column_descriptions</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>ফলে কী কী কলাম/entity আসবে তার বিবরণ: প্রতিটির <code>name</code>, <code>type</code>, <code>aliased</code>, <code>expr</code>, <code>entity</code>। ২.০: <code>select(...).column_descriptions</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">d</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">column_descriptions</span>
+<span class="nb">print</span><span class="p">([(</span><span class="n">x</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">x</span><span class="p">[</span><span class="s2">"entity"</span><span class="p">]</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">d</span><span class="p">])</span>   <span class="c1"># [('User', 'User'), ('id', 'User')]</span>
+</code></pre></div>
+<h3 id="query-correlate"><code>Query.correlate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">correlate</span><span class="p">(</span><span class="o">*</span><span class="n">fromclauses</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সাবকুয়েরি হিসেবে ব্যবহারের সময় কোন বাইরের টেবিলকে নিজের FROM থেকে বাদ দিয়ে বাইরের সাথে যুক্ত (correlate) করবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">sub</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">correlate</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">scalar_subquery</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">sub</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>   <span class="c1"># [('রহিম', 2), ('করিম', 0), ('সুমি', 0)]</span>
+</code></pre></div>
+<h3 id="query-count"><code>Query.count()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">count</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ফলে কতগুলো রো আসবে তা গোনে। ভেতরে <code>SELECT count(*) FROM (আপনার কুয়েরি)</code> চালায়। ২.০: <code>session.scalar(select(func.count()).select_from(User))</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">(),</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 3 2</span>
+</code></pre></div>
+<h3 id="query-cte"><code>Query.cte()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">cte</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">recursive</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">nesting</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরিকে CTE (<code>WITH ...</code>) বানায়। ২.০: <code>select(...).cte()</code>। <code>recursive=True</code> দিলে recursive CTE।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">cte</span><span class="p">(</span><span class="s2">"others"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>   <span class="c1"># [('করিম',), ('সুমি',)]</span>
+</code></pre></div>
+<h3 id="query-delete"><code>Query.delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">synchronize_session</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">delete_args</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরির শর্তে মেলা সব রো <strong>একবারে</strong> মোছে (বাল্ক DELETE), মোছা রোর সংখ্যা দেয়। <code>synchronize_session</code> ("auto", "evaluate", "fetch", <code>False</code>): সেশনে থাকা অবজেক্টের সাথে মেলানোর কৌশল। (২.০.৩৭) <code>delete_args</code>: ডায়ালেক্ট-বিশেষ অপশন। ২.০: <code>session.execute(delete(Address).where(...))</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">n</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"%work%"</span><span class="p">))</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 1 1</span>
+</code></pre></div>
+<h3 id="query-distinct"><code>Query.distinct()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">distinct</span><span class="p">(</span><span class="o">*</span><span class="n">expr</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>SELECT DISTINCT</code>। ORDER BY-এর কলাম নিজে থেকে SELECT-এ যোগ করে (এই আচরণ ২.০-তে বাতিলের পথে)। ২.১-এ <code>distinct(col)</code> (PostgreSQL DISTINCT ON) দেওয়াও বাতিলের পথে। ২.০: <code>select(...).distinct()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">)</span><span class="o">.</span><span class="n">distinct</span><span class="p">()))</span>   <span class="c1"># [(1,)]</span>
+</code></pre></div>
+<h3 id="query-enable-assertions"><code>Query.enable_assertions()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">enable_assertions</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>False</code> দিলে কিছু নিরাপত্তা-পরীক্ষা বন্ধ (যেমন <code>limit()</code>-এর পর <code>filter()</code> দেওয়ায় এরর)। শুধু কাস্টম <code>Query</code> সাবক্লাসের জন্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">q</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span>
+<span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># InvalidRequestError</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">enable_assertions</span><span class="p">(</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="query-enable-eagerloads"><code>Query.enable_eagerloads()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">enable_eagerloads</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>False</code> দিলে eager loading (<code>joinedload</code> ইত্যাদি) বন্ধ। কুয়েরিটিকে সাবকুয়েরি হিসেবে ব্যবহারের সময় অপ্রয়োজনীয় JOIN এড়াতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">joinedload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"JOIN"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">q</span><span class="p">),</span> <span class="s2">"JOIN"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">enable_eagerloads</span><span class="p">(</span><span class="kc">False</span><span class="p">)))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="query-except-"><code>Query.except_()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">except_</span><span class="p">(</span><span class="o">*</span><span class="n">q</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>EXCEPT</code>: এই কুয়েরির ফল থেকে অন্যটির ফল বাদ। ২.০: <code>except_(stmt1, stmt2)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">except_</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">n</span> <span class="k">for</span> <span class="p">(</span><span class="n">n</span><span class="p">,)</span> <span class="ow">in</span> <span class="n">q</span><span class="p">))</span>   <span class="c1"># ['করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="query-except-all"><code>Query.except_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">except_all</span><span class="p">(</span><span class="o">*</span><span class="n">q</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>EXCEPT ALL</code> (ডুপ্লিকেট রেখে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">)</span><span class="o">.</span><span class="n">except_all</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">literal</span><span class="p">(</span><span class="mi">1</span><span class="p">)))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [(1,)]</span>
+</code></pre></div>
+<h3 id="query-execution-options"><code>Query.execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চালানোর অপশন: <code>yield_per</code>, <code>populate_existing</code>, <code>autoflush</code>, <code>stream_results</code> ইত্যাদি। ২.০: <code>select(...).execution_options(...)</code> বা <code>session.execute(stmt, execution_options={...})</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">populate_existing</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">get_execution_options</span><span class="p">()[</span><span class="s2">"populate_existing"</span><span class="p">])</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="query-exists"><code>Query.exists()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরিকে <code>EXISTS (SELECT 1 ...)</code> বানায়; সাধারণত <code>session.query(q.exists()).scalar()</code>। ২.০: <code>session.scalar(select(exists().where(...)))</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"করিম"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">exists</span><span class="p">())</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="query-ext"><code>Query.ext()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">ext</span><span class="p">(</span><span class="n">extension</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.১-এ নতুন) SQL সিনট্যাক্স-এক্সটেনশন যোগ করে, যেমন <code>postgresql.distinct_on()</code>। <code>Select.ext()</code>-এর মতো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">distinct_on</span>
+<span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span><span class="o">.</span><span class="n">ext</span><span class="p">(</span><span class="n">distinct_on</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">))</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [(1, 'rahim@example.com')]</span>
+</code></pre></div>
+<h3 id="query-filter"><code>Query.filter()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="o">*</span><span class="n">criterion</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>WHERE</code> শর্ত যোগ করে (SQL এক্সপ্রেশন দিয়ে); কয়েকটি দিলে বা কয়েকবার ডাকলে <code>AND</code>। ২.০: <code>select(...).where(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">!=</span> <span class="s2">"সুমি"</span><span class="p">)])</span>   <span class="c1"># ['করিম']</span>
+</code></pre></div>
+<h3 id="query-filter-by"><code>Query.filter_by()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">filter_by</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কীওয়ার্ড দিয়ে সমান-শর্ত: <code>filter_by(name="রহিম")</code> মানে <code>WHERE users.name = 'রহিম'</code>। শেষ যে entity join হয়েছে তার কলাম ধরে। ২.০: <code>select(...).filter_by(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter_by</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"রহিম"</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>   <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="query-first"><code>Query.first()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>LIMIT 1</code> দিয়ে চালিয়ে প্রথম ফল দেয়, না থাকলে <code>None</code>। ২.০: <code>session.scalars(stmt).first()</code> (তবে সেটা LIMIT যোগ করে না; দরকার হলে <code>.limit(1)</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="o">.</span><span class="n">desc</span><span class="p">())</span><span class="o">.</span><span class="n">first</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">99</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">())</span>   <span class="c1"># সুমি None</span>
+</code></pre></div>
+<h3 id="query-from-statement"><code>Query.from_statement()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">from_statement</span><span class="p">(</span><span class="n">statement</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নিজের লেখা SQL (<code>text()</code>) বা অন্য স্টেটমেন্ট থেকে ORM অবজেক্ট লোড করে। ২.০: <code>select(User).from_statement(text(...))</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">from_statement</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT * FROM users WHERE id = :id"</span><span class="p">))</span><span class="o">.</span><span class="n">params</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># করিম</span>
+</code></pre></div>
+<h3 id="query-get"><code>Query.get()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ident</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(২.০ থেকে legacy) primary key দিয়ে একটি অবজেক্ট; না থাকলে <code>None</code>। আগে identity map দেখে, থাকলে SQL চালায় না। বদলে <code>session.get(User, 1)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># রহিম রহিম</span>
+</code></pre></div>
+<h3 id="query-get-children"><code>Query.get_children()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">get_children</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">omit_attrs</span><span class="o">=</span><span class="p">(),</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের এক্সপ্রেশন-গাছের সরাসরি উপাদানগুলো দেয় (SQLAlchemy-র traversal ব্যবস্থার অংশ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">get_children</span><span class="p">()))</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># list</span>
+</code></pre></div>
+<h3 id="query-get-execution-options"><code>Query.get_execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">get_execution_options</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>execution_options()</code>-এ দেওয়া অপশনগুলো (immutable dict)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">yield_per</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span><span class="o">.</span><span class="n">get_execution_options</span><span class="p">()))</span>   <span class="c1"># {'yield_per': 10}</span>
+</code></pre></div>
+<h3 id="query-get-label-style"><code>Query.get_label_style</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বর্তমান label style (<code>set_label_style()</code> দেখুন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">get_label_style</span><span class="p">)</span>   <span class="c1"># SelectLabelStyle.LABEL_STYLE_LEGACY_ORM</span>
+</code></pre></div>
+<h3 id="query-group-by"><code>Query.group_by()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="o">*</span><span class="n">clauses</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>GROUP BY</code>। <code>None</code> দিলে আগের group_by মুছে যায়। ২.০: <code>select(...).group_by(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [(1, 2)]</span>
+</code></pre></div>
+<h3 id="query-having"><code>Query.having()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">having</span><span class="p">(</span><span class="o">*</span><span class="n">having</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>HAVING</code> (group-এর ওপর শর্ত)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">having</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [('রহিম',)]</span>
+</code></pre></div>
+<h3 id="query-instances"><code>Query.instances()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">instances</span><span class="p">(</span><span class="n">result_proxy</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(২.০ থেকে বাতিলের পথে) একটি কাঁচা <code>CursorResult</code> থেকে ORM অবজেক্ট বানায়। বদলে <code>select(User).from_statement(...)</code> বা <code>aliased()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">cr</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>   <span class="c1"># কাঁচা text() হলে কলাম মেলে না</span>
+    <span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">instances</span><span class="p">(</span><span class="n">cr</span><span class="p">)])</span>   <span class="c1"># ['রহিম', 'করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="query-intersect"><code>Query.intersect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">intersect</span><span class="p">(</span><span class="o">*</span><span class="n">q</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>INTERSECT</code>: দুই কুয়েরির সাধারণ ফল।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">intersect</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [(1,)]</span>
+</code></pre></div>
+<h3 id="query-intersect-all"><code>Query.intersect_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">intersect_all</span><span class="p">(</span><span class="o">*</span><span class="n">q</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>INTERSECT ALL</code> (ডুপ্লিকেট রেখে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">)</span><span class="o">.</span><span class="n">intersect_all</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [(1,)]</span>
+</code></pre></div>
+<h3 id="query-is-single-entity"><code>Query.is_single_entity</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>প্রতিটি ফল একটি অবজেক্ট (<code>True</code>) নাকি <code>Row</code> (<code>False</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">is_single_entity</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">is_single_entity</span><span class="p">)</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="query-join"><code>Query.join()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">onclause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">isouter</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>INNER JOIN</code>। সাধারণত relationship দিয়ে: <code>join(User.addresses)</code>; বা টার্গেট আর ON শর্ত: <code>join(Address, Address.user_id == User.id)</code>। <code>isouter=True</code> → LEFT JOIN, <code>full=True</code> → FULL JOIN। ২.০: <code>select(...).join(...)</code>। (১.x-এর <code>join("addresses")</code> স্ট্রিং আর <code>aliased=True</code> ২.০-তে সরানো হয়েছে।)</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># ('রহিম', 'rahim@example.com')</span>
+</code></pre></div>
+<h3 id="query-label"><code>Query.label()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরিকে নাম-দেওয়া scalar subquery বানায়: <code>(SELECT ...) AS নাম</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">total</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="s2">"n"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">total</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)))</span>   <span class="c1"># [('রহিম', 2)]</span>
+</code></pre></div>
+<h3 id="query-lazy-loaded-from"><code>Query.lazy_loaded_from</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(১.৪ থেকে বাতিলের পথে) কুয়েরিটি lazy load-এর জন্য চললে কোন অবজেক্টের (<code>InstanceState</code>) জন্য। বদলে <code>do_orm_execute</code> ইভেন্টে <code>ORMExecuteState.lazy_loaded_from</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">lazy_loaded_from</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="query-limit"><code>Query.limit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>LIMIT n</code>। ২.০: <code>select(...).limit(n)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()))</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="query-load-options"><code>Query.load_options</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ORM-এর ভেতরের লোড-অপশন (populate_existing, autoflush, yield_per … একসাথে রাখা অবজেক্ট)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">populate_existing</span><span class="p">()</span><span class="o">.</span><span class="n">load_options</span><span class="o">.</span><span class="n">_populate_existing</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="query-logger"><code>Query.logger</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>এই ক্লাসের <code>logging.Logger</code> (<code>sqlalchemy.orm.query.Query</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Query</span><span class="o">.</span><span class="n">logger</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># sqlalchemy.orm.query.Query</span>
+</code></pre></div>
+<h3 id="query-logging-name"><code>Query.logging_name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>লগে দেখানোর বাড়তি নাম (সাধারণত <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Query</span><span class="o">.</span><span class="n">logging_name</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="query-merge-result"><code>Query.merge_result()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">merge_result</span><span class="p">(</span><span class="n">iterator</span><span class="p">,</span> <span class="n">load</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(২.০ থেকে legacy) অন্য জায়গা থেকে আনা (যেমন ক্যাশ করা) ফলকে এই সেশনে মিশিয়ে persistent অবজেক্ট বানায়। বদলে <a href="#merge-frozen-result"><code>merge_frozen_result()</code></a>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">detached</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>   <span class="c1"># অন্য সেশনের (বা ক্যাশের) অবজেক্ট</span>
+<span class="n">s2</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">merged</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">s2</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">merge_result</span><span class="p">(</span><span class="n">detached</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">merged</span><span class="p">],</span> <span class="n">merged</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">in</span> <span class="n">s2</span><span class="p">)</span>   <span class="c1"># ['করিম'] True</span>
+</code></pre></div>
+<h3 id="query-offset"><code>Query.offset()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">offset</span><span class="p">(</span><span class="n">offset</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>OFFSET n</code> (প্রথম n রো বাদ)। ২.০: <code>select(...).offset(n)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">offset</span><span class="p">(</span><span class="mi">1</span><span class="p">)])</span>   <span class="c1"># ['করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="query-one"><code>Query.one()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ঠিক একটি ফল; না থাকলে <code>NoResultFound</code>, একাধিক হলে <code>MultipleResultsFound</code>। ২.০: <code>session.scalars(stmt).one()</code> বা <code>session.execute(stmt).scalar_one()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># সুমি</span>
+</code></pre></div>
+<h3 id="query-one-or-none"><code>Query.one_or_none()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">one_or_none</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>শূন্য বা একটি ফল (না থাকলে <code>None</code>, একাধিক হলে <code>MultipleResultsFound</code>)। ২.০: <code>scalar_one_or_none()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">99</span><span class="p">)</span><span class="o">.</span><span class="n">one_or_none</span><span class="p">())</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="query-only-return-tuples"><code>Query.only_return_tuples()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">only_return_tuples</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>True</code> দিলে একটি মডেল চাইলেও প্রতিটি ফল <code>Row</code> (tuple) হবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">only_return_tuples</span><span class="p">(</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">first</span><span class="p">())</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># Row</span>
+</code></pre></div>
+<h3 id="query-options"><code>Query.options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>লোডার অপশন দেয়: <code>selectinload()</code>, <code>joinedload()</code>, <code>load_only()</code> … ২.০: <code>select(...).options(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">))</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"addresses"</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">)</span>   <span class="c1"># True  (আগেই লোড হয়ে গেছে)</span>
+</code></pre></div>
+<h3 id="query-order-by"><code>Query.order_by()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="o">*</span><span class="n">clauses</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>ORDER BY</code>; <code>None</code> দিলে আগের order_by মুছে যায়। ২.০: <code>select(...).order_by(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">desc</span><span class="p">())])</span>   <span class="c1"># ['সুমি', 'রহিম', 'করিম']</span>
+</code></pre></div>
+<h3 id="query-outerjoin"><code>Query.outerjoin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">outerjoin</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">onclause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">full</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>LEFT OUTER JOIN</code>: বাঁ দিকের সব রো, মিল না থাকলে ডান দিক <code>NULL</code>। ২.০: <code>select(...).outerjoin(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">outerjoin</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [('রহিম', 2), ('করিম', 0), ('সুমি', 0)]</span>
+</code></pre></div>
+<h3 id="query-params"><code>Query.params()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">params</span><span class="p">(</span><span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>text()</code> বা <code>bindparam()</code>-এর নামযুক্ত প্যারামিটারের মান দেয়। ২.০: <code>session.execute(stmt, {"id": 2})</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"id = :uid"</span><span class="p">))</span><span class="o">.</span><span class="n">params</span><span class="p">(</span><span class="n">uid</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># করিম</span>
+</code></pre></div>
+<h3 id="query-populate-existing"><code>Query.populate_existing()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">populate_existing</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেশনে আগে থেকে থাকা অবজেক্টগুলোও ডেটাবেসের নতুন মান দিয়ে <strong>ওভাররাইট</strong> করে (সাধারণত identity map-এর অবজেক্ট আর লোড হয় না)। ২.০: <code>execution_options(populate_existing=True)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"অস্থায়ী"</span>                        <span class="c1"># সেশনে বদলালাম, flush করিনি</span>
+<span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">populate_existing</span><span class="p">()</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># রহিম  (ডেটাবেসের মান দিয়ে ফিরে গেল)</span>
+</code></pre></div>
+<h3 id="query-prefix-with"><code>Query.prefix_with()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">prefix_with</span><span class="p">(</span><span class="o">*</span><span class="n">prefixes</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="s1">'*'</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>SELECT</code>-এর ঠিক পরে কিছু বসায়, যেমন MySQL-এর <code>SQL_NO_CACHE</code>। <code>dialect=</code> দিলে শুধু সেই ডেটাবেসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">prefix_with</span><span class="p">(</span><span class="s2">"/* টেস্ট */"</span><span class="p">))</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># SELECT /* টেস্ট */ users.id AS users_id</span>
+</code></pre></div>
+<h3 id="query-reset-joinpoint"><code>Query.reset_joinpoint()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">reset_joinpoint</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>"join point" আবার মূল entity-তে ফেরায় (পুরোনো <code>join(..., aliased=True)</code> ধারার সাথে)। ২.০-তে join point ধারণাটাই নেই, তাই এখন প্রায় কিছুই করে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">reset_joinpoint</span><span class="p">()</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="query-scalar"><code>Query.scalar()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">scalar</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>প্রথম রো-র প্রথম কলাম; রো না থাকলে <code>None</code>, <strong>একাধিক রো হলে <code>MultipleResultsFound</code></strong>। ২.০: <code>session.scalar(stmt)</code> (সেটা একাধিক রো-তেও প্রথমটি দেয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">scalar</span><span class="p">(),</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">99</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 3 None</span>
+</code></pre></div>
+<h3 id="query-scalar-subquery"><code>Query.scalar_subquery()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">scalar_subquery</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরিকে scalar subquery বানায় (একটি মান দেয়, অন্য কুয়েরির কলাম/শর্তে বসানোর জন্য)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">max_id</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_subquery</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">max_id</span><span class="p">)])</span>   <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="query-select-from"><code>Query.select_from()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="o">*</span><span class="n">from_obj</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>FROM স্পষ্ট করে দেয়; বিশেষত যখন SELECT-এর প্রথম জিনিস দিয়ে join শুরু করা যায় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">email</span><span class="p">)</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="p">))</span>   <span class="c1"># [('rahim@example.com',), ('rahim@work.com',)]</span>
+</code></pre></div>
+<h3 id="query-selectable"><code>Query.selectable</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p><code>statement</code>-এর আরেক নাম: কুয়েরির ভেতরের <code>Select</code> অবজেক্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">selectable</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># Select</span>
+</code></pre></div>
+<h3 id="query-set-label-style"><code>Query.set_label_style()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">set_label_style</span><span class="p">(</span><span class="n">style</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কলামের নামের ধরন: <code>LABEL_STYLE_TABLENAME_PLUS_COL</code> দিলে <code>users_id</code>। পুরোনো <code>apply_labels()</code>-এর বদলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">set_label_style</span><span class="p">(</span><span class="n">LABEL_STYLE_TABLENAME_PLUS_COL</span><span class="p">)</span><span class="o">.</span><span class="n">statement</span><span class="p">)</span>   <span class="c1"># SELECT users.id AS users_id</span>
+<span class="c1"># FROM users</span>
+</code></pre></div>
+<h3 id="query-slice"><code>Query.slice()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">slice</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">stop</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>Python slice-এর মতো <code>LIMIT</code>/<code>OFFSET</code>: <code>slice(1, 3)</code> মানে ২য় আর ৩য়। <code>q[1:3]</code> লিখলেও একই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">slice</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">)],</span> <span class="p">[</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)[</span><span class="mi">0</span><span class="p">:</span><span class="mi">1</span><span class="p">]])</span>
+<span class="c1"># ['করিম', 'সুমি'] ['রহিম']</span>
+</code></pre></div>
+<h3 id="query-statement"><code>Query.statement</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কুয়েরির <strong>২.০-ধাঁচের <code>Select</code></strong> অবজেক্ট। পুরোনো কোড ধীরে ধীরে বদলাতে খুব কাজের: <code>session.execute(q.statement)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">statement</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># করিম</span>
+</code></pre></div>
+<h3 id="query-subquery"><code>Query.subquery()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">subquery</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_labels</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">reduce_columns</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরিকে নাম-দেওয়া সাবকুয়েরি (<code>(SELECT ...) AS নাম</code>) বানায়, FROM-এ বা join-এ ব্যবহারের জন্য। ২.০: <code>select(...).subquery()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">sq</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">()</span><span class="o">.</span><span class="n">label</span><span class="p">(</span><span class="s2">"n"</span><span class="p">))</span><span class="o">.</span><span class="n">group_by</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">user_id</span><span class="p">)</span><span class="o">.</span><span class="n">subquery</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">sq</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">n</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">sq</span><span class="p">,</span> <span class="n">sq</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">user_id</span> <span class="o">==</span> <span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>   <span class="c1"># [('রহিম', 2)]</span>
+</code></pre></div>
+<h3 id="query-suffix-with"><code>Query.suffix_with()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">suffix_with</span><span class="p">(</span><span class="o">*</span><span class="n">suffixes</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="s1">'*'</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুরো স্টেটমেন্টের শেষে কিছু বসায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">suffix_with</span><span class="p">(</span><span class="s2">"-- শেষ"</span><span class="p">))</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>   <span class="c1"># FROM users -- শেষ</span>
+</code></pre></div>
+<h3 id="query-tuples"><code>Query.tuples()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">tuples</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(২.০-তে আসা, ২.১-এ বাতিলের পথে) টাইপ-চেকারের জন্য ফলকে <code>Tuple</code> হিসেবে চিহ্নিত করত। ২.১-এ <code>Row</code> নিজেই tuple-এর মতো টাইপ বোঝে, তাই দরকার নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">tuples</span><span class="p">()</span><span class="o">.</span><span class="n">first</span><span class="p">())</span>   <span class="c1"># (1, 'রহিম')</span>
+</code></pre></div>
+<h3 id="query-union"><code>Query.union()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="o">*</span><span class="n">q</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>UNION</code>: দুই কুয়েরির ফল একসাথে (ডুপ্লিকেট বাদ)। ২.০: <code>union(stmt1, stmt2)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">n</span> <span class="k">for</span> <span class="p">(</span><span class="n">n</span><span class="p">,)</span> <span class="ow">in</span> <span class="n">q</span><span class="p">))</span>   <span class="c1"># ['রহিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="query-union-all"><code>Query.union_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">union_all</span><span class="p">(</span><span class="o">*</span><span class="n">q</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>UNION ALL</code> (ডুপ্লিকেট রেখে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">literal</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">union_all</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">literal</span><span class="p">(</span><span class="mi">1</span><span class="p">)))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">all</span><span class="p">()))</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="query-update"><code>Query.update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">synchronize_session</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">update_args</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরির শর্তে মেলা সব রো <strong>একবারে</strong> হালনাগাদ (বাল্ক UPDATE), বদলানো রোর সংখ্যা দেয়। প্রথম আর্গুমেন্ট <code>{কলাম: মান}</code> dict। <code>synchronize_session</code> আর <code>update_args</code> <code>delete()</code>-এর মতো। ২.০: <code>session.execute(update(User).where(...).values(...))</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">n</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">+</span> <span class="s2">"!"</span><span class="p">})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="p">[</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)])</span>   <span class="c1"># 2 ['রহিম', 'করিম!', 'সুমি!']</span>
+</code></pre></div>
+<h3 id="query-value"><code>Query.value()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="n">column</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(১.৪ থেকে বাতিলের পথে) একটি কলামের প্রথম মান। বদলে <code>with_entities(col).scalar()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">value</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>   <span class="c1"># করিম</span>
+</code></pre></div>
+<h3 id="query-values"><code>Query.values()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="o">*</span><span class="n">columns</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(১.৪ থেকে বাতিলের পথে) নির্দিষ্ট কলামগুলোর ফলের iterator। বদলে <code>with_entities(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))[:</span><span class="mi">2</span><span class="p">])</span>   <span class="c1"># [(1,), (2,)]</span>
+</code></pre></div>
+<h3 id="query-where"><code>Query.where()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="o">*</span><span class="n">criterion</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>filter()</code>-এর আরেক নাম (১.৪+), ২.০ ধাঁচের সাথে মিল রাখতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># করিম</span>
+</code></pre></div>
+<h3 id="query-whereclause"><code>Query.whereclause</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বর্তমান WHERE শর্ত (এক্সপ্রেশন), না থাকলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">whereclause</span><span class="p">)</span>   <span class="c1"># users.id &gt; :id_1</span>
+</code></pre></div>
+<h3 id="query-with-entities"><code>Query.with_entities()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">with_entities</span><span class="p">(</span><span class="o">*</span><span class="n">entities</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>SELECT তালিকা পুরো বদলে দেয় (শর্ত, join একই থাকে)। ২.০: <code>select(...).with_only_columns(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&lt;</span> <span class="mi">3</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">rows</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">with_entities</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)))</span>   <span class="c1"># [('রহিম',), ('করিম',)]</span>
+</code></pre></div>
+<h3 id="query-with-for-update"><code>Query.with_for_update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">with_for_update</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">nowait</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">of</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">skip_locked</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">key_share</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>SELECT ... FOR UPDATE</code> (রো লক)। <code>nowait</code>, <code>read</code> (FOR SHARE), <code>of</code>, <code>skip_locked</code>, <code>key_share</code>। ২.০: <code>select(...).with_for_update(...)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">with_for_update</span><span class="p">(</span><span class="n">skip_locked</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>   <span class="c1"># FROM users FOR UPDATE SKIP LOCKED</span>
+</code></pre></div>
+<h3 id="query-with-hint"><code>Query.with_hint()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">with_hint</span><span class="p">(</span><span class="n">selectable</span><span class="p">,</span> <span class="n">text</span><span class="p">,</span> <span class="n">dialect_name</span><span class="o">=</span><span class="s1">'*'</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নির্দিষ্ট টেবিলের জন্য ডেটাবেস-বিশেষ "hint" (যেমন MySQL <code>USE INDEX</code>, Oracle <code>/*+ ... */</code>)। PostgreSQL এগুলো উপেক্ষা করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects</span><span class="w"> </span><span class="kn">import</span> <span class="n">mysql</span>
+<span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">with_hint</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"USE INDEX (ix_name)"</span><span class="p">,</span> <span class="s2">"mysql"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">statement</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">mysql</span><span class="o">.</span><span class="n">dialect</span><span class="p">()))</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>   <span class="c1"># FROM users USE INDEX (ix_name)</span>
+</code></pre></div>
+<h3 id="query-with-labels"><code>Query.with_labels()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">with_labels</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(২.০ থেকে legacy) <code>apply_labels()</code>-এর মতো। বদলে <code>set_label_style(LABEL_STYLE_TABLENAME_PLUS_COL)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">with_labels</span><span class="p">()</span><span class="o">.</span><span class="n">get_label_style</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># LABEL_STYLE_TABLENAME_PLUS_COL</span>
+</code></pre></div>
+<h3 id="query-with-parent"><code>Query.with_parent()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">with_parent</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="nb">property</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">from_entity</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(২.০ থেকে legacy) একটি অবজেক্টের সাথে relationship-এ যুক্ত রোগুলো: "রহিমের ঠিকানাগুলো"। বদলে স্বতন্ত্র <code>with_parent()</code> ফাংশন: <code>select(Address).where(with_parent(u, User.addresses))</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">with_parent</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="query-with-session"><code>Query.with_session()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">with_session</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরিটি অন্য একটি সেশনে চালানোর জন্য নতুন <code>Query</code> দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">other</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">with_session</span><span class="p">(</span><span class="n">other</span><span class="p">)</span><span class="o">.</span><span class="n">session</span> <span class="ow">is</span> <span class="n">other</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="query-with-statement-hint"><code>Query.with_statement_hint()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">with_statement_hint</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">dialect_name</span><span class="o">=</span><span class="s1">'*'</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুরো স্টেটমেন্টের জন্য hint (যেমন Oracle-এর optimizer hint)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">with_statement_hint</span><span class="p">(</span><span class="s2">"/*+ টেস্ট */"</span><span class="p">))</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>   <span class="c1"># FROM users /*+ টেস্ট */</span>
+</code></pre></div>
+<h3 id="query-with-transformation"><code>Query.with_transformation()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">with_transformation</span><span class="p">(</span><span class="n">fn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি ফাংশন (<code>Query → Query</code>) প্রয়োগ করে: বারবার লাগে এমন শর্ত বা অপশন এক জায়গায় রাখার কৌশল।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">active_only</span><span class="p">(</span><span class="n">q</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">q</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">with_transformation</span><span class="p">(</span><span class="n">active_only</span><span class="p">)</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="query-yield-per"><code>Query.yield_per()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Query</span><span class="o">.</span><span class="n">yield_per</span><span class="p">(</span><span class="n">count</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বড় ফলাফল একবারে মেমোরিতে না এনে <code>count</code>-টি করে ব্যাচে আনে। ২.০: <code>execution_options(yield_per=1000)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">yield_per</span><span class="p">(</span><span class="mi">2</span><span class="p">)])</span>   <span class="c1"># ['রহিম', 'করিম', 'সুমি']</span>
+</code></pre></div>
+<h2 id="querypropertydescriptor-group">সংশ্লিষ্ট ফাংশন ও ক্লাস</h2>
+<h2 id="querypropertydescriptor"><code>QueryPropertyDescriptor</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QueryPropertyDescriptor</span>
+</code></pre></div>
+<p>(২.০.৫) <code>scoped_session.query_property()</code> যে class-level অ্যাট্রিবিউট দেয় তার <strong>টাইপ-হিন্ট</strong> (একটি <code>typing.Protocol</code>, তাই <code>isinstance()</code> চলে না; শুধু টাইপ-চেকারের জন্য)। পুরোনো ধাঁচ: মডেলে <code>query = Session.query_property()</code> রাখলে <code>User.query.filter(...)</code> লেখা যায় (Flask-SQLAlchemy-র <code>Model.query</code>-এর মতো)। নতুন কোডে এড়িয়ে চলুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">Scoped</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>
+<span class="n">prop</span> <span class="o">=</span> <span class="n">Scoped</span><span class="o">.</span><span class="n">query_property</span><span class="p">()</span>      <span class="c1"># টাইপ-হিন্টে: prop: QueryPropertyDescriptor</span>
+<span class="n">User</span><span class="o">.</span><span class="n">query</span> <span class="o">=</span> <span class="n">prop</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">filter_by</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># করিম</span>
+<span class="k">del</span> <span class="n">User</span><span class="o">.</span><span class="n">query</span><span class="p">;</span> <span class="n">Scoped</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="merge-frozen-result"><code>merge_frozen_result()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">merge_frozen_result</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">merge_frozen_result</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">frozen_result</span><span class="p">,</span> <span class="n">load</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>Result.freeze()</code> দিয়ে জমিয়ে রাখা (যেমন ক্যাশ থেকে আনা) ফলকে একটি সেশনে মিশিয়ে persistent অবজেক্টসহ নতুন <code>FrozenResult</code> দেয়; সেটি ডাকলে (<code>merged()</code>) সাধারণ <code>Result</code> পাবেন। ক্যাশিং রেসিপির (<code>do_orm_execute</code> ইভেন্টে) মূল অংশ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">frozen</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">freeze</span><span class="p">()</span>          <span class="c1"># ক্যাশে রাখার মতো জিনিস</span>
+<span class="n">s2</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">merged</span> <span class="o">=</span> <span class="n">merge_frozen_result</span><span class="p">(</span><span class="n">s2</span><span class="p">,</span> <span class="n">stmt</span><span class="p">,</span> <span class="n">frozen</span><span class="p">,</span> <span class="n">load</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">merged</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># FrozenResult  (ডকস্ট্রিং "Result" বলে, আসলে আবার FrozenResult)</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">merged</span><span class="p">()</span><span class="o">.</span><span class="n">scalars</span><span class="p">()</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>       <span class="c1"># ডেকে Result বানান</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">s2</span><span class="p">)</span>   <span class="c1"># করিম True</span>
+</code></pre></div>
+<h3 id="merge-frozen-result-params"><code>merge_frozen_result()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>session</code></td>
+<td style="text-align: left;">যে সেশনে মেশাবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>statement</code></td>
+<td style="text-align: left;">যে স্টেটমেন্ট থেকে ফলটি এসেছিল।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>frozen_result</code></td>
+<td style="text-align: left;"><code>FrozenResult</code> অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>load</code></td>
+<td style="text-align: left;"><code>True</code>: সেশনে না থাকা অবজেক্ট ডেটাবেস থেকে মিলিয়ে নেয়; <code>False</code>: ডেটাবেসে না গিয়ে সরাসরি বসায় (ক্যাশের জন্য দ্রুত)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="merge-result"><code>merge_result()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">merge_result</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">merge_result</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">iterator</span><span class="p">,</span> <span class="n">load</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(২.০ থেকে legacy) <code>Query.merge_result()</code>-এর ফাংশন রূপ। বদলে <code>merge_frozen_result()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">detached</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">merge_result</span><span class="p">(</span><span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">),</span> <span class="n">detached</span><span class="p">)])</span>   <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="merge-result-params"><code>merge_result()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>query</code></td>
+<td style="text-align: left;">যে <code>Query</code>-এর সেশনে মেশাবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>iterator</code></td>
+<td style="text-align: left;">ফলের রো বা <code>FrozenResult</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>load</code></td>
+<td style="text-align: left;"><code>merge_frozen_result()</code>-এর মতো।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="contains-alias"><code>contains_alias()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">contains_alias</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">contains_alias</span><span class="p">(</span><span class="n">alias</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>(১.৪ থেকে বাতিলের পথে, এখন কিছুই করে না) পুরোনো দিনে <code>from_statement()</code>-এ মূল টেবিলের alias ব্যবহার করলে ORM-কে জানাতে লাগত। এখন ORM নিজেই কলাম মিলিয়ে নেয়, তাই অপশনটি অর্থহীন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">opt</span> <span class="o">=</span> <span class="n">contains_alias</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">opt</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># AliasOption</span>
+</code></pre></div>
+<h3 id="contains-alias-params"><code>contains_alias()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>alias</code></td>
+<td style="text-align: left;">মূল টেবিলের alias বা subquery।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="aliasoption"><code>AliasOption</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.query</span><span class="w"> </span><span class="kn">import</span> <span class="n">AliasOption</span>
+</code></pre></div>
+<div class="admonition danger">
+<p class="admonition-title">বাতিলের পথে (deprecated)</p>
+<p>ভবিষ্যতের কোনো ভার্সনে এটি সরিয়ে ফেলা হবে। নতুন কোডে ব্যবহার করবেন না; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>contains_alias()</code> যে অপশন অবজেক্ট দেয়। কম্পাইলের সময় কিছুই বদলায় না; শুধু পুরোনো কোড ভাঙা এড়াতে আছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">q</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">AliasOption</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"u"</span><span class="p">)))</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">q</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># রহিম  (অপশনটি কিছু বদলায়নি)</span>
+</code></pre></div>
+<h3 id="aliasoption-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">AliasOption</span><span class="p">(</span><span class="n">alias</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>alias</code></td>
+<td style="text-align: left;">টেবিলের alias।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="aliasoption-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#aliasoption-get-children"><code>get_children()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">traversal-এর অংশ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasoption-inherit-cache"><code>inherit_cache</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">SQL ক্যাশের জন্য: এই অপশন কুয়েরির ক্যাশ-কী-তে প্রভাব ফেলে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasoption-process-compile-state"><code>process_compile_state()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">কম্পাইলের সময় ORM অপশন প্রয়োগের hook; এখানে কিছুই করে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasoption-process-compile-state-replaced-entities"><code>process_compile_state_replaced_entities()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">entity বদলে দেওয়া কুয়েরির (যেমন <code>with_entities()</code>) জন্য একই hook।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#aliasoption-propagate-to-loaders"><code>propagate_to_loaders</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">অপশনটি lazy load-এর কুয়েরিতেও যাবে কি না।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="aliasoption-get-children"><code>AliasOption.get_children()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AliasOption</span><span class="o">.</span><span class="n">get_children</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">omit_attrs</span><span class="o">=</span><span class="p">(),</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>traversal-এর অংশ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">AliasOption</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">alias</span><span class="p">())</span><span class="o">.</span><span class="n">get_children</span><span class="p">()))</span>   <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="aliasoption-inherit-cache"><code>AliasOption.inherit_cache</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>SQL ক্যাশের জন্য: এই অপশন কুয়েরির ক্যাশ-কী-তে প্রভাব ফেলে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">AliasOption</span><span class="o">.</span><span class="n">inherit_cache</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="aliasoption-process-compile-state"><code>AliasOption.process_compile_state()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AliasOption</span><span class="o">.</span><span class="n">process_compile_state</span><span class="p">(</span><span class="n">compile_state</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>কম্পাইলের সময় ORM অপশন প্রয়োগের hook; এখানে কিছুই করে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">AliasOption</span><span class="o">.</span><span class="n">process_compile_state</span><span class="p">(</span><span class="n">AliasOption</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">alias</span><span class="p">()),</span> <span class="kc">None</span><span class="p">))</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="aliasoption-process-compile-state-replaced-entities"><code>AliasOption.process_compile_state_replaced_entities()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AliasOption</span><span class="o">.</span><span class="n">process_compile_state_replaced_entities</span><span class="p">(</span><span class="n">compile_state</span><span class="p">,</span> <span class="n">mapper_entities</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>entity বদলে দেওয়া কুয়েরির (যেমন <code>with_entities()</code>) জন্য একই hook।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">AliasOption</span><span class="o">.</span><span class="n">process_compile_state_replaced_entities</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="aliasoption-propagate-to-loaders"><code>AliasOption.propagate_to_loaders</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>অপশনটি lazy load-এর কুয়েরিতেও যাবে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">AliasOption</span><span class="o">.</span><span class="n">propagate_to_loaders</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h2 id="create-session"><code>create_session()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_session</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">create_session</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><strong>autoflush আর expire_on_commit দুটোই বন্ধ</strong> করে একটি <code>Session</code> বানায় (<code>sessionmaker</code>-এর উল্টো ডিফল্ট)। মূলত পুরোনো পরীক্ষার কোডে। সাধারণ কাজে <code>Session(engine)</code> বা <code>sessionmaker()</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">create_session</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">s</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">s</span><span class="o">.</span><span class="n">autoflush</span><span class="p">,</span> <span class="n">s</span><span class="o">.</span><span class="n">expire_on_commit</span><span class="p">)</span>   <span class="c1"># Session False False</span>
+<span class="n">s</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="create-session-params"><code>create_session()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>bind</code></td>
+<td style="text-align: left;">যে Engine/Connection-এ চলবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>Session</code>-এর বাকি প্যারামিটার।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="fromstatement"><code>FromStatement</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.context</span><span class="w"> </span><span class="kn">import</span> <span class="n">FromStatement</span>
+</code></pre></div>
+<p><code>select(User).from_statement(text(...))</code> (বা <code>Query.from_statement()</code>) যে অবজেক্ট বানায়: "এই SQL চালাও, আর রোগুলো থেকে <code>User</code> অবজেক্ট বানাও"। <code>text()</code>, <code>Select</code>, <code>Insert ... RETURNING</code> ইত্যাদি থেকে ORM অবজেক্ট লোড করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">from_statement</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT * FROM users WHERE name = :n"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">,</span> <span class="p">{</span><span class="s2">"n"</span><span class="p">:</span> <span class="s2">"সুমি"</span><span class="p">})</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>   <span class="c1"># FromStatement 3</span>
+</code></pre></div>
+<h3 id="fromstatement-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">FromStatement</span><span class="p">(</span><span class="n">entities</span><span class="p">,</span> <span class="n">element</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>entities</code></td>
+<td style="text-align: left;">কোন entity/কলাম লোড হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>element</code></td>
+<td style="text-align: left;">আসল SQL: <code>text()</code>, <code>Select</code>, <code>Insert</code> ইত্যাদি।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="fromstatement-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>FromStatement</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-column-descriptions"><code>column_descriptions</code></a> · <a href="/blog/sqlalchemy/api/select#select-compare"><code>compare()</code></a> · <a href="/blog/sqlalchemy/api/select#select-compile"><code>compile()</code></a> · <a href="/blog/sqlalchemy/api/select#select-description"><code>description</code></a> · <a href="/blog/sqlalchemy/api/select#select-entity-namespace"><code>entity_namespace</code></a> · <a href="/blog/sqlalchemy/api/select#select-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-exported-columns"><code>exported_columns</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/select#select-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-inherit-cache"><code>inherit_cache</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-clause-element"><code>is_clause_element</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-derived-from"><code>is_derived_from()</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-selectable"><code>is_selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/select#select-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-selectable"><code>selectable</code></a> · <a href="/blog/sqlalchemy/api/select#select-self-group"><code>self_group()</code></a> · <a href="/blog/sqlalchemy/api/select#select-stringify-dialect"><code>stringify_dialect</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-unique-params"><code>unique_params()</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h2 id="migration">পুরোনো থেকে নতুন: রূপান্তর-টেবিল</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">১.x ধাঁচ (<code>Query</code>)</th>
+<th style="text-align: left;">২.০ ধাঁচ (<code>select()</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>session.query(User).all()</code></td>
+<td style="text-align: left;"><code>session.scalars(select(User)).all()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session.query(User).filter(User.id &gt; 1).first()</code></td>
+<td style="text-align: left;"><code>session.scalars(select(User).where(User.id &gt; 1).limit(1)).first()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session.query(User).filter_by(name="x").one()</code></td>
+<td style="text-align: left;"><code>session.execute(select(User).filter_by(name="x")).scalar_one()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session.query(User).get(5)</code></td>
+<td style="text-align: left;"><code>session.get(User, 5)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session.query(User.id, User.name).all()</code></td>
+<td style="text-align: left;"><code>session.execute(select(User.id, User.name)).all()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session.query(User).count()</code></td>
+<td style="text-align: left;"><code>session.scalar(select(func.count()).select_from(User))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session.query(User).join(User.addresses)</code></td>
+<td style="text-align: left;"><code>select(User).join(User.addresses)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>q.filter(...).update({...})</code></td>
+<td style="text-align: left;"><code>session.execute(update(User).where(...).values(...))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>q.filter(...).delete()</code></td>
+<td style="text-align: left;"><code>session.execute(delete(User).where(...))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>session.query(q.exists()).scalar()</code></td>
+<td style="text-align: left;"><code>session.scalar(select(exists().where(...)))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>q.with_parent(u, User.addresses)</code></td>
+<td style="text-align: left;"><code>select(Address).where(with_parent(u, User.addresses))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>q.yield_per(1000)</code></td>
+<td style="text-align: left;"><code>session.scalars(stmt.execution_options(yield_per=1000))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>q.statement</code></td>
+<td style="text-align: left;">(আগে থেকেই <code>Select</code>)</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">ধাপে ধাপে বদলানোর কৌশল</p>
+<p>পুরো প্রজেক্ট একবারে বদলাতে হবে না। প্রথমে পরীক্ষায় সতর্কবার্তা এরর বানান: <code>warnings.filterwarnings("error", category=sqlalchemy.exc.LegacyAPIWarning)</code> (দেখুন <a href="/blog/sqlalchemy/api/exceptions#legacyapiwarning">এক্সেপশন পেজ</a>)। তারপর একটি একটি ফাইল বদলান; মাঝের অবস্থায় <code>session.execute(q.statement)</code> দিয়ে পুরোনো <code>Query</code>-কে নতুন ধাঁচে চালানো যায়।</p>
+</div>

@@ -1,0 +1,408 @@
+<!-- {"title": "dataclasses, functools, itertools, operator আর contextlib", "description": "পাইথনিক কোডের চারটা স্তম্ভ মডিউল এক জায়গায়: dataclass কী কোড বানিয়ে দেয়, field, default_factory, frozen, slots, kw_only, InitVar আর __post_init__; functools-এর partial (৩.১৪-এর Placeholder), reduce, cache আর lru_cache, cached_property, wraps, singledispatch, total_ordering; itertools-এর পুরো তালিকা (অসীম, ছাঁকনি, দল, জোড়া, সমাবেশ-বিন্যাস); operator-এর itemgetter/attrgetter/methodcaller; আর contextlib-এর contextmanager, suppress, ExitStack, redirect_stdout, আর ৩.১৫-এ জেনারেটরের ওপর ডেকোরেটর হিসেবে নতুন আচরণ।", "group": "স্ট্যান্ডার্ড লাইব্রেরি", "order": 96, "eyebrow": "স্ট্যান্ডার্ড লাইব্রেরি · ৬"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্ট কীভাবে পড়বেন</p>
+<p>এই মডিউলগুলোর পেছনের চিন্তা (ফাংশনাল ধাঁচ, ক্লাস ডিজাইন, with-এর প্রোটোকল) আগের পোস্টগুলোতে আছে: <a href="/blog/python/pythonic/functional">ফাংশনাল পাইথন</a>, <a href="/blog/python/pythonic/oop">পাইথনিক OOP</a>, <a href="/blog/python/types/iterators-generators">ইটারেটর আর জেনারেটর</a>, <a href="/blog/python/reference/compound-statements#with">with স্টেটমেন্ট</a>। এখানে প্রতিটা মডিউলের একটা পূর্ণ রেফারেন্স-ভ্রমণ, যাতে জানা থাকে কোন সমস্যার তৈরি সমাধান স্ট্যান্ডার্ড লাইব্রেরিতেই আছে।</p>
+</div>
+
+<h2 id="dataclasses">dataclasses: ক্লাসের বয়লারপ্লেট বাদ</h2>
+<h3 id="dc-generated">কী বানিয়ে দেয়</h3>
+<p>ডেটা রাখার একটা সাধারণ ক্লাসে <code>__init__</code>, <code>__repr__</code>, <code>__eq__</code> হাতে লিখলে প্রতিটা ঘরের নাম তিনবার লিখতে হয়, আর নতুন ঘর যোগ করলে তিন জায়গায় মনে রাখতে হয়। <code>@dataclass</code> ক্লাসের টাইপ অ্যানোটেশন পড়ে এই মেথডগুলো <em>ক্লাস তৈরির সময়েই</em> সত্যিকারের পাইথন কোড হিসেবে লিখে দেয় (ভেতরে স্ট্রিং বানিয়ে <code>exec</code> করে), তাই চালানোর সময় হাতে লেখা কোডের মতোই দ্রুত:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from dataclasses import dataclass, field, KW_ONLY, InitVar, asdict, astuple, replace, fields
+&gt;&gt;&gt; import dataclasses, inspect
+&gt;&gt;&gt; @dataclass
+... class Product:
+...     name: str
+...     price: float
+...     tags: list[str] = field(default_factory=list)
+...     qty: int = 0
+...
+&gt;&gt;&gt; p = Product("কলম", 10.5)
+&gt;&gt;&gt; p
+Product(name='কলম', price=10.5, tags=[], qty=0)
+&gt;&gt;&gt; p == Product("কলম", 10.5)
+True
+&gt;&gt;&gt; inspect.signature(Product)
+&lt;Signature (name: str, price: float, tags: list[str] = &lt;factory&gt;, qty: int = 0) -&gt; None&gt;</code></pre></div>
+<p>টাইপ অ্যানোটেশন এখানে শুধু "কোনটা ঘর" চেনানোর জন্য; dataclass টাইপ <em>যাচাই করে না</em>: <code>Product(123, "দাম")</code> চুপচাপ চলবে। চালানোর সময় যাচাই চাইলে Pydantic (এই সাইটের <a href="/blog/pydantic">Pydantic সিরিজ</a>)। অ্যানোটেশন ছাড়া ক্লাস-ভেরিয়েবল (<code>count = 0</code>) ঘর নয়, আর <code>ClassVar[int]</code> চিহ্নিত ঘরও বাদ পড়ে।</p>
+<h3 id="dc-defaults">ডিফল্ট মান আর দুটো সাধারণ ভুল</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @dataclass
+... class Bad:
+...     items: list = []
+...
+Traceback (most recent call last):
+  ...
+ValueError: mutable default &lt;class 'list'&gt; for field items is not allowed: use default_factory
+&gt;&gt;&gt; @dataclass
+... class Bad2:
+...     a: int = 0
+...     b: int
+...
+Traceback (most recent call last):
+  ...
+TypeError: non-default argument 'b' follows default argument 'a'</code></pre></div>
+<p>প্রথম ভুলটা আসলে একটা উপকার: <code>[]</code> ডিফল্ট হলে সব অবজেক্ট একই লিস্ট ভাগ করত (<a href="/blog/python/pythonic/functions-deep">ফাংশনের mutable ডিফল্টের</a> সেই চিরচেনা বাগ)। <code>field(default_factory=list)</code> প্রতিটা অবজেক্টের জন্য নতুন লিস্ট বানায়। দ্বিতীয়টা ফাংশনের নিয়ম থেকে আসে: <code>__init__(self, a=0, b)</code> বৈধ পাইথন নয়। ক্রম বদলান, বা কীওয়ার্ড-অনলি ঘর বানান (নিচে)।</p>
+<h3 id="dc-options">frozen, slots, order, kw_only</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @dataclass(frozen=True, slots=True)
+... class Point:
+...     x: float
+...     y: float = 0.0
+...
+&gt;&gt;&gt; pt = Point(1, 2)
+&gt;&gt;&gt; pt.x = 5
+Traceback (most recent call last):
+  ...
+dataclasses.FrozenInstanceError: cannot assign to field 'x'
+&gt;&gt;&gt; {pt: "a"}[Point(1, 2)]               # frozen + eq = hashable, dict-এর key হতে পারে
+'a'
+&gt;&gt;&gt; hasattr(pt, "__dict__"), Point.__slots__
+(False, ('x', 'y'))
+&gt;&gt;&gt; replace(pt, y=9), asdict(pt), astuple(pt)
+(Point(x=1, y=9), {'x': 1, 'y': 2}, (1, 2))</code></pre></div>
+<ul>
+<li><strong><code>frozen=True</code></strong>: অ্যাট্রিবিউট বদলানো নিষেধ, আর <code>__hash__</code> তৈরি হয়। "বদলানো" মানে <code>replace()</code> দিয়ে নতুন কপি। মান-অবজেক্ট (টাকা, স্থানাঙ্ক, কনফিগ) এভাবেই নিরাপদ।</li>
+<li><strong><code>slots=True</code></strong> (৩.১০): প্রতিটা অবজেক্টের <code>__dict__</code>-এর বদলে স্থির জায়গা, ফলে কম মেমরি (একটা দুই-ঘরের অবজেক্টে প্রায় ৩৩৬ থেকে ৪৮ বাইট) আর একটু দ্রুত অ্যাট্রিবিউট পড়া; ভুল বানানে নতুন অ্যাট্রিবিউট বানানোও আটকায় (<a href="/blog/python/pythonic/oop#slots">slots</a>)।</li>
+<li><strong><code>order=True</code></strong>: <code>&lt;</code>, <code>&gt;</code> ইত্যাদি, ঘরগুলোকে ক্রমানুসারে tuple-এর মতো তুলনা করে।</li>
+<li><strong><code>eq=False</code></strong>: পরিচয় দিয়ে তুলনা (<code>is</code>), মান দিয়ে নয়; গ্রাফের নোডের মতো জিনিসে কাজের।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @dataclass(order=True)
+... class Version:
+...     major: int
+...     minor: int
+...     patch: int = 0
+...
+&gt;&gt;&gt; Version(1, 2) &lt; Version(1, 10)            # স্ট্রিং হলে "1.2" &gt; "1.10" হতো!
+True
+&gt;&gt;&gt; @dataclass
+... class User:
+...     name: str
+...     _: KW_ONLY                            # এর পরের সব ঘর শুধু নাম দিয়ে
+...     admin: bool = False
+...     email: str | None = None
+...
+&gt;&gt;&gt; inspect.signature(User)
+&lt;Signature (name: str, *, admin: bool = False, email: str | None = None) -&gt; None&gt;
+&gt;&gt;&gt; User("রহিম", True)
+Traceback (most recent call last):
+  ...
+TypeError: User.__init__() takes 2 positional arguments but 3 were given</code></pre></div>
+<p><code>User("রহিম", True)</code> পড়ে কেউ বুঝবে না True মানে কী; কীওয়ার্ড-অনলি বাধ্য করলে কোড হয় <code>User("রহিম", admin=True)</code>। পুরো ক্লাসে চাইলে <code>@dataclass(kw_only=True)</code>। উত্তরাধিকারে এটা বিশেষ কাজের: বাবার ক্লাসে ডিফল্ট-ওয়ালা ঘর থাকলে সন্তানের ডিফল্ট-ছাড়া ঘর "non-default follows default" ভুল দিত, কিন্তু সন্তানের ঘর kw_only হলে সমস্যা নেই, কারণ সেগুলো <code>*</code>-এর পরে যায়।</p>
+<h3 id="post-init">__post_init__, InitVar আর init=False</h3>
+<p>বানানো <code>__init__</code>-এর পরে নিজের কিছু করতে (যাচাই, হিসাব-করা ঘর) <code>__post_init__</code>। আর এমন আর্গুমেন্ট যা <code>__init__</code> নেবে কিন্তু ঘর হিসেবে রাখা হবে না, সেটা <code>InitVar</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @dataclass
+... class Account:
+...     owner: str
+...     balance: float = 0.0
+...     password: InitVar[str | None] = None
+...     pw_hash: str = field(init=False, repr=False, default="")
+...     def __post_init__(self, password):
+...         if self.balance &lt; 0:
+...             raise ValueError("ব্যালান্স ঋণাত্মক হতে পারে না")
+...         if password:
+...             self.pw_hash = f"hash({password})"
+...
+&gt;&gt;&gt; Account("রহিম", 100, password="secret")
+Account(owner='রহিম', balance=100)
+&gt;&gt;&gt; Account("x", -5)
+Traceback (most recent call last):
+  ...
+ValueError: ব্যালান্স ঋণাত্মক হতে পারে না
+&gt;&gt;&gt; [f.name for f in fields(Account)]
+['owner', 'balance', 'pw_hash']</code></pre></div>
+<p>পাসওয়ার্ড অবজেক্টে জমা হলো না, repr-এও হ্যাশ দেখা গেল না (<code>repr=False</code>), যাতে লগে গোপন জিনিস না ছাপে। (আসল কোডে হ্যাশিং <code>hashlib.scrypt</code> বা argon2 দিয়ে।) <code>field()</code>-এর আরও বিকল্প: <code>compare=False</code> (তুলনায় বাদ), <code>hash=</code>, <code>kw_only=</code>, আর <code>metadata=</code> (লাইব্রেরির জন্য বাড়তি তথ্য)।</p>
+<h3 id="dc-tools">অন্যান্য সুবিধা</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; asdict(Product("x", 1))                   # নেস্টেড dataclass-ও গভীরভাবে dict হয়
+{'name': 'x', 'price': 1, 'tags': [], 'qty': 0}
+&gt;&gt;&gt; Product.__match_args__                    # match/case-এ অবস্থান দিয়ে মেলাতে
+('name', 'price', 'tags', 'qty')
+&gt;&gt;&gt; match p:
+...     case Product(name, price) if price &gt; 10:
+...         print("দামি:", name)
+...
+দামি: কলম
+&gt;&gt;&gt; Dyn = dataclasses.make_dataclass("Dyn", [("a", int), ("b", str, field(default="x"))])
+&gt;&gt;&gt; Dyn(1)
+Dyn(a=1, b='x')</code></pre></div>
+<p><code>asdict</code> JSON বানানোর আগে কাজের (তারপর <code>json.dumps</code>, <a href="/blog/python/stdlib/files#json">ফাইল পোস্টে</a>), তবে প্রতিবার গভীর কপি করে বলে বড় ডেটায় ধীর। ৩.১৫-এ বানানো <code>__init__</code>-এর অ্যানোটেশনে আর অভ্যন্তরীণ নাম ফাঁস হয় না, তাই help() আর টাইপ টুলে পরিষ্কার দেখায়। কখন dataclass, কখন namedtuple, Pydantic বা attrs, সেই তুলনা <a href="/blog/python/stdlib/collections#namedtuple">collections পোস্টে</a> আর <a href="/blog/python/pythonic/oop#dataclass">OOP পোস্টে</a>।</p>
+
+<h2 id="functools">functools: ফাংশন নিয়ে ফাংশন</h2>
+<h3 id="partial">partial আর Placeholder</h3>
+<p><code>partial</code> একটা ফাংশনের কিছু আর্গুমেন্ট আগে থেকে বসিয়ে নতুন ফাংশন বানায়। callback যেখানে আর্গুমেন্ট-ছাড়া ফাংশন চায়, বা একই আর্গুমেন্ট বারবার দিতে হয়, সেখানে কাজের:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from functools import partial, Placeholder, reduce, cache, lru_cache, cached_property
+&gt;&gt;&gt; from functools import wraps, singledispatch, total_ordering, cmp_to_key
+&gt;&gt;&gt; from_binary = partial(int, base=2)
+&gt;&gt;&gt; from_binary("1010")
+10
+&gt;&gt;&gt; square = partial(pow, Placeholder, 2)       # ৩.১৪: প্রথম জায়গা ফাঁকা রেখে দ্বিতীয়টা বসানো
+&gt;&gt;&gt; square(5), square(9)
+(25, 81)</code></pre></div>
+<p>৩.১৪-এর আগে partial শুধু শুরু থেকে অবস্থানগত আর্গুমেন্ট বসাতে পারত; <code>pow</code>-এর মতো যেসব ফাংশন কীওয়ার্ড নেয় না, তাদের দ্বিতীয় আর্গুমেন্ট বসাতে lambda লাগত। <code>Placeholder</code> একটা জায়গা খালি রাখে, যেটা পরে ডাকার সময় পূরণ হয়। lambda-র তুলনায় partial-এর সুবিধা: সুন্দর repr, pickle করা যায় (multiprocessing-এ পাঠানো যায়), আর <code>.func</code>, <code>.args</code>, <code>.keywords</code> দিয়ে ভেতরটা দেখা যায়। ক্লাসের মেথডের জন্য <code>partialmethod</code>।</p>
+<h3 id="reduce">reduce</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import operator
+&gt;&gt;&gt; reduce(operator.mul, [1, 2, 3, 4])           # ((1*2)*3)*4
+24
+&gt;&gt;&gt; reduce(operator.add, [], initial=0)          # ৩.১৪: initial কীওয়ার্ডে; খালি লিস্টে জরুরি
+0</code></pre></div>
+<p>reduce একটা লিস্টকে বারবার দুই-দুই করে মিলিয়ে একটা মানে নামায়। তবে প্রায় সব প্রচলিত ক্ষেত্রে আরও স্পষ্ট বিল্টইন আছে: যোগে <code>sum</code>, গুণে <code>math.prod</code>, সবচেয়ে বড়তে <code>max</code>, সব সত্য কিনা <code>all</code>। reduce বাকি থাকে নিজস্ব মিলনের জন্য, যেমন কয়েকটা dict মেশানো (<code>reduce(operator.or_, dicts, {})</code>)।</p>
+<h3 id="caching">cache আর lru_cache: ফলাফল মনে রাখা</h3>
+<p>একই আর্গুমেন্টে একই ফল দেয় এমন (pure) ব্যয়বহুল ফাংশনের ফল মনে রাখলে দ্বিতীয়বার হিসাব লাগে না (memoization)। ক্লাসিক উদাহরণ ফিবোনাচ্চি: সরল recursion-এ <code>fib(100)</code> শেষই হবে না (প্রায় ২<sup>৭০</sup> ডাক), cache-সহ মাত্র ১০১টা হিসাব:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @cache
+... def fib(n):
+...     return n if n &lt; 2 else fib(n - 1) + fib(n - 2)
+...
+&gt;&gt;&gt; fib(100)
+354224848179261915075
+&gt;&gt;&gt; fib.cache_info()
+CacheInfo(hits=98, misses=101, maxsize=None, currsize=101)
+&gt;&gt;&gt; @lru_cache(maxsize=2)
+... def square_slow(x):
+...     print("হিসাব", x)
+...     return x * x
+...
+&gt;&gt;&gt; for x in [1, 2, 1, 3, 2]:
+...     _ = square_slow(x)
+...
+হিসাব 1
+হিসাব 2
+হিসাব 3
+হিসাব 2
+&gt;&gt;&gt; square_slow.cache_info()
+CacheInfo(hits=1, misses=4, maxsize=2, currsize=2)</code></pre></div>
+<p><code>cache</code> সীমাহীন (মেমরি বাড়তেই থাকে), <code>lru_cache(maxsize=N)</code> সবচেয়ে কম সম্প্রতি ব্যবহৃত (Least Recently Used) টা ফেলে দেয়: ওপরে ৩ আসায় ১ বাদ পড়ল (জায়গা মাত্র ২টা), তাই শেষে ২-ও আবার হিসাব হলো। সতর্কতা: আর্গুমেন্ট hashable হতে হবে (লিস্ট দিলে TypeError); ফাংশনের পার্শ্বপ্রতিক্রিয়া (প্রিন্ট, ডেটাবেসে লেখা) দ্বিতীয়বার হবে না; ফেরত দেওয়া mutable জিনিস বদলালে ক্যাশের মানও বদলে যায়; আর মেথডে ব্যবহার করলে <code>self</code>-ও key-র অংশ, ফলে ক্যাশ অবজেক্টগুলোকে মরতে দেয় না। ক্যাশ খালি করতে <code>fib.cache_clear()</code>।</p>
+<h3 id="cached-property">cached_property</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Circle:
+...     def __init__(self, r):
+...         self.r = r
+...     @cached_property
+...     def area(self):
+...         print("হিসাব হচ্ছে...")
+...         return 3.14159 * self.r ** 2
+...
+&gt;&gt;&gt; c = Circle(2)
+&gt;&gt;&gt; c.area
+হিসাব হচ্ছে...
+12.56636
+&gt;&gt;&gt; c.area                                   # দ্বিতীয়বার হিসাব নেই
+12.56636
+&gt;&gt;&gt; "area" in vars(c)                        # ফল অবজেক্টের __dict__-এ বসে গেছে
+True</code></pre></div>
+<p>কীভাবে কাজ করে: cached_property একটা non-data descriptor (<a href="/blog/python/howto/descriptors-mro">ডেসক্রিপ্টর পোস্টে</a>)। প্রথমবার পড়লে ফাংশন চালিয়ে ফলটা অবজেক্টের <code>__dict__</code>-এ একই নামে বসায়; পরেরবার পাইথন instance-এর dict-এ আগে খোঁজে, তাই descriptor আর ডাকাই হয় না। ফলে r বদলালেও area পুরোনো থাকে (<code>del c.area</code> দিলে আবার হিসাব হবে), আর <code>__slots__</code>-ওয়ালা ক্লাসে (__dict__ নেই) এটা চলে না।</p>
+<h3 id="wraps">wraps: ডেকোরেটরের পরিচয় রক্ষা</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def careless(fn):
+...     def wrapper(*args, **kwargs):
+...         return fn(*args, **kwargs)
+...     return wrapper
+...
+&gt;&gt;&gt; def careful(fn):
+...     @wraps(fn)
+...     def wrapper(*args, **kwargs):
+...         return fn(*args, **kwargs)
+...     return wrapper
+...
+&gt;&gt;&gt; @careless
+... def greet():
+...     "শুভেচ্ছা জানায়"
+...
+&gt;&gt;&gt; @careful
+... def greet2():
+...     "শুভেচ্ছা জানায়"
+...
+&gt;&gt;&gt; greet.__name__, greet.__doc__, greet2.__name__, greet2.__doc__
+('wrapper', None, 'greet2', 'শুভেচ্ছা জানায়')</code></pre></div>
+<p><code>@wraps</code> ছাড়া প্রতিটা ডেকোরেট করা ফাংশনের নাম হয়ে যায় "wrapper", docstring হারায়; লগ, ট্রেসব্যাক, help(), pytest আর FastAPI-র মতো ফ্রেমওয়ার্ক (যারা ফাংশনের signature পড়ে) বিভ্রান্ত হয়। wraps নাম, docstring, মডিউল, অ্যানোটেশন কপি করে আর <code>__wrapped__</code>-এ আসল ফাংশন রাখে, যার মাধ্যমে <code>inspect.signature</code> আসল প্যারামিটার দেখায়। নিয়ম: প্রতিটা ডেকোরেটরে <code>@wraps(fn)</code>। (ডেকোরেটর লেখার পুরো কৌশল <a href="/blog/python/pythonic/functions-deep">ফাংশনের গভীরে পোস্টে</a>।)</p>
+<h3 id="singledispatch">singledispatch: টাইপ অনুযায়ী আলাদা ফাংশন</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @singledispatch
+... def describe(x):
+...     return f"অজানা: {x!r}"
+...
+&gt;&gt;&gt; @describe.register
+... def _(x: int):
+...     return f"পূর্ণসংখ্যা {x}"
+...
+&gt;&gt;&gt; @describe.register
+... def _(x: list):
+...     return f"{len(x)}টা উপাদানের লিস্ট"
+...
+&gt;&gt;&gt; describe(5), describe([1, 2]), describe(1.5), describe(True)
+('পূর্ণসংখ্যা 5', '2টা উপাদানের লিস্ট', 'অজানা: 1.5', 'পূর্ণসংখ্যা True')</code></pre></div>
+<p>লম্বা <code>if isinstance(...) elif isinstance(...)</code> শিকলের বদলে, আর মূল ফাংশন না ছুঁয়েই অন্য মডিউল থেকে নতুন টাইপ যোগ করা যায় (খোলা-সম্প্রসারণ)। প্রথম আর্গুমেন্টের টাইপ দেখে, MRO মেনে: <code>True</code> একটা bool, যেটা int-এর উপশ্রেণি, তাই int-এর সংস্করণ চলল। ক্লাসের মেথডে <code>singledispatchmethod</code> (৩.১৫-এ আরও কিছু ক্ষেত্রে ঠিকঠাক কাজ করে)।</p>
+<h3 id="total-ordering">total_ordering আর cmp_to_key</h3>
+<p><code>@total_ordering</code>: শুধু <code>__eq__</code> আর একটা তুলনা (<code>__lt__</code>) লিখুন, বাকি তিনটা (<code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>) বানিয়ে দেবে (dataclass-এর order=True সহজ হলে সেটাই ভালো)। <code>cmp_to_key</code> পুরোনো ধাঁচের "দুটো তুলনা করে −১/০/১ দাও" ফাংশনকে <code>sorted(key=...)</code>-এর উপযোগী বানায়, অন্য ভাষা থেকে আনা সাজানোর যুক্তিতে কাজের (<a href="/blog/python/howto/sorting">সাজানোর পোস্টে</a>)।</p>
+
+<h2 id="itertools">itertools: ইটারেটরের কারখানা</h2>
+<p>itertools-এর সব ফাংশন অলস (lazy) ইটারেটর ফেরত দেয়: লিস্ট বানায় না, চাওয়া মাত্র একটা একটা উপাদান বানায়। তাই অসীম বা বিশাল ধারাতেও মেমরি স্থির থাকে। সব C-তে লেখা, তাই হাতে লেখা লুপের চেয়ে প্রায়ই দ্রুত। তিন দলে ভাগ করে দেখি।</p>
+<h3 id="it-infinite">অসীম ধারা</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import itertools as it
+&gt;&gt;&gt; list(it.islice(it.count(10, 5), 4))      # ১০ থেকে ৫ করে, অসীম; islice দিয়ে কাটা
+[10, 15, 20, 25]
+&gt;&gt;&gt; list(it.islice(it.cycle("ab"), 5))       # বারবার ঘোরা
+['a', 'b', 'a', 'b', 'a']
+&gt;&gt;&gt; list(it.repeat("x", 3))
+['x', 'x', 'x']</code></pre></div>
+<p>অসীম ইটারেটরে কখনো <code>list()</code> সরাসরি নয় (প্রোগ্রাম আটকে মেমরি শেষ করবে); <code>islice</code>, <code>zip</code> বা <code>takewhile</code> দিয়ে থামান। <code>zip(it.count(1), names)</code> হলো <code>enumerate(names, 1)</code>-এর আরেক রূপ।</p>
+<h3 id="it-filtering">ছাঁকা, কাটা, জমানো</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list(it.accumulate([1, 2, 3, 4]))                  # চলমান যোগফল
+[1, 3, 6, 10]
+&gt;&gt;&gt; list(it.accumulate([3, 1, 4, 1, 5], max))          # এ পর্যন্ত সর্বোচ্চ
+[3, 3, 4, 4, 5]
+&gt;&gt;&gt; list(it.takewhile(lambda x: x &lt; 3, [1, 2, 3, 1, 4]))   # শর্ত ভাঙামাত্র থামে
+[1, 2]
+&gt;&gt;&gt; list(it.dropwhile(lambda x: x &lt; 3, [1, 2, 3, 1, 4]))   # শর্ত ভাঙা পর্যন্ত বাদ, তারপর সব
+[3, 1, 4]
+&gt;&gt;&gt; list(it.filterfalse(lambda x: x % 2, range(6)))    # filter-এর উল্টো
+[0, 2, 4]
+&gt;&gt;&gt; list(it.compress("abcd", [1, 0, 1, 0]))            # মুখোশ দিয়ে বাছাই
+['a', 'c']
+&gt;&gt;&gt; list(it.starmap(pow, [(2, 3), (3, 2)]))            # tuple খুলে আর্গুমেন্ট বানায়
+[8, 9]</code></pre></div>
+<p><code>takewhile</code> আর <code>filter</code>-এর পার্থক্য খেয়াল করুন: filter পুরোটা দেখে, takewhile প্রথম অমিলে থেমে যায় (পরের 1 আর দেখা হলো না)। সাজানো ডেটায় "যতক্ষণ X ততক্ষণ" কাজে takewhile অনেক কম কাজ করে।</p>
+<h3 id="it-grouping">জোড়া, দল, টুকরো</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list(it.batched("abcdefg", 3))                     # ৩.১২: নির্দিষ্ট আকারের টুকরো
+[('a', 'b', 'c'), ('d', 'e', 'f'), ('g',)]
+&gt;&gt;&gt; list(it.batched("abcdefg", 3, strict=True))        # ৩.১৩: অসম্পূর্ণ শেষ টুকরো হলে ভুল
+Traceback (most recent call last):
+  ...
+ValueError: batched(): incomplete batch
+&gt;&gt;&gt; list(it.pairwise([1, 4, 9, 16]))                   # পাশাপাশি জোড়া
+[(1, 4), (4, 9), (9, 16)]
+&gt;&gt;&gt; [b - a for a, b in it.pairwise([1, 4, 9, 16])]     # পার্থক্যের ধারা
+[3, 5, 7]
+&gt;&gt;&gt; list(it.chain([1, 2], (3,), "ab")), list(it.chain.from_iterable([[1, 2], [3]]))
+([1, 2, 3, 'a', 'b'], [1, 2, 3])
+&gt;&gt;&gt; list(it.zip_longest("abc", [1], fillvalue="-"))     # ছোটটা শেষ হলেও চলে
+[('a', 1), ('b', '-'), ('c', '-')]</code></pre></div>
+<p><code>batched</code> API-তে ১০০টা করে রেকর্ড পাঠানো বা ডেটাবেসে দলে দলে ঢোকানোর মতো কাজে নিয়মিত লাগে। <code>chain.from_iterable</code> নেস্টেড লিস্টকে এক স্তর সমান করে (flatten)। আর <code>groupby</code>, যেটা সবচেয়ে বেশি ভুল বোঝা হয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; [(k, len(list(g))) for k, g in it.groupby("aaabbca")]
+[('a', 3), ('b', 2), ('c', 1), ('a', 1)]
+&gt;&gt;&gt; staff = [("IT", "রহিম"), ("HR", "করিম"), ("IT", "সালমা")]
+&gt;&gt;&gt; for dept, members in it.groupby(sorted(staff), key=operator.itemgetter(0)):
+...     print(dept, [name for _, name in members])
+...
+HR ['করিম']
+IT ['রহিম', 'সালমা']</code></pre></div>
+<p>groupby শুধু <em>পরপর</em> একই key-গুলোকে দল বানায় (শেষের 'a' আলাদা দল হলো), SQL-এর GROUP BY-এর মতো পুরো ডেটা থেকে নয়। তাই আগে একই key দিয়ে সাজাতে হয়, নয়তো <code>defaultdict(list)</code> ব্যবহার করুন (<a href="/blog/python/stdlib/collections#defaultdict">collections পোস্টে</a>)। আরেকটা ফাঁদ: প্রতিটা দল (<code>members</code>) একই ইটারেটর ভাগ করে, তাই পরের দলে গেলে আগেরটা ফুরিয়ে যায়; দরকার হলে সাথে সাথে <code>list()</code> করুন। একই কারণে <code>tee</code> একটা ইটারেটরকে দুই কপি বানায়, কিন্তু একটা এগিয়ে গেলে পেছনেরটার জন্য মেমরিতে জমা রাখতে হয়।</p>
+<h3 id="it-combinatorics">সমাবেশ আর বিন্যাস</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list(it.product("ab", [1, 2]))                     # নেস্টেড লুপের সমান
+[('a', 1), ('a', 2), ('b', 1), ('b', 2)]
+&gt;&gt;&gt; len(list(it.product(range(10), repeat=4)))         # ৪ অঙ্কের সব PIN
+10000
+&gt;&gt;&gt; list(it.permutations("abc", 2))                    # ক্রম গুরুত্বপূর্ণ
+[('a', 'b'), ('a', 'c'), ('b', 'a'), ('b', 'c'), ('c', 'a'), ('c', 'b')]
+&gt;&gt;&gt; list(it.combinations("abcd", 2))                   # ক্রম গুরুত্বহীন
+[('a', 'b'), ('a', 'c'), ('a', 'd'), ('b', 'c'), ('b', 'd'), ('c', 'd')]
+&gt;&gt;&gt; list(it.combinations_with_replacement("ab", 2))    # একই জিনিস বারবার নেওয়া যায়
+[('a', 'a'), ('a', 'b'), ('b', 'b')]</code></pre></div>
+<p>সংখ্যাগুলো দ্রুত বিস্ফোরিত হয়: ৪৫টা থেকে ৬টার সমাবেশ ৮১ লক্ষের বেশি। শুধু <em>কতগুলো</em> জানতে চাইলে তালিকা না বানিয়ে <code>math.comb(45, 6)</code> আর <code>math.perm</code>। itertools ডকুমেন্টেশনের শেষে "Itertools Recipes" অংশে আরও অনেক তৈরি রেসিপি আছে (<code>sliding_window</code>, <code>roundrobin</code>, <code>unique_everseen</code>…), আর বাইরের <code>more-itertools</code> প্যাকেজ সেগুলো তৈরি দেয়।</p>
+
+<h2 id="operator">operator: অপারেটরগুলো ফাংশন হিসেবে</h2>
+<p>key ফাংশন বা map-এ ছোট lambda-র বদলে <code>operator</code>-এর তৈরি ফাংশন পড়তে পরিষ্কার আর একটু দ্রুত:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; people = [("রহিম", 30), ("করিম", 25)]
+&gt;&gt;&gt; sorted(people, key=operator.itemgetter(1))         # lambda p: p[1]
+[('করিম', 25), ('রহিম', 30)]
+&gt;&gt;&gt; operator.itemgetter(0, 2)(("a", "b", "c"))          # একাধিক হলে tuple
+('a', 'c')
+&gt;&gt;&gt; list(map(operator.methodcaller("replace", "a", "o"), ["banana", "java"]))
+['bonono', 'jovo']
+&gt;&gt;&gt; list(filter(operator.is_not_none, [1, None, 2]))   # ৩.১৪
+[1, 2]</code></pre></div>
+<p><code>attrgetter("address.city")</code> বিন্দু দিয়ে গভীরের অ্যাট্রিবিউটও পড়ে। প্রতিটা অপারেটরের ফাংশন আছে: <code>add</code>, <code>mul</code>, <code>truediv</code>, <code>neg</code>, <code>eq</code>, <code>lt</code>, <code>contains</code>, <code>getitem</code>, <code>or_</code> ইত্যাদি, যেগুলো reduce আর accumulate-এ সরাসরি দেওয়া যায়।</p>
+
+<h2 id="contextlib">contextlib: with-কে সহজ করা</h2>
+<h3 id="contextmanager">contextmanager: জেনারেটর দিয়ে context manager</h3>
+<p>নিজের context manager বানাতে <code>__enter__</code> আর <code>__exit__</code> সহ ক্লাস লেখার বদলে একটা জেনারেটর ফাংশন: <code>yield</code>-এর আগের অংশ "ঢোকার সময়", পরের অংশ "বেরোনোর সময়", আর yield করা মানটা <code>as</code>-এ যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from contextlib import contextmanager, suppress, redirect_stdout, ExitStack, nullcontext
+&gt;&gt;&gt; @contextmanager
+... def resource():
+...     print("খুলল")
+...     try:
+...         yield "রিসোর্স"
+...     except ZeroDivisionError:
+...         print("ভুলটা এখানে ধরা হলো")
+...     finally:
+...         print("বন্ধ")
+...
+&gt;&gt;&gt; with resource() as r:
+...     print(r)
+...     1 / 0
+...
+খুলল
+রিসোর্স
+ভুলটা এখানে ধরা হলো
+বন্ধ</code></pre></div>
+<p>ভেতরে কী হয়: with ব্লকে exception উঠলে সেটা জেনারেটরের ভেতরে ঠিক <code>yield</code>-এর জায়গায় ছুড়ে দেওয়া হয়। জেনারেটর সেটা ধরে ফেললে (এখানে ZeroDivisionError) exception চাপা পড়ে, না ধরলে বাইরে যায়। তাই <strong>yield সবসময় try/finally-র ভেতরে রাখুন</strong>; নইলে ব্লকে ভুল হলে পরিষ্কারের কোড (বন্ধ করা, লক ছাড়া) আর চলবেই না। async কোডে <code>asynccontextmanager</code>।</p>
+<h3 id="contextlib-tools">তৈরি context manager</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import io, os
+&gt;&gt;&gt; with suppress(FileNotFoundError):              # try/except/pass-এর এক লাইন
+...     os.remove("নেই-এমন-ফাইল.txt")
+...
+&gt;&gt;&gt; buf = io.StringIO()
+&gt;&gt;&gt; with redirect_stdout(buf):                    # print-এর আউটপুট ধরে ফেলা
+...     print("ধরা পড়ল")
+...
+&gt;&gt;&gt; buf.getvalue()
+'ধরা পড়ল\n'
+&gt;&gt;&gt; def run(lock=None):
+...     with lock or nullcontext():                # "হয়তো লক, হয়তো কিছুই না"
+...         return "ok"
+...
+&gt;&gt;&gt; run()
+'ok'</code></pre></div>
+<p>suppress শুধু নির্দিষ্ট exception চাপা দেয়, আর ব্লকের বাকি অংশ বাদ যায় (ভুলের পরের লাইনগুলো চলে না), তাই ব্লক ছোট রাখুন। <code>redirect_stdout</code> পুরোনো কোড যেটা শুধু print করে, তার আউটপুট ধরতে কাজের; তবে এটা বৈশ্বিক <code>sys.stdout</code> বদলায়, তাই থ্রেডে নিরাপদ নয়। আরও আছে <code>closing</code> (শুধু <code>.close()</code> আছে এমন জিনিসকে with-এ), <code>chdir</code> (৩.১১, সাময়িকভাবে ফোল্ডার বদল), <code>redirect_stderr</code>, আর <code>aclosing</code>।</p>
+<h3 id="exitstack">ExitStack: সংখ্যা আগে জানা নেই</h3>
+<p>কয়টা ফাইল খুলতে হবে তা চালানোর সময় ঠিক হলে নেস্টেড with লেখা যায় না। <code>ExitStack</code> যতগুলো দরকার context manager জমা রাখে, আর শেষে উল্টো ক্রমে সবগুলো বন্ধ করে, মাঝপথে ভুল হলেও:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @contextmanager
+... def tag(name):
+...     print(f"&lt;{name}&gt;")
+...     yield
+...     print(f"&lt;/{name}&gt;")
+...
+&gt;&gt;&gt; with ExitStack() as stack:
+...     for name in ["html", "body"]:
+...         stack.enter_context(tag(name))
+...     print("লেখা")
+...
+&lt;html&gt;
+&lt;body&gt;
+লেখা
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></div>
+<p>বাস্তবে: <code>files = [stack.enter_context(open(p)) for p in paths]</code>। <code>stack.callback(fn, *args)</code> দিয়ে যেকোনো পরিষ্কারের ফাংশনও জমা রাখা যায়, আর <code>stack.pop_all()</code> দিয়ে "সব ঠিক হলে বন্ধ কোরো না, দায়িত্ব অন্য কাউকে দাও" করা যায়।</p>
+<h3 id="context-decorator">ডেকোরেটর হিসেবে, আর ৩.১৫-এর পরিবর্তন</h3>
+<p><code>@contextmanager</code> দিয়ে বানানো জিনিস ডেকোরেটর হিসেবেও চলে: পুরো ফাংশনটা with-এর ভেতরে চলে। কিন্তু ফাংশনটা যদি জেনারেটর হয়? ৩.১৫-এর আগে context manager জেনারেটর <em>অবজেক্ট বানানোর</em> মুহূর্তেই খুলে বন্ধ হয়ে যেত, আসল কাজ (ইটারেশন) শুরুর আগেই। ৩.১৫ জেনারেটর, কোরুটিন আর async জেনারেটর চেনে, আর পুরো ইটারেশন জুড়ে খোলা রাখে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @tag("gen")
+... def numbers():
+...     print("১ দিচ্ছি")
+...     yield 1
+...     print("২ দিচ্ছি")
+...     yield 2
+...
+&gt;&gt;&gt; for n in numbers():
+...     print("পেলাম", n)
+...
+&lt;gen&gt;
+১ দিচ্ছি
+পেলাম 1
+২ দিচ্ছি
+পেলাম 2
+&lt;/gen&gt;</code></pre></div>
+<p>একই কোড ৩.১৩-এ চালালে প্রথমেই <code>&lt;gen&gt;</code> আর <code>&lt;/gen&gt;</code> পরপর ছাপা হয়, তারপর বাকিটা: অর্থাৎ ডেটাবেস ট্রানজ্যাকশন বা লক আসল কাজের আগেই বন্ধ হয়ে যেত, একটা নীরব বাগ। ৩.১৫-এ <code>ExitStack</code>-ও এখন <code>with</code> স্টেটমেন্টের মতো যেকোনো descriptor-রূপী <code>__enter__</code>/<code>__exit__</code> মানে।</p>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>নেস্টেড লিস্ট সমান করা</strong>: <code>[x for sub in nested for x in sub]</code> (comprehension, সবচেয়ে প্রচলিত) · <code>list(it.chain.from_iterable(nested))</code> (দ্রুত, অলস রূপও পাওয়া যায়) · <code>sum(nested, [])</code> (চলে, কিন্তু O(n²), এড়ান)।</p>
+<p><strong>"চাপা দাও" exception</strong>: <code>try: ... except E: pass</code> · <code>with suppress(E): ...</code> (এক লাইনে, উদ্দেশ্য স্পষ্ট)।</p>
+<p><strong>ব্যয়বহুল হিসাব মনে রাখা</strong>: হাতে dict দিয়ে ক্যাশ · <code>@cache</code>/<code>@lru_cache</code> (ফাংশনে) · <code>@cached_property</code> (অবজেক্টের অ্যাট্রিবিউটে) · বাইরের ক্যাশ (Redis) যখন একাধিক প্রসেস বা সার্ভারে ভাগ করতে হয়।</p>
+<p><strong>ডেটা রাখার ক্লাস</strong>: হাতে লেখা ক্লাস · <code>@dataclass</code> · <code>typing.NamedTuple</code> (অপরিবর্তনীয়, tuple) · <code>TypedDict</code> (আসলে dict, শুধু টাইপ চেকারের জন্য) · Pydantic <code>BaseModel</code> (চালানোর সময় যাচাই আর JSON)।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li><code>@dataclass</code> টাইপ যাচাই করে না; mutable ডিফল্টে <code>default_factory</code>।</li>
+<li>মান-অবজেক্ট: <code>frozen=True</code> (hashable) + <code>slots=True</code> (কম মেমরি); বদলাতে <code>replace()</code>।</li>
+<li>বুলিয়ান বা অনেক ঐচ্ছিক ঘর: <code>KW_ONLY</code>/<code>kw_only=True</code>; যাচাই <code>__post_init__</code>-এ।</li>
+<li><code>partial</code> (৩.১৪-এ <code>Placeholder</code>); pure ব্যয়বহুল ফাংশনে <code>cache</code>/<code>lru_cache</code>।</li>
+<li>প্রতিটা ডেকোরেটরে <code>@wraps(fn)</code>।</li>
+<li>itertools অলস: অসীমে <code>islice</code>; <code>groupby</code>-র আগে sort; টুকরোয় <code>batched</code>।</li>
+<li><code>@contextmanager</code>-এ yield সবসময় try/finally-তে; অজানা সংখ্যক রিসোর্সে <code>ExitStack</code>।</li>
+<li>৩.১৫: context manager ডেকোরেটর জেনারেটরের পুরো ইটারেশন জুড়ে খোলা থাকে।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/stdlib/concurrency">একসাথে অনেক কাজ: threading, multiprocessing, concurrent.futures, subprocess</a>।</p>

@@ -1,0 +1,288 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><code>Annotated</code> metadata আর <code>__get_pydantic_core_schema__</code> দিয়ে বারবার ব্যবহারযোগ্য নিজের validator (timezone আর UTC offset যাচাই)।</li>
+<li>নেস্টেড মডেলের ফিল্ড অভিভাবক মডেলের ডেটা দিয়ে যাচাইয়ের দুটি উপায়: বাইরের মডেলে <code>model_validator</code>, আর validation context।</li>
+<li>এররের বার্তা ভালো করে লেখা কেন জরুরি।</li>
+</ul>
+</div>
+<p>এই পেজে Pydantic-এ আরও জটিল, নিজের বানানো validator তৈরির কিছু উদাহরণ কোড দেওয়া হলো।
+এর অনেকগুলো উদাহরণ Pydantic-এর issue আর আলোচনা থেকে নেওয়া, আর এগুলোর উদ্দেশ্য Pydantic-এর
+যাচাই ব্যবস্থার নমনীয়তা আর ক্ষমতা দেখানো।</p>
+<div class="admonition tip">
+<p class="admonition-title">আগে যা জানা দরকার</p>
+<p>validator-এর মূল ধারণা (<em>before</em>, <em>after</em>, <em>wrap</em>) না জানলে আগে <a href="/blog/pydantic/concepts/validators">Validators</a> পেজটি পড়ে নিন। এখানের উদাহরণগুলো তার ওপরে দাঁড়ানো।</p>
+</div>
+<h2 id="custom-datetime-validator-via-annotated-metadata"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>Annotated</code></a> metadata দিয়ে নিজের <code>datetime</code> validator</h2>
+<p>এই উদাহরণে, আমরা একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>Annotated</code></a> টাইপের সাথে যুক্ত একটি নিজের validator তৈরি করব,
+যা নিশ্চিত করে একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/datetime.html#datetime.datetime" rel="noopener noreferrer" target="_blank"><code>datetime</code></a> অবজেক্ট একটি নির্দিষ্ট timezone শর্ত মানে।</p>
+<p>নিজের validator-টি স্ট্রিং দিয়ে timezone উল্লেখ সমর্থন করে, আর <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/datetime.html#datetime.datetime" rel="noopener noreferrer" target="_blank"><code>datetime</code></a> অবজেক্টের timezone সঠিক না হলে এরর তুলবে।</p>
+<p>validator-এ আমরা <code>__get_pydantic_core_schema__</code> ব্যবহার করি annotation দেওয়া টাইপের (এক্ষেত্রে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/datetime.html#datetime.datetime" rel="noopener noreferrer" target="_blank"><code>datetime</code></a>) schema নিজের মতো করতে, যা দিয়ে নিজের যাচাইয়ের যুক্তি যোগ করা যায়। উল্লেখযোগ্যভাবে, আমরা একটি <code>wrap</code> validator ফাংশন ব্যবহার করি, যাতে একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/datetime.html#datetime.datetime" rel="noopener noreferrer" target="_blank"><code>datetime</code></a>-এর ডিফল্ট <code>pydantic</code> যাচাইয়ের আগে আর পরে দুই সময়েই কাজ করা যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dt</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pprint</span><span class="w"> </span><span class="kn">import</span> <span class="n">pprint</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pytz</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">CoreSchema</span><span class="p">,</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">GetCoreSchemaHandler</span><span class="p">,</span>
+    <span class="n">PydanticUserError</span><span class="p">,</span>
+    <span class="n">TypeAdapter</span><span class="p">,</span>
+    <span class="n">ValidationError</span><span class="p">,</span>
+    <span class="n">ValidatorFunctionWrapHandler</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyDatetimeValidator</span><span class="p">:</span>
+    <span class="n">tz_constraint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">tz_constraint_validator</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+        <span class="n">handler</span><span class="p">:</span> <span class="n">ValidatorFunctionWrapHandler</span><span class="p">,</span>  <span class="c1"># (1)!</span>
+    <span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Validate tz_constraint and tz_info."""</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>  <span class="c1"># (2)!</span>
+        <span class="c1"># handle naive datetimes</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tz_constraint</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">assert</span> <span class="p">(</span>
+                <span class="n">result</span><span class="o">.</span><span class="n">tzinfo</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="p">),</span> <span class="s1">'tz_constraint is None, but provided value is tz-aware.'</span>
+            <span class="k">return</span> <span class="n">result</span>
+        <span class="c1"># validate tz_constraint and tz-aware tzinfo</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tz_constraint</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">pytz</span><span class="o">.</span><span class="n">all_timezones</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">PydanticUserError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s1">'Invalid tz_constraint: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tz_constraint</span><span class="si">}</span><span class="s1">'</span><span class="p">,</span>
+                <span class="n">code</span><span class="o">=</span><span class="s1">'unevaluable-type-annotation'</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">tz_constraint</span> <span class="o">==</span> <span class="nb">str</span><span class="p">(</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">tzinfo</span>
+        <span class="p">),</span> <span class="sa">f</span><span class="s1">'Invalid tzinfo: </span><span class="si">{</span><span class="nb">str</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">tzinfo</span><span class="p">)</span><span class="si">}</span><span class="s1">, expected: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tz_constraint</span><span class="si">}</span><span class="s1">'</span>
+        <span class="k">return</span> <span class="n">result</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">source_type</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+        <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_wrap_validator_function</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">tz_constraint_validator</span><span class="p">,</span>
+            <span class="n">handler</span><span class="p">(</span><span class="n">source_type</span><span class="p">),</span>
+        <span class="p">)</span>
+<span class="n">LA</span> <span class="o">=</span> <span class="s1">'America/Los_Angeles'</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Annotated</span><span class="p">[</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="n">MyDatetimeValidator</span><span class="p">(</span><span class="n">LA</span><span class="p">)])</span>
+<span class="nb">print</span><span class="p">(</span>
+    <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2023</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">pytz</span><span class="o">.</span><span class="n">timezone</span><span class="p">(</span><span class="n">LA</span><span class="p">)))</span>
+<span class="p">)</span>
+<span class="c1">#&gt; 2023-01-01 00:00:00-07:53</span>
+<span class="n">naive_ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Annotated</span><span class="p">[</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="n">MyDatetimeValidator</span><span class="p">()])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">naive_ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="s1">'2023-01-01T00:00:00'</span><span class="p">))</span>
+<span class="c1">#&gt; 2023-01-01 00:00:00</span>
+<span class="n">LONDON</span> <span class="o">=</span> <span class="s1">'Europe/London'</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span>
+        <span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2023</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">pytz</span><span class="o">.</span><span class="n">timezone</span><span class="p">(</span><span class="n">LONDON</span><span class="p">))</span>
+    <span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">ve</span><span class="p">:</span>
+    <span class="n">pprint</span><span class="p">(</span><span class="n">ve</span><span class="o">.</span><span class="n">errors</span><span class="p">(),</span> <span class="n">width</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    [{'ctx': {'error': AssertionError('Invalid tzinfo: Europe/London, expected: America/Los_Angeles')},</span>
+<span class="sd">    'input': datetime.datetime(2023, 1, 1, 0, 0, tzinfo=&lt;DstTzInfo 'Europe/London' LMT-1 day, 23:59:00 STD&gt;),</span>
+<span class="sd">    'loc': (),</span>
+<span class="sd">    'msg': 'Assertion failed, Invalid tzinfo: Europe/London, expected: America/Los_Angeles',</span>
+<span class="sd">    'type': 'assertion_error',</span>
+<span class="sd">    'url': 'https://errors.pydantic.dev/2/v/assertion_error'}]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li><code>handler</code> ফাংশনটি ডেকেই আমরা সাধারণ <code>pydantic</code> যাচাই দিয়ে ইনপুট যাচাই করি</li>
+<li>এই wrap validator-এ সাধারণ <code>pydantic</code> যাচাই দিয়ে ইনপুট যাচাই করতে আমরা <code>handler</code> ফাংশন ডাকি</li>
+</ol>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>MyDatetimeValidator(LA)</code> একটি "লেবেল" যা <code>Annotated[dt.datetime, ...]</code>-এ লাগানো হয়েছে। Pydantic টাইপটি দেখার সময় লেবেলের <code>__get_pydantic_core_schema__</code> ডাকে।</li>
+<li>সেখানে <code>no_info_wrap_validator_function</code> বলে: "<code>datetime</code>-এর স্বাভাবিক যাচাইকে (<code>handler(source_type)</code>) আমার <code>tz_constraint_validator</code> দিয়ে মুড়ে দাও"।</li>
+<li>validator-এর ভেতরে আগে <code>handler(value)</code> দিয়ে আসল <code>datetime</code> পাওয়া যায়, তারপর তার <code>tzinfo</code> মিলিয়ে দেখা হয়।</li>
+<li><code>assert</code> ব্যর্থ হলে Pydantic সেটিকে <code>assertion_error</code> ধরনের যাচাই এরর বানায়।</li>
+</ul>
+</div>
+<p>একইভাবে আমরা UTC offset-এর শর্তও চাপাতে পারি। ধরে নিচ্ছি আমাদের একটি <code>lower_bound</code> আর একটি <code>upper_bound</code> আছে; আমরা একটি নিজের validator তৈরি করতে পারি যা নিশ্চিত করে আমাদের <code>datetime</code>-এর UTC offset আমাদের নির্ধারিত সীমার ভেতরে (সীমাসহ):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dt</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pprint</span><span class="w"> </span><span class="kn">import</span> <span class="n">pprint</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pytz</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">CoreSchema</span><span class="p">,</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">GetCoreSchemaHandler</span><span class="p">,</span>
+    <span class="n">TypeAdapter</span><span class="p">,</span>
+    <span class="n">ValidationError</span><span class="p">,</span>
+    <span class="n">ValidatorFunctionWrapHandler</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyDatetimeValidator</span><span class="p">:</span>
+    <span class="n">lower_bound</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">upper_bound</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_tz_bounds</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">ValidatorFunctionWrapHandler</span>
+    <span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Validate and test bounds"""</span>
+        <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">lower_bound</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">upper_bound</span><span class="p">,</span> <span class="s1">'Invalid bounds'</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">handler</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+        <span class="k">assert</span> <span class="n">result</span><span class="o">.</span><span class="n">utcoffset</span><span class="p">()</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">,</span> <span class="s1">'UTC offset must exist'</span>
+        <span class="n">hours_offset</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">utcoffset</span><span class="p">()</span><span class="o">.</span><span class="n">total_seconds</span><span class="p">()</span> <span class="o">/</span> <span class="mi">3600</span>
+        <span class="k">assert</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">lower_bound</span> <span class="o">&lt;=</span> <span class="n">hours_offset</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">upper_bound</span>
+        <span class="p">),</span> <span class="s1">'Value out of bounds'</span>
+        <span class="k">return</span> <span class="n">result</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">source_type</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+        <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_wrap_validator_function</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">validate_tz_bounds</span><span class="p">,</span>
+            <span class="n">handler</span><span class="p">(</span><span class="n">source_type</span><span class="p">),</span>
+        <span class="p">)</span>
+<span class="n">LA</span> <span class="o">=</span> <span class="s1">'America/Los_Angeles'</span>  <span class="c1"># UTC-7 or UTC-8</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Annotated</span><span class="p">[</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="n">MyDatetimeValidator</span><span class="p">(</span><span class="o">-</span><span class="mi">10</span><span class="p">,</span> <span class="o">-</span><span class="mi">5</span><span class="p">)])</span>
+<span class="nb">print</span><span class="p">(</span>
+    <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2023</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">pytz</span><span class="o">.</span><span class="n">timezone</span><span class="p">(</span><span class="n">LA</span><span class="p">)))</span>
+<span class="p">)</span>
+<span class="c1">#&gt; 2023-01-01 00:00:00-07:53</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ta</span><span class="o">.</span><span class="n">validate_json</span><span class="p">(</span><span class="s1">'"2023-01-01T00:00:00-08:00"'</span><span class="p">))</span>
+<span class="c1">#&gt; 2023-01-01 00:00:00-08:00</span>
+<span class="n">LONDON</span> <span class="o">=</span> <span class="s1">'Europe/London'</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span>
+        <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span>
+            <span class="n">dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2023</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">pytz</span><span class="o">.</span><span class="n">timezone</span><span class="p">(</span><span class="n">LONDON</span><span class="p">))</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="n">pprint</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">errors</span><span class="p">(),</span> <span class="n">width</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    [{'ctx': {'error': AssertionError('Value out of bounds')},</span>
+<span class="sd">    'input': datetime.datetime(2023, 1, 1, 0, 0, tzinfo=&lt;DstTzInfo 'Europe/London' LMT-1 day, 23:59:00 STD&gt;),</span>
+<span class="sd">    'loc': (),</span>
+<span class="sd">    'msg': 'Assertion failed, Value out of bounds',</span>
+<span class="sd">    'type': 'assertion_error',</span>
+<span class="sd">    'url': 'https://errors.pydantic.dev/2/v/assertion_error'}]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>MyDatetimeValidator(-10, -5)</code> মানে "সময়টি UTC থেকে ৫ থেকে ১০ ঘণ্টা পিছিয়ে থাকা কোনো অঞ্চলের হতে হবে" (যেমন আমেরিকা)। লন্ডনের সময় (offset প্রায় ০) এই সীমার বাইরে, তাই এরর। বাংলাদেশের সময় (<code>+06:00</code>) পরীক্ষা করতে চাইলে <code>MyDatetimeValidator(6, 6)</code> লিখতেন।</p>
+</div>
+<h2 id="validating-nested-model-fields">নেস্টেড মডেলের ফিল্ড যাচাই</h2>
+<p>এখানে, একটি নেস্টেড মডেলের ফিল্ড যাচাইয়ের দুটি উপায় দেখাব, যেখানে validator অভিভাবক মডেলের ডেটা ব্যবহার করে।</p>
+<p>এই উদাহরণে, আমরা একটি validator তৈরি করি যা পরীক্ষা করে প্রতিটি ব্যবহারকারীর পাসওয়ার্ড অভিভাবক মডেলে দেওয়া নিষিদ্ধ পাসওয়ার্ডের তালিকায় নেই।</p>
+<p>এটি করার একটি উপায় হলো বাইরের মডেলে একটি নিজের validator বসানো:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">model_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Organization</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">forbidden_passwords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">users</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">User</span><span class="p">]</span>
+    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_user_passwords</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Check that user password is not in forbidden list. Raise a validation error if a forbidden password is encountered."""</span>
+        <span class="k">for</span> <span class="n">user</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">users</span><span class="p">:</span>
+            <span class="n">current_pw</span> <span class="o">=</span> <span class="n">user</span><span class="o">.</span><span class="n">password</span>
+            <span class="k">if</span> <span class="n">current_pw</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">forbidden_passwords</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s1">'Password </span><span class="si">{</span><span class="n">current_pw</span><span class="si">}</span><span class="s1"> is forbidden. Please choose another password for user </span><span class="si">{</span><span class="n">user</span><span class="o">.</span><span class="n">username</span><span class="si">}</span><span class="s1">.'</span>
+                <span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span>
+<span class="n">data</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s1">'forbidden_passwords'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'123'</span><span class="p">],</span>
+    <span class="s1">'users'</span><span class="p">:</span> <span class="p">[</span>
+        <span class="p">{</span><span class="s1">'username'</span><span class="p">:</span> <span class="s1">'Spartacat'</span><span class="p">,</span> <span class="s1">'password'</span><span class="p">:</span> <span class="s1">'123'</span><span class="p">},</span>
+        <span class="p">{</span><span class="s1">'username'</span><span class="p">:</span> <span class="s1">'Iceburgh'</span><span class="p">,</span> <span class="s1">'password'</span><span class="p">:</span> <span class="s1">'87'</span><span class="p">},</span>
+    <span class="p">],</span>
+<span class="p">}</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">org</span> <span class="o">=</span> <span class="n">Organization</span><span class="p">(</span><span class="o">**</span><span class="n">data</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Organization</span>
+<span class="sd">      Value error, Password 123 is forbidden. Please choose another password for user Spartacat. [type=value_error, input_value={'forbidden_passwords': [...gh', 'password': '87'}]}, input_type=dict]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>বিকল্প হিসেবে, নেস্টেড মডেল ক্লাসে (<code>User</code>) একটি নিজের validator ব্যবহার করা যায়, যেখানে অভিভাবক মডেলের নিষিদ্ধ পাসওয়ার্ডের ডেটা
+<a href="/blog/pydantic/concepts/validators#validation-context">validation context</a> দিয়ে পাঠানো হয়।</p>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>validator-এর ভেতরে context বদলানোর ক্ষমতা নেস্টেড যাচাইয়ে অনেক শক্তি যোগ করে, কিন্তু বিভ্রান্তিকর বা ডিবাগ করা কঠিন কোডের দিকেও নিয়ে যেতে পারে। নিজের দায়িত্বে এই পদ্ধতি ব্যবহার করুন!</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">ValidationInfo</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">password</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'password'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_user_passwords</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">password</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">ValidationInfo</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Check that user password is not in forbidden list."""</span>
+        <span class="n">forbidden_passwords</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">info</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'forbidden_passwords'</span><span class="p">,</span> <span class="p">[])</span> <span class="k">if</span> <span class="n">info</span><span class="o">.</span><span class="n">context</span> <span class="k">else</span> <span class="p">[]</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">password</span> <span class="ow">in</span> <span class="n">forbidden_passwords</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Password </span><span class="si">{</span><span class="n">password</span><span class="si">}</span><span class="s1"> is forbidden.'</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">password</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Organization</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">forbidden_passwords</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">users</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">User</span><span class="p">]</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'forbidden_passwords'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">add_context</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">info</span><span class="p">:</span> <span class="n">ValidationInfo</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+        <span class="k">if</span> <span class="n">info</span><span class="o">.</span><span class="n">context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">info</span><span class="o">.</span><span class="n">context</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="s1">'forbidden_passwords'</span><span class="p">:</span> <span class="n">v</span><span class="p">})</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="n">data</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s1">'forbidden_passwords'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'123'</span><span class="p">],</span>
+    <span class="s1">'users'</span><span class="p">:</span> <span class="p">[</span>
+        <span class="p">{</span><span class="s1">'username'</span><span class="p">:</span> <span class="s1">'Spartacat'</span><span class="p">,</span> <span class="s1">'password'</span><span class="p">:</span> <span class="s1">'123'</span><span class="p">},</span>
+        <span class="p">{</span><span class="s1">'username'</span><span class="p">:</span> <span class="s1">'Iceburgh'</span><span class="p">,</span> <span class="s1">'password'</span><span class="p">:</span> <span class="s1">'87'</span><span class="p">},</span>
+    <span class="p">],</span>
+<span class="p">}</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">org</span> <span class="o">=</span> <span class="n">Organization</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="p">{})</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Organization</span>
+<span class="sd">    users.0.password</span>
+<span class="sd">      Value error, Password 123 is forbidden. [type=value_error, input_value='123', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>ফিল্ড যাচাই হয় সংজ্ঞার ক্রমে: আগে <code>forbidden_passwords</code>, তারপর <code>users</code>।</li>
+<li><code>add_context</code> <code>forbidden_passwords</code> যাচাইয়ের পরে তালিকাটি context ডিকশনারিতে রেখে দেয়।</li>
+<li>পরে প্রতিটি <code>User</code>-এর <code>password</code> যাচাইয়ের সময় সেই context থেকে তালিকা পড়া হয়।</li>
+<li>দুই উপায়ের পার্থক্য এররের অবস্থানে: প্রথমটিতে এরর পুরো <code>Organization</code>-এ (<code>loc</code> খালি), দ্বিতীয়টিতে ঠিক <code>users.0.password</code>-এ, যা ব্যবহারকারীকে দেখাতে বেশি কাজের।</li>
+</ul>
+</div>
+<p>মনে রাখুন, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_validate"><code>model_validate()</code></a>-এ context property না দিলে, [<code>context</code>][pydantic.ValidationInfo.context] হবে <code>None</code>,
+আর ওপরের বাস্তবায়নে নিষিদ্ধ পাসওয়ার্ডের তালিকা context-এ যোগ হবে না। ফলে <code>validate_user_passwords()</code> কাঙ্ক্ষিত পাসওয়ার্ড যাচাই করবে না।</p>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p><code>Organization(**data)</code> দিয়ে সরাসরি তৈরি করলে context দেওয়া যায় না, তাই দ্বিতীয় উপায়ে নিষিদ্ধ পাসওয়ার্ড চুপচাপ পার হয়ে যাবে। সবসময় <code>Organization.model_validate(data, context={})</code> ব্যবহার করুন।</p>
+</div>
+<p>validation context নিয়ে আরও বিস্তারিত পাওয়া যাবে <a href="/blog/pydantic/concepts/validators#validation-context">validators ডকুমেন্টেশনে</a>।</p>
+<p>এই <code>raise ValueError(...)</code> ডাকগুলোতে লেখা বার্তা যত্ন করে লেখা উচিত: নিয়মটি যখন একদিন আসল ডেটা প্রত্যাখ্যান করবে,
+তখন আপনি এগুলোই পড়বেন। এগুলো গোছানো এরর ব্যবহার করা টুলেও পৌঁছায়: যেমন
+<a href="/blog/pydantic/errors/troubleshooting">Logfire-এর ব্যর্থ যাচাইয়ের ব্যাখ্যায়</a> আপনার নিজের validator-এর বার্তাগুলো থাকে।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>বারবার ব্যবহারযোগ্য validator: একটি ক্লাসে <code>__get_pydantic_core_schema__</code> লিখে <code>Annotated[টাইপ, MyValidator(...)]</code>।</li>
+<li>wrap validator-এ <code>handler(value)</code> ডেকে আগে স্বাভাবিক যাচাই, তারপর নিজের পরীক্ষা।</li>
+<li>অভিভাবকের ডেটা দিয়ে নেস্টেড যাচাই: বাইরের মডেলে <code>model_validator(mode='after')</code>, অথবা context দিয়ে (<code>model_validate(..., context={})</code>)।</li>
+<li>এররের বার্তা পরিষ্কার লিখুন; এটিই পরে ডিবাগে আপনার সবচেয়ে বড় সাহায্য।</li>
+</ul>
+</div>

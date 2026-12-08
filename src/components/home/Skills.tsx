@@ -17,7 +17,7 @@ const Skills: FC = () => {
                 title="Skills and stack"
             />
 
-            <div className="skills-grid mt-12 sm:mt-14">
+            <div className="skills-grid mt-8 sm:mt-10">
                 <article className="skill-card skill-card--python" data-reveal>
                     <header className="flex items-start gap-4">
                         <span

@@ -1,0 +1,138 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>মিডলওয়্যার কী, আর কোথায় কাজে লাগে।</li>
+<li><code>@app.middleware("http")</code> দিয়ে নিজের মিডলওয়্যার বানানো।</li>
+<li>প্রতিটি রিকোয়েস্টে কত সময় লাগল তা মেপে হেডারে যোগ করা।</li>
+<li>একাধিক মিডলওয়্যার কোন ক্রমে চলে।</li>
+</ul>
+</div>
+<p><strong>FastAPI</strong> অ্যাপ্লিকেশনে মিডলওয়্যার যোগ করতে পারেন।</p>
+<p>একটি "মিডলওয়্যার" হলো এমন একটি ফাংশন, যা প্রতিটি <strong>রিকোয়েস্ট</strong> কোনো নির্দিষ্ট <em>পাথ অপারেশনে</em> প্রসেস হওয়ার আগে সেটি নিয়ে কাজ করে। আর প্রতিটি <strong>রেসপন্স</strong> ফেরত পাঠানোর আগেও সেটি নিয়ে কাজ করে।</p>
+<ul>
+<li>এটি আপনার অ্যাপ্লিকেশনে আসা প্রতিটি <strong>রিকোয়েস্ট</strong> নেয়।</li>
+<li>তারপর ওই <strong>রিকোয়েস্ট</strong> নিয়ে কিছু করতে পারে বা দরকারি যেকোনো কোড চালাতে পারে।</li>
+<li>তারপর <strong>রিকোয়েস্টটি</strong> অ্যাপ্লিকেশনের বাকি অংশে (কোনো <em>পাথ অপারেশনে</em>) প্রসেস হতে পাঠিয়ে দেয়।</li>
+<li>তারপর অ্যাপ্লিকেশনের (কোনো <em>পাথ অপারেশনের</em>) তৈরি করা <strong>রেসপন্স</strong> নেয়।</li>
+<li>ওই <strong>রেসপন্স</strong> নিয়ে কিছু করতে পারে বা দরকারি যেকোনো কোড চালাতে পারে।</li>
+<li>তারপর <strong>রেসপন্সটি</strong> ফেরত দেয়।</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি অফিস ভবনের প্রধান ফটকের নিরাপত্তারক্ষীর কথা ভাবুন। যে-ই ঢুকুক, যে তলাতেই যাক, সবাইকে তার সামনে দিয়ে ঢুকতে আর বেরোতে হয়। সে ঢোকার সময়টা খাতায় লেখে, বেরোনোর সময় হাতে একটা পাস ধরিয়ে দেয়। মিডলওয়্যারও তাই: সব রিকোয়েস্ট আর রেসপন্স তার ভেতর দিয়ে যায়। লগ লেখা, সময় মাপা, হেডার যোগ করা, এমন "সবার জন্য একই" কাজের জন্য এটি আদর্শ।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">কারিগরি বিবরণ</p>
+<p>আপনার যদি <code>yield</code>-সহ ডিপেন্ডেন্সি থাকে, তাহলে বের হওয়ার কোডটি মিডলওয়্যারের <em>পরে</em> চলবে।</p>
+<p>যদি কোনো ব্যাকগ্রাউন্ড টাস্ক থাকে (<a href="/blog/fastapi/tutorial/background-tasks">ব্যাকগ্রাউন্ড টাস্ক</a> অংশে আছে, পরে দেখবেন), সেগুলো সব মিডলওয়্যারের <em>পরে</em> চলবে।</p>
+</div>
+<h2 id="create-a-middleware">একটি মিডলওয়্যার তৈরি করুন</h2>
+<p>একটি মিডলওয়্যার তৈরি করতে একটি ফাংশনের ওপরে <code>@app.middleware("http")</code> ডেকোরেটর ব্যবহার করুন।</p>
+<p>মিডলওয়্যার ফাংশন পায়:</p>
+<ul>
+<li><code>request</code>।</li>
+<li>একটি ফাংশন <code>call_next</code>, যা প্যারামিটার হিসেবে <code>request</code> নেবে।<ul>
+<li>এই ফাংশন <code>request</code>-টি সংশ্লিষ্ট <em>পাথ অপারেশনে</em> পাঠাবে।</li>
+<li>তারপর সংশ্লিষ্ট <em>পাথ অপারেশনের</em> তৈরি করা <code>response</code> ফেরত দেবে।</li>
+</ul>
+</li>
+<li>তারপর ফেরত দেওয়ার আগে <code>response</code>-টি আরও পরিবর্তন করতে পারেন।</li>
+</ul>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">middleware</span><span class="p">(</span><span class="s2">"http"</span><span class="p">)</span>
+</span><span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">add_process_time_header</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">call_next</span><span class="p">):</span>
+</span>    <span class="n">start_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="hll">    <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">call_next</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+</span>    <span class="n">process_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start_time</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"X-Process-Time"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">process_time</span><span class="p">)</span>
+<span class="hll">    <span class="k">return</span> <span class="n">response</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>মনে রাখবেন, নিজস্ব কাস্টম হেডার <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers" rel="noopener noreferrer" target="_blank"><code>X-</code> প্রিফিক্স ব্যবহার করে</a> যোগ করা যায়।</p>
+<p>কিন্তু আপনার যদি এমন কাস্টম হেডার থাকে যা ব্রাউজারের একটি ক্লায়েন্টকে দেখাতে চান, তাহলে <a href="https://starlette.dev/middleware/#corsmiddleware" rel="noopener noreferrer" target="_blank">Starlette-এর CORS ডকুমেন্টেশনে</a> বর্ণিত <code>expose_headers</code> প্যারামিটার ব্যবহার করে সেগুলো আপনার CORS কনফিগারেশনে (<a href="/blog/fastapi/tutorial/cors">CORS (Cross-Origin Resource Sharing)</a>) যোগ করতে হবে।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">কারিগরি বিবরণ</p>
+<p><code>from starlette.requests import Request</code>-ও ব্যবহার করতে পারতেন।</p>
+<p><strong>FastAPI</strong> ডেভেলপার হিসেবে আপনার সুবিধার জন্য এটি দেয়। কিন্তু এটি সরাসরি Starlette থেকে আসে।</p>
+</div>
+<h3 id="before-and-after-the-response"><code>response</code>-এর আগে ও পরে</h3>
+<p>কোনো <em>পাথ অপারেশন</em> <code>request</code> পাওয়ার আগে, <code>request</code>-এর সাথে চালানোর জন্য কোড যোগ করতে পারেন।</p>
+<p>আর <code>response</code> তৈরি হওয়ার পরে, ফেরত দেওয়ার আগেও।</p>
+<p>যেমন, আপনি <code>X-Process-Time</code> নামে একটি কাস্টম হেডার যোগ করতে পারেন, যাতে রিকোয়েস্ট প্রসেস করে রেসপন্স তৈরি করতে কত সেকেন্ড লেগেছে তা থাকবে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">middleware</span><span class="p">(</span><span class="s2">"http"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">add_process_time_header</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">call_next</span><span class="p">):</span>
+<span class="hll">    <span class="n">start_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+</span>    <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">call_next</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+<span class="hll">    <span class="n">process_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start_time</span>
+</span><span class="hll">    <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"X-Process-Time"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">process_time</span><span class="p">)</span>
+</span>    <span class="k">return</span> <span class="n">response</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৮: <code>@app.middleware("http")</code>: নিচের ফাংশনটি সব HTTP রিকোয়েস্টের মিডলওয়্যার।</li>
+<li>লাইন ১০: শুরুর সময় নোট করা (<code>time.perf_counter()</code> হলো খুব নিখুঁত একটি স্টপওয়াচ)।</li>
+<li>লাইন ১১: <code>await call_next(request)</code>: রিকোয়েস্টটি আসল পাথ অপারেশনে পাঠিয়ে তার রেসপন্সের জন্য অপেক্ষা।</li>
+<li>লাইন ১২: কত সময় লাগল তা বের করা।</li>
+<li>লাইন ১৩: রেসপন্সে <code>X-Process-Time</code> হেডার যোগ করা।</li>
+<li>লাইন ১৪: রেসপন্স ফেরত দেওয়া।</li>
+</ul>
+<p><code>call_next</code>-এর আগের লাইনগুলো রিকোয়েস্টের আগে চলে, পরের লাইনগুলো রেসপন্সের পরে চলে।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>এখানে আমরা <code>time.time()</code>-এর বদলে <a href="https://docs.python.org/3/library/time.html#time.perf_counter" rel="noopener noreferrer" target="_blank"><code>time.perf_counter()</code></a> ব্যবহার করছি, কারণ এই ধরনের কাজের জন্য এটি বেশি নিখুঁত হতে পারে। 🤓</p>
+</div>
+<h2 id="multiple-middleware-execution-order">একাধিক মিডলওয়্যার চলার ক্রম</h2>
+<p>আপনি যখন <code>@app.middleware()</code> ডেকোরেটর বা <code>app.add_middleware()</code> মেথড দিয়ে একাধিক মিডলওয়্যার যোগ করেন, প্রতিটি নতুন মিডলওয়্যার অ্যাপ্লিকেশনটিকে মুড়ে দেয়, ফলে একটি স্তূপ (stack) তৈরি হয়। সবশেষে যোগ করা মিডলওয়্যারটি থাকে <em>সবচেয়ে বাইরে</em>, আর প্রথমটি থাকে <em>সবচেয়ে ভেতরে</em>।</p>
+<p>রিকোয়েস্টের পথে <em>সবচেয়ে বাইরের</em> মিডলওয়্যার প্রথমে চলে।</p>
+<p>রেসপন্সের পথে এটি সবশেষে চলে।</p>
+<p>যেমন:</p>
+<div class="highlight"><pre><span></span><code><span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">MiddlewareA</span><span class="p">)</span>
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">MiddlewareB</span><span class="p">)</span>
+</code></pre></div>
+<p>এতে চলার ক্রম হবে এমন:</p>
+<ul>
+<li>
+<p><strong>রিকোয়েস্ট</strong>: MiddlewareB → MiddlewareA → route</p>
+</li>
+<li>
+<p><strong>রেসপন্স</strong>: route → MiddlewareA → MiddlewareB</p>
+</li>
+</ul>
+<p>এই স্তূপের মতো আচরণ নিশ্চিত করে যে মিডলওয়্যারগুলো একটি অনুমানযোগ্য আর নিয়ন্ত্রণযোগ্য ক্রমে চলবে।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>পেঁয়াজের খোসার মতো ভাবুন। পরে যোগ করা মিডলওয়্যার বাইরের খোসা। রিকোয়েস্ট বাইরে থেকে ভেতরে ঢোকে (B, তারপর A), কেন্দ্রে পাথ অপারেশন, তারপর রেসপন্স ভেতর থেকে বাইরে বেরোয় (A, তারপর B)।</p>
+</div>
+<h2 id="other-middlewares">অন্যান্য মিডলওয়্যার</h2>
+<p>অন্যান্য মিডলওয়্যার সম্পর্কে পরে আরও পড়তে পারেন <a href="/blog/fastapi/advanced/middleware">অ্যাডভান্সড ইউজার গাইড: উন্নত মিডলওয়্যার</a>-এ।</p>
+<p>পরের অংশে পড়বেন কীভাবে একটি মিডলওয়্যার দিয়ে <abbr title="Cross-Origin Resource Sharing">CORS</abbr> সামলাবেন।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>মিডলওয়্যার প্রতিটি রিকোয়েস্টের আগে আর প্রতিটি রেসপন্সের পরে চলে।</li>
+<li>বানান: <code>@app.middleware("http")</code> আর <code>async def f(request, call_next)</code>।</li>
+<li><code>response = await call_next(request)</code>-এর আগে রিকোয়েস্টের কাজ, পরে রেসপন্সের কাজ।</li>
+<li>পরে যোগ করা মিডলওয়্যার সবচেয়ে বাইরে থাকে।</li>
+</ul>
+</div>

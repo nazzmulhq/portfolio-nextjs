@@ -1,0 +1,125 @@
+<div class="page-meta"><span>⏱ ১৫ মিনিট</span> · <span>মূল পাতা: <a href="https://developers.google.com/machine-learning/crash-course/classification/programming-exercise" rel="noopener" target="_blank">Classification: Programming exercise</a></span></div><p>এই অনুশীলনীতে আপনি একটা <strong>binary classifier</strong> train করবেন, যেটা দেখতে প্রায় একই রকম <strong>দুই জাতের চাল</strong> আলাদা করবে, আর তারপর প্রাসঙ্গিক metric হিসাব করবেন। Model বানানো হবে Google Colab-এ <strong>Keras</strong> library দিয়ে। কিছু install করতে হয় না, browser-এই চলে (Chrome আর Firefox-এর desktop সংস্করণে সবচেয়ে ভালো পরীক্ষিত)।</p>
+<p><strong>অনুশীলনী খুলুন:</strong> <a href="https://colab.research.google.com/github/google/eng-edu/blob/main/ml/cc/exercises/binary_classification_rice.ipynb" rel="noopener noreferrer" target="_blank">Binary classification exercise (Colab)</a></p>
+<p>নিচে notebook-এর প্রতিটা অংশ বাংলায় দেওয়া হলো।</p>
+<h2 id="m2-p19-1">এই Colab-এ যা করবেন</h2>
+<ul>
+<li>তুরস্কের দুই জাতের চালের ছবি থেকে নেওয়া মাপজোখের একটা dataset পরীক্ষা করবেন।</li>
+<li>চালের দানাগুলোকে দুই জাতে ভাগ করতে একটা binary classifier বানাবেন।</li>
+<li>Model-এর performance মূল্যায়ন করবেন।</li>
+</ul>
+<p><strong>শিখবেন:</strong> কীভাবে binary classifier train করতে হয়; বিভিন্ন threshold-এ binary classifier-এর metric কীভাবে হিসাব করতে হয়; আর দুটো আলাদা model-এর AUC ও ROC কীভাবে তুলনা করতে হয়।</p>
+<p><strong>Dataset:</strong> Cinar ও Koklu (2019)-এর <strong>Osmancik</strong> আর <strong>Cammeo</strong> চালের dataset (CC0 লাইসেন্স)। দৈর্ঘ্য আর ক্ষেত্রফল pixel-এ দেওয়া। সূত্র: Cinar, I. and Koklu, M., (2019). "Classification of Rice Varieties Using Artificial Intelligence Methods." <em>International Journal of Intelligent Systems and Applications in Engineering</em>, 7(3), 188-194.</p>
+<h2 id="m2-p19-2">Dataset লোড আর পরিসংখ্যান</h2>
+<p>প্রয়োজনীয় library install ও import করে dataset লোড করা হয়, তারপর এই সংখ্যাভিত্তিক feature-গুলো নিয়ে summary statistics দেখা হয়:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>মানে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Area</code></td>
+<td>দানার ক্ষেত্রফল (pixel)</td>
+</tr>
+<tr>
+<td><code>Perimeter</code></td>
+<td>দানার পরিধি</td>
+</tr>
+<tr>
+<td><code>Major_Axis_Length</code></td>
+<td>দানার লম্বা অক্ষের দৈর্ঘ্য</td>
+</tr>
+<tr>
+<td><code>Minor_Axis_Length</code></td>
+<td>দানার ছোট অক্ষের দৈর্ঘ্য</td>
+</tr>
+<tr>
+<td><code>Eccentricity</code></td>
+<td>দানা কতটা লম্বাটে (উপবৃত্তের eccentricity)</td>
+</tr>
+<tr>
+<td><code>Convex_Area</code></td>
+<td>দানাকে ঘিরে থাকা সবচেয়ে ছোট convex আকৃতির ক্ষেত্রফল</td>
+</tr>
+<tr>
+<td><code>Extent</code></td>
+<td>দানার ক্ষেত্রফল আর তাকে ঘিরে থাকা আয়তক্ষেত্রের ক্ষেত্রফলের অনুপাত</td>
+</tr>
+<tr>
+<td><code>Class</code></td>
+<td>জাত: Cammeo অথবা Osmancik (label)</td>
+</tr>
+</tbody>
+</table></div>
+<pre class="code"><code>rice_dataset_raw = pd.read_csv("https://download.mlcc.google.com/mledu-datasets/Rice_Cammeo_Osmancik.csv")
+rice_dataset = rice_dataset_raw[['Area', 'Perimeter', 'Major_Axis_Length', 'Minor_Axis_Length',
+                                 'Eccentricity', 'Convex_Area', 'Extent', 'Class']]
+rice_dataset.describe()</code></pre>
+<h3>কাজ ১: data বর্ণনা করুন</h3>
+<p>Summary statistics দেখে উত্তর দিন:</p>
+<ul>
+<li>চালের দানার সবচেয়ে ছোট আর সবচেয়ে বড় দৈর্ঘ্য (major axis length, pixel-এ) কত?</li>
+<li>সবচেয়ে ছোট আর সবচেয়ে বড় দানার ক্ষেত্রফলের পরিসর (range) কত?</li>
+<li>সবচেয়ে বড় দানার পরিধি গড় থেকে কত <strong>standard deviation</strong> (<code>std</code>) দূরে?</li>
+</ul>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> কাজ ১-এর উত্তর কীভাবে বের করবেন?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>Notebook-এর <strong>Solutions</strong> cell চালালে সংখ্যাগুলো দেখাবে। হাতে বের করতে <code>describe()</code> table থেকে: (১) দৈর্ঘ্য: <code>Major_Axis_Length</code>-এর <code>min</code> আর <code>max</code>। (২) ক্ষেত্রফলের পরিসর: <code>Area</code>-এর <code>max</code> − <code>min</code>। (৩) পরিধির জন্য: (<code>Perimeter</code>-এর <code>max</code> − <code>Perimeter</code>-এর <code>mean</code>) ÷ <code>Perimeter</code>-এর <code>std</code>। এই শেষ সংখ্যাটা বলে সবচেয়ে বড় দানা গড় থেকে কত standard deviation দূরে, অর্থাৎ এর <strong>Z-score</strong>।</p></details></div></div>
+<h2 id="m2-p19-3">Dataset ঘুরে দেখা</h2>
+<p>Feature-গুলো একটার বিপরীতে আরেকটা plot করে দেখা হয়, শ্রেণি (জাত) অনুযায়ী রং দিয়ে। পাঁচটা 2D plot: Area বনাম Eccentricity, Convex_Area বনাম Perimeter, Major_Axis_Length বনাম Minor_Axis_Length, Perimeter বনাম Extent, Eccentricity বনাম Major_Axis_Length।</p>
+<h3>কাজ ২: 3D-তে নমুনা দেখা</h3>
+<p>তিনটা feature বেছে নিয়ে 3D-তে একটার বিপরীতে আরেকটা plot করে দেখুন।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> কোন তিনটা feature দুই জাতকে সবচেয়ে ভালো আলাদা করে বলে মনে হয়?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>একটা সম্ভাব্য সমাধান: <strong>Eccentricity</strong>, <strong>Area</strong> আর <strong>Major_Axis_Length</strong> plot করা। মনে হয় এই তিনটা feature-এই দুই শ্রেণিকে আলাদা করার বেশিরভাগ তথ্য আছে (অন্য সমন্বয়ও কাজ করতে পারে)। এই তিনটা feature-এর তলে দুই শ্রেণির মধ্যে একটা স্পষ্ট সীমারেখা দেখা যায়। তাই প্রথমে শুধু এই তিনটা feature দিয়ে একটা model train করা হবে, তারপর সব feature দিয়ে আরেকটা, আর দুটোর performance তুলনা করা হবে।</p></details></div></div>
+<h2 id="m2-p19-4">Data normalize করা</h2>
+<p>একাধিক feature-এর model বানানোর সময় প্রতিটা feature-এর মান মোটামুটি একই পরিসরে থাকা উচিত। যদি একটা feature-এর মান 500 থেকে 100,000 আর আরেকটার 2 থেকে 12 হয়, তাহলে এগুলো কার্যকরভাবে মেলাতে model-কে খুব ছোট বা খুব বড় weight ব্যবহার করতে হবে, ফলে model-এর মান খারাপ হতে পারে। এটা এড়াতে multi-feature model-এ feature-গুলোকে <strong>normalize</strong> করা হয়।</p>
+<p>একটা উপায় হলো প্রতিটা raw মানকে তার <strong>Z-score</strong>-এ রূপান্তর করা। কোনো মানের Z-score মানে, সেটা গড় থেকে কত standard deviation দূরে।</p>
+<p>উদাহরণ: একটা feature-এর গড় 60 আর standard deviation 10।</p>
+<ul>
+<li>Raw মান 75-এর Z-score = (75 − 60) / 10 = <strong>+1.5</strong></li>
+<li>Raw মান 38-এর Z-score = (38 − 60) / 10 = <strong>−2.2</strong></li>
+</ul>
+<pre class="code"><code>feature_mean = rice_dataset.mean(numeric_only=True)
+feature_std = rice_dataset.std(numeric_only=True)
+numerical_features = rice_dataset.select_dtypes('number').columns
+normalized_dataset = (rice_dataset[numerical_features] - feature_mean) / feature_std
+normalized_dataset['Class'] = rice_dataset['Class']</code></pre>
+<p>Normalize করার পর বেশিরভাগ Z-score −2 থেকে +2-এর মধ্যে থাকে।</p>
+<p><strong>Random seed ঠিক করা:</strong> পরীক্ষাগুলো যাতে প্রতিবার একই ফল দেয় (reproducible), সেজন্য random number generator-এর seed ঠিক করা হয়: <code>keras.utils.set_random_seed(42)</code>। তাতে data কোন ক্রমে মেশানো (shuffle) হবে, শুরুর random weight কত হবে, ইত্যাদি প্রতিবার একই থাকে।</p>
+<h2 id="m2-p19-5">Label দেওয়া আর data ভাগ করা</h2>
+<p>Model train করতে ইচ্ছামতো <strong>Cammeo</strong> জাতকে label <strong>1</strong> আর <strong>Osmancik</strong> জাতকে label <strong>0</strong> দেওয়া হয়:</p>
+<pre class="code"><code>normalized_dataset['Class_Bool'] = (normalized_dataset['Class'] == 'Cammeo').astype(int)</code></pre>
+<p>তারপর dataset এলোমেলো করে <strong>train, validation আর test</strong>-এ ভাগ করা হয়: যথাক্রমে <strong>80%, 10% আর 10%</strong>। Training data দিয়ে model-এর parameter শেখা হবে, validation data দিয়ে বিভিন্ন model মূল্যায়ন করা হবে, আর সবশেষে যে model validation-এ সবচেয়ে ভালো করেছে, test data দিয়ে তার চূড়ান্ত metric হিসাব করা হবে।</p>
+<p>Training-এর সময় model যেন label-কে input হিসেবে না পায়, সেটা নিশ্চিত করা জরুরি। এমন ভুলকে বলে <strong>label leakage</strong>। এটা এড়াতে feature আর label আলাদা variable-এ রাখা হয়।</p>
+<h2 id="m2-p19-6">Model train করা</h2>
+<p>প্রথমে তিনটা feature দিয়ে model train করা হবে: <code>Eccentricity</code>, <code>Major_Axis_Length</code> আর <code>Area</code>।</p>
+<p><code>create_model</code> function model-এর গঠন ঠিক করে; এটা <strong>sigmoid</strong> function প্রয়োগ করে <a href="/blog/ml/models/logistic-regression">logistic regression</a> করে। <code>train_model</code> function input feature আর label দিয়ে model train করে। পরীক্ষাগুলোর hyperparameter আর ফলাফল মনে রাখতে <code>ExperimentSettings</code> আর <code>Experiment</code> নামে দুটো সহায়ক কাঠামো ব্যবহার করা হয়।</p>
+<pre class="code"><code>settings = ml_edu.experiment.ExperimentSettings(
+    learning_rate=0.001,
+    number_epochs=60,
+    batch_size=100,
+    classification_threshold=0.35,
+    input_features=input_features,
+)
+metrics = [
+    keras.metrics.BinaryAccuracy(name='accuracy', threshold=settings.classification_threshold),
+    keras.metrics.Precision(name='precision', thresholds=settings.classification_threshold),
+    keras.metrics.Recall(name='recall', thresholds=settings.classification_threshold),
+    keras.metrics.AUC(num_thresholds=100, name='auc'),
+]</code></pre>
+<p>এখানে classification threshold <strong>0.35</strong>। Threshold, তারপর learning rate বদলে দেখুন কী পরিবর্তন হয়।</p>
+<p><strong>AUC</strong> হিসাব হয় সব সম্ভাব্য threshold জুড়ে (এই code-এ বাস্তবে 100টা threshold), কিন্তু accuracy, precision আর recall হিসাব হয় শুধু নির্দিষ্ট threshold-এ। এজন্য এগুলো আলাদা করে দেখানো হয়।</p>
+<h2 id="m2-p19-7">Validation set-এ মূল্যায়ন</h2>
+<p>Training শেষে model-এর একটা নির্দিষ্ট accuracy পাওয়া যায় <strong>training set</strong>-এর উপর। এবার দেখা হয় <strong>validation set</strong>-এ accuracy কত।</p>
+<p>Model training data-তে প্রায় <strong>92%</strong> accuracy পেয়েছে, আর validation data-তে এখনো প্রায় <strong>90%</strong>। আরও ভালো করা যায় কি? এবার সাতটা feature-এর সবগুলো দিয়ে model train করে AUC তুলনা করা হবে।</p>
+<pre class="code"><code>all_input_features = ['Eccentricity', 'Major_Axis_Length', 'Minor_Axis_Length',
+                      'Area', 'Convex_Area', 'Perimeter', 'Extent']</code></pre>
+<p>সব feature-এর model-এ threshold 0.5 রাখা হয়, আর accuracy, precision-এর পাশাপাশি recall-ও হিসাব করা হয়। এই দ্বিতীয় model-এর train আর validation metric পরস্পরের বেশি কাছাকাছি, যা বোঝায় এটা training data-তে কম <strong>overfit</strong> করেছে।</p>
+<h2 id="m2-p19-8">দুটো model-এর তুলনা</h2>
+<pre class="code"><code>ml_edu.results.compare_experiment([experiment, experiment_all_features],
+                                  ['accuracy', 'auc'],
+                                  validation_features, validation_labels)</code></pre>
+<p>দুটো model-এরই AUC প্রায় <strong>0.97–0.98</strong>। বাকি চারটা feature যোগ করে model-এর মানে বড় কোনো উন্নতি হয়নি। এটা যুক্তিসঙ্গত, কারণ অনেক feature (যেমন area, perimeter আর convex area) পরস্পর সম্পর্কিত, একই তথ্য বহন করে।</p>
+<h2 id="m2-p19-9">চূড়ান্ত test metric হিসাব</h2>
+<p>নতুন, না-দেখা data-তে model কেমন করবে তা অনুমান করতে, এবার <strong>সেরা model-এর metric test data-তে</strong> হিসাব করা হয়। এই শেষ ধাপটা করতে হবে শুধু পরীক্ষা-নিরীক্ষা শেষ হওয়ার পর, যখন কোন model ব্যবহার করবেন তা ঠিক হয়ে গেছে। Model তুলনা সবসময় <strong>validation set</strong> দিয়ে করতে হবে, যাতে ভুল করে test set-এর জন্য বিশেষভাবে মানানসই একটা model বেছে না ফেলেন।</p>
+<p>এই ধাপে overfitting-ও যাচাই করা যায়: validation আর test metric যদি অনেক আলাদা হয়, তাহলে হয়তো validation set দিয়ে বাছাই করা model ভালোভাবে generalize করে না, সম্ভবত validation set পুরো data-র প্রতিনিধিত্ব করে না। তখন সবচেয়ে ভালো সমাধান হলো data আবার এলোমেলো করে train, validation আর test set নতুন করে ভাগ করা, তারপর পরীক্ষাগুলো আবার চালানো।</p>
+<p>এই ক্ষেত্রে test accuracy প্রায় <strong>92%</strong>, যা আগে পাওয়া validation accuracy-র কাছাকাছি। অর্থাৎ নতুন, না-দেখা data-তেও model প্রায় একই রকম ভালো করবে।</p>

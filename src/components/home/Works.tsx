@@ -55,7 +55,7 @@ const Works: FC = () => {
                 title="Selected work"
             />
 
-            <div className="work-grid mt-12 sm:mt-14">
+            <div className="work-grid mt-8 sm:mt-10">
                 {works.map((work, i) => {
                     const external = !work.link.startsWith("/");
                     const featured = i === 0;
@@ -104,13 +104,17 @@ const Works: FC = () => {
                                     </Link>
                                 </h3>
 
-                                <div className="space-y-2">
+                                <div
+                                    className={
+                                        featured ? "space-y-2" : "space-y-1.5"
+                                    }
+                                >
                                     {(featured
                                         ? work.description
                                         : work.description.slice(0, 1)
                                     ).map(line => (
                                         <p
-                                            className={`text-sm leading-relaxed text-muted ${featured ? "" : "project-desc"}`}
+                                            className={`text-sm leading-relaxed text-muted${featured ? "" : " project-desc"}`}
                                             key={line}
                                         >
                                             {line}
@@ -122,7 +126,10 @@ const Works: FC = () => {
                                     aria-label="Built with"
                                     className="flex flex-wrap gap-1.5"
                                 >
-                                    {work.technologies.map(tech => (
+                                    {(featured
+                                        ? work.technologies
+                                        : work.technologies.slice(0, 4)
+                                    ).map(tech => (
                                         <li key={tech}>
                                             <TechChip name={tech} size="sm" />
                                         </li>

@@ -1,0 +1,376 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#common-sequence-operations" target="_blank" rel="noopener noreferrer">Common</a> আর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#mutable-sequence-types" target="_blank" rel="noopener noreferrer">Mutable Sequence Operations</a>, <a href="https://docs.python.org/3.15/builtins/stdtypes.html#lists" target="_blank" rel="noopener noreferrer">Lists</a>, 3.15-এর নতুন <a href="https://docs.python.org/3.15/builtins/time-complexity.html" target="_blank" rel="noopener noreferrer">Time complexity</a> আর <a href="https://docs.python.org/3.15/builtins/threadsafety.html" target="_blank" rel="noopener noreferrer">Thread safety</a> পাতা, আর FAQ-এর "How are lists implemented"। প্রাথমিক মেথডগুলো <a href="/blog/python/tutorial/data-structures">টিউটোরিয়াল ৩</a>-এ দেখেছি; এখানে ভেতর পর্যন্ত যাব।</p>
+</div>
+
+<h2 id="what">১. list আসলে কী: "array of pointers"</h2>
+<p>অন্য ভাষায় যাকে "array" বলে, Python-এ রোজকার কাজে তার জায়গা নেয় <code>list</code>। কিন্তু C-এর array-র মতো এতে সরাসরি মান থাকে না। CPython-এ একটা list হলো:</p>
+<ul>
+<li>একটা ছোট হেডার: কয়টা উপাদান আছে (<code>ob_size</code>), আর কয়টার জায়গা নেওয়া আছে (<code>allocated</code>)।</li>
+<li>একটা আলাদা, টানা মেমোরি-ব্লক যেখানে পরপর <strong>object-এর ঠিকানা (pointer)</strong> রাখা।</li>
+</ul>
+<div class="highlight"><pre><span></span><code>nums = [10, "hi", 3.5]
+
+ list object                pointer অ্যারে             আসল object-গুলো
+┌──────────────┐          ┌────────┐
+│ ob_size = 3  │          │  ●─────┼──────────────►  int 10
+│ allocated = 4│  ──────► │  ●─────┼──────────────►  str "hi"
+│ ob_item  ●───┼          │  ●─────┼──────────────►  float 3.5
+└──────────────┘          │ (খালি) │   ← আগে থেকে রাখা বাড়তি জায়গা
+                          └────────┘
+</code></pre></div>
+<p>এই গঠন থেকেই list-এর সব আচরণ বোঝা যায়:</p>
+<ul>
+<li><strong>যেকোনো টাইপ মেশানো যায়</strong>: সব pointer একই মাপের, object যা-ই হোক।</li>
+<li><strong><code>l[k]</code> O(1)</strong>: ঠিকানা = শুরু + k × ৮ বাইট, এক লাফে।</li>
+<li><strong>শুরুতে ঢোকানো/মোছা O(n)</strong>: পরের সব pointer এক ঘর সরাতে হয়।</li>
+<li><strong>কপি করলে object কপি হয় না</strong>: শুধু pointer কপি হয় (shallow copy, নিচে)।</li>
+</ul>
+
+<h3 id="overallocation">১.১ <code>append</code> কেন গড়ে O(1): over-allocation</h3>
+<p>প্রতিবার <code>append</code>-এ মেমোরি নতুন করে চাইলে খুব ধীর হতো। তাই জায়গা ফুরালে CPython দরকারের চেয়ে <em>বেশি</em> (মোটামুটি ১২.৫% + কিছু) জায়গা নেয়। তারপর বেশ কয়েকটা append বিনা খরচে হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span><span class="p">,</span> <span class="n">prev</span><span class="p">,</span> <span class="n">jumps</span> <span class="o">=</span> <span class="p">[],</span> <span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">([]),</span> <span class="p">[]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">40</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">l</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+<span class="o">...</span>     <span class="n">size</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">(</span><span class="n">l</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">if</span> <span class="n">size</span> <span class="o">!=</span> <span class="n">prev</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">jumps</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">l</span><span class="p">),</span> <span class="n">size</span><span class="p">))</span>
+<span class="o">...</span>         <span class="n">prev</span> <span class="o">=</span> <span class="n">size</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">jumps</span>                     <span class="c1"># (দৈর্ঘ্য, বাইট): শুধু এই মুহূর্তগুলোতে মেমোরি বাড়ল</span>
+<span class="p">[(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">88</span><span class="p">),</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">120</span><span class="p">),</span> <span class="p">(</span><span class="mi">9</span><span class="p">,</span> <span class="mi">184</span><span class="p">),</span> <span class="p">(</span><span class="mi">17</span><span class="p">,</span> <span class="mi">248</span><span class="p">),</span> <span class="p">(</span><span class="mi">25</span><span class="p">,</span> <span class="mi">312</span><span class="p">),</span> <span class="p">(</span><span class="mi">33</span><span class="p">,</span> <span class="mi">376</span><span class="p">)]</span>
+</code></pre></div>
+<p>৪০টা append-এ মাত্র ৬ বার মেমোরি বাড়ানো হলো। এজন্যই ডকুমেন্টেশন append-কে "amortized O(1)" বলে: মাঝে মাঝে একটা দামি কপি, কিন্তু গড়ে প্রতিটা সস্তা।</p>
+
+<h2 id="create">২. list বানানোর সব উপায়</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="p">[],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="nb">list</span><span class="p">(),</span> <span class="nb">list</span><span class="p">(</span><span class="s2">"abc"</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">)),</span> <span class="nb">list</span><span class="p">({</span><span class="s2">"x"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">:</span> <span class="mi">2</span><span class="p">})</span>
+<span class="p">([],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="p">[],</span> <span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="p">[</span><span class="s1">'x'</span><span class="p">,</span> <span class="s1">'y'</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">x</span> <span class="o">*</span> <span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">5</span><span class="p">)]</span>                 <span class="c1"># comprehension</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="mi">16</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="mi">5</span>                                  <span class="c1"># একই মান বারবার (immutable মানের জন্য নিরাপদ)</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="o">*</span><span class="s2">"ab"</span><span class="p">,</span> <span class="o">*</span><span class="nb">range</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="mi">9</span><span class="p">]</span>                     <span class="c1"># unpacking দিয়ে মেশানো</span>
+<span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">9</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="s2">"a b c"</span><span class="o">.</span><span class="n">split</span><span class="p">(),</span> <span class="nb">sorted</span><span class="p">({</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">})</span>        <span class="c1"># অনেক ফাংশন list ফেরত দেয়</span>
+<span class="p">([</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">])</span>
+</code></pre></div>
+
+<h2 id="sequence-ops">৩. সব sequence অপারেশন</h2>
+<table>
+<thead><tr><th>অপারেশন</th><th>ফল</th><th>খরচ</th></tr></thead>
+<tbody>
+<tr><td><code>x in s</code>, <code>x not in s</code></td><td>আছে কিনা (<code>==</code> দিয়ে একটা একটা করে)</td><td>O(n)</td></tr>
+<tr><td><code>s + t</code></td><td>নতুন জোড়া list</td><td>O(len s + len t)</td></tr>
+<tr><td><code>s * n</code></td><td>n বার পুনরাবৃত্তি (রেফারেন্স কপি!)</td><td>O(n·k)</td></tr>
+<tr><td><code>s[i]</code></td><td>i-তম উপাদান, ঋণাত্মক হলে শেষ থেকে</td><td>O(1)</td></tr>
+<tr><td><code>s[i:j]</code>, <code>s[i:j:k]</code></td><td>নতুন list (slice)</td><td>O(j − i)</td></tr>
+<tr><td><code>len(s)</code></td><td>দৈর্ঘ্য (হেডারে জমা)</td><td>O(1)</td></tr>
+<tr><td><code>min(s)</code>, <code>max(s)</code>, <code>sum(s)</code></td><td>সবচেয়ে ছোট/বড়/যোগফল</td><td>O(n)</td></tr>
+<tr><td><code>s.index(x[, i[, j]])</code></td><td>প্রথম অবস্থান, না পেলে <code>ValueError</code></td><td>O(n)</td></tr>
+<tr><td><code>s.count(x)</code></td><td>কতবার আছে</td><td>O(n)</td></tr>
+</tbody>
+</table>
+
+<h3 id="slicing">৩.১ slice-এর পুরো নিয়ম</h3>
+<p><code>s[i:j:k]</code> মানে index <code>i, i+k, i+2k, …</code> যতক্ষণ <code>j</code>-তে না পৌঁছায় (<code>j</code> নিজে বাদ)। কোনোটা বাদ দিলে "স্বাভাবিক প্রান্ত" ধরে নেয়; <code>k</code> ঋণাত্মক হলে প্রান্তগুলো উল্টে যায়। সীমার বাইরের index কখনো এরর দেয় না, কেটে ছোট করে নেয়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">s</span> <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">9</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[</span><span class="mi">2</span><span class="p">:</span><span class="mi">5</span><span class="p">],</span> <span class="n">s</span><span class="p">[:</span><span class="mi">3</span><span class="p">],</span> <span class="n">s</span><span class="p">[</span><span class="mi">7</span><span class="p">:],</span> <span class="n">s</span><span class="p">[</span><span class="o">-</span><span class="mi">3</span><span class="p">:],</span> <span class="n">s</span><span class="p">[:</span><span class="o">-</span><span class="mi">3</span><span class="p">]</span>
+<span class="p">([</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[</span><span class="mi">7</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">9</span><span class="p">],</span> <span class="p">[</span><span class="mi">7</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">9</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[::</span><span class="mi">2</span><span class="p">],</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">::</span><span class="mi">2</span><span class="p">],</span> <span class="n">s</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">s</span><span class="p">[</span><span class="mi">8</span><span class="p">:</span><span class="mi">2</span><span class="p">:</span><span class="o">-</span><span class="mi">2</span><span class="p">]</span>
+<span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">8</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">9</span><span class="p">],</span> <span class="p">[</span><span class="mi">9</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">8</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">4</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[</span><span class="mi">5</span><span class="p">:</span><span class="mi">100</span><span class="p">],</span> <span class="n">s</span><span class="p">[</span><span class="mi">100</span><span class="p">:],</span> <span class="n">s</span><span class="p">[</span><span class="o">-</span><span class="mi">100</span><span class="p">:</span><span class="mi">2</span><span class="p">]</span>             <span class="c1"># সীমার বাইরে: এরর নয়</span>
+<span class="p">([</span><span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">9</span><span class="p">],</span> <span class="p">[],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[</span><span class="mi">100</span><span class="p">]</span>                                   <span class="c1"># কিন্তু একক index-এ এরর</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">IndexError</span><span class="p">:</span> <span class="nb">list</span> <span class="n">index</span> <span class="n">out</span> <span class="n">of</span> <span class="nb">range</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sl</span> <span class="o">=</span> <span class="nb">slice</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>                      <span class="c1"># slice নিজেই একটা object</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[</span><span class="n">sl</span><span class="p">],</span> <span class="n">sl</span><span class="o">.</span><span class="n">indices</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">7</span><span class="p">],</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+</code></pre></div>
+<p>slice-এর একটা সুন্দর মানে মনে রাখুন: index গুলো উপাদানের <em>মাঝের দেয়াল</em>। <code>s[:i] + s[i:] == s</code> সবসময় সত্য, যেকোনো <code>i</code>-তে।</p>
+
+<h3 id="comparison">৩.২ তুলনা: অভিধানের মতো</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">&lt;</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">&gt;</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">99</span><span class="p">],</span> <span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">&gt;</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">100</span><span class="p">]</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">==</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>                          <span class="c1"># টাইপ আলাদা হলে সমান নয়</span>
+<span class="kc">False</span>
+</code></pre></div>
+<p>প্রথম যে জায়গায় পার্থক্য, সেটাই ফল ঠিক করে; একটা অন্যটার শুরু হলে ছোটটা "কম"। এই কারণেই tuple-এর list সাজালে প্রথম উপাদান দিয়ে, সমান হলে দ্বিতীয়টা দিয়ে সাজে।</p>
+
+<h2 id="mutation">৪. বদলানো: index, slice আর মেথড</h2>
+<h3 id="slice-assign">৪.১ slice-এ বসানো আর মোছা (খুব শক্তিশালী)</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">s</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"first"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">,</span> <span class="s2">"c"</span><span class="p">]</span>                 <span class="c1"># ২টার জায়গায় ৩টা: দৈর্ঘ্য বদলায়</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span>
+<span class="p">[</span><span class="s1">'first'</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="mi">4</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>                               <span class="c1"># মুছে ফেলা</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span>
+<span class="p">[</span><span class="s1">'first'</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"x"</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">]</span>                       <span class="c1"># খালি slice-এ বসানো = ঢোকানো</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span>
+<span class="p">[</span><span class="s1">'first'</span><span class="p">,</span> <span class="s1">'x'</span><span class="p">,</span> <span class="s1">'y'</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[::</span><span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>                        <span class="c1"># step থাকলে দৈর্ঘ্য হুবহু মিলতে হবে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="s1">'x'</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="n">s</span><span class="p">[::</span><span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span>
+<span class="p">[</span><span class="s1">'x'</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[::</span><span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">ValueError</span><span class="p">:</span> <span class="n">attempt</span> <span class="n">to</span> <span class="n">assign</span> <span class="n">sequence</span> <span class="n">of</span> <span class="n">size</span> <span class="mi">2</span> <span class="n">to</span> <span class="n">extended</span> <span class="nb">slice</span> <span class="n">of</span> <span class="n">size</span> <span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">[:]</span> <span class="o">=</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>                           <span class="c1"># একই object, পুরো বিষয়বস্তু বদল</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+</code></pre></div>
+<p><code>s[:] = নতুন</code> আর <code>s = নতুন</code>-এর পার্থক্য গুরুত্বপূর্ণ: প্রথমটা একই list object-এর ভেতর বদলায় (অন্য যেসব নাম এই list-কে দেখছে তারাও বদল দেখবে), দ্বিতীয়টা শুধু নামটাকে নতুন object-এ সরায়।</p>
+
+<h3 id="methods">৪.২ প্রতিটা মেথড</h3>
+<table>
+<thead><tr><th>মেথড</th><th>কাজ</th><th>ফেরত</th><th>খরচ</th></tr></thead>
+<tbody>
+<tr><td><code>append(x)</code></td><td>শেষে একটা যোগ</td><td><code>None</code></td><td>O(1)*</td></tr>
+<tr><td><code>extend(iterable)</code> / <code>+=</code></td><td>শেষে অনেকগুলো যোগ</td><td><code>None</code></td><td>O(k)</td></tr>
+<tr><td><code>insert(i, x)</code></td><td>i-তে ঢোকানো (সীমার বাইরে হলে প্রান্তে)</td><td><code>None</code></td><td>O(n − i)</td></tr>
+<tr><td><code>pop([i])</code></td><td>i-তম (ডিফল্ট শেষেরটা) সরিয়ে ফেরত</td><td>উপাদান</td><td>শেষ থেকে O(1), শুরু থেকে O(n)</td></tr>
+<tr><td><code>remove(x)</code></td><td>প্রথম সমান উপাদান মোছা; না পেলে <code>ValueError</code></td><td><code>None</code></td><td>O(n)</td></tr>
+<tr><td><code>clear()</code></td><td>সব মোছা (<code>del s[:]</code>)</td><td><code>None</code></td><td>O(n)</td></tr>
+<tr><td><code>index(x)</code>, <code>count(x)</code></td><td>অবস্থান, সংখ্যা</td><td>int</td><td>O(n)</td></tr>
+<tr><td><code>reverse()</code></td><td>জায়গায় উল্টানো</td><td><code>None</code></td><td>O(n)</td></tr>
+<tr><td><code>sort(key=, reverse=)</code></td><td>জায়গায় সাজানো (stable)</td><td><code>None</code></td><td>O(n log n)</td></tr>
+<tr><td><code>copy()</code></td><td>shallow কপি (<code>s[:]</code>)</td><td>নতুন list</td><td>O(n)</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">l</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span><span class="o">.</span><span class="n">append</span><span class="p">([</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]);</span> <span class="n">l</span>                       <span class="c1"># একটা উপাদান: পুরো list টাই</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="p">[</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]);</span> <span class="n">l</span>                       <span class="c1"># প্রতিটা আলাদা উপাদান</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span> <span class="o">+=</span> <span class="s2">"ab"</span><span class="p">;</span> <span class="n">l</span>                              <span class="c1"># += যেকোনো iterable নেয়</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span> <span class="o">+</span> <span class="s2">"ab"</span>                                  <span class="c1"># কিন্তু + শুধু list নেয়</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="n">can</span> <span class="n">only</span> <span class="n">concatenate</span> <span class="nb">list</span> <span class="p">(</span><span class="ow">not</span> <span class="s2">"str"</span><span class="p">)</span> <span class="n">to</span> <span class="nb">list</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="mi">100</span><span class="p">,</span> <span class="s2">"end"</span><span class="p">);</span> <span class="n">l</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="o">-</span><span class="mi">100</span><span class="p">,</span> <span class="s2">"start"</span><span class="p">);</span> <span class="n">l</span>
+<span class="p">[</span><span class="s1">'start'</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="s1">'end'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span><span class="o">.</span><span class="n">pop</span><span class="p">(),</span> <span class="n">l</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">l</span>
+<span class="p">(</span><span class="s1">'end'</span><span class="p">,</span> <span class="s1">'start'</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[]</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">IndexError</span><span class="p">:</span> <span class="n">pop</span> <span class="kn">from</span><span class="w"> </span><span class="nn">empty</span> <span class="nb">list</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">যে মেথড বদলায়, সে <code>None</code> ফেরত দেয়</p>
+<p>এটা Python-এর ইচ্ছাকৃত নকশা: জায়গায় বদলানো মেথড (<code>sort</code>, <code>append</code>, <code>reverse</code>…) কিছু ফেরত দেয় না, যাতে মনে থাকে যে মূল list বদলে গেছে। তাই <code>l = l.sort()</code> লিখলে <code>l</code> হয়ে যায় <code>None</code>!</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">x</span> <span class="o">=</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">print</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">sort</span><span class="p">())</span>                          <span class="c1"># None</span>
+<span class="kc">None</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">([</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>          <span class="c1"># নতুন list চাইলে sorted()</span>
+<span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+</code></pre></div>
+
+<h2 id="aliasing">৫. aliasing আর কপি: সবচেয়ে বেশি বাগ এখানে</h2>
+<p><code>b = a</code> কোনো কপি বানায় না; শুধু একই list-এর দ্বিতীয় নাম (<a href="/blog/python/how-python-runs#names-objects">নাম আর object</a>)।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">a</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">b</span> <span class="o">=</span> <span class="n">a</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">b</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="p">,</span> <span class="n">a</span> <span class="ow">is</span> <span class="n">b</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span> <span class="o">=</span> <span class="n">a</span><span class="p">[:]</span>                                 <span class="c1"># কপি: a.copy(), list(a), [*a] সবই একই</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">c</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="p">,</span> <span class="n">c</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">])</span>
+</code></pre></div>
+<h3 id="shallow-deep">৫.১ shallow বনাম deep copy</h3>
+<p>সব সাধারণ কপি <strong>shallow</strong>: নতুন pointer অ্যারে, কিন্তু ভেতরের object-গুলো একই। ভেতরে list থাকলে সেগুলো ভাগাভাগি হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">grid</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">shallow</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">shallow</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">99</span><span class="p">)</span>                    <span class="c1"># ভেতরের list একই object</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">grid</span>
+<span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">99</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">copy</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">deep</span> <span class="o">=</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">grid</span><span class="p">)</span>               <span class="c1"># পুরো গাছ নতুন করে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">deep</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">grid</span><span class="p">,</span> <span class="n">deep</span>
+<span class="p">([[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">99</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]],</span> <span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">99</span><span class="p">,</span> <span class="mi">100</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]])</span>
+</code></pre></div>
+
+<h3 id="multiply-trap">৫.২ বিখ্যাত ফাঁদ: <code>[[]] * 3</code></h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">board</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="mi">3</span><span class="p">]</span> <span class="o">*</span> <span class="mi">2</span>                    <span class="c1"># ভেতরের list একটাই, দুবার রেফার করা</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">board</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mi">9</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">board</span>
+<span class="p">[[</span><span class="mi">9</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">9</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">board</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="mi">3</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">2</span><span class="p">)]</span>      <span class="c1"># সঠিক: প্রতি সারিতে নতুন list</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">board</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mi">9</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">board</span>
+<span class="p">[[</span><span class="mi">9</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]]</span>
+</code></pre></div>
+<p><code>[0] * 3</code> নিরাপদ কারণ int immutable: একটা ঘর "বদলালে" আসলে সেই ঘরে নতুন object-এর pointer বসে। সমস্যা শুধু তখন, যখন পুনরাবৃত্ত জিনিসটা mutable।</p>
+
+<h3 id="mutate-while-iterating">৫.৩ লুপ চলাকালীন বদলানো</h3>
+<p>লুপ ভেতরে একটা index ধরে এগোয়। লুপের মধ্যে মুছলে পরের উপাদানটা এক ঘর পিছিয়ে আসে আর লুপ তাকে টপকে যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">nums</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">if</span> <span class="n">n</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">nums</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">n</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span>                                     <span class="c1"># একটা 2 রয়ে গেল!</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">nums</span> <span class="k">if</span> <span class="n">n</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">]</span>       <span class="c1"># সঠিক: নতুন list বানান</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span><span class="p">[:]</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">nums</span> <span class="k">if</span> <span class="n">n</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">]</span>    <span class="c1"># একই object রাখতে চাইলে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">nums</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+</code></pre></div>
+
+<h2 id="sorting">৬. সাজানো: key, stability, একাধিক মাপকাঠি</h2>
+<p>Python-এর sort হলো Timsort (3.11 থেকে Powersort-এর merge নীতি): বাস্তব ডেটায় যেসব অংশ আগে থেকেই সাজানো, সেগুলো খুঁজে কাজে লাগায়, তাই প্রায়-সাজানো ডেটায় প্রায় O(n)। এটা <strong>stable</strong>: সমান উপাদানের আগের ক্রম বজায় থাকে। শুধু <code>&lt;</code> ব্যবহার করে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">words</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"banana"</span><span class="p">,</span> <span class="s2">"Apple"</span><span class="p">,</span> <span class="s2">"cherry"</span><span class="p">,</span> <span class="s2">"apple"</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">words</span><span class="p">)</span>                            <span class="c1"># code point ক্রমে: বড় হাতের আগে</span>
+<span class="p">[</span><span class="s1">'Apple'</span><span class="p">,</span> <span class="s1">'apple'</span><span class="p">,</span> <span class="s1">'banana'</span><span class="p">,</span> <span class="s1">'cherry'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">words</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">str</span><span class="o">.</span><span class="n">casefold</span><span class="p">)</span>          <span class="c1"># key প্রতিটা উপাদানে একবারই ডাকা হয়</span>
+<span class="p">[</span><span class="s1">'Apple'</span><span class="p">,</span> <span class="s1">'apple'</span><span class="p">,</span> <span class="s1">'banana'</span><span class="p">,</span> <span class="s1">'cherry'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">words</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">len</span><span class="p">)</span>                   <span class="c1"># সমান দৈর্ঘ্যে আগের ক্রম থাকে (stable)</span>
+<span class="p">[</span><span class="s1">'Apple'</span><span class="p">,</span> <span class="s1">'apple'</span><span class="p">,</span> <span class="s1">'banana'</span><span class="p">,</span> <span class="s1">'cherry'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">students</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"রহিম"</span><span class="p">,</span> <span class="mi">85</span><span class="p">),</span> <span class="p">(</span><span class="s2">"করিম"</span><span class="p">,</span> <span class="mi">92</span><span class="p">),</span> <span class="p">(</span><span class="s2">"সীমা"</span><span class="p">,</span> <span class="mi">85</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">students</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="p">(</span><span class="o">-</span><span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>   <span class="c1"># নম্বর বেশি আগে, সমানে নামে</span>
+<span class="p">[(</span><span class="s1">'করিম'</span><span class="p">,</span> <span class="mi">92</span><span class="p">),</span> <span class="p">(</span><span class="s1">'রহিম'</span><span class="p">,</span> <span class="mi">85</span><span class="p">),</span> <span class="p">(</span><span class="s1">'সীমা'</span><span class="p">,</span> <span class="mi">85</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">operator</span><span class="w"> </span><span class="kn">import</span> <span class="n">itemgetter</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">students</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">itemgetter</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># reverse-ও stable</span>
+<span class="p">[(</span><span class="s1">'করিম'</span><span class="p">,</span> <span class="mi">92</span><span class="p">),</span> <span class="p">(</span><span class="s1">'রহিম'</span><span class="p">,</span> <span class="mi">85</span><span class="p">),</span> <span class="p">(</span><span class="s1">'সীমা'</span><span class="p">,</span> <span class="mi">85</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">([</span><span class="mi">3</span><span class="p">,</span> <span class="s2">"a"</span><span class="p">])</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="s1">'&lt;'</span> <span class="ow">not</span> <span class="n">supported</span> <span class="n">between</span> <span class="n">instances</span> <span class="n">of</span> <span class="s1">'str'</span> <span class="ow">and</span> <span class="s1">'int'</span>
+</code></pre></div>
+<p>key ফাংশন, <code>operator</code>, একাধিক ধাপে sort আর <code>cmp_to_key</code>-এর বিস্তারিত: <a href="/blog/python/howto/sorting">sorting গাইড</a>।</p>
+
+<h2 id="complexity">৭. কোন কাজের কত খরচ (CPython)</h2>
+<table>
+<thead><tr><th>কাজ</th><th>খরচ</th><th>কেন</th></tr></thead>
+<tbody>
+<tr><td><code>l[k]</code>, <code>l[k] = x</code>, <code>len(l)</code></td><td>O(1)</td><td>সরাসরি ঠিকানা</td></tr>
+<tr><td><code>append</code>, <code>pop()</code></td><td>O(1) (গড়ে)</td><td>শেষে কাজ, কিছু সরাতে হয় না</td></tr>
+<tr><td><code>insert(k, x)</code>, <code>pop(k)</code>, <code>del l[k]</code></td><td>O(n − k)</td><td>পরের সবাইকে সরাতে হয়</td></tr>
+<tr><td><code>x in l</code>, <code>index</code>, <code>count</code>, <code>remove</code></td><td>O(n)</td><td>একটা একটা করে দেখা</td></tr>
+<tr><td><code>l[i:j]</code></td><td>O(j − i)</td><td>নতুন list-এ কপি</td></tr>
+<tr><td><code>extend(t)</code></td><td>O(len t)</td><td></td></tr>
+<tr><td><code>sort()</code></td><td>O(n log n)</td><td></td></tr>
+<tr><td><code>copy()</code>, <code>l1 + l2</code></td><td>O(n)</td><td></td></tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">ডেটা স্ট্রাকচার বাছাই</p>
+<ul>
+<li>শুরু থেকেও বারবার নেওয়া/রাখা (queue)? <code>collections.deque</code>: দুই প্রান্তেই O(1)।</li>
+<li>বারবার "আছে কিনা"? <code>set</code> বা <code>dict</code>: গড়ে O(1)।</li>
+<li>সাজানো list-এ খোঁজা/ঢোকানো? <code>bisect</code> (O(log n) খোঁজা)।</li>
+<li>সবসময় সবচেয়ে ছোটটা লাগবে? <code>heapq</code>।</li>
+</ul>
+</div>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">stack</span> <span class="o">=</span> <span class="p">[]</span>                               <span class="c1"># list = চমৎকার stack (LIFO)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">stack</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"a"</span><span class="p">);</span> <span class="n">stack</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"b"</span><span class="p">);</span> <span class="n">stack</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
+<span class="s1">'b'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">deque</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">queue</span> <span class="o">=</span> <span class="n">deque</span><span class="p">([</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"b"</span><span class="p">])</span>                <span class="c1"># queue (FIFO) এর জন্য deque</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">queue</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"c"</span><span class="p">);</span> <span class="n">queue</span><span class="o">.</span><span class="n">popleft</span><span class="p">()</span>
+<span class="s1">'a'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">bisect</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">scores</span> <span class="o">=</span> <span class="p">[</span><span class="mi">40</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">80</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">bisect</span><span class="o">.</span><span class="n">insort</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="mi">70</span><span class="p">);</span> <span class="n">scores</span><span class="p">,</span> <span class="n">bisect</span><span class="o">.</span><span class="n">bisect_left</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="mi">70</span><span class="p">)</span>
+<span class="p">([</span><span class="mi">40</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">70</span><span class="p">,</span> <span class="mi">80</span><span class="p">],</span> <span class="mi">2</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="array-module">৮. আসল "array" লাগলে: <code>array</code> মডিউল</h2>
+<p>লাখো সংখ্যা রাখতে list-এ প্রতিটা সংখ্যা একটা পূর্ণ object (int-এ ২৮+ বাইট) আর pointer (৮ বাইট)। <code>array.array</code> C-এর মতো কাঁচা মান পাশাপাশি রাখে: শুধু এক টাইপ, কিন্তু অনেক কম মেমোরি। বড় সংখ্যাগত কাজে (গণিত, ML) তৃতীয় পক্ষের NumPy array, যার উপর পুরো অপারেশন C-তে চলে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">array</span><span class="w"> </span><span class="kn">import</span> <span class="n">array</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span> <span class="o">=</span> <span class="n">array</span><span class="p">(</span><span class="s2">"i"</span><span class="p">,</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1000</span><span class="p">))</span>              <span class="c1"># "i" = C int (সাধারণত ৪ বাইট)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="p">[:</span><span class="mi">3</span><span class="p">],</span> <span class="n">a</span><span class="o">.</span><span class="n">itemsize</span><span class="p">,</span> <span class="n">a</span><span class="o">.</span><span class="n">typecode</span>
+<span class="p">(</span><span class="n">array</span><span class="p">(</span><span class="s1">'i'</span><span class="p">,</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]),</span> <span class="mi">4</span><span class="p">,</span> <span class="s1">'i'</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">1000</span><span class="p">)))</span> <span class="o">/</span> <span class="mf">1.5</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mf">1.5</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="s1">'float'</span> <span class="nb">object</span> <span class="n">cannot</span> <span class="n">be</span> <span class="n">interpreted</span> <span class="k">as</span> <span class="n">an</span> <span class="n">integer</span>
+</code></pre></div>
+
+<h2 id="2d">৯. 2D list (ম্যাট্রিক্স)</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">m</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span>
+<span class="o">...</span>      <span class="p">[</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span><span class="p">[</span><span class="mi">1</span><span class="p">][</span><span class="mi">2</span><span class="p">],</span> <span class="nb">len</span><span class="p">(</span><span class="n">m</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">m</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>               <span class="c1"># সারি, তারপর কলাম</span>
+<span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">row</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">m</span><span class="p">]</span>                    <span class="c1"># একটা কলাম</span>
+<span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">col</span><span class="p">)</span> <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="o">*</span><span class="n">m</span><span class="p">)]</span>           <span class="c1"># transpose</span>
+<span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">6</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">x</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">m</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">row</span><span class="p">]</span>            <span class="c1"># flatten</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="o">*</span><span class="n">row</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">m</span><span class="p">]</span>                      <span class="c1"># 3.15: comprehension-এ unpacking (PEP 798)</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">m</span><span class="p">:</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">x</span><span class="si">:</span><span class="s2">3</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">row</span><span class="p">))</span>
+  <span class="mi">1</span>   <span class="mi">2</span>   <span class="mi">3</span>
+  <span class="mi">4</span>   <span class="mi">5</span>   <span class="mi">6</span>
+</code></pre></div>
+
+<h2 id="threads">১০. thread থেকে list</h2>
+<p>3.15-এর ডকুমেন্টেশনে প্রতিটা built-in টাইপের thread-safety গ্যারান্টি লেখা আছে (free-threaded বিল্ডের জন্য গুরুত্বপূর্ণ, <a href="/blog/python/howto/free-threading">free-threading গাইড</a>)। list-এর ক্ষেত্রে সংক্ষেপে: <code>lst[i]</code> পড়া, <code>lst[i] = x</code> লেখা, <code>append</code>, <code>lst1 + lst2</code>, <code>copy()</code> একটা একটা করে নিরাপদ (list ভাঙবে না)। কিন্তু "পড়ো, তারপর বদলাও" (<code>if x not in lst: lst.append(x)</code>) দুই ধাপ, মাঝখানে অন্য thread ঢুকতে পারে: সেখানে <code>threading.Lock</code> লাগবে, বা <code>queue.Queue</code> ব্যবহার করুন।</p>
+
+<h2 id="many-ways">১১. একই কাজ, অনেক উপায়</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th><th>পছন্দ</th></tr></thead>
+<tbody>
+<tr><td>শেষ উপাদান</td><td><code>l[len(l) - 1]</code>, <code>l[-1]</code></td><td><code>l[-1]</code></td></tr>
+<tr><td>খালি কিনা</td><td><code>len(l) == 0</code>, <code>l == []</code>, <code>not l</code></td><td><code>not l</code></td></tr>
+<tr><td>উল্টানো</td><td><code>l.reverse()</code> (জায়গায়), <code>l[::-1]</code> (নতুন), <code>reversed(l)</code> (iterator)</td><td>দরকার অনুযায়ী</td></tr>
+<tr><td>duplicate বাদ, ক্রম রেখে</td><td>লুপ + seen set, <code>list(dict.fromkeys(l))</code></td><td><code>dict.fromkeys</code></td></tr>
+<tr><td>flatten (এক স্তর)</td><td>নেস্টেড লুপ, <code>[x for r in m for x in r]</code>, <code>[*r for r in m]</code> (3.15), <code>list(itertools.chain.from_iterable(m))</code></td><td>comprehension</td></tr>
+<tr><td>টুকরা করা</td><td>slice লুপ, <code>itertools.batched(l, n)</code> (3.12+)</td><td><code>batched</code></td></tr>
+<tr><td>index-সহ লুপ</td><td><code>range(len(l))</code>, <code>enumerate(l)</code></td><td><code>enumerate</code></td></tr>
+<tr><td>দুই list একসাথে</td><td>index দিয়ে, <code>zip(a, b, strict=True)</code></td><td><code>zip</code></td></tr>
+<tr><td>ঘোরানো</td><td><code>l[k:] + l[:k]</code>, <code>deque.rotate</code></td><td>ছোটতে slice</td></tr>
+<tr><td>সর্বোচ্চের index</td><td>লুপ, <code>l.index(max(l))</code>, <code>max(range(len(l)), key=l.__getitem__)</code></td><td>দ্বিতীয়টা পড়তে সহজ</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">l</span> <span class="o">=</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">l</span><span class="p">))</span>                   <span class="c1"># dict ক্রম রাখে, key একবারই</span>
+<span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">itertools</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">batched</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">7</span><span class="p">),</span> <span class="mi">3</span><span class="p">))</span>
+<span class="p">[(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">),</span> <span class="p">(</span><span class="mi">6</span><span class="p">,)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">k</span> <span class="o">=</span> <span class="mi">2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span><span class="p">[</span><span class="n">k</span><span class="p">:]</span> <span class="o">+</span> <span class="n">l</span><span class="p">[:</span><span class="n">k</span><span class="p">]</span>
+<span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">l</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">l</span><span class="p">)),</span> <span class="nb">max</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">l</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="n">l</span><span class="o">.</span><span class="fm">__getitem__</span><span class="p">)</span>
+<span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">first</span><span class="p">,</span> <span class="o">*</span><span class="n">middle</span><span class="p">,</span> <span class="n">last</span> <span class="o">=</span> <span class="n">l</span>                 <span class="c1"># starred unpacking</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">first</span><span class="p">,</span> <span class="n">middle</span><span class="p">,</span> <span class="n">last</span>
+<span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="mi">1</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="ow">not</span> <span class="p">[],</span> <span class="nb">bool</span><span class="p">([</span><span class="mi">0</span><span class="p">])</span>                        <span class="c1"># খালি list False, কিছু থাকলে True</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>list = pointer-এর dynamic array: শেষে কাজ সস্তা, শুরুতে দামি।</li>
+<li><code>b = a</code> কপি নয়; <code>a[:]</code>/<code>copy()</code> shallow; ভেতরের জিনিসও আলাদা চাইলে <code>deepcopy</code>।</li>
+<li>mutable জিনিস <code>*</code> দিয়ে পুনরাবৃত্তি নয়; comprehension।</li>
+<li>লুপ চলাকালীন সেই list থেকে মুছবেন না; নতুন list বানান।</li>
+<li>বদলানো মেথড <code>None</code> দেয়; নতুন লাগলে <code>sorted()</code>, <code>reversed()</code>, slice।</li>
+<li>অনেক "আছে কিনা" প্রশ্ন? set। queue? deque।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/tuple-range">tuple আর range</a>।</p>

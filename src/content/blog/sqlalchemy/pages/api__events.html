@@ -1,0 +1,966 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li>event নিবন্ধনের ফাংশন: <code>event.listen()</code>, <code>@event.listens_for</code>, <code>event.remove()</code>, <code>event.contains()</code>।</li>
+<li>Core-এর <strong>সব</strong> event hook: <code>PoolEvents</code> (১০টি), <code>ConnectionEvents</code> (১৮টি), <code>DialectEvents</code> (৬টি), <code>DDLEvents</code> (৭টি)।</li>
+<li>ORM-এর event (<code>SessionEvents</code>, <code>MapperEvents</code>, <code>InstanceEvents</code>, <code>AttributeEvents</code> …) আছে <a href="/blog/sqlalchemy/api/orm-events">ORM Event পেজে</a>।</li>
+</ul>
+</div>
+<p><strong>event</strong> মানে: "যখন X ঘটবে, তখন আমার এই ফাংশনটি ডাকো।" SQLAlchemy-র কোড না বদলে তার আচরণে হুক বসানো যায়: প্রতিটি নতুন কানেকশনে timezone সেট করা, ধীর কুয়েরি লগ করা, SQL-এ comment যোগ করা, টেবিল তৈরির পর trigger বানানো। প্রতিটি সদস্যের সিগনেচারই আপনার listener ফাংশনের সিগনেচার।</p>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<ul>
+<li>listener-এর ভেতরে ভারী কাজ বা নতুন কুয়েরি সাবধানে; প্রতিটি কুয়েরি/কানেকশনে চলে।</li>
+<li><code>Engine</code>-এ listener বসালে সেই engine-এর সব কানেকশনে চলে; <code>Engine</code> <strong>ক্লাসে</strong> বসালে সব engine-এ।</li>
+<li>async engine-এ Core event বসাতে <code>async_engine.sync_engine</code> ব্যবহার করুন।</li>
+</ul>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<p>প্রতিটি উদাহরণ নিজের নতুন <code>engine</code> (PostgreSQL 16, psycopg2) আর <code>users</code> টেবিল (<code>id</code>, <code>name</code>) পায়; <code>calls</code> একটি খালি তালিকা যেখানে listener-গুলো কী ঘটল তা লিখে রাখে।</p>
+</div>
+<h2 id="listen-group">event নিবন্ধন</h2>
+<h2 id="listen"><code>listen()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">event</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">listen</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">identifier</span><span class="p">,</span> <span class="n">fn</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি টার্গেটে (engine, pool, Session, মডেল ক্লাস, অ্যাট্রিবিউট, টেবিল …) একটি event-এর listener বসায়। নাম স্ট্রিং হিসেবে দিন (<code>"connect"</code>, <code>"before_flush"</code>)। কিছু event-এ বাড়তি অপশন আছে: <code>retval=True</code> (listener-এর ফেরত মান ব্যবহার হবে), <code>propagate=True</code> (সাবক্লাসেও প্রযোজ্য), <code>once=True</code> (শুধু প্রথমবার), <code>insert=True</code> (তালিকার শুরুতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">set_tz</span><span class="p">(</span><span class="n">dbapi_conn</span><span class="p">,</span> <span class="n">record</span><span class="p">):</span>
+    <span class="n">cur</span> <span class="o">=</span> <span class="n">dbapi_conn</span><span class="o">.</span><span class="n">cursor</span><span class="p">();</span> <span class="n">cur</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SET TIME ZONE 'Asia/Dhaka'"</span><span class="p">);</span> <span class="n">cur</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"connect"</span><span class="p">,</span> <span class="n">set_tz</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SHOW TimeZone"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># Asia/Dhaka</span>
+</code></pre></div>
+<h3 id="listen-params"><code>listen()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>target</code></td>
+<td style="text-align: left;">যেখানে বসবে: Engine, Pool, Connection, Session/sessionmaker, মডেল ক্লাস, <code>Mapper</code>, অ্যাট্রিবিউট (<code>User.name</code>), <code>Table</code>, <code>MetaData</code> …</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>identifier</code></td>
+<td style="text-align: left;">event-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fn</code></td>
+<td style="text-align: left;">listener ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>args</code></td>
+<td style="text-align: left;">বাড়তি পজিশনাল আর্গুমেন্ট (খুব কম ব্যবহৃত)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>retval</code>, <code>propagate</code>, <code>once</code>, <code>insert</code>, <code>named</code> (listener-এ আর্গুমেন্টগুলো keyword হিসেবে আসবে), <code>raw</code>, <code>restore_load_context</code> ইত্যাদি event-নির্দিষ্ট অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="listens-for"><code>listens_for()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">event</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">listens_for</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">identifier</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>listen()</code>-এর ডেকোরেটর রূপ (বেশি প্রচলিত)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"before_cursor_execute"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">log_sql</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">executemany</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">statement</span><span class="o">.</span><span class="n">split</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['SELECT']</span>
+</code></pre></div>
+<h3 id="listens-for-params"><code>listens_for()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>target</code></td>
+<td style="text-align: left;">টার্গেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>identifier</code></td>
+<td style="text-align: left;">event-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>args</code></td>
+<td style="text-align: left;">বাড়তি পজিশনাল আর্গুমেন্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>listen()</code>-এর মতো অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="remove"><code>remove()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">event</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">remove</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">identifier</span><span class="p">,</span> <span class="n">fn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>আগে বসানো listener সরিয়ে দেয় (একই টার্গেট, নাম আর ফাংশন দিতে হবে)। টেস্টে সাময়িক listener-এর জন্য।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">on_checkout</span><span class="p">(</span><span class="n">dbapi_conn</span><span class="p">,</span> <span class="n">record</span><span class="p">,</span> <span class="n">proxy</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"checkout"</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"checkout"</span><span class="p">,</span> <span class="n">on_checkout</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="n">event</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"checkout"</span><span class="p">,</span> <span class="n">on_checkout</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['checkout']</span>
+</code></pre></div>
+<h3 id="remove-params"><code>remove()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>target</code></td>
+<td style="text-align: left;">টার্গেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>identifier</code></td>
+<td style="text-align: left;">event-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fn</code></td>
+<td style="text-align: left;">যে listener সরাতে হবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="contains"><code>contains()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">event</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">contains</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">identifier</span><span class="p">,</span> <span class="n">fn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি listener বসানো আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">f</span><span class="p">(</span><span class="o">*</span><span class="n">a</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"checkin"</span><span class="p">,</span> <span class="n">f</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"checkin"</span><span class="p">,</span> <span class="n">f</span><span class="p">),</span> <span class="n">event</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"connect"</span><span class="p">,</span> <span class="n">f</span><span class="p">))</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="contains-params"><code>contains()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>target</code></td>
+<td style="text-align: left;">টার্গেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>identifier</code></td>
+<td style="text-align: left;">event-এর নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fn</code></td>
+<td style="text-align: left;">listener।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="poolevents-group">Event ক্লাস</h2>
+<h2 id="poolevents"><code>PoolEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.events</span><span class="w"> </span><span class="kn">import</span> <span class="n">PoolEvents</span>
+</code></pre></div>
+<p>কানেকশন পুলের event: কানেকশন তৈরি, ধার দেওয়া, ফেরত, বাতিল। টার্গেট: <code>Engine</code> (তার পুল), <code>Pool</code> অবজেক্ট, বা <code>Pool</code> ক্লাস। প্রথম দুটি আর্গুমেন্ট সাধারণত DBAPI কানেকশন আর <code>ConnectionPoolEntry</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"connect"</span><span class="p">,</span> <span class="s2">"first_connect"</span><span class="p">,</span> <span class="s2">"checkout"</span><span class="p">,</span> <span class="s2">"checkin"</span><span class="p">]:</span>
+    <span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="k">lambda</span> <span class="o">*</span><span class="n">a</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="n">name</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">n</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['first_connect', 'connect', 'checkout', 'checkin']</span>
+</code></pre></div>
+<h3 id="poolevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-checkin"><code>checkin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশন পুলে ফেরত আসার সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-checkout"><code>checkout()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুল থেকে কানেকশন ধার দেওয়ার সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-close"><code>close()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুলের একটি কানেকশন সত্যিই বন্ধ হওয়ার সময় (dispose, recycle, invalidate)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-close-detached"><code>close_detached()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">detach করা কানেকশন বন্ধ হওয়ার সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-connect"><code>connect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি <strong>নতুন</strong> DBAPI কানেকশন তৈরি হওয়ার মুহূর্তে (প্রতিটির জন্য একবার)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-detach"><code>detach()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশন পুল থেকে detach হওয়ার সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-first-connect"><code>first_connect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুলের <strong>প্রথম</strong> কানেকশনে একবারই (ডায়ালেক্ট এখানে সার্ভারের ভার্সন ইত্যাদি জেনে নেয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-invalidate"><code>invalidate()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশন invalidate (বাতিল) হওয়ার সময়, সাথে কারণ (exception) থাকলে সেটি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-reset"><code>reset()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশন পুলে ফেরার আগে "reset" (rollback) হওয়ার সময়; <code>PoolResetState</code> দিয়ে জানা যায় কী অবস্থা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolevents-soft-invalidate"><code>soft_invalidate()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">"soft" invalidate: কানেকশন এখন চলতে থাকবে, কিন্তু পরের checkout-এ বদলানো হবে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="poolevents-checkin"><code>PoolEvents.checkin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">checkin</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশন পুলে ফেরত আসার সময়। (কানেকশন invalidate হয়ে থাকলে DBAPI কানেকশন <code>None</code> হতে পারে।)</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"checkin"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"ফেরত"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ফেরত']</span>
+</code></pre></div>
+<h3 id="poolevents-checkout"><code>PoolEvents.checkout()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">checkout</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">,</span> <span class="n">connection_proxy</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুল থেকে কানেকশন ধার দেওয়ার সময়। এখানে <code>exc.DisconnectionError</code> raise করলে পুল কানেকশনটি বাদ দিয়ে আরেকটি নেয় (নিজের pre-ping লেখার উপায়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"checkout"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ping</span><span class="p">(</span><span class="n">dbapi_conn</span><span class="p">,</span> <span class="n">record</span><span class="p">,</span> <span class="n">proxy</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">record</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"n"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">);</span> <span class="n">record</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"n"</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
+<span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">2</span><span class="p">):</span>
+    <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+        <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1, 2]  (একই কানেকশন দুবার ধার দেওয়া হলো)</span>
+</code></pre></div>
+<h3 id="poolevents-close"><code>PoolEvents.close()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুলের একটি কানেকশন সত্যিই বন্ধ হওয়ার সময় (dispose, recycle, invalidate)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"close"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"বন্ধ"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['বন্ধ']</span>
+</code></pre></div>
+<h3 id="poolevents-close-detached"><code>PoolEvents.close_detached()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">close_detached</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>detach করা কানেকশন বন্ধ হওয়ার সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"close_detached"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"detached বন্ধ"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['detached বন্ধ']</span>
+</code></pre></div>
+<h3 id="poolevents-connect"><code>PoolEvents.connect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি <strong>নতুন</strong> DBAPI কানেকশন তৈরি হওয়ার মুহূর্তে (প্রতিটির জন্য একবার)। প্রতি কানেকশনে সেটিং বসানোর জায়গা: timezone, <code>search_path</code>, SQLite-এর <code>PRAGMA foreign_keys=ON</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"connect"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">on_connect</span><span class="p">(</span><span class="n">dbapi_conn</span><span class="p">,</span> <span class="n">record</span><span class="p">):</span>
+    <span class="n">cur</span> <span class="o">=</span> <span class="n">dbapi_conn</span><span class="o">.</span><span class="n">cursor</span><span class="p">();</span> <span class="n">cur</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SET search_path TO public"</span><span class="p">);</span> <span class="n">cur</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"নতুন কানেকশন"</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span> <span class="k">pass</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span> <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['নতুন কানেকশন']  (দ্বিতীয়বার পুল থেকে পুরোনোটা)</span>
+</code></pre></div>
+<h3 id="poolevents-detach"><code>PoolEvents.detach()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">detach</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশন পুল থেকে detach হওয়ার সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"detach"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"detach"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['detach']</span>
+</code></pre></div>
+<h3 id="poolevents-first-connect"><code>PoolEvents.first_connect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">first_connect</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুলের <strong>প্রথম</strong> কানেকশনে একবারই (ডায়ালেক্ট এখানে সার্ভারের ভার্সন ইত্যাদি জেনে নেয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"first_connect"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"প্রথম"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span> <span class="k">pass</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span> <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['প্রথম']</span>
+</code></pre></div>
+<h3 id="poolevents-invalidate"><code>PoolEvents.invalidate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">invalidate</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">,</span> <span class="n">exception</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশন invalidate (বাতিল) হওয়ার সময়, সাথে কারণ (exception) থাকলে সেটি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"invalidate"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">,</span> <span class="n">e</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">if</span> <span class="n">e</span> <span class="k">else</span> <span class="kc">None</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">invalidate</span><span class="p">(</span><span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"ডেমো"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['RuntimeError']</span>
+</code></pre></div>
+<h3 id="poolevents-reset"><code>PoolEvents.reset()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">reset</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">,</span> <span class="n">reset_state</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশন পুলে ফেরার আগে "reset" (rollback) হওয়ার সময়; <code>PoolResetState</code> দিয়ে জানা যায় কী অবস্থা। নিজে পরিষ্কার করতে (যেমন <code>DISCARD ALL</code>) এখানে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"reset"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">,</span> <span class="n">st</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">st</span><span class="o">.</span><span class="n">transaction_was_reset</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [True]</span>
+</code></pre></div>
+<h3 id="poolevents-soft-invalidate"><code>PoolEvents.soft_invalidate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolEvents</span><span class="o">.</span><span class="n">soft_invalidate</span><span class="p">(</span><span class="n">dbapi_connection</span><span class="p">,</span> <span class="n">connection_record</span><span class="p">,</span> <span class="n">exception</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>"soft" invalidate: কানেকশন এখন চলতে থাকবে, কিন্তু পরের checkout-এ বদলানো হবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"soft_invalidate"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">,</span> <span class="n">e</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"soft"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">connection</span><span class="o">.</span><span class="n">invalidate</span><span class="p">(</span><span class="n">soft</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['soft']</span>
+</code></pre></div>
+<h2 id="connectionevents"><code>ConnectionEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.events</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConnectionEvents</span>
+</code></pre></div>
+<p><code>Connection</code>/<code>Engine</code>-এর event: স্টেটমেন্ট চালানো, ট্রানজ্যাকশন, SAVEPOINT, two-phase। টার্গেট: <code>Engine</code>, <code>Connection</code>, বা <code>Engine</code> ক্লাস। সবচেয়ে বেশি ব্যবহৃত <code>before_cursor_execute</code> / <code>after_cursor_execute</code> (SQL লগিং, ধীর-কুয়েরি মাপা, SQL comment যোগ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"before_cursor_execute"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">start</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">stmt</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">ctx</span><span class="p">,</span> <span class="n">many</span><span class="p">):</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"t0"</span><span class="p">]</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"after_cursor_execute"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">end</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">stmt</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">ctx</span><span class="p">,</span> <span class="n">many</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">conn</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"t0"</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">5</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT pg_sleep(0.01)"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [True]  (সময় মাপা হলো)</span>
+</code></pre></div>
+<h3 id="connectionevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-after-cursor-execute"><code>after_cursor_execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ড্রাইভারে SQL চালানোর ঠিক <strong>পরে</strong> (কাঁচা SQL স্ট্রিং ও প্যারামিটারসহ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-after-execute"><code>after_execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">উচ্চ-স্তরের <code>execute()</code> শেষ হলে (SQLAlchemy স্টেটমেন্ট অবজেক্ট আর রেজাল্টসহ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-before-cursor-execute"><code>before_cursor_execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ড্রাইভারে SQL পাঠানোর ঠিক <strong>আগে</strong>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-before-execute"><code>before_execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">উচ্চ-স্তরের <code>execute()</code> শুরু হওয়ার আগে (স্টেটমেন্ট অবজেক্ট আকারে; <code>retval=True</code> দিয়ে বদলানো যায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-begin"><code>begin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশন শুরু হওয়ার সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-begin-twophase"><code>begin_twophase()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">two-phase ট্রানজ্যাকশন শুরু হওয়ার সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-commit"><code>commit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশন commit-এর সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-commit-twophase"><code>commit_twophase()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">two-phase commit-এর সময় (<code>is_prepared</code> সহ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-engine-connect"><code>engine_connect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি নতুন <code>Connection</code> অবজেক্ট তৈরি হওয়ার সময় (প্রতি <code>engine.connect()</code>-এ; নতুন DBAPI কানেকশন না হলেও)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-engine-disposed"><code>engine_disposed()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>engine.dispose()</code> ডাকা হলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-prepare-twophase"><code>prepare_twophase()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">two-phase ট্রানজ্যাকশনের <code>prepare()</code>-এর সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-release-savepoint"><code>release_savepoint()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">SAVEPOINT release (সফল nested commit)-এর সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-rollback"><code>rollback()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশন rollback-এর সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-rollback-savepoint"><code>rollback_savepoint()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">SAVEPOINT-এ rollback-এর সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-rollback-twophase"><code>rollback_twophase()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">two-phase rollback-এর সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-savepoint"><code>savepoint()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">SAVEPOINT তৈরির সময় (নামসহ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-set-connection-execution-options"><code>set_connection_execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>connection.execution_options(...)</code> ডাকা হলে (অপশন যাচাই/প্রয়োগ করতে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionevents-set-engine-execution-options"><code>set_engine_execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>engine.execution_options(...)</code> ডাকা হলে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="connectionevents-after-cursor-execute"><code>ConnectionEvents.after_cursor_execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">after_cursor_execute</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">executemany</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ড্রাইভারে SQL চালানোর ঠিক <strong>পরে</strong> (কাঁচা SQL স্ট্রিং ও প্যারামিটারসহ)। সময় মাপা, লগিং।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"after_cursor_execute"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">,</span> <span class="n">cur</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">ctx</span><span class="p">,</span> <span class="n">many</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">cur</span><span class="o">.</span><span class="n">rowcount</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">),</span> <span class="p">[{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"ক"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"খ"</span><span class="p">}])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [2]</span>
+</code></pre></div>
+<h3 id="connectionevents-after-execute"><code>ConnectionEvents.after_execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">after_execute</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">clauseelement</span><span class="p">,</span> <span class="n">multiparams</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">execution_options</span><span class="p">,</span> <span class="n">result</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>উচ্চ-স্তরের <code>execute()</code> শেষ হলে (SQLAlchemy স্টেটমেন্ট অবজেক্ট আর রেজাল্টসহ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"after_execute"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">,</span> <span class="n">clause</span><span class="p">,</span> <span class="n">mp</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">opts</span><span class="p">,</span> <span class="n">result</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">clause</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['Select']</span>
+</code></pre></div>
+<h3 id="connectionevents-before-cursor-execute"><code>ConnectionEvents.before_cursor_execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">before_cursor_execute</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">executemany</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ড্রাইভারে SQL পাঠানোর ঠিক <strong>আগে</strong>। <code>retval=True</code> দিয়ে বসালে <code>(statement, parameters)</code> ফেরত দিয়ে SQL বদলানো যায় (যেমন শুরুতে ট্রেসিং comment)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"before_cursor_execute"</span><span class="p">,</span> <span class="n">retval</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">add_comment</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">executemany</span><span class="p">):</span>
+    <span class="k">return</span> <span class="s2">"/* app=shop */ "</span> <span class="o">+</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT current_query()"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># /* app=shop */ SELECT current_query()</span>
+</code></pre></div>
+<h3 id="connectionevents-before-execute"><code>ConnectionEvents.before_execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">before_execute</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">clauseelement</span><span class="p">,</span> <span class="n">multiparams</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">execution_options</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>উচ্চ-স্তরের <code>execute()</code> শুরু হওয়ার আগে (স্টেটমেন্ট অবজেক্ট আকারে; <code>retval=True</code> দিয়ে বদলানো যায়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"before_execute"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">,</span> <span class="n">clause</span><span class="p">,</span> <span class="n">mp</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">opts</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">clause</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">()[</span><span class="mi">0</span><span class="p">]))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['SELECT']</span>
+</code></pre></div>
+<h3 id="connectionevents-begin"><code>ConnectionEvents.begin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">begin</span><span class="p">(</span><span class="n">conn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশন শুরু হওয়ার সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"begin"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"BEGIN"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['BEGIN']</span>
+</code></pre></div>
+<h3 id="connectionevents-begin-twophase"><code>ConnectionEvents.begin_twophase()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">begin_twophase</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">xid</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>two-phase ট্রানজ্যাকশন শুরু হওয়ার সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">on_begin_2pc</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">xid</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">xid</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"begin_twophase"</span><span class="p">,</span> <span class="n">on_begin_2pc</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"begin_twophase"</span><span class="p">,</span> <span class="n">on_begin_2pc</span><span class="p">))</span>   <span class="c1"># True  (PostgreSQL-এ max_prepared_transactions চালু থাকলে চলবে)</span>
+</code></pre></div>
+<h3 id="connectionevents-commit"><code>ConnectionEvents.commit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">commit</span><span class="p">(</span><span class="n">conn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশন commit-এর সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"commit"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"COMMIT"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['COMMIT']</span>
+</code></pre></div>
+<h3 id="connectionevents-commit-twophase"><code>ConnectionEvents.commit_twophase()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">commit_twophase</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">xid</span><span class="p">,</span> <span class="n">is_prepared</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>two-phase commit-এর সময় (<code>is_prepared</code> সহ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">on_commit_2pc</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">xid</span><span class="p">,</span> <span class="n">is_prepared</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">is_prepared</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"commit_twophase"</span><span class="p">,</span> <span class="n">on_commit_2pc</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"commit_twophase"</span><span class="p">,</span> <span class="n">on_commit_2pc</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connectionevents-engine-connect"><code>ConnectionEvents.engine_connect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">engine_connect</span><span class="p">(</span><span class="n">conn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি নতুন <code>Connection</code> অবজেক্ট তৈরি হওয়ার সময় (প্রতি <code>engine.connect()</code>-এ; নতুন DBAPI কানেকশন না হলেও)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"engine_connect"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"connect()"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span> <span class="k">pass</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span> <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['connect()', 'connect()']</span>
+</code></pre></div>
+<h3 id="connectionevents-engine-disposed"><code>ConnectionEvents.engine_disposed()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">engine_disposed</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>engine.dispose()</code> ডাকা হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"engine_disposed"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">eng</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"disposed"</span><span class="p">))</span>
+<span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['disposed']</span>
+</code></pre></div>
+<h3 id="connectionevents-prepare-twophase"><code>ConnectionEvents.prepare_twophase()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">prepare_twophase</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">xid</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>two-phase ট্রানজ্যাকশনের <code>prepare()</code>-এর সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">on_prepare_2pc</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">xid</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">xid</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"prepare_twophase"</span><span class="p">,</span> <span class="n">on_prepare_2pc</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"prepare_twophase"</span><span class="p">,</span> <span class="n">on_prepare_2pc</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connectionevents-release-savepoint"><code>ConnectionEvents.release_savepoint()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">release_savepoint</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>SAVEPOINT release (সফল nested commit)-এর সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"release_savepoint"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"RELEASE"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">c</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">():</span>
+        <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['RELEASE']</span>
+</code></pre></div>
+<h3 id="connectionevents-rollback"><code>ConnectionEvents.rollback()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">rollback</span><span class="p">(</span><span class="n">conn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশন rollback-এর সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"rollback"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"ROLLBACK"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ROLLBACK']  (commit ছাড়া বন্ধ হলে rollback)</span>
+</code></pre></div>
+<h3 id="connectionevents-rollback-savepoint"><code>ConnectionEvents.rollback_savepoint()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">rollback_savepoint</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>SAVEPOINT-এ rollback-এর সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"rollback_savepoint"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"ROLLBACK TO"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ROLLBACK TO']</span>
+</code></pre></div>
+<h3 id="connectionevents-rollback-twophase"><code>ConnectionEvents.rollback_twophase()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">rollback_twophase</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">xid</span><span class="p">,</span> <span class="n">is_prepared</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>two-phase rollback-এর সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">on_rollback_2pc</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">xid</span><span class="p">,</span> <span class="n">is_prepared</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">xid</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"rollback_twophase"</span><span class="p">,</span> <span class="n">on_rollback_2pc</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">contains</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"rollback_twophase"</span><span class="p">,</span> <span class="n">on_rollback_2pc</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connectionevents-savepoint"><code>ConnectionEvents.savepoint()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">savepoint</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>SAVEPOINT তৈরির সময় (নামসহ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"savepoint"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"SAVEPOINT"</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['SAVEPOINT']</span>
+</code></pre></div>
+<h3 id="connectionevents-set-connection-execution-options"><code>ConnectionEvents.set_connection_execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">set_connection_execution_options</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">opts</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>connection.execution_options(...)</code> ডাকা হলে (অপশন যাচাই/প্রয়োগ করতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"set_connection_execution_options"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">conn</span><span class="p">,</span> <span class="n">opts</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">opts</span><span class="p">)))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">logging_token</span><span class="o">=</span><span class="s2">"req-1"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [{'logging_token': 'req-1'}]</span>
+</code></pre></div>
+<h3 id="connectionevents-set-engine-execution-options"><code>ConnectionEvents.set_engine_execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionEvents</span><span class="o">.</span><span class="n">set_engine_execution_options</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">opts</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>engine.execution_options(...)</code> ডাকা হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"set_engine_execution_options"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">eng</span><span class="p">,</span> <span class="n">opts</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">opts</span><span class="p">)))</span>
+<span class="n">engine</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">stream_results</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [{'stream_results': True}]</span>
+</code></pre></div>
+<h2 id="dialectevents"><code>DialectEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.events</span><span class="w"> </span><span class="kn">import</span> <span class="n">DialectEvents</span>
+</code></pre></div>
+<p>ডায়ালেক্ট-স্তরের নিচু event: কানেকশন তৈরি, ড্রাইভারে execute, আর সব এরর সামলানো। টার্গেট: <code>Engine</code> বা <code>Dialect</code> ক্লাস। বেশিরভাগ ক্ষেত্রে <code>ConnectionEvents</code> যথেষ্ট; এগুলো লাগে ড্রাইভারের আচরণ বদলাতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"do_connect"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">provide_password</span><span class="p">(</span><span class="n">dialect</span><span class="p">,</span> <span class="n">conn_rec</span><span class="p">,</span> <span class="n">cargs</span><span class="p">,</span> <span class="n">cparams</span><span class="p">):</span>
+    <span class="n">cparams</span><span class="p">[</span><span class="s2">"application_name"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"shop-api"</span>        <span class="c1"># যেমন: প্রতিবার নতুন token/পাসওয়ার্ড বসানো</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SHOW application_name"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># shop-api</span>
+</code></pre></div>
+<h3 id="dialectevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#dialectevents-do-connect"><code>do_connect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">DBAPI <code>connect()</code> ডাকার আগে: <code>cparams</code> dict বদলে কানেকশন-আর্গুমেন্ট বদলানো যায় (যেমন AWS IAM / Azure-এর মেয়াদি token প্রতিবার নতুন করে বসানো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#dialectevents-do-execute"><code>do_execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">প্যারামিটারসহ <code>cursor.execute()</code> ডাকার আগে; <code>True</code> ফেরত দিলে SQLAlchemy নিজে আর execute করে না (আপনি করেছেন ধরে নেয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#dialectevents-do-execute-no-params"><code>do_execute_no_params()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">প্যারামিটার ছাড়া <code>cursor.execute()</code>-এর আগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#dialectevents-do-executemany"><code>do_executemany()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>cursor.executemany()</code>-এর আগে (বাল্ক INSERT/UPDATE; insertmanyvalues ব্যবহার হলে নাও আসতে পারে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#dialectevents-do-setinputsizes"><code>do_setinputsizes()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">যেসব ড্রাইভার <code>setinputsizes()</code> ব্যবহার করে (cx_Oracle, pyodbc), তাদের টাইপ-তথ্য বদলানোর সুযোগ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#dialectevents-handle-error"><code>handle_error()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">SQLAlchemy যেকোনো ড্রাইভার-এরর সামলানোর সময়: <code>ExceptionContext</code> দিয়ে মূল এরর, স্টেটমেন্ট, "কানেকশন বিচ্ছিন্ন কি না" জানা যায়; নতুন exception ফেরত দিয়ে এরর বদলানো, বা <code>is_disconnect</code> সেট করা যায়।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dialectevents-do-connect"><code>DialectEvents.do_connect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DialectEvents</span><span class="o">.</span><span class="n">do_connect</span><span class="p">(</span><span class="n">dialect</span><span class="p">,</span> <span class="n">conn_rec</span><span class="p">,</span> <span class="n">cargs</span><span class="p">,</span> <span class="n">cparams</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>DBAPI <code>connect()</code> ডাকার আগে: <code>cparams</code> dict বদলে কানেকশন-আর্গুমেন্ট বদলানো যায় (যেমন AWS IAM / Azure-এর মেয়াদি token প্রতিবার নতুন করে বসানো)। একটি কানেকশন ফেরত দিলে SQLAlchemy সেটিই ব্যবহার করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"do_connect"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">d</span><span class="p">,</span> <span class="n">rec</span><span class="p">,</span> <span class="n">cargs</span><span class="p">,</span> <span class="n">cparams</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">cparams</span><span class="p">)))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span> <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [['dbname', 'host', 'user']]</span>
+</code></pre></div>
+<h3 id="dialectevents-do-execute"><code>DialectEvents.do_execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DialectEvents</span><span class="o">.</span><span class="n">do_execute</span><span class="p">(</span><span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>প্যারামিটারসহ <code>cursor.execute()</code> ডাকার আগে; <code>True</code> ফেরত দিলে SQLAlchemy নিজে আর execute করে না (আপনি করেছেন ধরে নেয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"do_execute"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">cur</span><span class="p">,</span> <span class="n">stmt</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">params</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">5</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [{'id_1': 5}]</span>
+</code></pre></div>
+<h3 id="dialectevents-do-execute-no-params"><code>DialectEvents.do_execute_no_params()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DialectEvents</span><span class="o">.</span><span class="n">do_execute_no_params</span><span class="p">(</span><span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>প্যারামিটার ছাড়া <code>cursor.execute()</code>-এর আগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"do_execute_no_params"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">cur</span><span class="p">,</span> <span class="n">stmt</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">no_parameters</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['SELECT 1']</span>
+</code></pre></div>
+<h3 id="dialectevents-do-executemany"><code>DialectEvents.do_executemany()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DialectEvents</span><span class="o">.</span><span class="n">do_executemany</span><span class="p">(</span><span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>cursor.executemany()</code>-এর আগে (বাল্ক INSERT/UPDATE; insertmanyvalues ব্যবহার হলে নাও আসতে পারে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"do_executemany"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">cur</span><span class="p">,</span> <span class="n">stmt</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">params</span><span class="p">)))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">update</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"x"</span><span class="p">),</span> <span class="p">[{},</span> <span class="p">{}])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [2]</span>
+</code></pre></div>
+<h3 id="dialectevents-do-setinputsizes"><code>DialectEvents.do_setinputsizes()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DialectEvents</span><span class="o">.</span><span class="n">do_setinputsizes</span><span class="p">(</span><span class="n">inputsizes</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>যেসব ড্রাইভার <code>setinputsizes()</code> ব্যবহার করে (cx_Oracle, pyodbc), তাদের টাইপ-তথ্য বদলানোর সুযোগ। psycopg2-তে ডাকা হয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"do_setinputsizes"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">sizes</span><span class="p">,</span> <span class="n">cur</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># []  (psycopg2 এটি ব্যবহার করে না)</span>
+</code></pre></div>
+<h3 id="dialectevents-handle-error"><code>DialectEvents.handle_error()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DialectEvents</span><span class="o">.</span><span class="n">handle_error</span><span class="p">(</span><span class="n">exception_context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>SQLAlchemy যেকোনো ড্রাইভার-এরর সামলানোর সময়: <code>ExceptionContext</code> দিয়ে মূল এরর, স্টেটমেন্ট, "কানেকশন বিচ্ছিন্ন কি না" জানা যায়; নতুন exception ফেরত দিয়ে এরর বদলানো, বা <code>is_disconnect</code> সেট করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="s2">"handle_error"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">on_error</span><span class="p">(</span><span class="n">ctx</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">type</span><span class="p">(</span><span class="n">ctx</span><span class="o">.</span><span class="n">original_exception</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">ctx</span><span class="o">.</span><span class="n">is_disconnect</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT * FROM no_such_table"</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">ProgrammingError</span><span class="p">:</span>
+        <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [('UndefinedTable', False)]</span>
+</code></pre></div>
+<h2 id="ddlevents"><code>DDLEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.events</span><span class="w"> </span><span class="kn">import</span> <span class="n">DDLEvents</span>
+</code></pre></div>
+<p>স্কিমা-অবজেক্টের event: টেবিল/MetaData তৈরি-মোছার আগে-পরে, একটি অবজেক্ট আরেকটির সাথে যুক্ত হলে, আর reflection-এ কলাম পড়ার সময়। টার্গেট: <code>Table</code>, <code>MetaData</code>, <code>Column</code>, <code>Index</code>, <code>Constraint</code> ইত্যাদি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"logs"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"msg"</span><span class="p">,</span> <span class="n">String</span><span class="p">))</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"after_create"</span><span class="p">,</span> <span class="n">DDL</span><span class="p">(</span><span class="s2">"CREATE INDEX ix_logs_msg_lower ON logs (lower(msg))"</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">i</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">inspect</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"logs"</span><span class="p">)])</span>   <span class="c1"># ['ix_logs_msg_lower']</span>
+</code></pre></div>
+<h3 id="ddlevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#ddlevents-after-create"><code>after_create()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">টেবিল (বা MetaData-র সব টেবিল) তৈরির পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#ddlevents-after-drop"><code>after_drop()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">মোছার পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#ddlevents-after-parent-attach"><code>after_parent_attach()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্ট (কলাম, কনস্ট্রেইন্ট) তার প্যারেন্টের (টেবিল) সাথে যুক্ত হওয়ার পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#ddlevents-before-create"><code>before_create()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">তৈরির আগে (যেমন প্রয়োজনীয় extension বা schema আগে বানাতে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#ddlevents-before-drop"><code>before_drop()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">মোছার আগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#ddlevents-before-parent-attach"><code>before_parent_attach()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">প্যারেন্টের সাথে যুক্ত হওয়ার ঠিক আগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#ddlevents-column-reflect"><code>column_reflect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">reflection-এ প্রতিটি কলামের তথ্য পড়ার সময়: dict বদলে কলামের key, টাইপ ইত্যাদি বদলানো যায় (যেমন ডেটাবেসের <code>UserName</code> → Python-এ <code>user_name</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ddlevents-after-create"><code>DDLEvents.after_create()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DDLEvents</span><span class="o">.</span><span class="n">after_create</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>টেবিল (বা MetaData-র সব টেবিল) তৈরির পরে। বাড়তি DDL (trigger, function, বিশেষ ইনডেক্স) বসানোর জায়গা; <code>DDL(...)</code> সরাসরি listener হিসেবে দেওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">();</span> <span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t1"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"after_create"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['t1']</span>
+</code></pre></div>
+<h3 id="ddlevents-after-drop"><code>DDLEvents.after_drop()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DDLEvents</span><span class="o">.</span><span class="n">after_drop</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>মোছার পরে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">();</span> <span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t1"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="s2">"after_drop"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"সব মোছা শেষ"</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">drop_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['সব মোছা শেষ']</span>
+</code></pre></div>
+<h3 id="ddlevents-after-parent-attach"><code>DDLEvents.after_parent_attach()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DDLEvents</span><span class="o">.</span><span class="n">after_parent_attach</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">parent</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্ট (কলাম, কনস্ট্রেইন্ট) তার প্যারেন্টের (টেবিল) সাথে যুক্ত হওয়ার পরে। নিজে থেকে কনস্ট্রেইন্ট/comment বসানোর কৌশলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"email"</span><span class="p">,</span> <span class="n">String</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="s2">"after_parent_attach"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">col</span><span class="p">,</span> <span class="n">table</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">table</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">col</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span><span class="p">))</span>
+<span class="n">Table</span><span class="p">(</span><span class="s2">"people"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">c</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['people.email']</span>
+</code></pre></div>
+<h3 id="ddlevents-before-create"><code>DDLEvents.before_create()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DDLEvents</span><span class="o">.</span><span class="n">before_create</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>তৈরির আগে (যেমন প্রয়োজনীয় extension বা schema আগে বানাতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">();</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t1"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="s2">"before_create"</span><span class="p">,</span> <span class="n">DDL</span><span class="p">(</span><span class="s2">"CREATE EXTENSION IF NOT EXISTS pg_trgm"</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT count(*) FROM pg_extension WHERE extname='pg_trgm'"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="ddlevents-before-drop"><code>DDLEvents.before_drop()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DDLEvents</span><span class="o">.</span><span class="n">before_drop</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>মোছার আগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">();</span> <span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"t1"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"before_drop"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">))))</span>
+<span class="n">m</span><span class="o">.</span><span class="n">drop_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1]</span>
+</code></pre></div>
+<h3 id="ddlevents-before-parent-attach"><code>DDLEvents.before_parent_attach()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DDLEvents</span><span class="o">.</span><span class="n">before_parent_attach</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">parent</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>প্যারেন্টের সাথে যুক্ত হওয়ার ঠিক আগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">c</span> <span class="o">=</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">)</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="s2">"before_parent_attach"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">col</span><span class="p">,</span> <span class="n">table</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">table</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="n">Table</span><span class="p">(</span><span class="s2">"tt"</span><span class="p">,</span> <span class="n">MetaData</span><span class="p">(),</span> <span class="n">c</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['tt']</span>
+</code></pre></div>
+<h3 id="ddlevents-column-reflect"><code>DDLEvents.column_reflect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">DDLEvents</span><span class="o">.</span><span class="n">column_reflect</span><span class="p">(</span><span class="n">inspector</span><span class="p">,</span> <span class="n">table</span><span class="p">,</span> <span class="n">column_info</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>reflection-এ প্রতিটি কলামের তথ্য পড়ার সময়: dict বদলে কলামের key, টাইপ ইত্যাদি বদলানো যায় (যেমন ডেটাবেসের <code>UserName</code> → Python-এ <code>user_name</code>)। সাধারণত <code>MetaData</code>-তে বা <code>Table</code> ক্লাসে বসানো হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">m</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="s2">"column_reflect"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">lower_key</span><span class="p">(</span><span class="n">inspector</span><span class="p">,</span> <span class="n">table</span><span class="p">,</span> <span class="n">column_info</span><span class="p">):</span>
+    <span class="n">column_info</span><span class="p">[</span><span class="s2">"key"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"col_"</span> <span class="o">+</span> <span class="n">column_info</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span>
+<span class="n">t</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">,</span> <span class="n">m</span><span class="p">,</span> <span class="n">autoload_with</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>   <span class="c1"># ['col_id', 'col_name']</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>প্রতি নতুন কানেকশনে সেটিং: <code>@event.listens_for(engine, "connect")</code>।</li>
+<li>SQL লগ/সময় মাপা: <code>before_cursor_execute</code> + <code>after_cursor_execute</code> (<code>conn.info</code> দিয়ে মান পাস করুন)।</li>
+<li>SQL বদলানো (comment যোগ): <code>before_cursor_execute</code> + <code>retval=True</code>।</li>
+<li>মেয়াদি token দিয়ে কানেকশন: <code>do_connect</code>-এ <code>cparams</code> বদলান।</li>
+<li>টেবিল তৈরির পর বাড়তি SQL: <code>event.listen(table, "after_create", DDL(...))</code>।</li>
+<li>async engine: <code>event.listen(async_engine.sync_engine, ...)</code>।</li>
+</ul>
+</div>

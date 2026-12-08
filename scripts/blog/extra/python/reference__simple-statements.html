@@ -1,0 +1,255 @@
+<!-- {"title": "সরল স্টেটমেন্ট: assignment-এর সব রূপ, del, return, raise, import, type", "description": "এক লাইনের স্টেটমেন্টগুলোর পূর্ণ নিয়ম: chained আর nested unpacking assignment, slice-এ লেখা, i, x[i] = 1, 2 ধাঁধা, += কেন লক্ষ্য একবার হিসাব করে আর থ্রেডে কেন নিরাপদ নয়, annotation-ওয়ালা assignment কী তৈরি করে না, del আসলে কী মোছে, return/yield/raise-এর সব রূপ, __future__, আর type স্টেটমেন্ট দিয়ে টাইপ alias।", "group": "ল্যাঙ্গুয়েজ রেফারেন্স", "order": 66, "eyebrow": "রেফারেন্স · ৭"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/reference/simple_stmts.html" target="_blank" rel="noopener noreferrer">Simple statements</a> অধ্যায়। "সরল" মানে এক লজিক্যাল লাইনে পুরোটা: কোনো ভেতরের ব্লক নেই। একাধিক সরল স্টেটমেন্ট <code>;</code> দিয়ে এক লাইনে রাখা যায়, যদিও সেটা Pythonic নয়। <code>import</code>-এর পুরো যন্ত্র আছে <a href="/blog/python/reference/import-system">import system পোস্টে</a>, আর <code>global</code>/<code>nonlocal</code> আছে <a href="/blog/python/reference/execution-model#global-nonlocal">execution model পোস্টে</a>।</p>
+</div>
+
+<h2 id="expression-statements">১. এক্সপ্রেশন স্টেটমেন্ট</h2>
+<p>যেকোনো এক্সপ্রেশন একা একটা লাইনে লিখলে সেটা স্টেটমেন্ট হয়ে যায়: হিসাব হয়, তারপর ফল ফেলে দেওয়া হয়। সাধারণত এটা ফাংশন ডাকার জন্য (<code>print(x)</code>, <code>items.append(x)</code>), যার কাজটাই পার্শ্বপ্রতিক্রিয়া। REPL-এ একটা পার্থক্য: ফল <code>None</code> না হলে সেটা <code>repr()</code> করে ছাপা হয়, আর <code>_</code> নামে রাখা হয়।</p>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; 2 + 3
+5
+&gt;&gt;&gt; _ * 10
+50
+&gt;&gt;&gt; [1, 2].append(3)       # None ফেরত দেয়, তাই কিছু ছাপা হয় না</code></pre></div>
+
+<h2 id="assignment">২. assignment: যত রূপ</h2>
+<p>নিয়মটা: ডান পাশ একবার হিসাব হয়ে একটা অবজেক্ট হয়, তারপর সেটা বাম পাশের প্রতিটা লক্ষ্যে <strong>বাম থেকে ডানে</strong> বসানো হয়। লক্ষ্য হতে পারে নাম, অ্যাট্রিবিউট (<code>obj.x</code>), subscription (<code>d[k]</code>), slice (<code>lst[1:3]</code>), বা এগুলোর tuple/list।</p>
+<h3 id="chained">chained assignment: একই অবজেক্ট, একাধিক নাম</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; a = b = []              # একটাই list, দুটো লেবেল
+&gt;&gt;&gt; a.append(1)
+&gt;&gt;&gt; b, a is b
+([1], True)</code></pre></div>
+<p>bytecode-এ দেখা যায়: list একবার তৈরি (<code>BUILD_LIST</code>), তারপর <code>COPY</code> দিয়ে রেফারেন্সটা দ্বিগুণ করে দুটো নামে বসানো। নতুন অবজেক্ট নয়, একই অবজেক্টের দুটো রেফারেন্স। <code>a = b = 0</code> নিরাপদ (int immutable), কিন্তু <code>a = b = []</code> প্রায়ই বাগ।</p>
+<div class="highlight"><pre><code class="language-text">  4           BUILD_LIST               0
+              COPY                     1
+              STORE_FAST_STORE_FAST    1 (a, b)</code></pre></div>
+<h3 id="unpacking">unpacking: tuple, nested, starred</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; (q, (r, s)), t = (1, (2, 3)), 4         # nested: আকৃতি মিলতে হবে
+&gt;&gt;&gt; q, r, s, t
+(1, 2, 3, 4)
+&gt;&gt;&gt; first, *mid, last = range(6)             # starred সবসময় list পায়
+&gt;&gt;&gt; first, mid, last
+(0, [1, 2, 3, 4], 5)
+&gt;&gt;&gt; *chars, = "abc"                          # শুধু starred: শেষে কমা লাগে
+&gt;&gt;&gt; chars
+['a', 'b', 'c']
+&gt;&gt;&gt; x, y = [1, 2, 3]
+Traceback (most recent call last):
+  ...
+ValueError: too many values to unpack (expected 2, got 3)</code></pre></div>
+<p>ডান পাশ যেকোনো iterable হতে পারে (list, str, generator, dict-এর key)। starred লক্ষ্য একটাই থাকতে পারে। <code>for</code> লুপের হেডার, <code>with … as (a, b)</code> সবখানে এই একই নিয়ম।</p>
+<h3 id="overlap">"একসাথে" বনাম বাম থেকে ডানে: একটা ধাঁধা</h3>
+<p><code>a, b = b, a</code> কাজ করে কারণ ডান পাশের tuple আগেই পুরোনো মান দিয়ে তৈরি হয়। কিন্তু বাম পাশের লক্ষ্যগুলোতে বসানো হয় এক এক করে, বাম থেকে ডানে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; x = [0, 1]
+&gt;&gt;&gt; i = 0
+&gt;&gt;&gt; i, x[i] = 1, 2         # আগে i = 1, তারপর x[1] = 2 (x[0] নয়!)
+&gt;&gt;&gt; x
+[0, 2]</code></pre></div>
+<h3 id="attribute-target">অ্যাট্রিবিউটে লেখা: instance বনাম ক্লাস</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Cls:
+...     x = 3                  # ক্লাস ভেরিয়েবল
+&gt;&gt;&gt; inst = Cls()
+&gt;&gt;&gt; inst.x = inst.x + 1        # ডানে পড়ে ক্লাসের 3, বামে লেখে instance-এ
+&gt;&gt;&gt; inst.x, Cls.x
+(4, 3)</code></pre></div>
+<p>একই লাইনে দুটো <code>inst.x</code> দুটো আলাদা জিনিস নির্দেশ করে। property-র মতো descriptor থাকলে নিয়ম আলাদা (দেখুন <a href="/blog/python/howto/descriptors-mro">descriptor পোস্ট</a>)।</p>
+<h3 id="subscript-slice">subscription আর slice-এ লেখা</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; [1, 2][5] = 0                       # list-এ index দিয়ে নতুন উপাদান যোগ হয় না
+Traceback (most recent call last):
+  ...
+IndexError: list assignment index out of range
+&gt;&gt;&gt; lst = [0, 1, 2, 3, 4, 5]
+&gt;&gt;&gt; lst[1:3] = ["a", "b", "c", "d"]     # সাধারণ slice: দৈর্ঘ্য বদলাতে পারে
+&gt;&gt;&gt; lst
+[0, 'a', 'b', 'c', 'd', 3, 4, 5]
+&gt;&gt;&gt; lst[::2] = [9, 9, 9, 9]             # step-ওয়ালা slice: দৈর্ঘ্য মিলতেই হবে
+&gt;&gt;&gt; lst
+[9, 'a', 9, 'c', 9, 3, 9, 5]
+&gt;&gt;&gt; lst[::2] = [1]
+Traceback (most recent call last):
+  ...
+ValueError: attempt to assign sequence of size 1 to extended slice of size 4</code></pre></div>
+<p>dict-এ <code>d[k] = v</code> key না থাকলে নতুন যোগ করে, থাকলে বদলায়। আর ভেতরে এটা <code>type(d).__setitem__(d, k, v)</code>: কোন লক্ষ্য কোন ডান্ডার ডাকে তা <a href="/blog/python/reference/special-methods#containers">special method পোস্টে</a>।</p>
+
+<h2 id="augmented">৩. augmented assignment: <code>+=</code> আর পরিবার</h2>
+<p><code>x += 1</code> প্রায় <code>x = x + 1</code>, কিন্তু তিনটা পার্থক্য আছে।</p>
+<p><strong>১. লক্ষ্য একবারই হিসাব হয়।</strong> <code>counts[idx()] += 1</code>-এ <code>idx()</code> একবারই ডাকা হয়; <code>counts[idx()] = counts[idx()] + 1</code> লিখলে দুবার।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; counts = [0, 0]
+&gt;&gt;&gt; def idx():
+...     print("idx ডাকা হলো")
+...     return 0
+&gt;&gt;&gt; counts[idx()] += 1
+idx ডাকা হলো
+&gt;&gt;&gt; counts
+[1, 0]</code></pre></div>
+<p><strong>২. বাম পাশ আগে হিসাব হয়।</strong> সাধারণ assignment-এ ডান পাশ আগে, কিন্তু <code>+=</code>-এ আগে <code>a[i]</code>-এর বর্তমান মান পড়া হয়, তারপর ডান পাশ:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def p(x):
+...     print("হিসাব", x)
+...     return x
+&gt;&gt;&gt; d = {"k": 1}
+&gt;&gt;&gt; d[p("k")] += p(10)
+হিসাব k
+হিসাব 10
+&gt;&gt;&gt; d
+{'k': 11}</code></pre></div>
+<p><strong>৩. সম্ভব হলে জায়গাতেই বদলায়</strong> (<code>__iadd__</code>): list-এর <code>+=</code> নতুন list বানায় না, পুরোনোটাতেই যোগ করে। পুরো অ্যালগরিদম <a href="/blog/python/reference/special-methods#inplace">special method পোস্টে</a>।</p>
+<div class="admonition warning">
+<p class="admonition-title"><code>x += 1</code> atomic নয়</p>
+<p>bytecode-এ এটা তিনটা আলাদা ধাপ: পড়া (<code>LOAD</code>), যোগ (<code>BINARY_OP +=</code>), লেখা (<code>STORE</code>)। দুটো thread একসাথে করলে দুজনেই একই পুরোনো মান পড়ে একই নতুন মান লিখতে পারে, একটা যোগ হারিয়ে যায়। GIL থাকলেও এটা ঘটতে পারে, free-threaded Python-এ আরও সহজে। শেয়ার করা কাউন্টারে <code>threading.Lock</code> বা <code>itertools.count</code>। বিস্তারিত <a href="/blog/python/howto/free-threading">free-threading পোস্টে</a>।</p>
+</div>
+<div class="highlight"><pre><code class="language-text">  5           LOAD_FAST_BORROW         0 (a)
+              LOAD_SMALL_INT           1
+              BUILD_LIST               1
+              BINARY_OP               13 (+=)      ← list.__iadd__
+              STORE_FAST               0 (a)       ← তারপরও নামে আবার বসানো হয়</code></pre></div>
+<p>শেষ <code>STORE_FAST</code>-টা লক্ষ করুন: জায়গাতেই বদলালেও Python ফলাফলটা আবার লক্ষ্যে <em>লেখে</em>। tuple-এর ভেতরের list-এ <code>t[0] += [1]</code> করলে list বদলে যায়, তারপর tuple-এ লিখতে গিয়ে TypeError: <a href="/blog/python/types/tuple-range#plus-equals">tuple পোস্টের বিখ্যাত ধাঁধা</a> এটাই।</p>
+
+<h2 id="annotated">৪. annotation-ওয়ালা assignment</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Config:
+...     debug: bool = False        # annotation + মান: অ্যাট্রিবিউট তৈরি হয়
+...     name: str                  # শুধু annotation: কোনো অ্যাট্রিবিউট তৈরি হয় না!
+&gt;&gt;&gt; Config.__annotations__
+{'debug': &lt;class 'bool'&gt;, 'name': &lt;class 'str'&gt;}
+&gt;&gt;&gt; hasattr(Config, "name"), Config.debug
+(False, False)
+&gt;&gt;&gt; def f():
+...     x: int                     # ফাংশনে: x লোকাল হয়, কিন্তু কোনো মান নেই
+...     return x
+&gt;&gt;&gt; f()
+Traceback (most recent call last):
+  ...
+UnboundLocalError: cannot access local variable 'x' where it is not associated with a value</code></pre></div>
+<ul>
+<li>annotation Python নিজে যাচাই করে না; এটা mypy/pyright-এর মতো টুল আর dataclass/Pydantic-এর মতো লাইব্রেরির জন্য তথ্য।</li>
+<li>মডিউল আর ক্লাস স্তরে সাধারণ নামের annotation জমা হয় (3.14 থেকে lazy: দরকার হলে হিসাব)। ফাংশনের ভেতরের annotation কখনো হিসাবও হয় না, সংরক্ষণও হয় না।</li>
+<li>লক্ষ্য সাধারণ নাম না হলে (<code>self.x: int = 0</code>, <code>d["k"]: int = 0</code>) annotation কখনো হিসাব হয় না।</li>
+<li>শুধু একটা লক্ষ্য: <code>a: int = b = 0</code> লেখা যায় না।</li>
+</ul>
+<p>dataclass ঠিক এই <code>__annotations__</code> পড়েই ফিল্ড খুঁজে পায়; দেখুন <a href="/blog/python/stdlib/dataclasses-contextlib">dataclass পোস্ট</a>।</p>
+
+<h2 id="pass-assert">৫. <code>pass</code> আর <code>assert</code></h2>
+<p><code>pass</code> কিছুই করে না; ব্যাকরণে একটা স্টেটমেন্ট লাগলে কিন্তু কাজ না থাকলে ব্যবহার হয় (<code>class Empty: pass</code>, খালি <code>except</code>)। অনেকে এর বদলে <code>...</code> লেখেন, যা একটা এক্সপ্রেশন স্টেটমেন্ট, কাজে একই। <code>assert</code> আর <code>-O</code>-এ তার উধাও হওয়া আছে <a href="/blog/python/builtins/constants-exceptions#debug-assert">constant পোস্টে</a>।</p>
+
+<h2 id="del">৬. <code>del</code>: অবজেক্ট নয়, বাঁধন মোছে</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; lst = list(range(10))
+&gt;&gt;&gt; del lst[0], lst[-1]             # একাধিক লক্ষ্য, বাম থেকে ডানে
+&gt;&gt;&gt; lst
+[1, 2, 3, 4, 5, 6, 7, 8]
+&gt;&gt;&gt; del lst[::3]                    # slice মোছা
+&gt;&gt;&gt; lst
+[2, 3, 5, 6, 8]
+&gt;&gt;&gt; class O: pass
+&gt;&gt;&gt; o = O(); o.a = 1
+&gt;&gt;&gt; del o.a                         # অ্যাট্রিবিউট মোছা (__delattr__)
+&gt;&gt;&gt; hasattr(o, "a")
+False
+&gt;&gt;&gt; del undefined_xyz
+Traceback (most recent call last):
+  ...
+NameError: name 'undefined_xyz' is not defined</code></pre></div>
+<ul>
+<li><code>del x</code> নাম আর অবজেক্টের সংযোগ কাটে। অবজেক্ট মরে শুধু তখন, যখন আর কেউ তাকে ধরে না (<a href="/blog/python/reference/data-model#refcount">refcount</a>)।</li>
+<li>ফাংশনে <code>del x</code> থাকলে x সেই ফাংশনে লোকাল ধরা হয় (এটাও একটা "বাঁধন" স্টেটমেন্ট)। মোছার পর পড়লে UnboundLocalError।</li>
+<li>বড় অস্থায়ী ডেটা (বিশাল list) আগেভাগে ছেড়ে দিতে <code>del</code> কাজের; সাধারণ কোডে খুব কম লাগে।</li>
+</ul>
+
+<h2 id="return-yield">৭. <code>return</code> আর <code>yield</code></h2>
+<ul>
+<li><code>return</code> শুধু ফাংশনের ভেতরে। মান না দিলে <code>None</code>। <code>try/finally</code>-এর ভেতর থেকে return করলে ফেরার আগে <code>finally</code> চলে।</li>
+<li>generator-এ <code>return value</code> মানে <code>StopIteration(value)</code> তোলা; সেই মান <code>yield from</code>-এর ফল হয়।</li>
+<li>async generator-এ মানসহ <code>return</code> SyntaxError।</li>
+<li><code>yield</code> স্টেটমেন্ট আসলে yield এক্সপ্রেশন, একা এক লাইনে। ফাংশনের কোথাও yield থাকলেই পুরো ফাংশন generator হয়ে যায় (<a href="/blog/python/types/iterators-generators">generator পোস্ট</a>)।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def gen():
+...     yield 1
+...     return "শেষ"
+&gt;&gt;&gt; g = gen(); next(g)
+1
+&gt;&gt;&gt; try:
+...     next(g)
+... except StopIteration as e:
+...     print(repr(e.value))
+'শেষ'</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title"><code>finally</code>-তে <code>return</code>, <code>break</code>, <code>continue</code> (3.14: SyntaxWarning)</p>
+<p><code>finally</code> ব্লক থেকে return করলে চলমান এক্সেপশন নিঃশব্দে হারিয়ে যায়, আর আগের return-এর মান বাতিল হয়। এটা প্রায় সবসময় বাগ, তাই 3.14 থেকে কম্পাইলার সতর্ক করে (PEP 765)।</p>
+</div>
+<div class="highlight"><pre><code class="language-text">def f():
+    try:
+        1 / 0
+    finally:
+        return "চুপ"        SyntaxWarning: 'return' in a 'finally' block
+
+f()  →  'চুপ'                ZeroDivisionError কোথাও গেল না!</code></pre></div>
+
+<h2 id="raise">৮. <code>raise</code>-এর সব রূপ</h2>
+<table>
+<thead><tr><th>রূপ</th><th>কী করে</th></tr></thead>
+<tbody>
+<tr><td><code>raise ValueError("msg")</code></td><td>instance তোলা: সাধারণ রূপ</td></tr>
+<tr><td><code>raise ValueError</code></td><td>ক্লাস দিলে Python আর্গুমেন্ট ছাড়া instance বানিয়ে নেয়</td></tr>
+<tr><td><code>raise</code></td><td>except ব্লকের ভেতরে: বর্তমান এক্সেপশন আবার তোলা</td></tr>
+<tr><td><code>raise New(...) from e</code></td><td>স্পষ্ট chaining: <code>__cause__ = e</code></td></tr>
+<tr><td><code>raise New(...) from None</code></td><td>আগের প্রসঙ্গ লুকানো</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; raise                          # কোনো except ব্লকের বাইরে
+Traceback (most recent call last):
+  ...
+RuntimeError: No active exception to reraise</code></pre></div>
+<p>chaining-এর traceback কেমন দেখায় আর কখন কোনটা, তা <a href="/blog/python/builtins/constants-exceptions#chaining">এক্সেপশন পোস্টে</a>।</p>
+
+<h2 id="break-continue">৯. <code>break</code> আর <code>continue</code></h2>
+<p>দুটোই শুধু <code>for</code>/<code>while</code> লুপের ভেতরে (ফাংশন বা ক্লাস সংজ্ঞা দিয়ে আলাদা না হয়ে)। <code>break</code> সবচেয়ে ভেতরের লুপ থেকে বের হয় আর লুপের <code>else</code> ব্লক বাদ দেয়; <code>continue</code> পরের পুনরাবৃত্তিতে যায়। <code>try/finally</code>-এর ভেতর থেকে <code>break</code> করলেও বের হওয়ার আগে <code>finally</code> চলে। Python-এ "labeled break" নেই; বাইরের লুপ থেকে বেরোনোর উপায়গুলো <a href="/blog/python/reference/compound-statements">কম্পাউন্ড স্টেটমেন্ট পোস্টে</a>।</p>
+
+<h2 id="future">১০. <code>from __future__ import …</code></h2>
+<p>future স্টেটমেন্ট কম্পাইলারকে বলে "এই মডিউলটা ভবিষ্যতের নিয়মে কম্পাইল করো"। তাই এটা মডিউলের একদম শুরুতে থাকতে হয় (আগে শুধু docstring, কমেন্ট, খালি লাইন আর অন্য future স্টেটমেন্ট চলে)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import __future__
+&gt;&gt;&gt; __future__.all_feature_names
+['nested_scopes', 'generators', 'division', 'absolute_import', 'with_statement', 'print_function', 'unicode_literals', 'barry_as_FLUFL', 'generator_stop', 'annotations']</code></pre></div>
+<ul>
+<li>এখন অর্থবহ শুধু <code>annotations</code> (PEP 563): সব annotation স্ট্রিং হিসেবে রাখা। 3.14-এর lazy annotation আসার পর নতুন কোডে এটা সাধারণত দরকার নেই, আর ভবিষ্যতে deprecated হওয়ার কথা।</li>
+<li>বাকিগুলো Python 2 থেকে 3-এ যাওয়ার সময়ের; এখন সবসময় চালু, শুধু পুরোনো কোড না ভাঙার জন্য রাখা।</li>
+<li><code>barry_as_FLUFL</code> একটা পুরোনো রসিকতা (<code>!=</code>-এর বদলে <code>&lt;&gt;</code>), কোডে ব্যবহার করবেন না।</li>
+</ul>
+
+<h2 id="type-stmt">১১. <code>type</code> স্টেটমেন্ট: টাইপ alias (3.12)</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; type Point = tuple[float, float]
+&gt;&gt;&gt; type Pair[T] = tuple[T, T]               # জেনেরিক alias
+&gt;&gt;&gt; Point, Point.__value__
+(Point, tuple[float, float])
+&gt;&gt;&gt; Pair[int], Pair.__type_params__
+(__main__.Pair[int], (T,))
+&gt;&gt;&gt; type(Point).__name__
+'TypeAliasType'
+&gt;&gt;&gt; def distance(a: Point, b: Point) -&gt; float:
+...     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+&gt;&gt;&gt; distance((0, 0), (3, 4))
+5.0</code></pre></div>
+<p>পুরোনো রীতি <code>Point = tuple[float, float]</code> (বা <code>Point: TypeAlias = ...</code>) থেকে তফাত: মান lazy (পরে লেখা টাইপও নির্দেশ করা যায়), আর টাইপ চেকার নিশ্চিত জানে এটা alias, সাধারণ ভেরিয়েবল নয়। <code>type</code> একটা soft keyword, তাই <code>type(x)</code> ফাংশন আগের মতোই চলে। টাইপিং-এর পুরো ছবি <a href="/blog/python/howto/typing">টাইপিং পোস্টে</a>।</p>
+
+<h2 id="many-ways">১২. একই কাজ, অনেক উপায়: list-এর মাঝখান বদলানো</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; base = [0, 1, 2, 3, 4, 5]
+&gt;&gt;&gt; a = base.copy(); a[1:3] = ["x"]                   # ১. slice assignment: জায়গাতেই
+&gt;&gt;&gt; b = base[:1] + ["x"] + base[3:]                   # ২. জোড়া লাগিয়ে নতুন list
+&gt;&gt;&gt; c = [*base[:1], "x", *base[3:]]                   # ৩. unpacking দিয়ে নতুন list
+&gt;&gt;&gt; d = base.copy(); del d[1:3]; d.insert(1, "x")     # ৪. del + insert
+&gt;&gt;&gt; a == b == c == d == [0, 'x', 3, 4, 5]
+True</code></pre></div>
+<p>পার্থক্য: ১ আর ৪ মূল list-টাকেই বদলায় (অন্য কেউ রেফারেন্স ধরে থাকলে সে-ও পরিবর্তন দেখে); ২ আর ৩ নতুন list বানায়, মূলটা অক্ষত। ফাংশনে আর্গুমেন্ট হিসেবে আসা list বদলানোর আগে ভাবুন কোনটা চান।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>assignment: ডান পাশ একবার, তারপর লক্ষ্যগুলো বাম থেকে ডানে।</li>
+<li><code>a = b = []</code> একটাই list।</li>
+<li>step-ওয়ালা slice-এ লিখতে দৈর্ঘ্য মিলতে হবে; সাধারণ slice-এ নয়।</li>
+<li><code>+=</code>: লক্ষ্য একবার, বাম পাশ আগে, সম্ভব হলে জায়গাতেই, আর atomic নয়।</li>
+<li><code>name: str</code> মান ছাড়া কোনো ভেরিয়েবল তৈরি করে না।</li>
+<li><code>del</code> বাঁধন মোছে, অবজেক্ট নয়।</li>
+<li><code>finally</code>-তে return/break/continue নয়।</li>
+<li>খালি <code>raise</code> শুধু except-এর ভেতরে।</li>
+<li>টাইপ alias: <code>type Name = ...</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/reference/compound-statements">কম্পাউন্ড স্টেটমেন্ট</a>: if, for-else, try, with, match, def, class।</p>

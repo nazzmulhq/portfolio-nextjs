@@ -1,0 +1,384 @@
+<!-- {"title": "ফাইল আর ডেটা: pathlib, os, shutil, json, csv, tomllib, sqlite3, pickle, সংকোচন", "description": "ফাইল-সিস্টেম আর ডেটা ফরম্যাট নিয়ে কাজের পুরো ছবি: pathlib দিয়ে পাথ (৩.১৪-এর copy/move, ৩.১৫-এর parent_mode), os আর os.path-এর সাথে তুলনা, ফোল্ডার ঘোরা (walk, glob, rglob), shutil আর tempfile, পরিবেশ ভেরিয়েবল; json-এ বাংলার জন্য ensure_ascii=False, default আর Decimal, ৩.১৫-এর array_hook আর frozendict; csv-এর newline আর Excel-এর জন্য utf-8-sig; tomllib (৩.১৫-এ TOML 1.1) আর configparser; pickle কেন বিপজ্জনক; sqlite3 আর SQL injection; gzip, zstd (৩.১৪), zipfile, tarfile আর নিরাপদ extract; পরমাণবিক (atomic) লেখা।", "group": "স্ট্যান্ডার্ড লাইব্রেরি", "order": 95, "eyebrow": "স্ট্যান্ডার্ড লাইব্রেরি · ৫"} -->
+<div class="admonition note">
+<p class="admonition-title">আগে যা দেখেছি</p>
+<p><code>open()</code>, read/write, <code>with</code> আর json-এর প্রাথমিক রূপ আছে <a href="/blog/python/tutorial/input-output">ইনপুট-আউটপুট পোস্টে</a>; টেক্সট বনাম বাইট আর এনকোডিং <a href="/blog/python/howto/unicode#files">ইউনিকোড পোস্টে</a>। এখানে আমরা ফাইল-সিস্টেম ঘুরে বেড়ানো আর প্রচলিত ডেটা ফরম্যাটগুলো গভীরে দেখব। উদাহরণগুলো একটা খালি অস্থায়ী ফোল্ডারে চলে:</p>
+</div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import os, tempfile
+&gt;&gt;&gt; os.chdir(tempfile.mkdtemp())      # খেলার জন্য একটা খালি ফোল্ডার</code></pre></div>
+
+<h2 id="pathlib">pathlib: পাথ একটা অবজেক্ট, স্ট্রিং নয়</h2>
+<p>পুরোনো কোডে পাথ মানে স্ট্রিং, আর সেগুলো জোড়া লাগাতে <code>os.path.join</code>, নাম বের করতে <code>os.path.basename</code>, এক্সটেনশনে <code>os.path.splitext</code>। <code>pathlib.Path</code> পাথকে একটা অবজেক্ট বানায়, যার নিজের অ্যাট্রিবিউট আর মেথড আছে, আর <code>/</code> অপারেটর দিয়ে জোড়া লাগে। Windows-এ <code>\</code> আর Linux-এ <code>/</code>, সেই চিন্তা Path নিজেই করে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from pathlib import Path, PurePosixPath
+&gt;&gt;&gt; p = PurePosixPath("/home/rahim/projects/blog/post.tar.gz")
+&gt;&gt;&gt; p.name, p.stem, p.suffix, p.suffixes
+('post.tar.gz', 'post.tar', '.gz', ['.tar', '.gz'])
+&gt;&gt;&gt; p.parent, p.parent.name
+(PurePosixPath('/home/rahim/projects/blog'), 'blog')
+&gt;&gt;&gt; p.with_suffix(".zip"), p.with_name("index.html")
+(PurePosixPath('/home/rahim/projects/blog/post.tar.zip'), PurePosixPath('/home/rahim/projects/blog/index.html'))
+&gt;&gt;&gt; p.relative_to("/home/rahim")
+PurePosixPath('projects/blog/post.tar.gz')
+&gt;&gt;&gt; PurePosixPath("data") / "2026" / "report.csv"
+PurePosixPath('data/2026/report.csv')
+&gt;&gt;&gt; p.full_match("/home/**/*.gz")       # ৩.১৩: পুরো পাথ glob নকশায় মেলে কিনা
+True</code></pre></div>
+<p>এখানে "Pure" পাথ ব্যবহার করেছি, যেগুলো শুধু লেখা নিয়ে কাজ করে, ডিস্কে হাত দেয় না (তাই যেকোনো অপারেটিং সিস্টেমে একই ফল)। আসল কাজে সাধারণ <code>Path</code>, যেটা আপনার সিস্টেমের রূপ নেয় আর ডিস্কেও কাজ করে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; root = Path("proj")
+&gt;&gt;&gt; (root / "src" / "app").mkdir(parents=True, exist_ok=True)
+&gt;&gt;&gt; (root / "src" / "app" / "main.py").write_text("print('হ্যালো')\n", encoding="utf-8")
+16
+&gt;&gt;&gt; (root / "src" / "util.py").write_text("x = 1\n", encoding="utf-8")
+6
+&gt;&gt;&gt; readme = root / "README.md"
+&gt;&gt;&gt; _ = readme.write_text("# প্রজেক্ট\n", encoding="utf-8")
+&gt;&gt;&gt; readme.exists(), readme.is_file(), readme.is_dir(), readme.stat().st_size
+(True, True, False, 27)
+&gt;&gt;&gt; readme.read_text(encoding="utf-8")
+'# প্রজেক্ট\n'</code></pre></div>
+<p><code>write_text</code> কতগুলো <em>অক্ষর</em> লিখল তা ফেরত দেয়, আর <code>stat().st_size</code> ফাইলের <em>বাইট</em>: "# প্রজেক্ট\n" ১১টা অক্ষর কিন্তু ২৭ বাইট, কারণ UTF-8-এ প্রতিটা বাংলা অক্ষর ৩ বাইট। <code>mkdir(parents=True, exist_ok=True)</code> হলো "মাঝের সব ফোল্ডারসহ বানাও, আগে থেকে থাকলে চুপ থাকো", যেটা প্রায় সবসময় যা চান। ৩.১৫-এ এর সাথে <code>parent_mode</code> এসেছে, মাঝের ফোল্ডারগুলোর অনুমতি (permission) আলাদা করে ঠিক করতে। <code>encoding="utf-8"</code> ৩.১৫-এ UTF-8 মোড ডিফল্ট হওয়ায় আর বাধ্যতামূলক নয়, তবে লিখে রাখলে পুরোনো ভার্সনেও কোড ঠিক চলে।</p>
+
+<h3 id="walking">ফোল্ডারের ভেতরে ঘোরা</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sorted(p.name for p in root.iterdir())          # শুধু সরাসরি সন্তান
+['README.md', 'src']
+&gt;&gt;&gt; sorted(str(p) for p in root.glob("src/*.py"))   # নকশায় মেলা
+['proj/src/util.py']
+&gt;&gt;&gt; sorted(str(p) for p in root.rglob("*.py"))      # সব গভীরতায়
+['proj/src/app/main.py', 'proj/src/util.py']
+&gt;&gt;&gt; for folder, subfolders, files in root.walk():   # ৩.১২: os.walk-এর Path রূপ
+...     subfolders.sort()
+...     print(folder, subfolders, sorted(files))
+...
+proj ['src'] ['README.md']
+proj/src ['app'] ['util.py']
+proj/src/app [] ['main.py']</code></pre></div>
+<p>এগুলো সবাই iterator ফেরত দেয় (অলস), আর ক্রমের কোনো নিশ্চয়তা নেই, অপারেটিং সিস্টেম যে ক্রমে দেয় সেভাবে; তাই স্থির ফল চাইলে <code>sorted</code>। <code>walk</code>-এ <code>subfolders</code> লিস্টটা জায়গাতেই বদলালে walk সেটা মানে: <code>subfolders.sort()</code> ক্রম ঠিক করে, আর <code>subfolders.remove(".git")</code> বা <code>subfolders[:] = [d for d in subfolders if not d.startswith(".")]</code> পুরো শাখাটাই বাদ দেয়। <code>glob</code>-এর <code>**</code> মানে "যেকোনো গভীরতার ফোল্ডার", তাই <code>glob("**/*.py")</code> আর <code>rglob("*.py")</code> একই।</p>
+
+<h3 id="copy-move">কপি, সরানো, মোছা</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; _ = (root / "src").copy(Path("backup"))          # ৩.১৪: পুরো গাছ কপি
+&gt;&gt;&gt; sorted(str(p) for p in Path("backup").rglob("*"))
+['backup/app', 'backup/app/main.py', 'backup/util.py']
+&gt;&gt;&gt; _ = Path("backup").move(Path("backup2"))          # ৩.১৪
+&gt;&gt;&gt; Path("backup").exists(), Path("backup2").info.is_dir()
+(False, True)
+&gt;&gt;&gt; import shutil
+&gt;&gt;&gt; shutil.rmtree("backup2")                          # পুরো গাছ মুছে ফেলা, সাবধান!
+&gt;&gt;&gt; Path("backup2").exists()
+False</code></pre></div>
+<p>৩.১৪-এর আগে ফোল্ডার কপি বা সরাতে <code>shutil.copytree</code> আর <code>shutil.move</code> লাগত; এখন Path-এরই <code>copy</code>, <code>copy_into</code>, <code>move</code>, <code>move_into</code> আছে। <code>info</code> অ্যাট্রিবিউট (৩.১৪) ফাইলের ধরনের তথ্য ক্যাশ করে রাখে, তাই <code>iterdir()</code> থেকে পাওয়া পাথে বারবার ডিস্কে জিজ্ঞেস করতে হয় না। একটা ফাইল মুছতে <code>path.unlink(missing_ok=True)</code>, খালি ফোল্ডার <code>rmdir()</code>, আর ভরা ফোল্ডার শুধু <code>shutil.rmtree</code>; শেষেরটায় কোনো "রিসাইকেল বিন" নেই।</p>
+<p><code>shutil</code>-এ আরও কিছু দরকারি জিনিস: <code>shutil.copy2</code> (একটা ফাইল, পরিবর্তনের সময়সহ), <code>shutil.which("git")</code> (একটা প্রোগ্রাম PATH-এ কোথায় আছে, না থাকলে None), <code>shutil.disk_usage(".")</code> (মোট, ব্যবহৃত, খালি), আর <code>shutil.make_archive</code> (পরে দেখব)।</p>
+
+<h3 id="os-path-table">pathlib বনাম os.path: অনুবাদের টেবিল</h3>
+<p>পুরোনো কোড পড়তে আর নতুন কোড লিখতে এই টেবিলটা কাজের:</p>
+<table>
+<thead><tr><th>কাজ</th><th>os / os.path</th><th>pathlib</th></tr></thead>
+<tbody>
+<tr><td>জোড়া লাগানো</td><td><code>os.path.join(a, b)</code></td><td><code>Path(a) / b</code></td></tr>
+<tr><td>নাম / ফোল্ডার</td><td><code>basename(p)</code> / <code>dirname(p)</code></td><td><code>p.name</code> / <code>p.parent</code></td></tr>
+<tr><td>এক্সটেনশন</td><td><code>splitext(p)[1]</code></td><td><code>p.suffix</code></td></tr>
+<tr><td>আছে কিনা</td><td><code>exists(p)</code>, <code>isfile(p)</code></td><td><code>p.exists()</code>, <code>p.is_file()</code></td></tr>
+<tr><td>পুরো পাথ</td><td><code>abspath(p)</code>, <code>realpath(p)</code></td><td><code>p.absolute()</code>, <code>p.resolve()</code></td></tr>
+<tr><td>হোম ফোল্ডার</td><td><code>expanduser("~")</code></td><td><code>Path.home()</code>, <code>p.expanduser()</code></td></tr>
+<tr><td>বর্তমান ফোল্ডার</td><td><code>os.getcwd()</code></td><td><code>Path.cwd()</code></td></tr>
+<tr><td>তালিকা</td><td><code>os.listdir(d)</code>, <code>os.scandir(d)</code></td><td><code>d.iterdir()</code></td></tr>
+<tr><td>গাছ ঘোরা</td><td><code>os.walk(d)</code></td><td><code>d.walk()</code></td></tr>
+<tr><td>ফোল্ডার বানানো</td><td><code>os.makedirs(d, exist_ok=True)</code></td><td><code>d.mkdir(parents=True, exist_ok=True)</code></td></tr>
+<tr><td>নাম বদল</td><td><code>os.rename</code>, <code>os.replace</code></td><td><code>p.rename()</code>, <code>p.replace()</code></td></tr>
+<tr><td>মোছা</td><td><code>os.remove(p)</code></td><td><code>p.unlink()</code></td></tr>
+</tbody>
+</table>
+<p>যেসব ফাংশন পাথ নেয়, প্রায় সবাই (open, shutil, os, json.load-এর বাইরের open) Path অবজেক্টও নেয়, কারণ Path <code>os.PathLike</code> প্রোটোকল মানে। কোনো পুরোনো লাইব্রেরি শুধু স্ট্রিং চাইলে <code>str(p)</code> বা <code>os.fspath(p)</code>।</p>
+
+<h2 id="os">os: অপারেটিং সিস্টেমের সাথে কথা</h2>
+<p><code>os</code> মডিউলের বড় অংশ এখন pathlib ঢেকে ফেলেছে, কিন্তু পরিবেশ ভেরিয়েবল আর প্রসেসের তথ্য এখনো এখানেই:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; os.environ["APP_MODE"] = "dev"
+&gt;&gt;&gt; os.environ.get("APP_MODE"), os.getenv("NOPE", "default"), os.getenv("NOPE")
+('dev', 'default', None)
+&gt;&gt;&gt; os.environ["NOPE"]
+Traceback (most recent call last):
+  ...
+KeyError: 'NOPE'</code></pre></div>
+<p>পাসওয়ার্ড, API key, ডেটাবেস URL কোডে না লিখে পরিবেশ ভেরিয়েবলে রাখা নিরাপত্তার মৌলিক অভ্যাস (twelve-factor app)। অবশ্যই-লাগবে এমন মানে <code>os.environ["DB_URL"]</code> (না থাকলে শুরুতেই স্পষ্ট ভুল), ঐচ্ছিক মানে <code>os.getenv("DEBUG", "0")</code>। মনে রাখুন পরিবেশ ভেরিয়েবল সবসময় স্ট্রিং: <code>os.getenv("DEBUG") == "1"</code>, <code>int(os.getenv("PORT", "8000"))</code>। <code>os.environ</code>-এ লেখা শুধু এই প্রসেস আর এর সন্তান প্রসেসে দেখা যায়, যে শেল থেকে চালিয়েছেন সেখানে নয়।</p>
+<p>অন্যান্য: <code>os.cpu_count()</code> (৩.১৩-এর <code>os.process_cpu_count()</code> এই প্রসেস কতগুলো পাবে তা বলে), <code>os.getpid()</code>, <code>os.sep</code>, <code>os.linesep</code>। ৩.১৫-এ Linux-এ <code>os.statx()</code> এসেছে (ফাইলের তৈরির সময়সহ বিস্তারিত তথ্য), আর <code>os.makedirs</code>-এও <code>parent_mode</code>।</p>
+
+<h2 id="tempfile">tempfile: অস্থায়ী ফাইল নিরাপদে</h2>
+<p>নিজে <code>/tmp/myapp.txt</code> বানালে দুটো সমস্যা: একসাথে দুটো প্রসেস চললে সংঘর্ষ, আর অন্য ব্যবহারকারী আগে থেকে একই নামে symlink রেখে আক্রমণ করতে পারে। <code>tempfile</code> অনন্য, নিরাপদ অনুমতির নাম বানায়, আর কাজ শেষে মুছে দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; with tempfile.TemporaryDirectory() as td:
+...     scratch = Path(td) / "x.txt"
+...     _ = scratch.write_text("hi")
+...     print(scratch.exists())
+...
+True
+&gt;&gt;&gt; scratch.exists()                     # with শেষে পুরো ফোল্ডার উধাও
+False
+&gt;&gt;&gt; with tempfile.NamedTemporaryFile("w+", suffix=".csv") as f:
+...     _ = f.write("a,b\n")
+...     _ = f.seek(0)
+...     print(f.read().strip(), f.name.endswith(".csv"))
+...
+a,b True</code></pre></div>
+<p>টেস্টে ফাইল নিয়ে কাজ করার সময় <code>TemporaryDirectory</code> সবচেয়ে কাজের (pytest-এর <code>tmp_path</code> একই জিনিস)। নিজে হাতে বন্ধ আর মুছতে চাইলে নিচু স্তরের <code>mkstemp()</code>/<code>mkdtemp()</code>, ওপরে যেটা দিয়ে খেলার ফোল্ডার বানিয়েছি।</p>
+
+<h2 id="json">json: ওয়েবের ভাষা</h2>
+<h3 id="json-bangla">বাংলার জন্য ensure_ascii=False</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import json
+&gt;&gt;&gt; data = {"name": "রহিম", "age": 30, "skills": ["python", "sql"], "active": True, "spouse": None}
+&gt;&gt;&gt; print(json.dumps(data))
+{"name": "রহিম", "age": 30, "skills": ["python", "sql"], "active": true, "spouse": null}
+&gt;&gt;&gt; print(json.dumps(data, ensure_ascii=False))
+{"name": "রহিম", "age": 30, "skills": ["python", "sql"], "active": true, "spouse": null}
+&gt;&gt;&gt; json.loads('{"a": 1, "b": [true, null, 1.5]}')
+{'a': 1, 'b': [True, None, 1.5]}</code></pre></div>
+<p>ডিফল্টে json সব অ-ASCII অক্ষরকে <code>\uXXXX</code> escape-এ বদলায়। এটা ভুল নয় (যেকোনো JSON পার্সার পড়ে সঠিক বাংলাই পাবে), কিন্তু মানুষের পড়ার অযোগ্য আর আকারে বড়। ফাইলে লিখলে বা API-তে পাঠালে <code>ensure_ascii=False</code> দিন, আর ফাইলটা <code>encoding="utf-8"</code>-এ খুলুন। পাইথন আর JSON-এর মধ্যে অনুবাদ: dict ↔ object, list/tuple → array, str ↔ string, int/float ↔ number, True/False ↔ true/false, None ↔ null।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; print(json.dumps({"t": (1, 2), 1: "x"}))      # tuple হয় array, int key হয় স্ট্রিং
+{"t": [1, 2], "1": "x"}
+&gt;&gt;&gt; print(json.dumps({"b": 1, "a": 2}, sort_keys=True, separators=(",", ":")))   # সবচেয়ে ছোট রূপ
+{"a":2,"b":1}
+&gt;&gt;&gt; with open("data.json", "w", encoding="utf-8") as f:
+...     json.dump(data, f, ensure_ascii=False, indent=2)
+...
+&gt;&gt;&gt; with open("data.json", encoding="utf-8") as f:
+...     json.load(f) == data
+...
+True</code></pre></div>
+<p>খেয়াল করুন, আসা-যাওয়ায় তথ্য হারাতে পারে: tuple ফিরে আসে list হয়ে, int key স্ট্রিং হয়ে। <code>dumps</code>/<code>loads</code> স্ট্রিংয়ের জন্য (s = string), <code>dump</code>/<code>load</code> ফাইলের জন্য।</p>
+<h3 id="json-custom">যা JSON চেনে না: default আর hook</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from datetime import date
+&gt;&gt;&gt; from decimal import Decimal
+&gt;&gt;&gt; json.dumps({"d": date(2026, 12, 16)})
+Traceback (most recent call last):
+  ...
+TypeError: Object of type date is not JSON serializable
+when serializing dict item 'd'
+&gt;&gt;&gt; def to_json(obj):
+...     if isinstance(obj, date):
+...         return obj.isoformat()
+...     if isinstance(obj, (set, frozenset)):
+...         return sorted(obj)
+...     raise TypeError(f"{type(obj).__name__} JSON-এ যায় না")
+...
+&gt;&gt;&gt; json.dumps({"d": date(2026, 12, 16), "tags": {"b", "a"}}, default=to_json)
+'{"d": "2026-12-16", "tags": ["a", "b"]}'
+&gt;&gt;&gt; json.loads('{"price": 12.50}', parse_float=Decimal)     # টাকা float হয়ে নষ্ট হবে না
+{'price': Decimal('12.50')}</code></pre></div>
+<p><code>default</code> ফাংশনটা json শুধু তখন ডাকে যখন সে কোনো অবজেক্ট চেনে না; আপনি চেনা কিছুতে বদলে ফেরত দিন, না পারলে TypeError। <code>default=str</code> একটা অলস শর্টকাট, কিন্তু সাবধান: যেকোনো অজানা জিনিস চুপচাপ স্ট্রিং হয়ে যাবে। ভুলবার্তার শেষ লাইনটা খেয়াল করুন: ৩.১৪ থেকে exception-এর সাথে একটা নোট যোগ হয়, কোন key-তে সমস্যা, যা বড় নেস্টেড ডেটায় খুব কাজের। (dataclass বা Pydantic মডেল JSON করতে Pydantic-এর <code>model_dump_json()</code> এই কাজ নিজেই করে।)</p>
+<p>উল্টো দিকে hook: <code>object_hook</code> প্রতিটা JSON object (dict) পড়ার পর ডাকা হয়, <code>parse_float</code>/<code>parse_int</code> সংখ্যার জন্য, আর ৩.১৫-এ এসেছে <code>array_hook</code>, প্রতিটা array-র জন্য। <code>frozendict</code>-এর সাথে মিলিয়ে পুরো ডেটাকে গভীরভাবে অপরিবর্তনীয় বানানো যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; frozen = json.loads('{"a": {"b": [1, 2]}}', object_pairs_hook=frozendict, array_hook=tuple)
+&gt;&gt;&gt; frozen
+frozendict({'a': frozendict({'b': (1, 2)})})
+&gt;&gt;&gt; isinstance(hash(frozen), int)       # hashable: ক্যাশের key হতে পারে
+True</code></pre></div>
+<h3 id="json-errors">ভুল JSON আর কমান্ড লাইন</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; json.loads('{"a": 1,}')
+Traceback (most recent call last):
+  ...
+json.decoder.JSONDecodeError: Illegal trailing comma before end of object: line 1 column 8 (char 7)
+&gt;&gt;&gt; json.loads("[1, 2, NaN]"), json.dumps(float("inf"))     # মানের বাইরে, কিন্তু পাইথন মেনে নেয়
+([1, 2, nan], 'Infinity')</code></pre></div>
+<p>JSON-এ শেষে কমা বা মন্তব্য চলে না, আর ভুলবার্তা লাইন আর কলাম বলে দেয় (<code>e.lineno</code>, <code>e.colno</code>)। NaN আর Infinity আসল JSON-এ বৈধ নয়, কিন্তু পাইথন ডিফল্টে লেখে আর পড়ে, যা অন্য ভাষার পার্সারে ভাঙতে পারে; কঠোর হতে <code>allow_nan=False</code>। টার্মিনালে JSON সুন্দর করে দেখতে আর যাচাই করতে <code>python -m json data.json</code> (৩.১৪ থেকে; আগে <code>json.tool</code>), রঙিন আউটপুটসহ।</p>
+
+<h2 id="csv">csv: স্প্রেডশিটের ডেটা</h2>
+<p>CSV দেখতে সহজ ("কমা দিয়ে ভাগ করো"), কিন্তু ঘরের ভেতরেই কমা, উদ্ধৃতি চিহ্ন বা নতুন লাইন থাকলে <code>line.split(",")</code> ভেঙে পড়ে। <code>csv</code> মডিউল সেই নিয়মগুলো জানে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import csv
+&gt;&gt;&gt; rows = [{"name": "রহিম", "city": "ঢাকা", "note": 'বলল, "ঠিক আছে"'},
+...         {"name": "Karim", "city": "Khulna", "note": "a,b"}]
+&gt;&gt;&gt; with open("people.csv", "w", newline="", encoding="utf-8") as f:
+...     writer = csv.DictWriter(f, fieldnames=["name", "city", "note"])
+...     _ = writer.writeheader()
+...     writer.writerows(rows)
+...
+&gt;&gt;&gt; print(Path("people.csv").read_text(encoding="utf-8"))
+name,city,note
+রহিম,ঢাকা,"বলল, ""ঠিক আছে"""
+Karim,Khulna,"a,b"
+&lt;BLANKLINE&gt;
+&gt;&gt;&gt; with open("people.csv", newline="", encoding="utf-8") as f:
+...     for row in csv.DictReader(f):
+...         print(row["name"], "|", row["note"])
+...
+রহিম | বলল, "ঠিক আছে"
+Karim | a,b</code></pre></div>
+<p>কমা-ওয়ালা ঘর উদ্ধৃতিতে মোড়ানো হলো, আর ভেতরের উদ্ধৃতি চিহ্ন দ্বিগুণ (<code>""</code>): এটাই CSV-এর মানক নিয়ম, যা Excel আর Google Sheets মানে। তিনটা নিয়ম মনে রাখুন:</p>
+<ul>
+<li><strong><code>newline=""</code></strong> দিয়ে ফাইল খুলুন, পড়া আর লেখা দুটোতেই। csv মডিউল নিজে লাইনের শেষ সামলায় (<code>\r\n</code>, মানক অনুযায়ী); না দিলে Windows-এ প্রতিটা সারির পর একটা ফাঁকা সারি আসে, আর ঘরের ভেতরের নতুন লাইন ভুল পড়া হয়।</li>
+<li><strong>Excel-এর জন্য <code>encoding="utf-8-sig"</code></strong>। Excel ডাবল-ক্লিকে খোলা CSV-কে UTF-8 ধরে না, ফলে বাংলা জট পাকানো অক্ষর (mojibake) হয়ে যায়। "-sig" ফাইলের শুরুতে তিন বাইটের একটা চিহ্ন (BOM, <code>EF BB BF</code>) বসায়, যেটা দেখে Excel বোঝে এটা UTF-8। পড়ার সময়ও <code>utf-8-sig</code> দিলে BOM থাকলে বাদ দেয়, না থাকলে কিছু করে না।</li>
+<li><strong>সব মান স্ট্রিং</strong>। <code>DictReader</code> সংখ্যাকেও স্ট্রিং দেয়; <code>int(row["age"])</code> নিজে করুন (বা Pydantic দিয়ে যাচাই)।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import io
+&gt;&gt;&gt; list(csv.reader(io.StringIO("a;b;c\n1;2;3"), delimiter=";"))    # ইউরোপীয় Excel-এর সেমিকোলন
+[['a', 'b', 'c'], ['1', '2', '3']]
+&gt;&gt;&gt; csv.Sniffer().sniff("a;b;c\n1;2;3\n").delimiter                  # অজানা ফাইলের বিভাজক আন্দাজ
+';'</code></pre></div>
+<p>বড় ডেটা বিশ্লেষণে pandas-এর <code>read_csv</code> অনেক সুবিধাজনক, কিন্তু ছোট স্ক্রিপ্ট, স্ট্রিমিং (এক সারি করে, মেমরিতে পুরো ফাইল না এনে) আর নির্ভরতা-হীন কোডে csv মডিউলই যথেষ্ট।</p>
+
+<h2 id="config-files">কনফিগারেশন: tomllib আর configparser</h2>
+<p><code>pyproject.toml</code>-এর ফরম্যাট TOML, যেটা পড়তে সহজ আর টাইপ বোঝে (সংখ্যা, তারিখ, লিস্ট, নেস্টেড টেবিল)। <code>tomllib</code> (৩.১১) শুধু পড়তে পারে, লিখতে নয়; ফাইল বাইনারি মোডে খুলতে হয়, কারণ TOML-এর নিয়মে এটা সবসময় UTF-8, তাই পাইথন নিজেই ডিকোড করে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import tomllib
+&gt;&gt;&gt; _ = Path("pyproject.toml").write_text('''
+... [project]
+... name = "my-app"
+... dependencies = ["fastapi>=0.110", "pydantic"]
+...
+... [tool.ruff]
+... line-length = 100
+...
+... [server]
+... host = { addr = "0.0.0.0",
+...          port = 8000, }
+... start = 2026-12-16 09:30
+... ''', encoding="utf-8")
+&gt;&gt;&gt; with open("pyproject.toml", "rb") as f:
+...     cfg = tomllib.load(f)
+...
+&gt;&gt;&gt; cfg["project"]["name"], cfg["project"]["dependencies"], cfg["tool"]["ruff"]["line-length"]
+('my-app', ['fastapi&gt;=0.110', 'pydantic'], 100)
+&gt;&gt;&gt; cfg["server"]
+{'host': {'addr': '0.0.0.0', 'port': 8000}, 'start': datetime.datetime(2026, 12, 16, 9, 30)}
+&gt;&gt;&gt; with open("pyproject.toml") as f:
+...     tomllib.load(f)
+...
+Traceback (most recent call last):
+  ...
+TypeError: File must be opened in binary mode, e.g. use `open('foo.toml', 'rb')`</code></pre></div>
+<p><code>[server]</code> অংশটা ৩.১৫-এর TOML 1.1 ছাড়া চলত না: ইনলাইন টেবিল (<code>{ ... }</code>) এখন একাধিক লাইনে ভাঙা যায় আর শেষে কমা রাখা যায়, আর তারিখ-সময়ে সেকেন্ড ঐচ্ছিক (<code>09:30</code>)। এছাড়া স্ট্রিংয়ে <code>\xHH</code> আর <code>\e</code> escape এসেছে। TOML লিখতে বাইরের <code>tomli-w</code> বা মন্তব্য রক্ষা করে সম্পাদনার জন্য <code>tomlkit</code>।</p>
+<p>পুরোনো INI ফরম্যাটের (<code>[section]</code> আর <code>key = value</code>) জন্য <code>configparser</code>। এটা সব মান স্ট্রিং রাখে, টাইপের জন্য আলাদা getter:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import configparser
+&gt;&gt;&gt; cp = configparser.ConfigParser()
+&gt;&gt;&gt; cp.read_string("[database]\nhost = localhost\nport = 5432\ndebug = yes\n\n[DEFAULT]\ntimeout = 30\n")
+&gt;&gt;&gt; cp["database"]["host"], cp["database"]["port"], cp.getint("database", "port"), cp.getboolean("database", "debug")
+('localhost', '5432', 5432, True)
+&gt;&gt;&gt; cp["database"]["timeout"]          # [DEFAULT] সব সেকশনে উত্তরাধিকার সূত্রে আসে
+'30'</code></pre></div>
+<p>নতুন প্রজেক্টে TOML বেছে নিন; configparser পুরোনো টুল আর Windows-ধাঁচের কনফিগ পড়ার জন্য।</p>
+
+<h2 id="pickle">pickle: শক্তিশালী আর বিপজ্জনক</h2>
+<p><code>pickle</code> প্রায় যেকোনো পাইথন অবজেক্টকে (নিজের ক্লাস, নেস্টেড কাঠামো, চক্রাকার রেফারেন্সসহ) বাইটে বদলায় আর ফিরিয়ে আনে। JSON-এর চেয়ে অনেক বেশি কিছু পারে, আর সেটাই এর বিপদ:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import pickle
+&gt;&gt;&gt; obj = {"a": [1, 2], "b": (3, 4), "s": {5}}
+&gt;&gt;&gt; pickle.loads(pickle.dumps(obj)) == obj      # tuple আর set-ও ঠিক ফেরে
+True
+&gt;&gt;&gt; class Evil:
+...     def __reduce__(self):
+...         return (print, ("আক্রমণকারীর কোড চলল!",))
+...
+&gt;&gt;&gt; payload = pickle.dumps(Evil())
+&gt;&gt;&gt; pickle.loads(payload)                       # শুধু "পড়া", কিন্তু কোড চলে গেল
+আক্রমণকারীর কোড চলল!</code></pre></div>
+<p>pickle ফাইল আসলে একটা ছোট প্রোগ্রাম, যেটা "এই ফাংশন এই আর্গুমেন্ট দিয়ে ডাকো" জাতীয় নির্দেশ রাখে, যাতে জটিল অবজেক্ট আবার বানানো যায়। এখানে <code>print</code>-এর জায়গায় <code>os.system</code> আর "rm -rf" বসানো কঠিন নয়। তাই নিয়মটা অনড়: <strong>অবিশ্বস্ত উৎসের pickle কখনো লোড করবেন না</strong>: ইন্টারনেট থেকে নামানো ফাইল, ব্যবহারকারীর আপলোড, নেটওয়ার্কের বার্তা, অন্যের দেওয়া মেশিন লার্নিং মডেল (অনেক মডেল ফরম্যাট ভেতরে pickle; এজন্য safetensors-এর মতো নিরাপদ ফরম্যাট এসেছে)।</p>
+<p>pickle-এর বৈধ জায়গা: নিজের প্রোগ্রামের অস্থায়ী ক্যাশ, আর multiprocessing (প্রসেসের মধ্যে ডেটা পাঠাতে ভেতরে pickle-ই ব্যবহার হয়)। ডেটা আদান-প্রদান বা দীর্ঘমেয়াদি সংরক্ষণে JSON, CSV, SQLite, বা Parquet। pickle পাইথন ভার্সন আর ক্লাসের সংজ্ঞা বদলালে ভাঙতেও পারে। (<code>shelve</code> হলো pickle-এর ওপর একটা dict-এর মতো ফাইল-ভিত্তিক স্টোর; ৩.১৫-এ এতে নিজস্ব serializer আর জায়গা ফেরত পাওয়ার <code>reorganize()</code> এসেছে।)</p>
+
+<h2 id="sqlite3">sqlite3: ফাইলের ভেতরে পুরো ডেটাবেস</h2>
+<p>SQLite কোনো আলাদা সার্ভার ছাড়াই একটা ফাইলে পূর্ণ SQL ডেটাবেস: ফোন অ্যাপ, ব্রাউজার, ছোট ওয়েবসাইট, ডেটা বিশ্লেষণ সব জায়গায় চলে। পাইথনে এটা সাথেই আসে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sqlite3
+&gt;&gt;&gt; con = sqlite3.connect(":memory:")          # ফাইলের নাম দিলে ডিস্কে, এটা শুধু মেমরিতে
+&gt;&gt;&gt; _ = con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER)")
+&gt;&gt;&gt; with con:                                  # সফল হলে commit, exception হলে rollback
+...     _ = con.executemany("INSERT INTO users (name, age) VALUES (?, ?)",
+...                         [("রহিম", 30), ("করিম", 25), ("সালমা", 28)])
+...
+&gt;&gt;&gt; con.execute("SELECT name, age FROM users WHERE age &gt; ? ORDER BY age", (26,)).fetchall()
+[('সালমা', 28), ('রহিম', 30)]
+&gt;&gt;&gt; con.row_factory = sqlite3.Row              # সারিকে নাম ধরে পড়া
+&gt;&gt;&gt; row = con.execute("SELECT * FROM users WHERE name = :name", {"name": "করিম"}).fetchone()
+&gt;&gt;&gt; row["age"], dict(row)
+(25, {'id': 2, 'name': 'করিম', 'age': 25})
+&gt;&gt;&gt; con.row_factory = None</code></pre></div>
+<h3 id="sql-injection">SQL injection: কেন সবসময় ?</h3>
+<p>SQL-এ মান বসাতে f-string বা <code>+</code> কখনো নয়। কেউ নামের জায়গায় SQL কোডের টুকরো লিখলে সেটা আপনার কোয়েরির অংশ হয়ে যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; name = "x' OR '1'='1"                       # ব্যবহারকারীর "নাম"
+&gt;&gt;&gt; con.execute(f"SELECT count(*) FROM users WHERE name = '{name}'").fetchone()    # ✗ সব সারি!
+(3,)
+&gt;&gt;&gt; con.execute("SELECT count(*) FROM users WHERE name = ?", (name,)).fetchone()   # ✓
+(0,)</code></pre></div>
+<p>প্রথমটায় কোয়েরি হয়ে গেল <code>WHERE name = 'x' OR '1'='1'</code>, যেটা সবসময় সত্য: লগইন ফর্মে এভাবেই পাসওয়ার্ড ছাড়া ঢোকা যায়, বা টেবিল মুছে ফেলা যায়। <code>?</code> (বা <code>:name</code>) placeholder দিলে মানটা ডেটাবেসে আলাদাভাবে যায়, কখনো SQL হিসেবে পড়া হয় না। এক উপাদানের tuple-এ কমা ভুলবেন না: <code>(name,)</code>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; try:
+...     with con:
+...         _ = con.execute("INSERT INTO users (name, age) VALUES (?, ?)", ("জামাল", 40))
+...         _ = con.execute("INSERT INTO users (name, age) VALUES (?, ?)", (None, 1))
+... except sqlite3.IntegrityError as e:
+...     print("ভুল:", e)
+...
+ভুল: NOT NULL constraint failed: users.name
+&gt;&gt;&gt; con.execute("SELECT count(*) FROM users").fetchone()     # জামালও যোগ হয়নি: পুরোটা বাতিল
+(3,)
+&gt;&gt;&gt; con.close()</code></pre></div>
+<p><code>with con:</code> একটা ট্রানজ্যাকশন: ভেতরের সব একসাথে সফল, নইলে কিছুই নয়। ব্যাংকের টাকা স্থানান্তরে (এক জায়গা থেকে কাটা, অন্য জায়গায় যোগ) ঠিক এটাই চাই। খেয়াল করুন, <code>with con</code> সংযোগ <em>বন্ধ</em> করে না, শুধু commit/rollback করে; বন্ধ করতে <code>con.close()</code> বা <code>contextlib.closing</code>। টার্মিনালে <code>python -m sqlite3 data.db</code> একটা SQL শেল খোলে (৩.১২), যেখানে ৩.১৫-এ টেবিল আর কলামের নাম Tab দিয়ে সম্পূর্ণ হয় আর আউটপুট রঙিন। বড় প্রজেক্টে SQLAlchemy (এই সাইটের <a href="/blog/sqlalchemy">SQLAlchemy সিরিজ</a>) একই কাজ বহু ডেটাবেসে করে।</p>
+
+<h2 id="compression">সংকোচন আর আর্কাইভ</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import gzip
+&gt;&gt;&gt; from compression import zstd                # ৩.১৪-এ নতুন
+&gt;&gt;&gt; text = ("পাইথন " * 2000).encode("utf-8")
+&gt;&gt;&gt; gz, zs = gzip.compress(text), zstd.compress(text)
+&gt;&gt;&gt; len(text), len(gz), len(zs)
+(32000, 112, 34)
+&gt;&gt;&gt; zstd.decompress(zs) == text
+True</code></pre></div>
+<p>(এত বেশি সংকোচন হলো কারণ একই শব্দ বারবার; আসল ডেটায় অনুপাত অনেক কম।) ৩.১৪-এ নতুন <code>compression</code> প্যাকেজ এসেছে, যার ভেতরে Zstandard (<code>compression.zstd</code>, PEP 784): Facebook-এর বানানো এই অ্যালগরিদম gzip-এর মতো বা ভালো সংকোচন করে অনেক দ্রুত, আর এখন ডেটাবেস, লিনাক্স প্যাকেজ আর ওয়েবে ব্যাপক। পুরোনো মডিউলগুলোও <code>compression.gzip</code>, <code>compression.bz2</code>, <code>compression.lzma</code>, <code>compression.zlib</code> নামে পাওয়া যায় (পুরোনো নামও চলবে)। সব মডিউলের একই ধাঁচ: <code>compress</code>/<code>decompress</code> বাইটের জন্য, আর <code>gzip.open("log.gz", "rt", encoding="utf-8")</code> সাধারণ ফাইলের মতো লাইন ধরে পড়ার জন্য।</p>
+<p>একাধিক ফাইল এক প্যাকেটে রাখতে zip আর tar:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import zipfile, tarfile
+&gt;&gt;&gt; with zipfile.ZipFile("bundle.zip", "w", compression=zipfile.ZIP_DEFLATED) as z:
+...     z.writestr("hello.txt", "হ্যালো")
+...     z.write("people.csv")
+...
+&gt;&gt;&gt; with zipfile.ZipFile("bundle.zip") as z:
+...     print(z.namelist(), z.read("hello.txt").decode())
+...
+['hello.txt', 'people.csv'] হ্যালো
+&gt;&gt;&gt; with tarfile.open("bundle.tar.gz", "w:gz") as t:
+...     t.add("people.csv")
+...
+&gt;&gt;&gt; with tarfile.open("bundle.tar.gz") as t:
+...     t.extractall("out", filter="data")
+...
+&gt;&gt;&gt; sorted(os.listdir("out"))
+['people.csv']</code></pre></div>
+<p>অজানা আর্কাইভ খোলা বিপজ্জনক হতে পারে: ভেতরের ফাইলের নাম <code>../../.bashrc</code> বা একটা symlink হলে extract আপনার আর্কাইভের বাইরের ফাইল ওভাররাইট করতে পারে (path traversal)। tarfile-এর <code>filter="data"</code> এসব আটকায়, আর ৩.১৪ থেকে এটাই ডিফল্ট; ৩.১৫-এ symlink-এর ঠিকানা স্বাভাবিকীকরণসহ আরও কিছু ফাঁক বন্ধ হয়েছে। পুরো ফোল্ডার এক লাইনে আর্কাইভ করতে <code>shutil.make_archive("site", "zip", root_dir="out")</code> (ফরম্যাট: zip, tar, gztar, bztar, xztar, আর ৩.১৪ থেকে zstdtar), আর খুলতে <code>shutil.unpack_archive</code>।</p>
+
+<h2 id="atomic-write">পরমাণবিক লেখা: অর্ধেক-লেখা ফাইল এড়ানো</h2>
+<p>একটা গুরুত্বপূর্ণ ফাইল (কনফিগ, ডেটা) সরাসরি <code>open(path, "w")</code> দিয়ে লিখলে প্রথমেই পুরোনো বিষয়বস্তু মুছে যায়। লেখার মাঝে প্রোগ্রাম ক্র্যাশ করলে বা বিদ্যুৎ গেলে আপনার কাছে থাকে অর্ধেক-লেখা, নষ্ট ফাইল, আর পুরোনোটাও নেই। প্রমাণিত সমাধান: পাশে একটা অস্থায়ী ফাইলে পুরোটা লিখে, তারপর এক চালে নাম বদলানো:</p>
+<div class="highlight"><pre><code class="language-python">import os, tempfile
+from pathlib import Path
+
+def atomic_write_text(path: Path, text: str) -&gt; None:
+    # একই ফোল্ডারে, যাতে একই ডিস্কে থাকে (নইলে replace পরমাণবিক নয়)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())       # অপারেটিং সিস্টেমের ক্যাশ থেকে ডিস্কে
+        os.replace(tmp, path)          # এক চালে: হয় পুরোনো, নয় নতুন; মাঝামাঝি কিছু নয়
+    except BaseException:
+        os.unlink(tmp)
+        raise</code></pre></div>
+<p><code>os.replace</code> একই ফাইল-সিস্টেমের মধ্যে পরমাণবিক: অন্য যেকোনো প্রসেস হয় পুরো পুরোনো ফাইল দেখবে, নয় পুরো নতুনটা। (<code>os.rename</code> Windows-এ গন্তব্য থাকলে ভুল দেয়, <code>replace</code> দুই জায়গাতেই ওভাররাইট করে।)</p>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>ফাইলের সব লাইন</strong>:</p>
+<div class="highlight"><pre><code class="language-python">from pathlib import Path
+
+lines = Path("a.txt").read_text(encoding="utf-8").splitlines()   # ছোট ফাইল, \n ছাড়া
+
+with open("a.txt", encoding="utf-8") as f:                     # বড় ফাইল: এক লাইন করে, মেমরি বাঁচায়
+    for line in f:
+        process(line.rstrip("\n"))
+
+with open("a.txt", encoding="utf-8") as f:
+    lines = f.readlines()                                       # \n সহ লিস্ট; সাধারণত প্রথম দুটোই ভালো</code></pre></div>
+<p><strong>সব .py ফাইল খোঁজা</strong>: <code>Path(".").rglob("*.py")</code> (সবচেয়ে পরিষ্কার) · <code>glob.glob("**/*.py", recursive=True)</code> (স্ট্রিং ফেরত দেয়) · <code>os.walk</code> + <code>fnmatch.filter(files, "*.py")</code> (শাখা বাদ দিতে চাইলে নমনীয়)।</p>
+<p><strong>ডেটা সংরক্ষণের ফরম্যাট</strong>: মানুষ পড়বে বা অন্য ভাষা পড়বে → JSON; টেবিল, স্প্রেডশিট → CSV; কনফিগ → TOML; প্রশ্ন করে খুঁজতে হবে, একসাথে অনেকে লিখবে → SQLite; বিশাল কলাম-ভিত্তিক বিশ্লেষণ → Parquet (বাইরের pyarrow); শুধু নিজের পাইথনের অস্থায়ী ক্যাশ → pickle।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>পাথে <code>pathlib.Path</code> আর <code>/</code>; ৩.১৪ থেকে <code>copy</code>/<code>move</code>; ফোল্ডার <code>mkdir(parents=True, exist_ok=True)</code>।</li>
+<li>গোপন তথ্য কোডে নয়, পরিবেশ ভেরিয়েবলে; সেগুলো সবসময় স্ট্রিং।</li>
+<li>অস্থায়ী ফাইল নিজে নাম দিয়ে নয়, <code>tempfile</code> দিয়ে।</li>
+<li>json-এ বাংলা: <code>ensure_ascii=False</code>; অচেনা টাইপ <code>default=</code>; টাকা <code>parse_float=Decimal</code>।</li>
+<li>csv: <code>newline=""</code>; Excel-এর জন্য <code>utf-8-sig</code>; সব মান স্ট্রিং।</li>
+<li>tomllib বাইনারি মোডে, শুধু পড়া; ৩.১৫-এ TOML 1.1।</li>
+<li>অবিশ্বস্ত pickle কখনো লোড নয়; tar খুলতে <code>filter="data"</code>।</li>
+<li>SQL-এ মান সবসময় <code>?</code> দিয়ে; <code>with con:</code> মানে ট্রানজ্যাকশন।</li>
+<li>জরুরি ফাইল: অস্থায়ী ফাইলে লিখে <code>os.replace</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/stdlib/dataclasses-contextlib">dataclasses, functools, itertools আর contextlib</a>।</p>

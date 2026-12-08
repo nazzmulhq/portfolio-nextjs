@@ -1,0 +1,248 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>অ্যাপ চালু হওয়ার সময় একবার আর বন্ধ হওয়ার সময় একবার কোড চালানো।</li>
+<li><code>lifespan</code> ফাংশন আর <code>@asynccontextmanager</code> কীভাবে কাজ করে।</li>
+<li>পুরোনো <code>startup</code>/<code>shutdown</code> ইভেন্ট (deprecated) সম্পর্কে।</li>
+</ul>
+</div>
+<p>অ্যাপ্লিকেশন <strong>চালু</strong> হওয়ার আগে চালানোর জন্য লজিক (কোড) সংজ্ঞায়িত করতে পারেন। এর মানে, এই কোড অ্যাপ্লিকেশন <strong>রিকোয়েস্ট গ্রহণ শুরু করার আগে</strong>, <strong>একবার</strong> চলবে।</p>
+<p>একইভাবে, অ্যাপ্লিকেশন <strong>বন্ধ হওয়ার</strong> সময় চালানোর জন্য লজিক (কোড) সংজ্ঞায়িত করতে পারেন। এই ক্ষেত্রে, এই কোড হয়তো <strong>অনেক রিকোয়েস্ট</strong> সামলানোর <strong>পরে</strong>, <strong>একবার</strong> চলবে।</p>
+<p>যেহেতু এই কোড অ্যাপ্লিকেশন রিকোয়েস্ট নেওয়া <strong>শুরু</strong> করার আগে, আর রিকোয়েস্ট সামলানো <strong>শেষ</strong> করার ঠিক পরে চলে, তাই এটি অ্যাপ্লিকেশনের পুরো <strong>লাইফস্প্যান</strong> (জীবনকাল) জুড়ে থাকে ("লাইফস্প্যান" শব্দটি এক্ষুনি জরুরি হয়ে উঠবে 😉)।</p>
+<p>পুরো অ্যাপে ব্যবহারের জন্য দরকারি, রিকোয়েস্টগুলোর মধ্যে <strong>ভাগাভাগি</strong> করা, আর/অথবা পরে <strong>পরিষ্কার</strong> করতে হয় এমন <strong>রিসোর্স</strong> সেটআপ করতে এটি খুবই কাজের হতে পারে। যেমন একটি ডেটাবেস সংযোগের পুল (একগুচ্ছ আগে থেকে খোলা সংযোগ), বা একটি ভাগাভাগি করা মেশিন লার্নিং মডেল লোড করা।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি দোকানের কথা ভাবুন। সকালে দোকান খোলার আগে একবার শাটার তোলা, লাইট জ্বালানো, ক্যাশ বাক্স সাজানো হয় (startup)। তারপর সারাদিন অনেক ক্রেতা আসে (রিকোয়েস্ট)। রাতে বন্ধের সময় একবার হিসাব মেলানো, লাইট নেভানো, তালা দেওয়া হয় (shutdown)। প্রতিটি ক্রেতার জন্য আলাদা করে শাটার তোলা হয় না।</p>
+</div>
+<h2 id="use-case">ব্যবহারের ক্ষেত্র</h2>
+<p>একটি উদাহরণ <strong>ব্যবহারের ক্ষেত্র</strong> দিয়ে শুরু করা যাক, তারপর দেখব এটি দিয়ে কীভাবে সমাধান করা যায়।</p>
+<p>ধরা যাক আপনার কিছু <strong>মেশিন লার্নিং মডেল</strong> আছে, যা রিকোয়েস্ট সামলাতে ব্যবহার করতে চান। 🤖</p>
+<p>একই মডেলগুলো রিকোয়েস্টগুলোর মধ্যে ভাগাভাগি হয়, তাই প্রতি রিকোয়েস্টে একটি মডেল, বা প্রতি ইউজারে একটি, বা এরকম কিছু নয়।</p>
+<p>ধরা যাক মডেলটি লোড করতে <strong>বেশ সময় লাগতে পারে</strong>, কারণ এটিকে <strong>ডিস্ক থেকে অনেক ডেটা</strong> পড়তে হয়। তাই আপনি প্রতিটি রিকোয়েস্টে এটি করতে চান না।</p>
+<p>আপনি এটি মডিউল/ফাইলের একদম ওপরের স্তরে লোড করতে পারতেন, কিন্তু তার মানে হতো আপনি শুধু একটি সহজ স্বয়ংক্রিয় টেস্ট চালালেও এটি <strong>মডেলটি লোড করবে</strong>, ফলে ওই টেস্টটি <strong>ধীর</strong> হয়ে যেত, কারণ কোডের একটি স্বাধীন অংশ চালানোর আগেও মডেল লোড হওয়ার জন্য অপেক্ষা করতে হতো।</p>
+<p>আমরা এটাই সমাধান করব: রিকোয়েস্ট সামলানোর আগে মডেলটি লোড করব, কিন্তু শুধু অ্যাপ্লিকেশন রিকোয়েস্ট গ্রহণ শুরু করার ঠিক আগে, কোড লোড হওয়ার সময় নয়।</p>
+<h2 id="lifespan">লাইফস্প্যান</h2>
+<p><code>FastAPI</code> অ্যাপের <code>lifespan</code> প্যারামিটার আর একটি "কনটেক্সট ম্যানেজার" (এটি কী তা এক্ষুনি দেখাব) ব্যবহার করে এই <em>startup</em> আর <em>shutdown</em> লজিক সংজ্ঞায়িত করতে পারেন।</p>
+<p>একটি উদাহরণ দিয়ে শুরু করে তারপর বিস্তারিত দেখা যাক।</p>
+<p>আমরা <code>yield</code>-সহ একটি async ফাংশন <code>lifespan()</code> তৈরি করি, এভাবে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">fake_answer_to_everything_ml_model</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">42</span>
+<span class="n">ml_models</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="nd">@asynccontextmanager</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">:</span> <span class="n">FastAPI</span><span class="p">):</span>
+    <span class="c1"># Load the ML model</span>
+<span class="hll">    <span class="n">ml_models</span><span class="p">[</span><span class="s2">"answer_to_everything"</span><span class="p">]</span> <span class="o">=</span> <span class="n">fake_answer_to_everything_ml_model</span>
+</span>    <span class="k">yield</span>
+    <span class="c1"># Clean up the ML models and release the resources</span>
+<span class="hll">    <span class="n">ml_models</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">lifespan</span><span class="o">=</span><span class="n">lifespan</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/predict"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">predict</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">ml_models</span><span class="p">[</span><span class="s2">"answer_to_everything"</span><span class="p">](</span><span class="n">x</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"result"</span><span class="p">:</span> <span class="n">result</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>এখানে আমরা মডেল লোড করার ব্যয়বহুল <em>startup</em> কাজটির অভিনয় করছি, <code>yield</code>-এর আগে মেশিন লার্নিং মডেলের ডিকশনারিতে (নকল) মডেল ফাংশনটি রেখে। এই কোড <em>startup</em>-এর সময়, অ্যাপ্লিকেশন <strong>রিকোয়েস্ট নেওয়া শুরু করার আগে</strong> চলবে।</p>
+<p>তারপর, <code>yield</code>-এর ঠিক পরে, আমরা মডেলটি সরিয়ে ফেলি। এই কোড অ্যাপ্লিকেশন <strong>রিকোয়েস্ট সামলানো শেষ করার পরে</strong>, <em>shutdown</em>-এর ঠিক আগে চলবে। এটি, যেমন, মেমরি বা GPU-এর মতো রিসোর্স ছেড়ে দিতে পারে।</p>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৬-৭: একটি নকল "মডেল", যা যেকোনো সংখ্যাকে ৪২ দিয়ে গুণ করে।</li>
+<li>লাইন ১০: <code>ml_models = {}</code> মডেল রাখার একটি খালি ডিকশনারি।</li>
+<li>লাইন ১৬: চালু হওয়ার সময় মডেলটি ডিকশনারিতে রাখা (লোড)।</li>
+<li>লাইন ১৭: <code>yield</code> মানে "এখন অ্যাপ চলতে থাকুক, রিকোয়েস্ট সামলাক"।</li>
+<li>লাইন ১৯: বন্ধ হওয়ার সময় সব মডেল সরিয়ে ফেলা।</li>
+<li>লাইন ২২: <code>FastAPI(lifespan=lifespan)</code> দিয়ে ফাংশনটি অ্যাপকে দেওয়া।</li>
+<li>লাইন ২৫-২৮: <code>/predict?x=2</code> → <code>{"result": 84}</code>, আগে থেকে লোড করা মডেল ব্যবহার করে।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>আপনি যখন অ্যাপ্লিকেশনটি <strong>থামাবেন</strong>, তখন <code>shutdown</code> ঘটবে।</p>
+<p>হয়তো আপনাকে একটি নতুন সংস্করণ চালু করতে হবে, বা আপনি এটি চালাতে চালাতে ক্লান্ত হয়ে গেছেন। 🤷</p>
+</div>
+<h3 id="lifespan-function">লাইফস্প্যান ফাংশন</h3>
+<p>প্রথম যে বিষয়টি খেয়াল করার, তা হলো আমরা <code>yield</code>-সহ একটি async ফাংশন সংজ্ঞায়িত করছি। এটি <code>yield</code>-সহ ডিপেন্ডেন্সির খুবই কাছাকাছি।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">fake_answer_to_everything_ml_model</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">42</span>
+<span class="n">ml_models</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="nd">@asynccontextmanager</span>
+<span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">:</span> <span class="n">FastAPI</span><span class="p">):</span>
+</span><span class="hll">    <span class="c1"># Load the ML model</span>
+</span><span class="hll">    <span class="n">ml_models</span><span class="p">[</span><span class="s2">"answer_to_everything"</span><span class="p">]</span> <span class="o">=</span> <span class="n">fake_answer_to_everything_ml_model</span>
+</span><span class="hll">    <span class="k">yield</span>
+</span><span class="hll">    <span class="c1"># Clean up the ML models and release the resources</span>
+</span><span class="hll">    <span class="n">ml_models</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">lifespan</span><span class="o">=</span><span class="n">lifespan</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/predict"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">predict</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">ml_models</span><span class="p">[</span><span class="s2">"answer_to_everything"</span><span class="p">](</span><span class="n">x</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"result"</span><span class="p">:</span> <span class="n">result</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>ফাংশনের প্রথম অংশ, <code>yield</code>-এর আগের অংশটি, অ্যাপ্লিকেশন চালু হওয়ার <strong>আগে</strong> চলবে।</p>
+<p>আর <code>yield</code>-এর পরের অংশটি অ্যাপ্লিকেশন শেষ হওয়ার <strong>পরে</strong> চলবে।</p>
+<h3 id="async-context-manager">Async কনটেক্সট ম্যানেজার</h3>
+<p>খেয়াল করলে দেখবেন, ফাংশনটি <code>@asynccontextmanager</code> দিয়ে ডেকোরেট করা।</p>
+<p>এটি ফাংশনটিকে "<strong>async কনটেক্সট ম্যানেজার</strong>" নামের কিছুতে রূপান্তর করে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">fake_answer_to_everything_ml_model</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">42</span>
+<span class="n">ml_models</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="hll"><span class="nd">@asynccontextmanager</span>
+</span><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">:</span> <span class="n">FastAPI</span><span class="p">):</span>
+    <span class="c1"># Load the ML model</span>
+    <span class="n">ml_models</span><span class="p">[</span><span class="s2">"answer_to_everything"</span><span class="p">]</span> <span class="o">=</span> <span class="n">fake_answer_to_everything_ml_model</span>
+    <span class="k">yield</span>
+    <span class="c1"># Clean up the ML models and release the resources</span>
+    <span class="n">ml_models</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">lifespan</span><span class="o">=</span><span class="n">lifespan</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/predict"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">predict</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">ml_models</span><span class="p">[</span><span class="s2">"answer_to_everything"</span><span class="p">](</span><span class="n">x</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"result"</span><span class="p">:</span> <span class="n">result</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>Python-এ একটি <strong>কনটেক্সট ম্যানেজার</strong> হলো এমন কিছু যা একটি <code>with</code> স্টেটমেন্টে ব্যবহার করা যায়, যেমন <code>open()</code> একটি কনটেক্সট ম্যানেজার হিসেবে ব্যবহার করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"file.txt"</span><span class="p">)</span> <span class="k">as</span> <span class="n">file</span><span class="p">:</span>
+    <span class="n">file</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+</code></pre></div>
+<p>Python-এর সাম্প্রতিক সংস্করণগুলোতে একটি <strong>async কনটেক্সট ম্যানেজারও</strong> আছে। এটি <code>async with</code> দিয়ে ব্যবহার করবেন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">with</span> <span class="n">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">do_stuff</span><span class="p">()</span>
+</code></pre></div>
+<p>ওপরের মতো একটি কনটেক্সট ম্যানেজার বা একটি async কনটেক্সট ম্যানেজার তৈরি করলে এটি যা করে তা হলো, <code>with</code> ব্লকে ঢোকার আগে এটি <code>yield</code>-এর আগের কোড চালাবে, আর <code>with</code> ব্লক থেকে বের হওয়ার পরে <code>yield</code>-এর পরের কোড চালাবে।</p>
+<p>ওপরের আমাদের কোড উদাহরণে আমরা এটি সরাসরি ব্যবহার করি না, বরং FastAPI-কে দিই যাতে FastAPI এটি ব্যবহার করে।</p>
+<p><code>FastAPI</code> অ্যাপের <code>lifespan</code> প্যারামিটার একটি <strong>async কনটেক্সট ম্যানেজার</strong> নেয়, তাই আমাদের নতুন <code>lifespan</code> async কনটেক্সট ম্যানেজারটি এতে দিতে পারি।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:1"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">fake_answer_to_everything_ml_model</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">42</span>
+<span class="n">ml_models</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="nd">@asynccontextmanager</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">:</span> <span class="n">FastAPI</span><span class="p">):</span>
+    <span class="c1"># Load the ML model</span>
+    <span class="n">ml_models</span><span class="p">[</span><span class="s2">"answer_to_everything"</span><span class="p">]</span> <span class="o">=</span> <span class="n">fake_answer_to_everything_ml_model</span>
+    <span class="k">yield</span>
+    <span class="c1"># Clean up the ML models and release the resources</span>
+    <span class="n">ml_models</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+<span class="hll"><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">lifespan</span><span class="o">=</span><span class="n">lifespan</span><span class="p">)</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/predict"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">predict</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">ml_models</span><span class="p">[</span><span class="s2">"answer_to_everything"</span><span class="p">](</span><span class="n">x</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"result"</span><span class="p">:</span> <span class="n">result</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h2 id="alternative-events-deprecated">বিকল্প ইভেন্ট (deprecated)</h2>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p><em>startup</em> আর <em>shutdown</em> সামলানোর সুপারিশকৃত উপায় হলো ওপরে বর্ণিত <code>FastAPI</code> অ্যাপের <code>lifespan</code> প্যারামিটার ব্যবহার করা। আপনি যদি একটি <code>lifespan</code> প্যারামিটার দেন, তাহলে <code>startup</code> আর <code>shutdown</code> ইভেন্ট হ্যান্ডলারগুলো আর ডাকা হবে না। হয় সব <code>lifespan</code>, নয়তো সব ইভেন্ট, দুটো একসাথে নয়।</p>
+<p>সম্ভবত এই অংশটি বাদ দিতে পারেন।</p>
+</div>
+<p><em>startup</em> আর <em>shutdown</em>-এর সময় চালানোর জন্য এই লজিক সংজ্ঞায়িত করার একটি বিকল্প উপায় আছে।</p>
+<p>অ্যাপ্লিকেশন চালু হওয়ার আগে, বা অ্যাপ্লিকেশন বন্ধ হওয়ার সময় চালাতে হবে এমন ইভেন্ট হ্যান্ডলার (ফাংশন) সংজ্ঞায়িত করতে পারেন।</p>
+<p>এই ফাংশনগুলো <code>async def</code> বা সাধারণ <code>def</code> দিয়ে ঘোষণা করা যায়।</p>
+<h3 id="startup-event"><code>startup</code> ইভেন্ট</h3>
+<p>অ্যাপ্লিকেশন চালু হওয়ার আগে চালানোর জন্য একটি ফাংশন যোগ করতে, এটিকে <code>"startup"</code> ইভেন্ট দিয়ে ঘোষণা করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="5:1"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio"/><div class="tabbed-labels"><label for="__tabbed_5_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">on_event</span><span class="p">(</span><span class="s2">"startup"</span><span class="p">)</span>
+</span><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">startup_event</span><span class="p">():</span>
+    <span class="n">items</span><span class="p">[</span><span class="s2">"foo"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Fighters"</span><span class="p">}</span>
+    <span class="n">items</span><span class="p">[</span><span class="s2">"bar"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Tenders"</span><span class="p">}</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_items</span><span class="p">(</span><span class="n">item_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">items</span><span class="p">[</span><span class="n">item_id</span><span class="p">]</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>এই ক্ষেত্রে <code>startup</code> ইভেন্ট হ্যান্ডলার ফাংশনটি আইটেমের "ডেটাবেস"-কে (শুধু একটি <code>dict</code>) কিছু মান দিয়ে শুরু করবে।</p>
+<p>একাধিক ইভেন্ট হ্যান্ডলার ফাংশন যোগ করতে পারেন।</p>
+<p>আর সব <code>startup</code> ইভেন্ট হ্যান্ডলার শেষ না হওয়া পর্যন্ত আপনার অ্যাপ্লিকেশন রিকোয়েস্ট গ্রহণ শুরু করবে না।</p>
+<h3 id="shutdown-event"><code>shutdown</code> ইভেন্ট</h3>
+<p>অ্যাপ্লিকেশন বন্ধ হওয়ার সময় চালানোর জন্য একটি ফাংশন যোগ করতে, এটিকে <code>"shutdown"</code> ইভেন্ট দিয়ে ঘোষণা করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="6:1"><input checked="checked" id="__tabbed_6_1" name="__tabbed_6" type="radio"/><div class="tabbed-labels"><label for="__tabbed_6_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">on_event</span><span class="p">(</span><span class="s2">"shutdown"</span><span class="p">)</span>
+</span><span class="k">def</span><span class="w"> </span><span class="nf">shutdown_event</span><span class="p">():</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"log.txt"</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"a"</span><span class="p">)</span> <span class="k">as</span> <span class="n">log</span><span class="p">:</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="s2">"Application shutdown"</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_items</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">[{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Foo"</span><span class="p">}]</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>এখানে <code>shutdown</code> ইভেন্ট হ্যান্ডলার ফাংশনটি <code>log.txt</code> ফাইলে একটি টেক্সট লাইন <code>"Application shutdown"</code> লিখবে।</p>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p><code>open()</code> ফাংশনে <code>mode="a"</code> মানে "append" (যোগ করা), তাই লাইনটি ওই ফাইলে যা আছে তার পরে যোগ হবে, আগের বিষয়বস্তু মুছে না দিয়ে।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>খেয়াল করুন, এই ক্ষেত্রে আমরা একটি ফাইলের সাথে কাজ করা একটি স্ট্যান্ডার্ড Python <code>open()</code> ফাংশন ব্যবহার করছি।</p>
+<p>তাই এতে I/O (ইনপুট/আউটপুট) আছে, যাতে ডিস্কে লেখা হওয়ার জন্য "অপেক্ষা" করতে হয়।</p>
+<p>কিন্তু <code>open()</code> <code>async</code> আর <code>await</code> ব্যবহার করে না।</p>
+<p>তাই আমরা ইভেন্ট হ্যান্ডলার ফাংশনটি <code>async def</code>-এর বদলে স্ট্যান্ডার্ড <code>def</code> দিয়ে ঘোষণা করি।</p>
+</div>
+<h3 id="startup-and-shutdown-together"><code>startup</code> আর <code>shutdown</code> একসাথে</h3>
+<p>খুব সম্ভবত আপনার <em>startup</em> আর <em>shutdown</em>-এর লজিক সংযুক্ত, আপনি হয়তো কিছু একটা শুরু করে তারপর শেষ করতে চান, একটি রিসোর্স নিয়ে তারপর ছেড়ে দিতে চান, ইত্যাদি।</p>
+<p>লজিক বা ভেরিয়েবল ভাগাভাগি করে না এমন আলাদা আলাদা ফাংশনে এটি করা বেশি কঠিন, কারণ আপনাকে গ্লোবাল ভেরিয়েবল বা এরকম কৌশলে মান রাখতে হবে।</p>
+<p>এ কারণে এখন এর বদলে ওপরে বোঝানো <code>lifespan</code> ব্যবহারের সুপারিশ করা হয়।</p>
+<h2 id="technical-details">কারিগরি বিবরণ</h2>
+<p>কৌতূহলী প্রযুক্তিপ্রেমীদের জন্য শুধু একটি কারিগরি বিবরণ। 🤓</p>
+<p>ভেতরে, ASGI কারিগরি স্পেসিফিকেশনে এটি <a href="https://asgi.readthedocs.io/en/latest/specs/lifespan.html" rel="noopener noreferrer" target="_blank">Lifespan Protocol</a>-এর অংশ, আর এটি <code>startup</code> আর <code>shutdown</code> নামে ইভেন্ট সংজ্ঞায়িত করে।</p>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>Starlette-এর <code>lifespan</code> হ্যান্ডলার সম্পর্কে আরও পড়তে পারেন <a href="https://starlette.dev/lifespan/" rel="noopener noreferrer" target="_blank">Starlette-এর Lifespan ডকুমেন্টেশনে</a>।</p>
+<p>যার মধ্যে আছে কীভাবে লাইফস্প্যান state সামলাবেন, যা আপনার কোডের অন্য জায়গায় ব্যবহার করা যায়।</p>
+</div>
+<h2 id="sub-applications">সাব-অ্যাপ্লিকেশন</h2>
+<p>🚨 মনে রাখবেন, এই লাইফস্প্যান ইভেন্টগুলো (startup আর shutdown) শুধু মূল অ্যাপ্লিকেশনের জন্য চলবে, <a href="/blog/fastapi/advanced/sub-applications">সাব-অ্যাপ্লিকেশন - Mount</a>-এর জন্য নয়।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>@asynccontextmanager async def lifespan(app): ...প্রস্তুতি... yield ...পরিষ্কার...</code>।</li>
+<li><code>app = FastAPI(lifespan=lifespan)</code>।</li>
+<li>ভারী জিনিস (ML মডেল, ডেটাবেস পুল) একবার লোড করে সব রিকোয়েস্টে ভাগাভাগি করুন।</li>
+<li>পুরোনো <code>@app.on_event("startup")</code> deprecated, <code>lifespan</code> ব্যবহার করুন।</li>
+</ul>
+</div>

@@ -1,0 +1,366 @@
+<!-- {"title": "স্ট্রিং (str): প্রতিটা মেথড, Unicode আর ভেতরের গঠন", "description": "str টাইপের পূর্ণ গাইড: স্ট্রিং লেখার সব উপায় আর escape, immutable কেন, মেমোরিতে কীভাবে থাকে (PEP 393), index আর slice, ৪৭টা মেথডের প্রতিটা উদাহরণসহ, encode/decode, বাংলা লেখায় isalpha-র ফাঁদ, Unicode normalization আর join বনাম += এর পারফরম্যান্স।", "group": "Built-in টাইপ: গভীরে", "order": 32, "eyebrow": "টাইপ · ৩"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#text-sequence-type-str" target="_blank" rel="noopener noreferrer">Text Sequence Type: str</a> আর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#string-methods" target="_blank" rel="noopener noreferrer">String Methods</a>-এর সবকটা মেথড, সাথে <a href="https://docs.python.org/3.15/howto/unicode.html" target="_blank" rel="noopener noreferrer">Unicode HOWTO</a> থেকে দরকারি অংশ। f-string, <code>format()</code>, <code>%</code> আর t-string আছে পরের <a href="/blog/python/types/string-formatting">স্ট্রিং ফরম্যাটিং পোস্টে</a>।</p>
+</div>
+
+<h2 id="what">১. str আসলে কী</h2>
+<p>Python-এ স্ট্রিং হলো <strong>Unicode code point-এর একটা immutable sequence</strong>। তিনটা শব্দই গুরুত্বপূর্ণ:</p>
+<ul>
+<li><strong>Unicode code point</strong>: প্রতিটা "অক্ষর" আসলে একটা সংখ্যা (<code>ord("অ") == 2437</code>)। বাইট নয়; বাইট হলো <code>bytes</code> টাইপ (<a href="/blog/python/types/bytes">আলাদা পোস্ট</a>)।</li>
+<li><strong>sequence</strong>: list-এর মতো index, slice, <code>len</code>, <code>in</code>, লুপ সবই চলে।</li>
+<li><strong>immutable</strong>: একবার তৈরি হলে বদলানো যায় না। প্রতিটা "বদল" (<code>upper()</code>, <code>replace()</code>…) আসলে নতুন স্ট্রিং বানায়।</li>
+</ul>
+<p>আলাদা "char" টাইপ নেই: একটা অক্ষর মানে দৈর্ঘ্য ১-এর স্ট্রিং, তাই <code>s[0] == s[0:1]</code>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; s = "hello"
+&gt;&gt;&gt; s[0] = "H"
+Traceback (most recent call last):
+  ...
+TypeError: 'str' object does not support item assignment
+&gt;&gt;&gt; s = "H" + s[1:]              # নতুন স্ট্রিং বানিয়ে নামটা সরিয়ে নিন
+&gt;&gt;&gt; s
+'Hello'
+&gt;&gt;&gt; ord("অ"), chr(2453), chr(0x1F600)
+(2437, 'ক', '😀')</code></pre></div>
+
+<h2 id="literals">২. স্ট্রিং লেখার সব উপায়</h2>
+<table>
+<thead><tr><th>রূপ</th><th>উদাহরণ</th><th>কখন</th></tr></thead>
+<tbody>
+<tr><td>একক উদ্ধৃতি</td><td><code>'say "hi"'</code></td><td>ভেতরে <code>"</code> থাকলে</td></tr>
+<tr><td>দ্বৈত উদ্ধৃতি</td><td><code>"it's"</code></td><td>ভেতরে <code>'</code> থাকলে; PEP 8-এ যেকোনো একটা বেছে নিয়ে সবখানে সেটাই</td></tr>
+<tr><td>তিনগুণ উদ্ধৃতি</td><td><code>"""…"""</code>, <code>'''…'''</code></td><td>একাধিক লাইন, docstring</td></tr>
+<tr><td>raw</td><td><code>r"C:\new"</code></td><td>backslash-কে সাধারণ অক্ষর রাখতে: regex, Windows path</td></tr>
+<tr><td>f-string</td><td><code>f"{x}"</code></td><td>মান বসাতে (<a href="/blog/python/types/string-formatting">ফরম্যাটিং</a>)</td></tr>
+<tr><td>t-string (3.14+)</td><td><code>t"{x}"</code></td><td>str নয়, <code>Template</code> object দেয় (<a href="/blog/python/types/string-formatting#t-strings">বিস্তারিত</a>)</td></tr>
+<tr><td>পাশাপাশি লিটারাল</td><td><code>"ab" "cd"</code></td><td>compile-এর সময়ই জোড়া লাগে: লম্বা স্ট্রিং কয়েক লাইনে ভাঙতে</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; msg = ("এটা একটা লম্বা বাক্য, "
+...        "দুই লাইনে লেখা")       # বন্ধনীর ভেতরে পাশাপাশি লিটারাল
+&gt;&gt;&gt; msg
+'এটা একটা লম্বা বাক্য, দুই লাইনে লেখা'
+&gt;&gt;&gt; "\N{BENGALI DIGIT FIVE}", "\u0985", "\x41", "\t|", len("\n")
+('৫', 'অ', 'A', '\t|', 1)
+&gt;&gt;&gt; print("C:\\new\\table")       # \\ মানে একটা backslash
+C:\new\table
+&gt;&gt;&gt; print(r"C:\new\table"), len(r"\n")
+C:\new\table
+(None, 2)</code></pre></div>
+<p>প্রধান escape: <code>\n</code> (নতুন লাইন), <code>\t</code> (ট্যাব), <code>\\</code>, <code>\'</code>, <code>\"</code>, <code>\xhh</code>, <code>\uXXXX</code>, <code>\UXXXXXXXX</code>, <code>\N{নাম}</code>, <code>\0</code>। অচেনা escape (যেমন <code>"\d"</code>) এখন <code>SyntaxWarning</code> দেয়; regex-এ সবসময় <code>r"…"</code> লিখুন। raw স্ট্রিং backslash দিয়ে শেষ হতে পারে না (<code>r"\"</code> ভুল)।</p>
+
+<h2 id="internals">৩. মেমোরিতে str: কেন <code>'অ'</code> বেশি জায়গা নেয়</h2>
+<p>CPython 3.3 থেকে (PEP 393) প্রতিটা স্ট্রিং তার <em>সবচেয়ে বড়</em> অক্ষর দেখে ঠিক করে প্রতি অক্ষরে কত বাইট লাগবে: সব অক্ষর Latin-1 (≤ 255) হলে ১ বাইট, BMP (≤ 65535, বাংলা এখানে) হলে ২ বাইট, emoji থাকলে ৪ বাইট। এতে index করা O(1) থাকে, আবার ইংরেজি লেখায় মেমোরিও বাঁচে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; sys.getsizeof("a"), sys.getsizeof("ab")      # প্রতি অক্ষর ১ বাইট
+(42, 43)
+&gt;&gt;&gt; sys.getsizeof("অ"), sys.getsizeof("অআ")      # প্রতি অক্ষর ২ বাইট
+(60, 62)
+&gt;&gt;&gt; sys.getsizeof("😀"), sys.getsizeof("😀😀")    # প্রতি অক্ষর ৪ বাইট
+(64, 68)</code></pre></div>
+<p><strong>Interning</strong>: identifier-এর মতো দেখতে ছোট লিটারাল (নাম, attribute) CPython একবারই বানিয়ে ভাগাভাগি করে, যাতে dict lookup-এ তুলনা দ্রুত হয়। রানটাইমে বানানো স্ট্রিং আলাদা object হতে পারে। তাই আবারও: স্ট্রিং তুলনায় <code>==</code>, কখনো <code>is</code> নয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; a = "hello_world"
+&gt;&gt;&gt; c = "".join(["hello", "_world"])
+&gt;&gt;&gt; a == c, a is c, a is sys.intern(c)
+(True, False, True)</code></pre></div>
+
+<h2 id="sequence">৪. sequence হিসেবে: index, slice, অপারেটর</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; w = "python"
+&gt;&gt;&gt; w[0], w[-1], w[1:4], w[:2], w[3:], w[::2], w[::-1]
+('p', 'n', 'yth', 'py', 'hon', 'pto', 'nohtyp')
+&gt;&gt;&gt; w[10:20], w[-100:2]                 # slice সীমার বাইরে গেলেও এরর নয়
+('', 'py')
+&gt;&gt;&gt; "ab" + "cd", "ab" * 3, "th" in w, "z" not in w
+('abcd', 'ababab', True, True)
+&gt;&gt;&gt; len(w), min(w), max(w), sorted(w)
+(6, 'h', 'y', ['h', 'n', 'o', 'p', 't', 'y'])
+&gt;&gt;&gt; "apple" &lt; "banana", "Z" &lt; "a"      # তুলনা code point ধরে ধরে
+(True, True)</code></pre></div>
+<p>slice-এর নিয়ম আর বাকি sequence অপারেশন (<code>s[i:j:k]</code>, ঋণাত্মক index) বিস্তারিত আছে <a href="/blog/python/types/list">list পোস্টে</a>; স্ট্রিং-এ হুবহু একই।</p>
+
+<h2 id="methods">৫. ৪৭টা মেথড, কাজ অনুযায়ী সাজানো</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; methods = [m for m in dir(str) if not m.startswith("_")]
+&gt;&gt;&gt; len(methods)
+47</code></pre></div>
+<p>মনে রাখুন: কোনো মেথড মূল স্ট্রিং বদলায় না; সবাই নতুন মান ফেরত দেয়। তাই <code>s.upper()</code> লিখে ফলাফল কোথাও না রাখলে কিছুই হয় না, লিখতে হবে <code>s = s.upper()</code>।</p>
+
+<h3 id="case">৫.১ ছোট-বড় হাতের অক্ষর (case)</h3>
+<table>
+<thead><tr><th>মেথড</th><th>কাজ</th></tr></thead>
+<tbody>
+<tr><td><code>upper()</code>, <code>lower()</code></td><td>সব বড় / সব ছোট</td></tr>
+<tr><td><code>casefold()</code></td><td>"আরও জোরালো" lower: case ছাড়া তুলনার জন্য (জার্মান <code>ß</code> → <code>ss</code>)</td></tr>
+<tr><td><code>capitalize()</code></td><td>প্রথম অক্ষর বড়, বাকি সব ছোট</td></tr>
+<tr><td><code>title()</code></td><td>প্রতিটা "শব্দের" প্রথম অক্ষর বড়</td></tr>
+<tr><td><code>swapcase()</code></td><td>বড়কে ছোট, ছোটকে বড়</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "hello WORLD".capitalize(), "Hello".swapcase(), "ß".upper()
+('Hello world', 'hELLO', 'SS')
+&gt;&gt;&gt; "ß".lower(), "ß".casefold()
+('ß', 'ss')
+&gt;&gt;&gt; "Straße".casefold() == "STRASSE".casefold()     # case-insensitive তুলনার সঠিক উপায়
+True
+&gt;&gt;&gt; "they're bill's friends".title()                # apostrophe-কেও শব্দের সীমা ধরে!
+"They'Re Bill'S Friends"
+&gt;&gt;&gt; import string
+&gt;&gt;&gt; string.capwords("they're bill's friends")        # শুধু space-এ ভাগ করে
+"They're Bill's Friends"</code></pre></div>
+<p>বাংলায় বড়-ছোট হাতের অক্ষর নেই, তাই এই মেথডগুলো বাংলা অংশ যেমন আছে তেমন রাখে।</p>
+
+<h3 id="search">৫.২ খোঁজা আর গোনা</h3>
+<table>
+<thead><tr><th>মেথড</th><th>ফল</th><th>না পেলে</th></tr></thead>
+<tbody>
+<tr><td><code>find(sub[, start[, end]])</code></td><td>প্রথম অবস্থান</td><td><code>-1</code></td></tr>
+<tr><td><code>rfind(…)</code></td><td>শেষ অবস্থান</td><td><code>-1</code></td></tr>
+<tr><td><code>index(…)</code>, <code>rindex(…)</code></td><td>একই</td><td><code>ValueError</code></td></tr>
+<tr><td><code>count(sub[, start[, end]])</code></td><td>কতবার আছে (না-জড়ানো)</td><td><code>0</code></td></tr>
+<tr><td><code>startswith(prefix)</code>, <code>endswith(suffix)</code></td><td><code>True</code>/<code>False</code>; tuple দিলে যেকোনো একটা মিললেই</td><td></td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; b = "banana"
+&gt;&gt;&gt; b.find("na"), b.rfind("na"), b.find("x"), b.find("a", 2)
+(2, 4, -1, 3)
+&gt;&gt;&gt; b.count("a"), b.count("ana")        # "ana" দুবার জড়িয়ে আছে, কিন্তু গোনে একবার
+(3, 1)
+&gt;&gt;&gt; b.index("x")
+Traceback (most recent call last):
+  ...
+ValueError: substring not found
+&gt;&gt;&gt; "report.pdf".endswith((".pdf", ".docx")), "https://x".startswith(("http://", "https://"))
+(True, True)</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">find নাকি in?</p>
+<p>শুধু "আছে কিনা" জানতে <code>"na" in b</code> লিখুন: পড়তে সহজ, আর <code>find() != -1</code>-এর মতো -1 ভুলে যাওয়ার ঝুঁকি নেই। অবস্থান লাগলে <code>find</code>; না পাওয়াটা যদি বাগ হয়, তবে <code>index</code> (এরর নিজে থেকেই উঠবে)। প্যাটার্ন খুঁজতে <code>re</code> (<a href="/blog/python/howto/regex">regex গাইড</a>)।</p>
+</div>
+
+<h3 id="classify">৫.৩ পরীক্ষা: <code>is…()</code> মেথড</h3>
+<p>সবাই <code>True</code>/<code>False</code> দেয়, আর খালি স্ট্রিং-এ (<code>isprintable</code> আর <code>isascii</code> বাদে) <code>False</code>।</p>
+<table>
+<thead><tr><th>মেথড</th><th>সব অক্ষর যদি…</th></tr></thead>
+<tbody>
+<tr><td><code>isalpha()</code></td><td>Unicode "Letter" শ্রেণির হয়</td></tr>
+<tr><td><code>isdecimal()</code></td><td>দশভিত্তিক অঙ্ক (০-৯, 0-9…); <code>int()</code> এগুলোই বোঝে</td></tr>
+<tr><td><code>isdigit()</code></td><td>decimal + superscript-এর মতো অঙ্ক (<code>²</code>)</td></tr>
+<tr><td><code>isnumeric()</code></td><td>digit + ভগ্নাংশ, রোমান, চীনা সংখ্যা (<code>½</code>, <code>Ⅻ</code>, <code>一</code>)</td></tr>
+<tr><td><code>isalnum()</code></td><td>alpha বা numeric</td></tr>
+<tr><td><code>isspace()</code></td><td>whitespace (space, <code>\t</code>, <code>\n</code>…)</td></tr>
+<tr><td><code>isupper()</code>, <code>islower()</code>, <code>istitle()</code></td><td>case-যুক্ত অক্ষরগুলো সেই রূপে</td></tr>
+<tr><td><code>isascii()</code></td><td>ASCII (≤ 127); খালি স্ট্রিং-এ <code>True</code></td></tr>
+<tr><td><code>isidentifier()</code></td><td>বৈধ Python নাম (keyword কিনা দেখে না)</td></tr>
+<tr><td><code>isprintable()</code></td><td><code>repr()</code> escape না করে দেখায়; খালি স্ট্রিং-এ <code>True</code></td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; for c in ["5", "৫", "²", "½", "Ⅻ"]:
+...     print(c, c.isdecimal(), c.isdigit(), c.isnumeric())
+5 True True True
+৫ True True True
+² False True True
+½ False False True
+Ⅻ False False True
+&gt;&gt;&gt; "abc1".islower(), "123".isupper(), "Hello World".istitle()
+(True, False, True)
+&gt;&gt;&gt; "class".isidentifier(), "2x".isidentifier(), "নাম".isidentifier()
+(True, False, True)
+&gt;&gt;&gt; "".isspace(), " \t\n".isspace(), "".isascii(), "\n".isprintable()
+(False, True, True, False)</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">বাংলা লেখায় <code>isalpha()</code>-র ফাঁদ</p>
+<p>বাংলা <em>শব্দ</em> প্রায়ই <code>isalpha()</code> পরীক্ষায় ফেল করে! কারণ কার-চিহ্ন (<code>া</code>, <code>ি</code>…), অনুস্বার (<code>ং</code>) আর হসন্ত (<code>্</code>) Unicode-এ "Letter" নয়, "Mark" শ্রেণির। অথচ <code>isidentifier()</code> এগুলো মেনে নেয়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "কলম".isalpha(), "বাংলা".isalpha(), "বাংলা".isidentifier()
+(True, False, True)
+&gt;&gt;&gt; import unicodedata
+&gt;&gt;&gt; [(c, unicodedata.category(c)) for c in "বাংলা"]
+[('ব', 'Lo'), ('া', 'Mc'), ('ং', 'Mc'), ('ল', 'Lo'), ('া', 'Mc')]
+&gt;&gt;&gt; all(unicodedata.category(c)[0] in "LM" for c in "বাংলা")   # অক্ষর বা চিহ্ন
+True</code></pre></div>
+<p>একই কারণে <code>len("বাংলা")</code> হলো 5 (চোখে দেখি ৩টা "অক্ষর"), আর <code>"বাংলা"[::-1]</code> উল্টালে চিহ্নগুলো ভুল অক্ষরে বসে অর্থহীন লেখা হয়।</p>
+</div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; len("বাংলা"), "বাংলা"[::-1]
+(5, 'ালংাব')</code></pre></div>
+
+<h3 id="trim">৫.৪ ছাঁটা: strip পরিবার আর removeprefix</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "  hi \n".strip(), "  hi ".lstrip(), "  hi ".rstrip()
+('hi', 'hi ', '  hi')
+&gt;&gt;&gt; "www.example.com".strip("cmowz.")    # একটা "অক্ষরের সেট" ছাঁটে, prefix নয়!
+'example'
+&gt;&gt;&gt; "Arthur: three!".lstrip("Arthur: ")  # ভুল উদ্দেশ্যে ব্যবহার: 't' আর 'h'-ও কেটে গেল
+'ee!'
+&gt;&gt;&gt; "Arthur: three!".removeprefix("Arthur: ")   # 3.9+: হুবহু prefix সরাতে এটাই সঠিক
+'three!'
+&gt;&gt;&gt; "report.csv".removesuffix(".csv"), "report.csv".removesuffix(".txt")
+('report', 'report.csv')</code></pre></div>
+
+<h3 id="split-join">৫.৫ ভাঙা আর জোড়া: split, partition, join</h3>
+<table>
+<thead><tr><th>মেথড</th><th>কাজ</th></tr></thead>
+<tbody>
+<tr><td><code>split(sep=None, maxsplit=-1)</code></td><td>list-এ ভাঙা। <code>sep</code> না দিলে টানা whitespace মিলে এক বিভাজক, আর শুরু/শেষের ফাঁকা বাদ</td></tr>
+<tr><td><code>rsplit(…)</code></td><td>একই, ডান দিক থেকে (<code>maxsplit</code> দিলে পার্থক্য বোঝা যায়)</td></tr>
+<tr><td><code>splitlines(keepends=False)</code></td><td>লাইনে ভাঙা; <code>\n</code>, <code>\r\n</code>, <code>\r</code> সহ সব লাইন-বিভাজক বোঝে</td></tr>
+<tr><td><code>partition(sep)</code>, <code>rpartition(sep)</code></td><td>সবসময় ৩টা অংশের tuple: আগে, বিভাজক, পরে</td></tr>
+<tr><td><code>sep.join(iterable)</code></td><td>অনেক স্ট্রিং জোড়া; উপাদান str না হলে TypeError</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "1,2,,3,".split(",")                # বিভাজক দিলে খালি অংশও থাকে
+['1', '2', '', '3', '']
+&gt;&gt;&gt; "   1   2   3   ".split()           # না দিলে whitespace-এর ঝাঁক এক
+['1', '2', '3']
+&gt;&gt;&gt; "one two  three".split(" ")         # একটা space দিলে দুই space-এর মাঝে খালি অংশ
+['one', 'two', '', 'three']
+&gt;&gt;&gt; "a,b,c".split(",", 1), "a,b,c".rsplit(",", 1)
+(['a', 'b,c'], ['a,b', 'c'])
+&gt;&gt;&gt; "".split(","), "".split()
+([''], [])
+&gt;&gt;&gt; "line1\nline2\r\nline3".splitlines(), "a\nb\n".split("\n")
+(['line1', 'line2', 'line3'], ['a', 'b', ''])
+&gt;&gt;&gt; "key=value=x".partition("="), "key=value=x".rpartition("="), "abc".partition("=")
+(('key', '=', 'value=x'), ('key=value', '=', 'x'), ('abc', '', ''))
+&gt;&gt;&gt; key, _, value = "host=localhost".partition("=")   # unpack-এর জন্য নিরাপদ
+&gt;&gt;&gt; key, value
+('host', 'localhost')
+&gt;&gt;&gt; "-".join(["a", "b", "c"]), "".join(map(str, range(5))), "x".join("abc")
+('a-b-c', '01234', 'axbxc')
+&gt;&gt;&gt; ", ".join([1, 2])
+Traceback (most recent call last):
+  ...
+TypeError: sequence item 0: expected str instance, int found</code></pre></div>
+<p><code>join</code> কেন তালিকার মেথড নয়, বিভাজকের মেথড? কারণ <code>join</code> যেকোনো iterable নেয় (list, tuple, generator, set, dict-এর key…); সবাইকে আলাদা করে join শেখানোর চেয়ে str-কে একবার শেখানো সহজ।</p>
+
+<h3 id="replace">৫.৬ বদলানো: replace, translate, maketrans, expandtabs</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "banana".replace("a", "o"), "banana".replace("a", "o", 2), "aaa".replace("a", "b", count=1)
+('bonono', 'bonona', 'baa')
+&gt;&gt;&gt; table = str.maketrans("abc", "xyz", "!")     # a→x, b→y, c→z, আর ! মুছে ফেলো
+&gt;&gt;&gt; "a!b!c".translate(table)
+'xyz'
+&gt;&gt;&gt; bn = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")  # ইংরেজি অঙ্ক থেকে বাংলা অঙ্ক
+&gt;&gt;&gt; "মোট 2026 টাকা".translate(bn)
+'মোট ২০২৬ টাকা'
+&gt;&gt;&gt; "hello".translate({ord("l"): None})         # dict দিয়েও: None মানে মুছে ফেলা
+'heo'
+&gt;&gt;&gt; "01\t012\t0123".expandtabs(4)               # ট্যাবকে পরের ৪-এর গুণিতক কলাম পর্যন্ত space
+'01  012 0123'</code></pre></div>
+<p>অনেকগুলো একক অক্ষর বদলাতে বারবার <code>replace</code> না ডেকে একবার <code>translate</code> ডাকুন: একবারেই পুরো স্ট্রিং পার হয়।</p>
+
+<h3 id="pad">৫.৭ সাজানো: center, ljust, rjust, zfill</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "hi".center(8, "*"), "hi".ljust(5, "."), "hi".rjust(5, ".")
+('***hi***', 'hi...', '...hi')
+&gt;&gt;&gt; "42".zfill(5), "-42".zfill(5)               # zfill চিহ্নের পরে শূন্য বসায়
+('00042', '-0042')
+&gt;&gt;&gt; f"{'hi':*^8}|{'hi':.&lt;5}|{42:05}"            # f-string-এ একই কাজ
+'***hi***|hi...|00042'</code></pre></div>
+<p>সতর্কতা: এগুলো code point গোনে, পর্দায় প্রস্থ নয়। বাংলার যুক্তাক্ষর বা চীনা অক্ষরে টেবিল সোজা নাও হতে পারে।</p>
+
+<h3 id="format-encode">৫.৮ বাকিগুলো: format, format_map, encode</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "{} + {} = {total}".format(2, 3, total=5)
+'2 + 3 = 5'
+&gt;&gt;&gt; "{name} এর বয়স {age}".format_map({"name": "রহিম", "age": 30})
+'রহিম এর বয়স 30'
+&gt;&gt;&gt; "অ".encode(), "অ".encode("utf-16-le")
+(b'\xe0\xa6\x85', b'\x85\t')</code></pre></div>
+<p><code>format_map</code> dict কপি না করে সরাসরি ব্যবহার করে, তাই <code>__missing__</code> আছে এমন dict দিয়ে "অনুপস্থিত key"-র ডিফল্ট দেওয়া যায়।</p>
+
+<h2 id="encode">৬. str ↔ bytes: encode আর decode</h2>
+<p>ফাইল, নেটওয়ার্ক, ডাটাবেস সবাই বাইট বোঝে। Unicode লেখাকে বাইটে বদলানোর নিয়মকে বলে <strong>encoding</strong>; আজকের দিনে প্রায় সবসময় UTF-8। UTF-8-এ ইংরেজি অক্ষর ১ বাইট, বাংলা ৩ বাইট, emoji ৪ বাইট।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; data = "হ্যালো".encode("utf-8")
+&gt;&gt;&gt; len("হ্যালো"), len(data)
+(6, 18)
+&gt;&gt;&gt; data.decode("utf-8")
+'হ্যালো'
+&gt;&gt;&gt; "অ".encode("ascii")
+Traceback (most recent call last):
+  ...
+UnicodeEncodeError: 'ascii' codec can't encode character '\u0985' in position 0: ordinal not in range(128)
+&gt;&gt;&gt; for how in ["replace", "ignore", "xmlcharrefreplace", "backslashreplace"]:
+...     print(how, "অ".encode("ascii", errors=how))
+replace b'?'
+ignore b''
+xmlcharrefreplace b'&amp;#2437;'
+backslashreplace b'\\u0985'
+&gt;&gt;&gt; str(b"Zoot!"), str(b"Zoot!", "ascii")     # encoding না দিলে শুধু repr!
+("b'Zoot!'", 'Zoot!')</code></pre></div>
+<p>সোনালী নিয়ম ("Unicode sandwich"): ইনপুটে ঢোকার সাথে সাথেই decode, ভেতরে সবসময় str, বের হওয়ার মুহূর্তে encode। 3.15 থেকে <code>open()</code>-এর ডিফল্ট encoding সব প্ল্যাটফর্মে UTF-8 (<a href="/blog/python/whats-new-315#utf8-default">PEP 686</a>), তবু <code>encoding="utf-8"</code> লিখে দেওয়াই ভালো অভ্যাস।</p>
+
+<h2 id="unicode-traps">৭. Unicode-এর আরও দুটো ফাঁদ</h2>
+<h3 id="normalization">৭.১ দেখতে এক, ভেতরে আলাদা: normalization</h3>
+<p>"é" দুইভাবে লেখা যায়: একটা code point (<code>U+00E9</code>), অথবা "e" + উপরের দাগ (<code>U+0301</code>)। বাংলাতেও এমন আছে (যেমন "য়" একক code point, আবার "য" + নুক্তা)। চোখে এক, কিন্তু <code>==</code> মিথ্যা। তুলনার আগে <code>unicodedata.normalize</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; a, b = "\u00e9", "e\u0301"
+&gt;&gt;&gt; a == b, len(a), len(b)
+(False, 1, 2)
+&gt;&gt;&gt; unicodedata.normalize("NFC", a) == unicodedata.normalize("NFC", b)
+True
+&gt;&gt;&gt; "\u09df" == "\u09af\u09bc", unicodedata.normalize("NFD", "\u09df") == "\u09af\u09bc"
+(False, True)</code></pre></div>
+<p>ইউজারের ইনপুট (নাম, ইমেইল, খোঁজার শব্দ) সংরক্ষণ বা তুলনার আগে NFC করে নেওয়া নিরাপদ; case ছাড়া তুলনায় <code>normalize("NFC", s).casefold()</code>।</p>
+
+<h3 id="sort-text">৭.২ সাজানো</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sorted(["b", "B", "a", "A"])                   # code point ধরে: সব বড় হাতের আগে
+['A', 'B', 'a', 'b']
+&gt;&gt;&gt; sorted(["b", "B", "a", "A"], key=str.casefold)  # অভিধানের মতো
+['a', 'A', 'b', 'B']</code></pre></div>
+<p>ভাষাভিত্তিক সঠিক ক্রম (বাংলা বর্ণমালার নিয়ম, ইত্যাদি) লাগলে <code>locale.strxfrm</code> বা তৃতীয় পক্ষের PyICU। আরও আছে <a href="/blog/python/howto/sorting">sorting গাইডে</a>।</p>
+
+<h2 id="performance">৮. পারফরম্যান্স: <code>+=</code> নাকি <code>join</code>?</h2>
+<p>যেহেতু str immutable, লুপে <code>s += x</code> প্রতিবার (তত্ত্বে) নতুন স্ট্রিং বানিয়ে পুরোনোটা কপি করে: n বার করলে O(n²)। CPython একটা কৌশলে (স্ট্রিং-এর আর কোনো reference না থাকলে জায়গায় বাড়ানো) অনেক ক্ষেত্রে এটা দ্রুত করে, কিন্তু সেটা নিশ্চিত নয় আর অন্য Python implementation-এ নেই। Pythonic উপায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; parts = []
+&gt;&gt;&gt; for i in range(5):
+...     parts.append(f"item{i}")
+&gt;&gt;&gt; ", ".join(parts)                               # একবারেই মোট দৈর্ঘ্য হিসাব করে কপি
+'item0, item1, item2, item3, item4'
+&gt;&gt;&gt; ", ".join(f"item{i}" for i in range(5))        # আরও ছোট: generator সরাসরি
+'item0, item1, item2, item3, item4'
+&gt;&gt;&gt; import io
+&gt;&gt;&gt; buf = io.StringIO()                            # ফাইলের মতো করে লিখতে চাইলে
+&gt;&gt;&gt; for i in range(3):
+...     _ = buf.write(f"line {i}\n")
+&gt;&gt;&gt; buf.getvalue()
+'line 0\nline 1\nline 2\n'</code></pre></div>
+
+<h2 id="str-repr">৯. <code>str()</code> বনাম <code>repr()</code></h2>
+<p><code>str(x)</code> মানুষের পড়ার জন্য (<code>print</code> এটাই দেখায়); <code>repr(x)</code> ডেভেলপারের জন্য, দ্ব্যর্থহীন, সম্ভব হলে এমন যা Python কোড হিসেবে আবার চালানো যায় (REPL এটাই দেখায়)। <code>ascii()</code> হলো repr, কিন্তু non-ASCII escape করা।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; repr("it's\n"), ascii("বাংলা")
+('"it\'s\\n"', "'\\u09ac\\u09be\\u0982\\u09b2\\u09be'")
+&gt;&gt;&gt; print(repr("it's\n"))
+"it's\n"</code></pre></div>
+<p>নিজের ক্লাসে <code>__repr__</code> সবসময় লিখুন, <code>__str__</code> দরকার হলে (না লিখলে str ডিফল্টে repr-ই দেখায়)। f-string-এ <code>{x!r}</code> বা <code>{x=}</code> দিয়ে repr পাওয়া যায়।</p>
+
+<h2 id="many-ways">১০. একই কাজ, অনেক উপায়</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th><th>Pythonic পছন্দ</th></tr></thead>
+<tbody>
+<tr><td>উল্টানো</td><td>লুপে আগে জোড়া, <code>"".join(reversed(s))</code>, <code>s[::-1]</code></td><td><code>s[::-1]</code> (বাংলায় সাবধান)</td></tr>
+<tr><td>palindrome কিনা</td><td>দুই পয়েন্টার লুপ, <code>s == s[::-1]</code></td><td><code>s == s[::-1]</code></td></tr>
+<tr><td>শব্দ গোনা</td><td>লুপে dict, <code>Counter(s.split())</code></td><td><code>collections.Counter</code></td></tr>
+<tr><td>স্বরবর্ণ গোনা</td><td>লুপে <code>if</code>, <code>sum(c in "aeiou" for c in s)</code></td><td>generator + <code>sum</code></td></tr>
+<tr><td>শুধু অঙ্ক রাখা</td><td>লুপ, <code>"".join(filter(str.isdigit, s))</code>, <code>re.sub(r"\D", "", s)</code></td><td>প্রথম দুটো সহজ ক্ষেত্রে</td></tr>
+<tr><td>প্রথম অক্ষর বড়</td><td><code>s[0].upper() + s[1:]</code>, <code>s.capitalize()</code></td><td>বাকিটা না বদলাতে চাইলে প্রথমটা</td></tr>
+<tr><td>একাধিক বিভাজকে ভাঙা</td><td>বারবার replace + split, <code>re.split(r"[,;\s]+", s)</code></td><td><code>re.split</code></td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import Counter
+&gt;&gt;&gt; s = "the cat and the hat"
+&gt;&gt;&gt; Counter(s.split()).most_common(1)
+[('the', 2)]
+&gt;&gt;&gt; sum(c in "aeiou" for c in s)                  # True গুনলে 1
+5
+&gt;&gt;&gt; "".join(filter(str.isdigit, "ফোন: 017-1234"))
+'0171234'
+&gt;&gt;&gt; import re
+&gt;&gt;&gt; re.split(r"[,;\s]+", "a, b;c  d")
+['a', 'b', 'c', 'd']
+&gt;&gt;&gt; "racecar" == "racecar"[::-1]
+True</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>str immutable: মেথড নতুন স্ট্রিং ফেরত দেয়, ফল ধরে রাখুন।</li>
+<li><code>len</code> code point গোনে, চোখে দেখা অক্ষর নয়; বাংলা কার-চিহ্ন আলাদা code point।</li>
+<li><code>strip("abc")</code> অক্ষরের সেট ছাঁটে; হুবহু prefix/suffix-এর জন্য <code>removeprefix</code>/<code>removesuffix</code>।</li>
+<li>case ছাড়া তুলনা: <code>casefold()</code>; দেখতে এক এমন স্ট্রিং মেলাতে: <code>unicodedata.normalize</code>।</li>
+<li>অনেক টুকরা জোড়া: <code>"".join(...)</code>।</li>
+<li>সীমানায় encode/decode, ভেতরে শুধু str; encoding সবসময় লিখে দিন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/string-formatting">স্ট্রিং ফরম্যাটিং: f-string, format, %, t-string</a>।</p>

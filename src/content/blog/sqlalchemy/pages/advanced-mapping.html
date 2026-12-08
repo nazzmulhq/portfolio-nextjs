@@ -1,0 +1,388 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>polymorphic inheritance: একটি বেস ক্লাস, অনেক ধরন (single, joined, concrete)।</li>
+<li><code>@hybrid_property</code>: একই প্রপার্টি Python-এও চলে, SQL কুয়েরিতেও।</li>
+<li><code>composite()</code> দিয়ে value object, association proxy দিয়ে জাংশনের ধাপ লুকানো, <code>MutableDict</code> দিয়ে JSON-এর পরিবর্তন ট্র্যাক।</li>
+<li>event hook: অডিট টাইমস্ট্যাম্প, স্লো-কুয়েরি লগ; আর <code>TypeDecorator</code> দিয়ে কলাম এনক্রিপশন।</li>
+</ul>
+</div>
+<h2 id="s44">44. Polymorphic Inheritance: Single, Joined, Concrete</h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি দোকানে পেমেন্ট নেওয়া হয় কয়েক ভাবে: কার্ড, বিকাশ, ক্যাশ। সব পেমেন্টের কিছু জিনিস এক (টাকার পরিমাণ, তারিখ), কিছু আলাদা (কার্ডের শেষ ৪ অঙ্ক, বিকাশের ট্রানজ্যাকশন id)। Python-এ এটা স্বাভাবিকভাবে লেখা যায়: <code>class Payment</code> আর তার সন্তান <code>CardPayment</code>, <code>BkashPayment</code>। প্রশ্ন হলো ডেটাবেসে কীভাবে রাখবেন। তিনটি উপায় আছে, নিচের ছবি আর টেবিলে।</p>
+</div>
+<div class="highlight"><pre><span></span><code>1. Single Table Inheritance     2. Joined Table Inheritance      3. Concrete Table Inheritance
++-------------------------+     +-------------------------+     +-------------------------+
+|      employees          |     |        employees        |     |     hourly_employees    |
++-------------------------+     +-------------------------+     +-------------------------+
+| id                      |     | id (PK)                 |     | id (PK), name, rate     |
+| type ("hourly"/"sal")   |     | type                    |     +-------------------------+
+| name                    |     | name                    |     +-------------------------+
+| hourly_rate (nullable)  |     +-------------------------+     |    salaried_employees   |
+| annual_salary (nullable)|                  ^                  +-------------------------+
++-------------------------+                  |                  | id (PK), name, salary   |
+                                +-------------------------+     +-------------------------+
+                                |     salaried_employees  |
+                                +-------------------------+
+                                | id (PK, FK -&gt; employees)|
+                                | annual_salary           |
+                                +-------------------------+
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">স্ট্র্যাটেজি</th>
+<th style="text-align: left;">টেবিল</th>
+<th style="text-align: left;">সুবিধা</th>
+<th style="text-align: left;">অসুবিধা</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Single (STI)</strong></td>
+<td style="text-align: left;">১টি</td>
+<td style="text-align: left;">দ্রুততম কুয়েরি, join নেই</td>
+<td style="text-align: left;">সাবক্লাসের কলাম ফাঁকা ও nullable; সাবক্লাস-ভিত্তিক NOT NULL সম্ভব নয়</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Joined (JTI)</strong></td>
+<td style="text-align: left;">১টি বেস + প্রতি সাবক্লাসে ১টি</td>
+<td style="text-align: left;">নর্মালাইজড, সাবক্লাস-ভিত্তিক কনস্ট্রেইন্ট</td>
+<td style="text-align: left;">Polymorphic কুয়েরিতে JOIN লাগে</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Concrete</strong></td>
+<td style="text-align: left;">প্রতি ক্লাসে ১টি, শেয়ার্ড টেবিল নেই</td>
+<td style="text-align: left;">স্বাধীন টেবিল</td>
+<td style="text-align: left;">Polymorphic কুয়েরিতে UNION লাগে; খুব কমই লাভজনক</td>
+</tr>
+</tbody>
+</table>
+<h3 id="s44-1">44.1 Single Table Inheritance</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Payment</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"payments"</span>
+    <span class="n">payment_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">amount</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="n">payment_type</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">30</span><span class="p">))</span>        <span class="c1"># discriminator কলাম</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"polymorphic_on"</span><span class="p">:</span> <span class="n">payment_type</span><span class="p">,</span>
+        <span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"generic_payment"</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CreditCardPayment</span><span class="p">(</span><span class="n">Payment</span><span class="p">):</span>          <span class="c1"># __tablename__ নেই → একই টেবিল</span>
+    <span class="n">card_last4</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+    <span class="n">stripe_charge_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">64</span><span class="p">))</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"credit_card"</span><span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CryptoPayment</span><span class="p">(</span><span class="n">Payment</span><span class="p">):</span>
+    <span class="n">wallet_address</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">128</span><span class="p">))</span>
+    <span class="n">blockchain_tx_hash</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">128</span><span class="p">))</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"crypto"</span><span class="p">}</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>একটিই টেবিল <code>payments</code>। <code>payment_type</code> কলামে লেখা থাকে রো-টি কোন ধরনের (<code>"credit_card"</code>, <code>"crypto"</code>)। একে বলে <strong>discriminator</strong>।</li>
+<li><code>select(Payment)</code> করলে SQLAlchemy <code>payment_type</code> দেখে সঠিক ক্লাসের অবজেক্ট বানায়। আমাদের পরীক্ষায় ফলাফল: <code>[CreditCardPayment, CryptoPayment]</code>।</li>
+<li><code>select(CreditCardPayment)</code> করলে নিজেই <code>WHERE payment_type = 'credit_card'</code> যোগ হয়।</li>
+</ul>
+</div>
+<p>সাবক্লাসের কলাম nullable হতে হবে (অন্য সাবক্লাসের রো-তে এগুলো থাকে না)। দুটি সাবক্লাস একই নামের কলাম ঘোষণা করলে <code>mapped_column(..., use_existing_column=True)</code> ব্যবহার করুন।</p>
+<h3 id="s44-2">44.2 Joined Table Inheritance (প্রোডাকশন প্যাটার্ন)</h3>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">PaymentMethod</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""payment_method টেবিলে ম্যাপ করা মূল polymorphic ক্লাস।"""</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"payment_method"</span>
+    <span class="n">payment_method_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">payment_method_type_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">party_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">))</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"polymorphic_on"</span><span class="p">:</span> <span class="s2">"payment_method_type_id"</span><span class="p">,</span>
+        <span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"GENERIC"</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CreditCard</span><span class="p">(</span><span class="n">PaymentMethod</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""credit_card টেবিলে ম্যাপ করা joined সাবক্লাস।"""</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"credit_card"</span>
+    <span class="n">payment_method_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+        <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"payment_method.payment_method_id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+    <span class="n">card_number</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">))</span>
+    <span class="n">expire_date</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">10</span><span class="p">))</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"CREDIT_CARD"</span><span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">BankAccount</span><span class="p">(</span><span class="n">PaymentMethod</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""bank_account টেবিলে ম্যাপ করা joined সাবক্লাস।"""</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"bank_account"</span>
+    <span class="n">payment_method_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+        <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"payment_method.payment_method_id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+    <span class="n">routing_number</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">))</span>
+    <span class="n">account_number</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">30</span><span class="p">))</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"BANK_ACCOUNT"</span><span class="p">}</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>বেস টেবিল <code>payment_method</code>-এ সাধারণ কলাম, আর প্রতিটি ধরনের জন্য আলাদা টেবিল (<code>credit_card</code>, <code>bank_account</code>), শুধু বিশেষ কলামসহ।</li>
+<li>সাবক্লাসের primary key একই সাথে বেস টেবিলের দিকে ফরেন কি। <a href="/blog/sqlalchemy/related-crud#s40">সম্পর্কিত টেবিলে CRUD অধ্যায়ের</a> <code>Party</code> / <code>Person</code> প্যাটার্নের মতোই, কিন্তু এখানে SQLAlchemy সব নিজে সামলায়।</li>
+<li><code>CreditCard(...)</code> অবজেক্ট <code>session.add()</code> করলে দুটি INSERT হয়: আগে <code>payment_method</code>, তারপর <code>credit_card</code>।</li>
+</ul>
+</div>
+<p>বেস ক্লাস কুয়েরি করলে সঠিক সাবক্লাস অবজেক্ট ফেরত আসে:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">selectin_polymorphic</span><span class="p">,</span> <span class="n">with_polymorphic</span>
+<span class="c1"># বেস কুয়েরি: সাবক্লাসের কলাম অ্যাক্সেসে লোড হয় (async-এ তার বদলে eager load করুন)</span>
+<span class="n">methods</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">PaymentMethod</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="c1"># একই কুয়েরিতে LEFT OUTER JOIN দিয়ে সাবক্লাসের কলাম লোড</span>
+<span class="n">pm</span> <span class="o">=</span> <span class="n">with_polymorphic</span><span class="p">(</span><span class="n">PaymentMethod</span><span class="p">,</span> <span class="p">[</span><span class="n">CreditCard</span><span class="p">,</span> <span class="n">BankAccount</span><span class="p">])</span>
+<span class="n">methods</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">pm</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="c1"># অথবা প্রতি সাবক্লাসে একটি অতিরিক্ত SELECT (অনেক সাবক্লাস থাকলে প্রায়ই দ্রুততর)</span>
+<span class="n">methods</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span>
+    <span class="n">select</span><span class="p">(</span><span class="n">PaymentMethod</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectin_polymorphic</span><span class="p">(</span><span class="n">PaymentMethod</span><span class="p">,</span> <span class="p">[</span><span class="n">CreditCard</span><span class="p">,</span> <span class="n">BankAccount</span><span class="p">]))</span>
+<span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="c1"># সরাসরি সাবক্লাস কুয়েরি: বেস টেবিলের সাথে স্বয়ংক্রিয় JOIN</span>
+<span class="n">cards</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">CreditCard</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">CreditCard</span><span class="o">.</span><span class="n">party_id</span> <span class="o">==</span> <span class="s2">"P100"</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">async-এ মনে রাখুন</p>
+<p>শুধু <code>select(PaymentMethod)</code> করলে বেস টেবিলের কলামই আসে। পরে <code>card.card_number</code> পড়তে গেলে lazy load করতে চায়, আর async-এ <code>MissingGreenlet</code>। তাই বেস ক্লাস কুয়েরি করার সময় <code>with_polymorphic</code> বা <code>selectin_polymorphic</code> দিন। দুটোই আমরা চালিয়ে দেখেছি, ঠিক <code>[CreditCard, BankAccount]</code> আসে।</p>
+</div>
+<p>Async কোডে সবসময় <code>with_polymorphic</code> / <code>selectin_polymorphic</code> ব্যবহার করুন (অথবা প্রতিটি সাবক্লাসে <code>__mapper_args__ = {"polymorphic_load": "selectin"}</code>), যাতে সাবক্লাসের অ্যাট্রিবিউট কখনো lazy-load না হয়।</p>
+<h3 id="s44-3">44.3 Concrete Table Inheritance</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.declarative</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConcreteBase</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Employee</span><span class="p">(</span><span class="n">ConcreteBase</span><span class="p">,</span> <span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"employee"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"employee"</span><span class="p">,</span> <span class="s2">"concrete"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">HourlyEmployee</span><span class="p">(</span><span class="n">Employee</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"hourly_employee"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+    <span class="n">hourly_rate</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"hourly"</span><span class="p">,</span> <span class="s2">"concrete"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}</span>
+</code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">ইমপোর্টটি খেয়াল করুন</p>
+<p><code>ConcreteBase</code> আসে <code>sqlalchemy.ext.declarative</code> থেকে। <code>from sqlalchemy.orm import ConcreteBase</code> লিখলে <code>ImportError</code> আসে।</p>
+</div>
+<h2 id="s45">45. Hybrid Property, Composite, Association Proxy ও <code>MutableDict</code></h2>
+<h3 id="s45-1">45.1 <code>@hybrid_property</code> — একটি সংজ্ঞা, Python <strong>এবং</strong> SQL দুটোতেই</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Numeric</span><span class="p">,</span> <span class="n">func</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">hybrid_property</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InvoiceItem</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"invoice_items"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">quantity</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="n">unit_price</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="n">discount_pct</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"0.0"</span><span class="p">))</span>
+    <span class="c1"># ১. ইনস্ট্যান্স লেভেল: item.net_total Python-এ হিসাব হয়</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">net_total</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Decimal</span><span class="p">:</span>
+        <span class="n">gross</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">quantity</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">unit_price</span>
+        <span class="k">return</span> <span class="n">gross</span> <span class="o">-</span> <span class="n">gross</span> <span class="o">*</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">discount_pct</span> <span class="o">/</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"100"</span><span class="p">))</span>
+    <span class="c1"># ২. ক্লাস লেভেল: InvoiceItem.net_total SQL-এ কম্পাইল হয়</span>
+    <span class="nd">@net_total</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">expression</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_net_total_expression</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+        <span class="n">gross</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">quantity</span> <span class="o">*</span> <span class="bp">cls</span><span class="o">.</span><span class="n">unit_price</span>
+        <span class="k">return</span> <span class="n">gross</span> <span class="o">-</span> <span class="n">gross</span> <span class="o">*</span> <span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">discount_pct</span> <span class="o">/</span> <span class="mi">100</span><span class="p">)</span>
+<span class="c1"># WHERE (quantity * unit_price - quantity * unit_price * discount_pct / 100) &gt; 500</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">InvoiceItem</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">InvoiceItem</span><span class="o">.</span><span class="n">net_total</span> <span class="o">&gt;</span> <span class="mi">500</span><span class="p">)))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>net_total</code> একটি "দুই-মুখী" প্রপার্টি:</p>
+<ul>
+<li>অবজেক্টের ওপর (<code>item.net_total</code>) এটা সাধারণ Python হিসাব: <code>10 × 100 − 10%</code> = <code>900</code>।</li>
+<li>ক্লাসের ওপর (<code>InvoiceItem.net_total &gt; 500</code>) এটা SQL এক্সপ্রেশন হয়ে যায়, তাই ডেটাবেসেই ফিল্টার হয়। সব রো Python-এ আনতে হয় না।</li>
+</ul>
+<p>একই নিয়ম একবার লিখে দুই জায়গায় ব্যবহার, তাই Python আর SQL-এর হিসাবে অমিল হওয়ার সুযোগ নেই।</p>
+</div>
+<p>আরেকটি প্রচলিত hybrid — পূর্ণ নাম:
+</p><div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">first_name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+    <span class="n">last_name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+    <span class="nd">@hybrid_property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">full_name</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first_name</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">last_name</span><span class="si">}</span><span class="s2">"</span>
+    <span class="nd">@full_name</span><span class="o">.</span><span class="n">inplace</span><span class="o">.</span><span class="n">expression</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_full_name_expression</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">func</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">first_name</span><span class="p">,</span> <span class="s2">" "</span><span class="p">,</span> <span class="bp">cls</span><span class="o">.</span><span class="n">last_name</span><span class="p">)</span>
+<span class="c1"># user.full_name -&gt; "John Doe";   select(User).where(User.full_name == "John Doe")</span>
+</code></pre></div>
+<code>.inplace</code> রূপটি (2.0) টাইপ চেকারকে সন্তুষ্ট রাখে। পুরোনো ধরন — একই নামের দ্বিতীয় মেথডে <code>@full_name.expression</code> — এখনও কাজ করে।
+<h3 id="s45-2">45.2 <code>composite()</code> — একাধিক কলাম জুড়ে value object (DDD)</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">composite</span>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Money</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""অপরিবর্তনীয় (immutable) value object।"""</span>
+    <span class="n">amount</span><span class="p">:</span> <span class="n">Decimal</span>
+    <span class="n">currency</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Expense</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"expenses"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">description</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>
+    <span class="c1"># ফিজিক্যাল কলাম</span>
+    <span class="n">_amount</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="s2">"amount"</span><span class="p">,</span> <span class="n">Numeric</span><span class="p">(</span><span class="mi">14</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="n">_currency</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="s2">"currency"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>
+    <span class="c1"># দুটো কলাম মিলে একটি অ্যাট্রিবিউট</span>
+    <span class="n">price</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Money</span><span class="p">]</span> <span class="o">=</span> <span class="n">composite</span><span class="p">(</span><span class="n">Money</span><span class="p">,</span> <span class="n">_amount</span><span class="p">,</span> <span class="n">_currency</span><span class="p">)</span>
+<span class="n">expense</span> <span class="o">=</span> <span class="n">Expense</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s2">"AWS Cloud"</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="n">Money</span><span class="p">(</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"142.50"</span><span class="p">),</span> <span class="s2">"USD"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">expense</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Expense</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Expense</span><span class="o">.</span><span class="n">price</span> <span class="o">==</span> <span class="n">Money</span><span class="p">(</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"142.50"</span><span class="p">),</span> <span class="s2">"USD"</span><span class="p">))</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>ডেটাবেসে দুটি সাধারণ কলাম (<code>amount</code>, <code>currency</code>), কিন্তু Python-এ একটি অর্থপূর্ণ জিনিস: <code>expense.price</code> → <code>Money(amount=Decimal('142.50'), currency='USD')</code>। টাকার পরিমাণ মুদ্রা ছাড়া অর্থহীন, তাই দুটিকে একসাথে রাখা নিরাপদ।</p>
+</div>
+<p><code>Money</code> frozen হওয়ায় মান বদলাতে নতুন অবজেক্ট অ্যাসাইন করুন (<code>expense.price = Money(...)</code>)।</p>
+<h3 id="s45-3">45.3 Association proxy — জাংশনের ধাপ লুকানো</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.associationproxy</span><span class="w"> </span><span class="kn">import</span> <span class="n">AssociationProxy</span><span class="p">,</span> <span class="n">association_proxy</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"app_users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">username</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+    <span class="n">user_roles</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"UserRole"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">back_populates</span><span class="o">=</span><span class="s2">"user"</span><span class="p">,</span> <span class="n">cascade</span><span class="o">=</span><span class="s2">"all, delete-orphan"</span>
+    <span class="p">)</span>
+    <span class="c1"># user_roles -&gt; role -&gt; name-এর উপর list[str] ভিউ</span>
+    <span class="n">role_names</span><span class="p">:</span> <span class="n">AssociationProxy</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">association_proxy</span><span class="p">(</span>
+        <span class="s2">"user_roles"</span><span class="p">,</span> <span class="s2">"role_name"</span><span class="p">,</span>
+        <span class="n">creator</span><span class="o">=</span><span class="k">lambda</span> <span class="n">name</span><span class="p">:</span> <span class="n">UserRole</span><span class="p">(</span><span class="n">role</span><span class="o">=</span><span class="n">Role</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">)),</span>   <span class="c1"># .append("X") কীভাবে লিংক বানাবে</span>
+    <span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserRole</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"app_user_roles"</span>
+    <span class="n">user_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"app_users.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">role_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"app_roles.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"User"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"user_roles"</span><span class="p">)</span>
+    <span class="n">role</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Role"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+    <span class="n">role_name</span><span class="p">:</span> <span class="n">AssociationProxy</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">association_proxy</span><span class="p">(</span><span class="s2">"role"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Role</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"app_roles"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">),</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="c1"># user.role_names -&gt; ["ADMIN", "MANAGER"]</span>
+<span class="c1"># user.role_names.append("AUDITOR")  -&gt; `creator`-এর মাধ্যমে UserRole (+ Role) তৈরি হয়</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>আসল পথ তিন ধাপের: <code>user.user_roles[0].role.name</code>। association proxy এটাকে করে দেয় শুধু <code>user.role_names</code> → <code>["ADMIN", "MANAGER"]</code>। আর <code>user.role_names.append("AUDITOR")</code> লিখলে <code>creator</code> ফাংশন পেছনে নিজেই <code>UserRole</code> আর <code>Role</code> বানিয়ে দেয়।</p>
+</div>
+<p>প্রোডাকশনে <code>creator</code>-এ নতুন <code>Role</code> তৈরি না করে বিদ্যমান <code>Role</code> খুঁজে নেবেন। কুয়েরিতে ফিল্টার করতে আসল রিলেশনশিপ দিয়ে যান: <code>select(User).join(User.user_roles).join(UserRole.role).where(Role.name == "ADMIN")</code>।</p>
+<h3 id="s45-4">45.4 <code>MutableDict</code> — JSON-এর in-place পরিবর্তন ট্র্যাক করা</h3>
+<p>ডিফল্টভাবে <code>prefs.config["theme"] = "dark"</code> ডিকশনারিকে জায়গায় বদলায়; SQLAlchemy কোনো অ্যাট্রিবিউট অ্যাসাইনমেন্ট দেখে না, তাই <strong>সেভ করে না</strong>। টাইপটি মুড়ে দিন:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects.postgresql</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSONB</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.mutable</span><span class="w"> </span><span class="kn">import</span> <span class="n">MutableDict</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">UserPreference</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"user_preferences"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="c1"># এখন key/value পরিবর্তন হলেই অ্যাট্রিবিউট dirty হিসেবে চিহ্নিত হয়</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">MutableDict</span><span class="o">.</span><span class="n">as_mutable</span><span class="p">(</span><span class="n">JSONB</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কেন দরকার, উদাহরণসহ</p>
+<div class="highlight"><pre><span></span><code><span class="n">pref</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"theme"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"dark"</span>     <span class="c1"># ডিকশনারির ভেতরে বদল</span>
+<span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<p><code>MutableDict</code> ছাড়া SQLAlchemy এই বদল দেখতে পায় না, কারণ <code>pref.config</code> নিজে নতুন কিছুতে assign হয়নি। ফলে কোনো UPDATE যায় না। <code>MutableDict.as_mutable(JSONB)</code> দিলে বদল ধরা পড়ে, আর আমাদের পরীক্ষায় নতুন সেশনে পড়েও <code>{"theme": "dark"}</code> পাওয়া গেছে।</p>
+</div>
+<p><code>MutableDict</code> শুধু টপ-লেভেল key ট্র্যাক করে; নেস্টেড কাঠামোর জন্য হয় পুরো মান আবার অ্যাসাইন করুন, নয়তো <code>sqlalchemy.orm.attributes</code> থেকে <code>flag_modified(obj, "config")</code> কল করুন। অ্যারের জন্য <code>MutableList</code> আছে।</p>
+<h2 id="s46">46. Event, Interceptor ও কাস্টম <code>TypeDecorator</code></h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>Event</strong> হলো "কিছু ঘটলে আমাকে ডেকো" ধরনের ব্যবস্থা। দরজায় সেন্সর লাগানো বাতির মতো: দরজা খুললেই বাতি জ্বলে, প্রতিবার আপনাকে সুইচ টিপতে হয় না। তেমনি "প্রতিটি সেভের আগে সময় বসাও" বা "প্রতিটি ধীর কুয়েরি লগ করো" একবার লিখে দিলে সব জায়গায় নিজে থেকেই চলে।</p>
+</div>
+<p><code>@event.listens_for(target, "event_name")</code> দিয়ে Engine, Connection, Pool, Session ও Mapper লেভেলে event যুক্ত করা যায়। <code>AsyncEngine</code>/<code>AsyncSession</code>-এর ক্ষেত্রে <code>engine.sync_engine</code> / <code>Session</code> ক্লাসে (অথবা <code>async_session.sync_session_class</code>-এ) যুক্ত করুন।</p>
+<h3 id="s46-1">46.1 ORM lifecycle: স্বয়ংক্রিয় অডিট টাইমস্ট্যাম্প</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timezone</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">event</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Session</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">Session</span><span class="p">,</span> <span class="s2">"before_flush"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">auto_audit_timestamp</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">flush_context</span><span class="p">,</span> <span class="n">instances</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""UPDATE পাঠানোর ঠিক আগে প্রতিটি পরিবর্তিত অবজেক্টে সময় বসানো।"""</span>
+    <span class="n">now</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">obj</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">dirty</span><span class="p">:</span>                  <span class="c1"># পরিবর্তিত persistent অবজেক্ট</span>
+        <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="s2">"last_updated_stamp"</span><span class="p">):</span>
+            <span class="n">obj</span><span class="o">.</span><span class="n">last_updated_stamp</span> <span class="o">=</span> <span class="n">now</span>
+    <span class="k">for</span> <span class="n">obj</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">new</span><span class="p">:</span>                    <span class="c1"># pending অবজেক্ট</span>
+        <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="s2">"created_stamp"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">obj</span><span class="o">.</span><span class="n">created_stamp</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">obj</span><span class="o">.</span><span class="n">created_stamp</span> <span class="o">=</span> <span class="n">now</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>before_flush</code> চলে প্রতিটি flush-এর ঠিক আগে (commit-এর ভেতরেও)।</li>
+<li><code>session.new</code>: এই সেশনে নতুন যোগ হওয়া অবজেক্ট; <code>session.dirty</code>: বদলানো অবজেক্ট।</li>
+<li><code>hasattr(obj, "created_stamp")</code>: যে মডেলে এই কলাম আছে শুধু তাতেই কাজ করবে, বাকিগুলো বাদ।</li>
+<li><code>Session</code> ক্লাসে listen করায় এটা সব সেশনে চলে, <code>AsyncSession</code>-সহ, কারণ <code>AsyncSession</code> ভেতরে একটি সাধারণ <code>Session</code>-ই চালায়।</li>
+</ul>
+</div>
+<p>অন্যান্য কাজের hook: <code>after_flush</code>, <code>after_commit</code> (যেমন ডোমেইন ইভেন্ট / outbox প্রকাশ), mapper-লেভেলের <code>before_insert</code> / <code>before_update</code> (প্রতি অবজেক্টে), <code>do_orm_execute</code> (কুয়েরি রিরাইট — <a href="/blog/sqlalchemy/crud-update-delete#s37-4">§37.4</a>-এর soft-delete ফিল্টার দেখুন)।</p>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>Core-ধাঁচের বাল্ক <code>insert()</code> / <code>update()</code> / <code>delete()</code> স্টেটমেন্টে ORM event (<code>before_flush</code>, <code>before_update</code> …) <strong>চলে না</strong>।</p>
+</div>
+<h3 id="s46-2">46.2 Engine hook: টাইমিং ও স্লো-কুয়েরি লগিং</h3>
+<p></p><div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">event</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">Engine</span>
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"sqlalchemy.performance"</span><span class="p">)</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">Engine</span><span class="p">,</span> <span class="s2">"before_cursor_execute"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">before_cursor_execute</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">executemany</span><span class="p">):</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"query_start_time"</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">())</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">Engine</span><span class="p">,</span> <span class="s2">"after_cursor_execute"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">after_cursor_execute</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">executemany</span><span class="p">):</span>
+    <span class="n">elapsed_ms</span> <span class="o">=</span> <span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">conn</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"query_start_time"</span><span class="p">]</span><span class="o">.</span><span class="n">pop</span><span class="p">())</span> <span class="o">*</span> <span class="mi">1000</span>
+    <span class="k">if</span> <span class="n">elapsed_ms</span> <span class="o">&gt;</span> <span class="mi">200</span><span class="p">:</span>                                   <span class="c1"># ২০০ ms-এর বেশি হলে সতর্কবার্তা</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"SLOW QUERY [</span><span class="si">%.2f</span><span class="s2"> ms]:</span><span class="se">\n</span><span class="si">%s</span><span class="se">\n</span><span class="s2">Params: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">elapsed_ms</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">)</span>
+</code></pre></div>
+<code>Engine</code> <strong>ক্লাসে</strong> listen করলে এটি প্রতিটি engine-এ প্রযোজ্য হয়, প্রতিটি <code>AsyncEngine</code>-এর ভেতরের sync engine-সহ। শুরুর সময়গুলো <code>conn.info</code>-তে স্ট্যাক হিসেবে রাখায় নেস্টেড স্টেটমেন্টেও hook নিরাপদ। প্যারামিটারে ব্যক্তিগত তথ্য থাকতে পারলে প্রোডাকশনে সেগুলো লগ করবেন না।
+<h3 id="s46-3">46.3 কাস্টম <code>TypeDecorator</code>: স্বচ্ছ কলাম এনক্রিপশন</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">cryptography.fernet</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fernet</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">String</span><span class="p">,</span> <span class="n">TypeDecorator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">EncryptedString</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""যাওয়ার পথে এনক্রিপ্ট, আসার পথে ডিক্রিপ্ট।"""</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">String</span><span class="p">(</span><span class="mi">512</span><span class="p">)</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>          <span class="c1"># এই টাইপ ব্যবহার করা স্টেটমেন্ট ক্যাশ করা নিরাপদ</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">fernet</span> <span class="o">=</span> <span class="n">Fernet</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_bind_param</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Python -&gt; ডেটাবেস (এনক্রিপশন)"""</span>
+        <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fernet</span><span class="o">.</span><span class="n">encrypt</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">))</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_result_value</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""ডেটাবেস -&gt; Python (ডিক্রিপশন)"""</span>
+        <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fernet</span><span class="o">.</span><span class="n">decrypt</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">))</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+<span class="c1"># মডেলে (key সিক্রেট ম্যানেজার থেকে আনুন, কখনো হার্ড-কোড বা নতুন করে তৈরি করবেন না):</span>
+<span class="c1"># ssn: Mapped[str] = mapped_column(EncryptedString(settings.FERNET_KEY))</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>process_bind_param</code>: Python থেকে ডেটাবেসে যাওয়ার সময় চলে, এখানে এনক্রিপ্ট করে।</li>
+<li><code>process_result_value</code>: ডেটাবেস থেকে আসার সময় চলে, এখানে ডিক্রিপ্ট করে।</li>
+<li>আপনার কোডে সবসময় সাধারণ টেক্সট (<code>"123-45-6789"</code>), অথচ ডেটাবেসে শুধু এনক্রিপ্ট করা লেখা। আমরা raw SQL দিয়ে দেখেছি, কলামে আসল মান নেই।</li>
+<li><code>cache_ok = True</code>: SQLAlchemy-কে জানায় এই টাইপ ব্যবহার করা কুয়েরি ক্যাশ করা নিরাপদ। না দিলে সতর্কবার্তা আসে, আর এই টাইপ যেসব কুয়েরিতে আছে সেগুলো ক্যাশ হয় না।</li>
+</ul>
+</div>
+<p>Fernet-এর আউটপুট র‍্যান্ডমাইজড, তাই এনক্রিপ্ট করা কলামে ফিল্টার (<code>WHERE ssn = ...</code>) বা ইনডেক্স <strong>করা যায় না</strong>; খোঁজার দরকার হলে আলাদা keyed hash সংরক্ষণ করুন।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>কম কলাম, দ্রুত কুয়েরি → single table; আলাদা কলাম ও কনস্ট্রেইন্ট → joined table (প্রোডাকশনে সবচেয়ে প্রচলিত)।</li>
+<li>async-এ polymorphic কুয়েরিতে <code>with_polymorphic</code> / <code>selectin_polymorphic</code>।</li>
+<li>hybrid property = একই হিসাব Python ও SQL দুটোতেই।</li>
+<li>JSON কলামের ভেতরের বদল ধরতে <code>MutableDict</code>; গভীর বদলে <code>flag_modified()</code>।</li>
+<li>event দিয়ে বারবারের কাজ এক জায়গায়, কিন্তু বাল্ক স্টেটমেন্টে ORM event চলে না।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> একসাথে অনেক রিকোয়েস্ট এলে ডেটা কীভাবে নিরাপদ রাখবেন, দেখুন <a href="/blog/sqlalchemy/concurrency">Concurrency</a> অধ্যায়ে।</p>

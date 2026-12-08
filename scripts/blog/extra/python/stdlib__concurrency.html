@@ -1,0 +1,267 @@
+<!-- {"title": "একসাথে অনেক কাজ: threading, queue, concurrent.futures, multiprocessing, interpreters, subprocess", "description": "কোন কাজে থ্রেড, কোনটায় প্রসেস, কোনটায় asyncio আর কোনটায় সাব-ইন্টারপ্রেটার: I/O-নির্ভর বনাম CPU-নির্ভর কাজের সিদ্ধান্ত; threading-এর Thread, Lock, Event আর threading.local; queue দিয়ে উৎপাদক-ভোক্তা (৩.১৩-এর shutdown); concurrent.futures-এর ThreadPoolExecutor, ProcessPoolExecutor আর ৩.১৪-এর InterpreterPoolExecutor; multiprocessing-এর start method (৩.১৪-এ forkserver ডিফল্ট) আর __main__ পাহারা; concurrent.interpreters (PEP 734); ৩.১৫-এর serialize_iterator আর concurrent_tee; subprocess.run নিরাপদে; আর contextvars।", "group": "স্ট্যান্ডার্ড লাইব্রেরি", "order": 97, "eyebrow": "স্ট্যান্ডার্ড লাইব্রেরি · ৭"} -->
+<div class="admonition note">
+<p class="admonition-title">আগে যা দেখেছি</p>
+<p>asyncio নিয়ে পুরো পোস্ট <a href="/blog/python/howto/asyncio">asyncio HOWTO-তে</a>, আর GIL, race condition, লক আর free-threaded পাইথন <a href="/blog/python/howto/free-threading">free-threading পোস্টে</a>। এই পোস্ট সেই দুটোকে জুড়ে একটা পূর্ণ ছবি দেয়: একসাথে অনেক কাজ করার সব পথ, আর কোনটা কখন।</p>
+</div>
+
+<h2 id="decide">প্রথম প্রশ্ন: কাজটা কিসের জন্য অপেক্ষা করে?</h2>
+<p>একসাথে অনেক কাজ চালানোর আগে বুঝতে হবে আপনার প্রোগ্রাম সময়টা কোথায় কাটায়:</p>
+<ul>
+<li><strong>I/O-নির্ভর</strong> (I/O-bound): বেশিরভাগ সময় অপেক্ষা: নেটওয়ার্ক থেকে উত্তর, ডিস্ক থেকে ফাইল, ডেটাবেস কোয়েরি। CPU তখন বসে থাকে। ১০০টা ওয়েবপাতা নামানো এর আদর্শ উদাহরণ।</li>
+<li><strong>CPU-নির্ভর</strong> (CPU-bound): হিসাবেই সময় যায়: ছবি প্রসেসিং, এনক্রিপশন, বড় লুপে গণনা, ডেটা পার্সিং।</li>
+</ul>
+<p>সাধারণ (GIL-ওয়ালা) পাইথনে একটা প্রসেসের ভেতরে একসাথে শুধু একটা থ্রেড পাইথন কোড চালাতে পারে, তবে অপেক্ষার সময় (I/O, <code>time.sleep</code>) থ্রেড GIL ছেড়ে দেয়। তাই সিদ্ধান্তের টেবিলটা এরকম:</p>
+<table>
+<thead><tr><th>পরিস্থিতি</th><th>পছন্দ</th><th>কেন</th></tr></thead>
+<tbody>
+<tr><td>I/O-নির্ভর, async লাইব্রেরি আছে (httpx, asyncpg)</td><td><code>asyncio</code></td><td>হাজারো সংযোগ এক থ্রেডে, সবচেয়ে হালকা</td></tr>
+<tr><td>I/O-নির্ভর, সাধারণ (blocking) লাইব্রেরি (requests)</td><td><code>ThreadPoolExecutor</code></td><td>অপেক্ষার সময় GIL ছাড়ে</td></tr>
+<tr><td>CPU-নির্ভর, বিশুদ্ধ পাইথন</td><td><code>ProcessPoolExecutor</code></td><td>প্রতিটা প্রসেসের নিজস্ব GIL, সব কোর কাজে লাগে</td></tr>
+<tr><td>CPU-নির্ভর, প্রসেসের খরচ এড়াতে চান</td><td><code>InterpreterPoolExecutor</code> (৩.১৪)</td><td>এক প্রসেসে আলাদা GIL-ওয়ালা ইন্টারপ্রেটার</td></tr>
+<tr><td>CPU-নির্ভর, free-threaded বিল্ড (৩.১৪t+)</td><td><code>ThreadPoolExecutor</code></td><td>GIL নেই, থ্রেড সত্যিই সমান্তরাল</td></tr>
+<tr><td>NumPy, hashlib, zlib-এর মতো C কোড</td><td>থ্রেডই প্রায়ই যথেষ্ট</td><td>ভারী কাজে এরা GIL ছেড়ে দেয়</td></tr>
+<tr><td>অন্য প্রোগ্রাম চালানো (git, ffmpeg)</td><td><code>subprocess</code></td><td>আলাদা প্রোগ্রাম, আলাদা প্রসেস</td></tr>
+</tbody>
+</table>
+<p>আর সবচেয়ে গুরুত্বপূর্ণ সারি যেটা টেবিলে নেই: <strong>দরকার না হলে কিছুই নয়</strong>। একসাথে চালানো কোড বোঝা, পরীক্ষা করা আর ডিবাগ করা অনেক কঠিন। আগে মাপুন (<a href="/blog/python/stdlib/devtools">প্রোফাইলিং</a>), তারপর সিদ্ধান্ত।</p>
+
+<h2 id="futures">concurrent.futures: সবচেয়ে সহজ দরজা</h2>
+<p>থ্রেড বা প্রসেস হাতে বানানো, শুরু করা, শেষের অপেক্ষা আর ফল সংগ্রহ করার বদলে প্রায় সবসময় <code>concurrent.futures</code> দিয়ে শুরু করুন। একটা "executor" কর্মীদের একটা পুল রাখে; আপনি কাজ জমা দেন, সে একটা <code>Future</code> (ভবিষ্যতে আসবে এমন ফলের রসিদ) দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import time
+&gt;&gt;&gt; from concurrent.futures import ThreadPoolExecutor, as_completed
+&gt;&gt;&gt; def fetch(x):                     # ধরুন একটা ধীর নেটওয়ার্ক কল
+...     time.sleep(0.2)
+...     return x * x
+...
+&gt;&gt;&gt; start = time.perf_counter()
+&gt;&gt;&gt; with ThreadPoolExecutor(max_workers=5) as ex:
+...     results = list(ex.map(fetch, range(5)))
+...
+&gt;&gt;&gt; results, round(time.perf_counter() - start, 1)
+([0, 1, 4, 9, 16], 0.2)</code></pre></div>
+<p>পাঁচটা ০.২ সেকেন্ডের কাজ একের পর এক করলে ১ সেকেন্ড লাগত; পাঁচ থ্রেডে একসাথে অপেক্ষা করায় ০.২। <code>map</code> ফল দেয় <em>জমা দেওয়ার ক্রমে</em>, কাজ যে ক্রমেই শেষ হোক। <code>with</code> ব্লক শেষে executor সব কাজ শেষ হওয়ার অপেক্ষা করে কর্মীদের বন্ধ করে।</p>
+<p>প্রতিটা কাজ আলাদাভাবে সামলাতে <code>submit</code>, আর যেটা আগে শেষ হয় সেটা আগে পেতে <code>as_completed</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; with ThreadPoolExecutor() as ex:
+...     futures = {ex.submit(fetch, x): x for x in [3, 1, 2]}
+...     done = [(futures[f], f.result()) for f in as_completed(futures)]
+...     bad = ex.submit(int, "abc")
+...
+&gt;&gt;&gt; sorted(done)                        # শেষ হওয়ার ক্রম অনির্ধারিত, তাই sorted
+[(1, 1), (2, 4), (3, 9)]
+&gt;&gt;&gt; bad.result()                        # কর্মীর exception এখানে আবার ওঠে
+Traceback (most recent call last):
+  ...
+ValueError: invalid literal for int() with base 10: 'abc'</code></pre></div>
+<p>কর্মী থ্রেডে exception হলে সেটা হারায় না: Future-এ জমা থাকে, আর <code>result()</code> ডাকলে আপনার থ্রেডে ছোড়া হয়। কিন্তু কখনো <code>result()</code> না ডাকলে ভুলটা নিঃশব্দে হারিয়ে যায়, তাই ফল সবসময় সংগ্রহ করুন বা অন্তত <code>f.exception()</code> দেখুন। Future-এ আরও আছে <code>done()</code>, <code>cancel()</code>, <code>add_done_callback()</code>, আর <code>result(timeout=5)</code>।</p>
+<p>কর্মী কতজন? থ্রেড পুলের ডিফল্ট <code>min(32, os.process_cpu_count() + 4)</code>, I/O কাজে বাড়ানো যায় (ধরুন ২০–৫০), কিন্তু সার্ভারকে অনুরোধে ডুবিয়ে দেবেন না। প্রসেস পুলের ডিফল্ট CPU কোরের সংখ্যা, যেটা CPU কাজে প্রায় সবসময় ঠিক।</p>
+
+<h2 id="processes">ProcessPoolExecutor আর multiprocessing</h2>
+<p>CPU-নির্ভর কাজে প্রসেস লাগে, আর প্রসেসের সাথে আসে কিছু নিয়ম, কারণ প্রতিটা প্রসেস আলাদা মেমরির আলাদা পাইথন:</p>
+<div class="highlight"><pre><code class="language-python">from concurrent.futures import ProcessPoolExecutor
+
+def heavy(n: int) -&gt; int:              # মডিউলের শীর্ষ স্তরে, যাতে কর্মী প্রসেস import করতে পারে
+    return sum(i * i for i in range(n))
+
+if __name__ == "__main__":             # এই পাহারা বাধ্যতামূলক
+    with ProcessPoolExecutor() as ex:
+        print(list(ex.map(heavy, [10, 100, 10_000_000])))</code></pre></div>
+<p>কেন <code>if __name__ == "__main__"</code>? কর্মী প্রসেসগুলো আপনার মডিউলটা আবার import করে ফাংশনটা খুঁজে পেতে। পাহারা না থাকলে প্রতিটা কর্মী import-এর সময় আবার পুল বানাত, সেই পুলের কর্মীরা আবার... অসীম শিকল (পাইথন এখন এটা ধরে ভুল দেখায়)। একই কারণে কাজের ফাংশন মডিউলের শীর্ষ স্তরে থাকতে হয়: lambda বা অন্য ফাংশনের ভেতরে বানানো ফাংশন অন্য প্রসেসে পাঠানো যায় না।</p>
+<p>পাঠানো মানে <a href="/blog/python/stdlib/files#pickle">pickle</a>: আর্গুমেন্ট আর ফলাফল দুটোই pickle হয়ে প্রসেসের মধ্যে যাতায়াত করে। তাই বড় ডেটা (১ GB-এর ডেটাফ্রেম) প্রতিটা কাজে পাঠালে সেই কপির খরচেই লাভ মুছে যায়; কাজগুলো "বেশি হিসাব, কম ডেটা" হলে প্রসেস সবচেয়ে কাজের। খুব ছোট অনেক কাজে <code>map(..., chunksize=1000)</code> দিয়ে দলে পাঠান।</p>
+<h3 id="start-methods">start method: fork, spawn, forkserver</h3>
+<p>নতুন প্রসেস তিনভাবে শুরু হতে পারে। <strong>fork</strong> (Unix): বর্তমান প্রসেসের হুবহু কপি, দ্রুত, কিন্তু থ্রেড থাকা অবস্থায় fork করলে লক আটকে থাকা অবস্থায় কপি হয়ে deadlock হতে পারে। <strong>spawn</strong>: নতুন পাইথন চালিয়ে মডিউল import, ধীর কিন্তু নিরাপদ (Windows আর macOS-এ ডিফল্ট)। <strong>forkserver</strong>: শুরুতে একটা পরিষ্কার সার্ভার প্রসেস বানায়, পরে সেটাকেই fork করে। ৩.১৪ থেকে Linux-এ ডিফল্ট fork থেকে forkserver হয়েছে। এর প্রভাব: পুরোনো কোড যেটা fork-এর ওপর নির্ভর করে বৈশ্বিক ভেরিয়েবল কর্মীদের "উত্তরাধিকার" দিত, সেটা এখন কাজ করবে না; সব কিছু আর্গুমেন্ট হিসেবে পাঠাতে হবে বা <code>initializer=</code> দিয়ে কর্মী শুরুর সময় বানাতে হবে।</p>
+<p><code>multiprocessing</code> মডিউল নিচু স্তরের সব দেয়: <code>Process</code>, <code>Pool</code>, প্রসেসের মধ্যে <code>Queue</code> আর <code>Pipe</code>, ভাগ করা মেমরি (<code>shared_memory</code>), আর <code>Manager</code>। নতুন কোডে executor দিয়ে শুরু করুন, বিশেষ দরকারে multiprocessing। ৩.১৪-এ ProcessPoolExecutor-এ <code>terminate_workers()</code>/<code>kill_workers()</code> এসেছে, আর ৩.১৫-এ কোনো কর্মী হঠাৎ মরে গেলে ভুলবার্তায় তার PID আর exit code দেখায়।</p>
+
+<h2 id="interpreters">সাব-ইন্টারপ্রেটার: এক প্রসেসে অনেক পাইথন (৩.১৪)</h2>
+<p>প্রসেস আর থ্রেডের মাঝামাঝি একটা পথ: একই প্রসেসের ভেতরে একাধিক সম্পূর্ণ আলাদা পাইথন ইন্টারপ্রেটার, প্রত্যেকের নিজস্ব GIL, নিজস্ব মডিউল, নিজস্ব বৈশ্বিক অবস্থা। ফলে সত্যিকারের সমান্তরাল CPU কাজ হয়, কিন্তু নতুন প্রসেস শুরুর খরচ নেই। ৩.১৪-এ <code>concurrent.interpreters</code> মডিউল (PEP 734) আর <code>InterpreterPoolExecutor</code> এসেছে:</p>
+<div class="highlight"><pre><code class="language-python">from concurrent import interpreters
+from concurrent.futures import InterpreterPoolExecutor
+
+interp = interpreters.create()
+interp.exec("x = 6 * 7; print('উপ-ইন্টারপ্রেটার থেকে:', x)")
+print(interp.call(heavy, 10))       # ফাংশন ডেকে ফল ফেরত
+interp.close()
+
+with InterpreterPoolExecutor(max_workers=4) as ex:      # ProcessPool-এর মতোই ব্যবহার
+    print(list(ex.map(heavy, [10, 100])))</code></pre></div>
+<div class="highlight"><pre><code class="language-text">উপ-ইন্টারপ্রেটার থেকে: 42
+285
+[285, 328350]</code></pre></div>
+<p>সীমাবদ্ধতা: ইন্টারপ্রেটারগুলো অবজেক্ট ভাগ করে না (প্রসেসের মতোই ডেটা কপি বা বিশেষ চ্যানেলে যায়), আর সব C extension এখনো সাব-ইন্টারপ্রেটার সমর্থন করে না। এটা নতুন প্রযুক্তি, তাই ভারী ব্যবহারের আগে নির্ভরশীল প্যাকেজগুলো পরীক্ষা করুন।</p>
+
+<h2 id="threading">threading: নিচু স্তরে</h2>
+<p>executor-এর নিচে <code>threading</code> মডিউল। সরাসরি থ্রেড দরকার হয় দীর্ঘ সময় চলা পটভূমির কাজে (একটা মনিটর, একটা ওয়েবসকেট শ্রোতা):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import threading
+&gt;&gt;&gt; t = threading.Thread(target=fetch, args=(4,), name="ডাউনলোডার")
+&gt;&gt;&gt; t.start()               # চালু; এখনই ফেরত আসে
+&gt;&gt;&gt; t.join()                # শেষ হওয়ার অপেক্ষা
+&gt;&gt;&gt; t.name, t.is_alive(), threading.current_thread().name
+('ডাউনলোডার', False, 'MainThread')</code></pre></div>
+<p>খেয়াল করুন, <code>Thread</code> target-এর ফেরত মান কোথাও রাখে না; ফল চাইলে queue বা executor। থ্রেডের নাম ৩.১৪ থেকে অপারেটিং সিস্টেমেও বসে, তাই <code>top -H</code> বা ডিবাগারে চেনা যায়। <code>daemon=True</code> থ্রেড প্রোগ্রাম শেষ হলে মাঝপথেই মরে যায় (ফাইল অর্ধেক লেখা থাকতে পারে), সাধারণ থ্রেডের জন্য প্রোগ্রাম অপেক্ষা করে।</p>
+<h3 id="sync">Lock, Event আর অন্য সমন্বয়ের যন্ত্র</h3>
+<p>একাধিক থ্রেড একই ডেটা বদলালে race condition হয়: <code>counter += 1</code> আসলে "পড়ো, যোগ করো, লেখো" তিনটা ধাপ, আর মাঝখানে অন্য থ্রেড ঢুকে পড়তে পারে (বিস্তারিত আর লাইভ উদাহরণ <a href="/blog/python/howto/free-threading#races">free-threading পোস্টে</a>)। Lock একসাথে একটা থ্রেডকেই ঢুকতে দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; counter = 0
+&gt;&gt;&gt; lock = threading.Lock()
+&gt;&gt;&gt; def increment():
+...     global counter
+...     for _ in range(100_000):
+...         with lock:
+...             counter += 1
+...
+&gt;&gt;&gt; threads = [threading.Thread(target=increment) for _ in range(4)]
+&gt;&gt;&gt; for t in threads: t.start()
+&gt;&gt;&gt; for t in threads: t.join()
+&gt;&gt;&gt; counter
+400000
+&gt;&gt;&gt; ready = threading.Event()
+&gt;&gt;&gt; def waiter():
+...     ready.wait()                 # সংকেতের অপেক্ষা, CPU না খেয়ে
+...     print("সংকেত পেলাম")
+...
+&gt;&gt;&gt; t = threading.Thread(target=waiter); t.start()
+&gt;&gt;&gt; ready.set(); t.join()
+সংকেত পেলাম</code></pre></div>
+<table>
+<thead><tr><th>যন্ত্র</th><th>কাজ</th></tr></thead>
+<tbody>
+<tr><td><code>Lock</code></td><td>একসাথে একজন; সবসময় <code>with lock:</code> দিয়ে, যাতে exception-এও ছাড়া হয়</td></tr>
+<tr><td><code>RLock</code></td><td>একই থ্রেড বারবার নিতে পারে (recursion-এ)</td></tr>
+<tr><td><code>Event</code></td><td>এক থ্রেড সংকেত দেয়, অন্যরা অপেক্ষা করে ("প্রস্তুত", "বন্ধ করো")</td></tr>
+<tr><td><code>Semaphore(n)</code></td><td>একসাথে সর্বোচ্চ n জন (যেমন একসাথে ৫টা সংযোগ)</td></tr>
+<tr><td><code>Condition</code></td><td>"শর্ত পূরণ হলে জাগাও", queue-এর ভেতরে যেটা ব্যবহার হয়</td></tr>
+<tr><td><code>Barrier(n)</code></td><td>n জন না আসা পর্যন্ত কেউ এগোবে না</td></tr>
+<tr><td><code>threading.local()</code></td><td>প্রতিটা থ্রেডের নিজস্ব কপি (যেমন প্রতি থ্রেডে একটা DB সংযোগ)</td></tr>
+</tbody>
+</table>
+<p>লক নিয়ে দুটো সতর্কতা: লক ধরে রেখে ধীর কাজ (নেটওয়ার্ক কল) করবেন না, বাকিরা আটকে থাকবে; আর একাধিক লক নিলে সব জায়গায় একই ক্রমে নিন, নইলে deadlock (দুই থ্রেড একে অপরের লকের জন্য চিরকাল অপেক্ষা)।</p>
+
+<h2 id="queue">queue: থ্রেডের মধ্যে নিরাপদে কাজ ভাগ</h2>
+<p>লক দিয়ে ভাগ করা ডেটা সুরক্ষার চেয়ে প্রায়ই ভালো নকশা হলো ডেটা ভাগই না করা: থ্রেডগুলো বার্তা পাঠাবে। <code>queue.Queue</code> ভেতরে সব লক নিজে সামলায়। উৎপাদক-ভোক্তা (producer-consumer) নকশা:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import queue
+&gt;&gt;&gt; q = queue.Queue(maxsize=100)       # পূর্ণ হলে put অপেক্ষা করে: উৎপাদকের গতি নিয়ন্ত্রণ
+&gt;&gt;&gt; results = []
+&gt;&gt;&gt; def worker():
+...     while True:
+...         try:
+...             item = q.get()          # খালি থাকলে অপেক্ষা
+...         except queue.ShutDown:      # ৩.১৩: কিউ বন্ধ, কাজ শেষ
+...             return
+...         results.append(item * 10)
+...         q.task_done()
+...
+&gt;&gt;&gt; workers = [threading.Thread(target=worker) for _ in range(3)]
+&gt;&gt;&gt; for w in workers: w.start()
+&gt;&gt;&gt; for i in range(6): q.put(i)
+&gt;&gt;&gt; q.join()                            # সব কাজের task_done পর্যন্ত অপেক্ষা
+&gt;&gt;&gt; q.shutdown()                        # অপেক্ষারত কর্মীদের জাগিয়ে বিদায়
+&gt;&gt;&gt; for w in workers: w.join()
+&gt;&gt;&gt; sorted(results)
+[0, 10, 20, 30, 40, 50]</code></pre></div>
+<p>৩.১৩-এর আগে কর্মীদের থামাতে প্রতিটার জন্য একটা বিশেষ "থামো" মান (sentinel, যেমন None) কিউতে দিতে হতো; এখন <code>shutdown()</code> সবাইকে <code>ShutDown</code> exception দিয়ে জাগায়। আরও আছে <code>LifoQueue</code> (স্ট্যাক), <code>PriorityQueue</code> (ভেতরে heapq), আর <code>SimpleQueue</code> (সীমাহীন, হালকা)। প্রসেসের মধ্যে <code>multiprocessing.Queue</code>, asyncio-তে <code>asyncio.Queue</code>।</p>
+
+<h2 id="shared-iterators">৩.১৫: একটা ইটারেটর অনেক থ্রেডে</h2>
+<p>জেনারেটর থ্রেড-নিরাপদ নয়। একটা জেনারেটর যখন একটা থ্রেডে চলছে, অন্য থ্রেড তাকে <code>next()</code> করলে ভুল ওঠে। GIL-ওয়ালা পাইথনে এটা কদাচিৎ ধরা পড়ে, কিন্তু free-threaded বিল্ডে প্রায় সাথে সাথে:</p>
+<div class="highlight"><pre><code class="language-text">$ python3.15t shared_gen.py
+ValueError: generator already executing</code></pre></div>
+<p>৩.১৫ <code>threading</code>-এ তিনটা সমাধান এনেছে: <code>serialize_iterator(it)</code> একটা লক দিয়ে মোড়ায়, যাতে থ্রেডগুলো পালা করে নেয় আর প্রতিটা মান ঠিক একজন পায় (কাজ ভাগ করে নেওয়া); <code>@synchronized_iterator</code> একই কাজ জেনারেটর ফাংশনের ডেকোরেটর হিসেবে; আর <code>concurrent_tee(it, n)</code> প্রত্যেক থ্রেডকে <em>পুরো</em> ধারার নিজস্ব কপি দেয় (প্রত্যেকে সব মান পায়, যেমন একই ডেটা একজন লগ করবে আর একজন হিসাব করবে)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def numbers():
+...     yield from range(10_000)
+...
+&gt;&gt;&gt; shared = threading.serialize_iterator(numbers())
+&gt;&gt;&gt; got = []
+&gt;&gt;&gt; def consume():
+...     for x in shared:
+...         got.append(x)
+...
+&gt;&gt;&gt; threads = [threading.Thread(target=consume) for _ in range(4)]
+&gt;&gt;&gt; for t in threads: t.start()
+&gt;&gt;&gt; for t in threads: t.join()
+&gt;&gt;&gt; len(got), sorted(got) == list(range(10_000))      # কোনো মান বাদও নেই, দুবারও নেই
+(10000, True)
+&gt;&gt;&gt; a, b = threading.concurrent_tee(range(5))
+&gt;&gt;&gt; list(a), list(b)
+([0, 1, 2, 3, 4], [0, 1, 2, 3, 4])</code></pre></div>
+
+<h2 id="subprocess">subprocess: অন্য প্রোগ্রাম চালানো</h2>
+<p>git, ffmpeg, অন্য স্ক্রিপ্ট: বাইরের প্রোগ্রাম চালাতে প্রায় সবসময় <code>subprocess.run</code>, পুরোনো <code>os.system</code> নয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import subprocess, sys
+&gt;&gt;&gt; r = subprocess.run([sys.executable, "-c", "print('হ্যালো সাবপ্রসেস')"],
+...                    capture_output=True, text=True)
+&gt;&gt;&gt; r.returncode, r.stdout
+(0, 'হ্যালো সাবপ্রসেস\n')
+&gt;&gt;&gt; subprocess.run([sys.executable, "-c", "import sys; sys.exit(3)"], check=True)
+Traceback (most recent call last):
+  ...
+subprocess.CalledProcessError: Command '[...]' returned non-zero exit status 3.
+&gt;&gt;&gt; r = subprocess.run([sys.executable, "-c", "import sys; print(sys.stdin.read().upper())"],
+...                    input="abc", capture_output=True, text=True)
+&gt;&gt;&gt; r.stdout.strip()
+'ABC'</code></pre></div>
+<p>প্রতিটা আর্গুমেন্টের অর্থ:</p>
+<ul>
+<li><strong>কমান্ড লিস্ট হিসেবে</strong> (<code>["git", "log", "-n", "5"]</code>), একটা স্ট্রিং নয়। লিস্টে কোনো শেল জড়িত থাকে না, তাই ফাইলের নামে ফাঁকা জায়গা বা <code>;</code> থাকলেও সমস্যা নেই, shell injection অসম্ভব। <code>shell=True</code> শুধু তখন, যখন পাইপ বা wildcard-এর মতো শেলের সুবিধা সত্যিই লাগে, আর তখন ব্যবহারকারীর মান <a href="/blog/python/stdlib/text#shlex"><code>shlex.quote</code></a> দিয়ে।</li>
+<li><strong><code>check=True</code></strong>: প্রোগ্রাম ব্যর্থ হলে (exit code ≠ ০) exception। না দিলে ব্যর্থতা নিঃশব্দে উপেক্ষিত হয়, যেটা অনেক বাগের উৎস।</li>
+<li><strong><code>capture_output=True, text=True</code></strong>: আউটপুট ধরে স্ট্রিং হিসেবে দেয় (text না দিলে bytes)।</li>
+<li><strong><code>timeout=30</code></strong>: আটকে গেলে <code>TimeoutExpired</code>, আর প্রক্রিয়াটা মেরে ফেলে। নেটওয়ার্ক-নির্ভর কমান্ডে সবসময় দিন।</li>
+<li><strong><code>input=</code></strong>: প্রোগ্রামের stdin-এ পাঠানো; <code>cwd=</code> কোন ফোল্ডারে চলবে; <code>env=</code> পরিবেশ ভেরিয়েবল।</li>
+</ul>
+<p>চলতে চলতে আউটপুট পড়তে বা প্রোগ্রামের সাথে কথোপকথন করতে নিচু স্তরের <code>subprocess.Popen</code> (৩.১৫-এ Linux আর macOS-এ এর timeout-সহ <code>wait()</code> ঘুরে ঘুরে পরীক্ষার বদলে অপারেটিং সিস্টেমের ঘটনা-ভিত্তিক ব্যবস্থা ব্যবহার করে, তাই CPU নষ্ট হয় না)। asyncio কোডে <code>asyncio.create_subprocess_exec</code>। চালানো প্রোগ্রামটা আপনার পাইথন হলে <code>sys.executable</code> ব্যবহার করুন, "python" নয়: তাহলে একই virtual environment-এর পাইথন চলবে।</p>
+
+<h2 id="contextvars">contextvars: থ্রেড আর টাস্ক-নিরাপদ "বৈশ্বিক" মান</h2>
+<p>একটা ওয়েব অনুরোধের আইডি বা বর্তমান ব্যবহারকারী প্রতিটা ফাংশনে আর্গুমেন্ট হিসেবে পাঠানো ক্লান্তিকর, আর বৈশ্বিক ভেরিয়েবলে রাখলে একসাথে চলা অনুরোধগুলো একে অপরের মান মুছে দেয়। <code>threading.local</code> থ্রেডের জন্য সমাধান, কিন্তু asyncio-তে সব টাস্ক একই থ্রেডে। <code>ContextVar</code> দুটোতেই কাজ করে: প্রতিটা asyncio টাস্ক তার তৈরির মুহূর্তের context-এর কপি পায়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import contextvars
+&gt;&gt;&gt; current_user = contextvars.ContextVar("current_user", default="অতিথি")
+&gt;&gt;&gt; current_user.get()
+'অতিথি'
+&gt;&gt;&gt; with current_user.set("রহিম"):         # ৩.১৪: Token একটা context manager
+...     current_user.get()
+...
+'রহিম'
+&gt;&gt;&gt; current_user.get()                     # ব্লক শেষে আগের মান ফিরল
+'অতিথি'</code></pre></div>
+<p>৩.১৪-এর আগে <code>token = var.set(x)</code> আর শেষে হাতে <code>var.reset(token)</code> লিখতে হতো। লগিং-এ অনুরোধের আইডি যোগ করা (<a href="/blog/python/howto/logging#context">লগিং পোস্টে</a>), decimal-এর context, আর ওয়েব ফ্রেমওয়ার্কের "বর্তমান অনুরোধ" সবাই এটা ব্যবহার করে।</p>
+
+<h2 id="pitfalls">সাধারণ ভুল</h2>
+<ul>
+<li><strong>CPU কাজে থ্রেড</strong> (GIL-ওয়ালা পাইথনে): কোনো গতি বাড়ে না, বরং থ্রেড বদলের খরচে কমে।</li>
+<li><strong>exception হারানো</strong>: <code>submit</code>-এর পর <code>result()</code> না ডাকা; <code>Thread</code>-এর ভেতরের exception শুধু stderr-এ ছাপে (<code>threading.excepthook</code> দিয়ে ধরা যায়)।</li>
+<li><strong>প্রসেস কোডে <code>__main__</code> পাহারা ভুলে যাওয়া</strong>, বা কর্মী ফাংশন lambda হওয়া।</li>
+<li><strong>৩.১৪-এ fork থেকে forkserver</strong>: কর্মীতে বৈশ্বিক অবস্থা আর উত্তরাধিকার সূত্রে আসে না।</li>
+<li><strong>থ্রেড থেকে asyncio লুপ ছোঁয়া</strong>: অন্য থ্রেড থেকে লুপে কাজ পাঠাতে <code>asyncio.run_coroutine_threadsafe</code>; উল্টো দিকে blocking কাজ লুপ থেকে <code>asyncio.to_thread</code>।</li>
+<li><strong>অসীম অপেক্ষা</strong>: <code>q.get()</code>, <code>t.join()</code>, <code>f.result()</code> সবাই <code>timeout=</code> নেয়।</li>
+</ul>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>১০০টা URL নামানো</strong>:</p>
+<div class="highlight"><pre><code class="language-python">import asyncio, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+def get(url):
+    with urllib.request.urlopen(url, timeout=10) as r:
+        return r.read()
+
+pages = [get(u) for u in urls]                          # ১. একের পর এক: সহজ, ধীরতম
+
+with ThreadPoolExecutor(max_workers=20) as ex:          # ২. থ্রেড পুল: blocking লাইব্রেরিতে সেরা
+    pages = list(ex.map(get, urls))
+
+async def main():                                       # ৩. asyncio + থ্রেড: async কোডের ভেতর থেকে
+    return await asyncio.gather(*(asyncio.to_thread(get, u) for u in urls))
+pages = asyncio.run(main())
+
+# ৪. বিশুদ্ধ asyncio (বাইরের httpx.AsyncClient): হাজারো URL-এ সবচেয়ে হালকা</code></pre></div>
+<p><strong>CPU-ভারী ১০০০টা ছবি প্রসেস</strong>: <code>ProcessPoolExecutor().map(process, files, chunksize=20)</code> (নিরাপদ পছন্দ) · <code>InterpreterPoolExecutor</code> (৩.১৪, কম খরচে, প্যাকেজ সমর্থন যাচাই করে) · free-threaded বিল্ডে <code>ThreadPoolExecutor</code> · কাজটা NumPy/Pillow-এর মতো C কোডে হলে সাধারণ থ্রেডও।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>প্রথমে প্রশ্ন: I/O-নির্ভর না CPU-নির্ভর? তারপর টেবিল দেখে বাছাই।</li>
+<li>শুরু করুন <code>concurrent.futures</code> দিয়ে; <code>map</code> ক্রম রাখে, <code>as_completed</code> আগে-শেষ আগে-পাও।</li>
+<li>Future-এর <code>result()</code> ডাকুন, নইলে ভুল হারায়।</li>
+<li>প্রসেসে: <code>__main__</code> পাহারা, শীর্ষ-স্তরের ফাংশন, কম ডেটা পাঠানো; ৩.১৪-এ forkserver ডিফল্ট।</li>
+<li>ভাগ করা ডেটা বদলালে <code>with lock:</code>; তার চেয়ে ভালো <code>queue</code> দিয়ে বার্তা (৩.১৩-এ <code>shutdown</code>)।</li>
+<li>৩.১৫: জেনারেটর থ্রেডে ভাগ করতে <code>serialize_iterator</code>, সবাইকে পুরোটা দিতে <code>concurrent_tee</code>।</li>
+<li><code>subprocess.run([...], check=True, timeout=...)</code>; লিস্ট দিন, <code>shell=True</code> এড়ান।</li>
+<li>অনুরোধ-ভিত্তিক "বৈশ্বিক" মান <code>ContextVar</code>-এ।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/stdlib/devtools">ডেভেলপারের যন্ত্র: টেস্টিং, ডিবাগিং, প্রোফাইলিং আর কোড পরীক্ষা</a>।</p>

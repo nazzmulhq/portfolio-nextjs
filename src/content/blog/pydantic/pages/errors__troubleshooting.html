@@ -1,0 +1,112 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>প্রোডাকশনে <code>ValidationError</code> হলে কেন শুধু এররের বার্তা যথেষ্ট নয়।</li>
+<li>Logfire দিয়ে ব্যর্থ যাচাই রেকর্ড করা: প্রত্যাখ্যাত মান, কোন রিকোয়েস্টে ঘটেছে, কতবার ঘটছে।</li>
+<li>সংবেদনশীল ডেটা লুকানো (scrubbing), alert, আর AI দিয়ে এরর ব্যাখ্যা।</li>
+</ul>
+</div>
+<p>একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> উঠলে, বার্তাটি আপনাকে বলে <em>কী</em> ভুল
+হয়েছে: কোন ফিল্ড, কোন নিয়ম, আর কোন মান এটি ঘটাল। প্রোডাকশনে কঠিন অংশটি সাধারণত সেগুলো, যা বার্তা
+দেখাতে <em>পারে না</em>: ডেটা কোথা থেকে এল, এটি কত ঘন ঘন ঘটে, আর সেই সময়ে আপনার অ্যাপ্লিকেশন আর কী করছিল।
+আপনি লগ পড়তে পড়তে, ব্যর্থ হওয়া payload (ডেটা) প্রায়ই আর থাকে না।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>এররের বার্তা হলো দুর্ঘটনার পরে পাওয়া একটি চিরকুট: "গাড়ির সামনের চাকা পাংচার"। Logfire হলো ড্যাশক্যামের ভিডিও: কোন রাস্তায়, কখন, আগে কী ঘটেছিল, আর গত সপ্তাহে আরও কতবার একই রাস্তায় চাকা পাংচার হয়েছে।</p>
+</div>
+<h2 id="record-a-production-failure">প্রোডাকশনের একটি ব্যর্থতা রেকর্ড করা</h2>
+<p>আপনার দরকার একটি <a href="https://logfire.pydantic.dev/login" rel="noopener noreferrer" target="_blank">ফ্রি Logfire অ্যাকাউন্ট</a> আর একটি project। আপনার প্রজেক্টের
+ফোল্ডার থেকে SDK ইনস্টল করে সাইন ইন করুন:</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>logfire
+logfire<span class="w"> </span>auth
+</code></pre></div>
+<p>তারপর যে মডেলগুলো পর্যবেক্ষণ করতে চান সেগুলো সংজ্ঞায়িত বা import করার আগে আপনার অ্যাপ্লিকেশন instrument করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">date</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logfire</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">logfire</span><span class="o">.</span><span class="n">configure</span><span class="p">()</span>
+<span class="n">logfire</span><span class="o">.</span><span class="n">instrument_pydantic</span><span class="p">(</span><span class="n">record</span><span class="o">=</span><span class="s1">'failure'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">country_code</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">dob</span><span class="p">:</span> <span class="n">date</span>
+<span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'Anne'</span><span class="p">,</span> <span class="n">country_code</span><span class="o">=</span><span class="s1">'USA'</span><span class="p">,</span> <span class="n">dob</span><span class="o">=</span><span class="s1">'not-a-date'</span><span class="p">)</span>  <span class="c1"># (2)!</span>
+</code></pre></div>
+<ol>
+<li><code>record='failure'</code> শুধু যাচাই ব্যর্থ হলে একটি আলাদা warning রেকর্ড তৈরি করে, তবে প্রতিটি যাচাইয়ের
+   metric (পরিসংখ্যান) তবুও সংগ্রহ করে।</li>
+<li>উদাহরণটি চালান আর জিজ্ঞাসা করলে একটি Logfire project বেছে নিন বা তৈরি করুন। অবৈধ তারিখটি
+   Logfire-এর Live view-তে একটি warning তৈরি করে।</li>
+</ol>
+<p>instrument হয়ে গেলে, প্রতিটি ব্যর্থ যাচাই Live view-তে দেখা যায়, রেকর্ড হয় এগুলোসহ:</p>
+<ul>
+<li><strong>এর প্রত্যাখ্যাত মান</strong>: Pydantic-এর গোছানো এররে থাকা মানগুলো, ফলে তৈরি হওয়া exception স্ট্রিং
+  পার্স না করেই কী ব্যর্থ হলো তা দেখতে পারেন।</li>
+<li><strong>এর প্রেক্ষাপট</strong>: আশেপাশের রিকোয়েস্ট, task বা trace-এর সাথে যুক্ত একটি warning, ফলে খারাপ ডেটা
+  তার উৎস পর্যন্ত অনুসরণ করতে পারেন।</li>
+<li><strong>খোঁজা যায় এমন ইতিহাস</strong>: প্রতিটি ব্যর্থতা জমা থাকে, ফলে SQL দিয়ে জিজ্ঞাসা করতে পারেন "কোন ফিল্ড সবচেয়ে বেশি ব্যর্থ হয়?"
+  বা "শেষ deploy-এর পরে কি এই এরর হঠাৎ বেড়েছে?"।</li>
+<li><strong>বাড়তি logging কোড লাগে না</strong>: একটি <code>logfire.instrument_pydantic()</code> ডাক আপনার সব মডেল ঢেকে দেয়; প্রতিটি
+  যাচাইয়ের চেষ্টা <code>try</code>/<code>except</code>-এ মুড়তে হয় না।</li>
+</ul>
+<p>একটি প্রত্যাখ্যাত মান কোথা থেকে এল তা দেখতে, অ্যাপ্লিকেশনের যে অংশ মডেলে ডেটা দেয় সেটিও
+instrument করুন। Logfire-এর <a href="https://pydantic.dev/docs/logfire/integrations/" rel="noopener noreferrer" target="_blank">framework আর library integration</a>
+ব্যর্থ-যাচাইয়ের রেকর্ডটি সক্রিয় রিকোয়েস্ট, task বা job trace-এর ভেতরে রাখে। তখন আলাদা আলাদা লগ থেকে পথ
+সাজানোর বদলে, একই trace ধরে caller, মডেল যাচাই, ডেটাবেসের কাজ আর রেসপন্স পর্যন্ত অনুসরণ করতে পারেন।</p>
+<div class="admonition warning">
+<p class="admonition-title">export করার আগে যাচাইয়ের ডেটা পর্যালোচনা করুন</p>
+<p>ব্যর্থ-যাচাইয়ের রেকর্ডে Pydantic-এর গোছানো এরর থেকে প্রত্যাখ্যাত মান থাকে।
+Logfire SDK export-এর আগে <a href="https://pydantic.dev/docs/logfire/instrument/scrubbing/" rel="noopener noreferrer" target="_blank">প্রচলিত সংবেদনশীল মান মুছে দেয় (scrub)</a>,
+কিন্তু Logfire প্রতিটি প্রত্যাখ্যাত মান সিরিয়ালাইজ করা <code>errors</code> অ্যাট্রিবিউটের ভেতরে <code>input</code> key-এর নিচে রাখে,
+ফিল্ডের পথ থেকে আলাদা করে। সেই মানগুলোতে secret বা ব্যক্তিগত তথ্য থাকতে পারলে,
+<code>logfire.configure()</code>-এ <code>scrubbing=logfire.ScrubbingOptions(extra_patterns=[r'(?:^input$|"input"\s*:)'])</code> দিন।
+দুটি বিকল্প প্যাটার্ন scrubber-কে বলে সিরিয়ালাইজ করা যাচাই এরর পরীক্ষা করে যে মানের key হুবহু <code>input</code>
+সেগুলো মুছে দিতে; কোনোটিই আপনার মডেলের ফিল্ডের নাম উল্লেখ করে না। বিকল্প হিসেবে <code>record='metrics'</code> ব্যবহার করুন,
+তাহলে আলাদা আলাদা ব্যর্থতা export হবে না।</p>
+</div>
+<p><img alt="Logfire live view-তে রেকর্ড হওয়া একটি ব্যর্থ Pydantic যাচাই" decoding="async" loading="lazy" src="/blog-assets/pydantic/pydantic--img--logfire-validation-live-view.png"/></p>
+<h2 id="read-the-structured-error">গোছানো এরর পড়া</h2>
+<p>সহজ ভাষার ব্যাখ্যার বাইরেও, প্রতিটি ব্যর্থ-যাচাইয়ের রেকর্ডে কাঁচা গোছানো
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError.errors"><code>errors()</code></a> তালিকা দেখায়: ফিল্ডের পথ (<code>loc</code>), মেশিনের পড়ার উপযোগী
+<code>type</code>, আর সেই এররের সাথে থাকা সমস্যার মান। তৈরি হওয়া বার্তার স্ট্রিং হাতে পার্স না করেই কোন ফিল্ড কোন
+মান নিয়ে ব্যর্থ হলো তা দেখতে পারেন।</p>
+<p><img alt="Logfire live view-তে একটি Pydantic যাচাই ব্যর্থতা, রেকর্ডে ধরা গোছানো এররসহ" decoding="async" loading="lazy" src="/blog-assets/pydantic/pydantic--img--logfire-validation-error-trace.png"/></p>
+<h2 id="see-whether-the-failure-is-recurring">ব্যর্থতাটি বারবার ঘটছে কিনা দেখা</h2>
+<p>একটি রেকর্ড আপনাকে একটি ব্যর্থতার কথা বলে। <code>record='failure'</code>-এ সংগৃহীত metric দেখায়
+প্রতিবার সফল ইনপুট জমা না রেখেই যাচাই ব্যর্থতা বাড়ছে কিনা। <code>schema_name</code> দিয়ে Live view ছাঁকুন,
+বা গোছানো <code>errors</code> ফিল্ডে query চালিয়ে খুঁজুন কোন মডেল, ফিল্ড আর এরর টাইপ সবচেয়ে বেশি ব্যর্থ হয়।</p>
+<p>কোন ব্যর্থতাগুলো গুরুত্বপূর্ণ তা জানা হয়ে গেলে, সেগুলোর ওপর সারাক্ষণ চোখ রাখার দরকার নেই। Logfire-এর
+<a href="https://pydantic.dev/docs/logfire/observe/alerts/" rel="noopener noreferrer" target="_blank">alert</a> নির্দিষ্ট সময় পরপর একটি SQL query চালায় আর মিলে গেলে
+আপনাকে জানায় (যেমন Slack-এ)। "এই মডেলের যাচাই ব্যর্থতা একটি সীমা পার করেছে" এমন একটি নিয়ম মানে পরেরবার ঘটলে
+কোনো ব্যবহারকারী অভিযোগ করার আগেই খবরটি আপনার কাছে পৌঁছাবে।</p>
+<h2 id="have-logfire-explain-the-error">Logfire দিয়ে এরর ব্যাখ্যা করানো</h2>
+<p>Logfire একটি ব্যর্থ-যাচাইয়ের span সহজ ভাষায় ব্যাখ্যা করতে পারে: গোছানো এরর পড়ে,
+প্রতিটি ফিল্ডের জন্য বলে কী প্রত্যাশিত ছিল আর কী পাওয়া গেছে, আপনার নিজের
+<a href="/blog/pydantic/concepts/validators#raising-validation-errors">custom validator</a>-এর বার্তাসহ। এই early-access সুবিধার জন্য
+এখন Logfire-এ <strong>Pydantic validation suggestions</strong> চালু থাকা আর
+<code>record='all'</code> দরকার, যাতে ব্যর্থতাটি warning রেকর্ডের বদলে একটি যাচাই span হিসেবে ধরা পড়ে। প্রতিটি
+<a href="/blog/pydantic/errors/validation_errors">এরর কোড</a> মুখস্থ না করেই সমাধানে পৌঁছে যান।</p>
+<figure>
+<img alt="Logfire explaining a Pydantic validation error" decoding="async" loading="lazy" src="/blog-assets/pydantic/pydantic--img--logfire-validation-error-explained.png" width="500"/>
+</figure>
+<p>AI coding agent দিয়ে ডিবাগ করলে, <a href="https://pydantic.dev/docs/logfire/guides/mcp-server/" rel="noopener noreferrer" target="_blank">Logfire MCP server</a>
+agent-কে সরাসরি আপনার telemetry-তে query চালাতে দেয়, গোছানো এরর আর আশেপাশের trace সহ,
+ফলে এটি অনুমান না করে আপনার আসল ডেটা দেখে তদন্ত করতে পারে।</p>
+<h2 id="next-steps">পরের ধাপ</h2>
+<ul>
+<li><a href="/blog/pydantic/integrations/logfire">Pydantic Logfire integration</a>: কী রেকর্ড করবেন তা বেছে নিন আর
+  আশেপাশের অ্যাপ্লিকেশন trace যোগ করুন।</li>
+<li><a href="https://pydantic.dev/docs/logfire/instrument/scrubbing/" rel="noopener noreferrer" target="_blank">Scrubbing</a>: export-এর আগে সংবেদনশীল যাচাইয়ের ডেটা
+  পর্যালোচনা করে মুছে দিন।</li>
+<li><a href="https://pydantic.dev/docs/logfire/observe/alerts/" rel="noopener noreferrer" target="_blank">Alerts</a>: ব্যর্থতা একটি সীমা পার করলে খবর পান।</li>
+</ul>
+<p>যে আলাদা আলাদা এরর টাইপ পেতে পারেন তার তথ্যসূত্রের জন্য দেখুন
+<a href="/blog/pydantic/errors/validation_errors">Validation Errors</a> আর <a href="/blog/pydantic/errors/usage_errors">Usage Errors</a>।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>pip install logfire</code>, <code>logfire auth</code>, তারপর মডেল import-এর আগে <code>logfire.configure()</code> আর <code>logfire.instrument_pydantic(record='failure')</code>।</li>
+<li>ব্যর্থ যাচাই প্রত্যাখ্যাত মান আর trace-সহ জমা থাকে; সংবেদনশীল ডেটা থাকলে scrubbing বা <code>record='metrics'</code>।</li>
+<li>বারবার ঘটা ব্যর্থতার জন্য alert।</li>
+</ul>
+</div>

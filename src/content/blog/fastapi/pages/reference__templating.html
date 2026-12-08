@@ -1,0 +1,391 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা পাবেন</p>
+<ul>
+<li>টেমপ্লেট কী, আর <code>Jinja2Templates</code> দিয়ে কীভাবে HTML পেজ বানাতে হয়।</li>
+<li>constructor (<code>directory</code>, <code>context_processors</code>, <code>env</code>) আর <code>TemplateResponse()</code>-এর প্রতিটি প্যারামিটার।</li>
+<li>টেমপ্লেটে <code>url_for()</code> দিয়ে লিংক আর স্ট্যাটিক ফাইলের ঠিকানা তৈরি।</li>
+<li>সবশেষে স্বয়ংক্রিয়ভাবে তৈরি পূর্ণ API তালিকা।</li>
+</ul>
+</div>
+<p>Jinja টেমপ্লেট রেন্ডার করতে <code>Jinja2Templates</code> ক্লাস ব্যবহার করতে পারেন।</p>
+<p>এ সম্পর্কে আরও পড়ুন <a href="/blog/fastapi/advanced/templates">টেমপ্লেট নিয়ে FastAPI ডকসে</a>।</p>
+<p>আপনি এটি সরাসরি <code>fastapi.templating</code> থেকে ইম্পোর্ট করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.templating</span><span class="w"> </span><span class="kn">import</span> <span class="n">Jinja2Templates</span>
+</code></pre></div>
+<h2 id="bn-overview">এক নজরে</h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>টেমপ্লেট হলো একটি ছাপানো ফর্ম যার কিছু ঘর ফাঁকা: "নাম: ____"। আপনার কোড ঘরগুলো পূরণ করে দেয় (context), আর তৈরি হয় সম্পূর্ণ HTML পেজ। একই ফর্ম হাজার জনের জন্য ব্যবহার করা যায়।</p>
+</div>
+<p>প্রথমে <code>pip install jinja2</code> করুন।</p>
+<h2 id="bn-constructor">constructor প্যারামিটার</h2>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>directory</code></td>
+<td>টেমপ্লেট ফাইলের ফোল্ডার, যেমন <code>"templates"</code>; একাধিক ফোল্ডারের তালিকাও দেওয়া যায়</td>
+</tr>
+<tr>
+<td><code>context_processors</code></td>
+<td>ফাংশনের তালিকা; প্রতিটি <code>request</code> নিয়ে একটি ডিকশনারি ফেরত দেয়, যা <strong>সব</strong> টেমপ্লেটে নিজে থেকে যোগ হয়</td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td>নিজে বানানো <code>jinja2.Environment</code> (<code>directory</code>-র বদলে, একসাথে নয়)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bn-templateresponse"><code>TemplateResponse()</code> প্যারামিটার</h2>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>request</code></td>
+<td>বর্তমান <code>Request</code> (বাধ্যতামূলক; টেমপ্লেটে <code>url_for</code> এর জন্য লাগে)</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>টেমপ্লেট ফাইলের নাম, যেমন <code>"item.html"</code></td>
+</tr>
+<tr>
+<td><code>context</code></td>
+<td>টেমপ্লেটের ফাঁকা ঘর পূরণের ডিকশনারি</td>
+</tr>
+<tr>
+<td><code>status_code</code></td>
+<td>স্ট্যাটাস কোড, ডিফল্ট <code>200</code></td>
+</tr>
+<tr>
+<td><code>headers</code>, <code>media_type</code>, <code>background</code></td>
+<td>অন্য রেসপন্সের মতোই</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bn-example">উদাহরণ</h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.staticfiles</span><span class="w"> </span><span class="kn">import</span> <span class="n">StaticFiles</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.templating</span><span class="w"> </span><span class="kn">import</span> <span class="n">Jinja2Templates</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">mount</span><span class="p">(</span><span class="s2">"/static"</span><span class="p">,</span> <span class="n">StaticFiles</span><span class="p">(</span><span class="n">directory</span><span class="o">=</span><span class="s2">"static"</span><span class="p">),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"static"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">site_info</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"site_name"</span><span class="p">:</span> <span class="s2">"আমার দোকান"</span><span class="p">}</span>
+<span class="n">templates</span> <span class="o">=</span> <span class="n">Jinja2Templates</span><span class="p">(</span><span class="n">directory</span><span class="o">=</span><span class="s2">"templates"</span><span class="p">,</span> <span class="n">context_processors</span><span class="o">=</span><span class="p">[</span><span class="n">site_info</span><span class="p">])</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">HTMLResponse</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">read_item</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">templates</span><span class="o">.</span><span class="n">TemplateResponse</span><span class="p">(</span>
+        <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">,</span>
+        <span class="n">name</span><span class="o">=</span><span class="s2">"item.html"</span><span class="p">,</span>
+        <span class="n">context</span><span class="o">=</span><span class="p">{</span><span class="s2">"item_id"</span><span class="p">:</span> <span class="n">item_id</span><span class="p">,</span> <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"নতুন"</span><span class="p">,</span> <span class="s2">"ছাড়"</span><span class="p">]},</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p><code>templates/item.html</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="x">&lt;html&gt;</span>
+<span class="x">&lt;head&gt;</span>
+<span class="x">    &lt;title&gt;</span><span class="cp">{{</span> <span class="nv">site_name</span> <span class="cp">}}</span><span class="x">&lt;/title&gt;</span>
+<span class="x">    &lt;link href="</span><span class="cp">{{</span> <span class="nv">url_for</span><span class="o">(</span><span class="s1">'static'</span><span class="o">,</span> <span class="nv">path</span><span class="o">=</span><span class="s1">'/style.css'</span><span class="o">)</span> <span class="cp">}}</span><span class="x">" rel="stylesheet"&gt;</span>
+<span class="x">&lt;/head&gt;</span>
+<span class="x">&lt;body&gt;</span>
+<span class="x">    &lt;h1&gt;আইটেম নম্বর </span><span class="cp">{{</span> <span class="nv">item_id</span> <span class="cp">}}</span><span class="x">&lt;/h1&gt;</span>
+<span class="x">    &lt;ul&gt;</span>
+<span class="x">    </span><span class="cp">{%</span> <span class="k">for</span> <span class="nv">tag</span> <span class="k">in</span> <span class="nv">tags</span> <span class="cp">%}</span>
+<span class="x">        &lt;li&gt;</span><span class="cp">{{</span> <span class="nv">tag</span> <span class="cp">}}</span><span class="x">&lt;/li&gt;</span>
+<span class="x">    </span><span class="cp">{%</span> <span class="k">endfor</span> <span class="cp">%}</span>
+<span class="x">    &lt;/ul&gt;</span>
+<span class="x">    &lt;a href="</span><span class="cp">{{</span> <span class="nv">url_for</span><span class="o">(</span><span class="s1">'read_item'</span><span class="o">,</span> <span class="nv">item_id</span><span class="o">=</span><span class="nv">item_id</span> <span class="o">+</span> <span class="m">1</span><span class="o">)</span> <span class="cp">}}</span><span class="x">"&gt;পরের আইটেম&lt;/a&gt;</span>
+<span class="x">&lt;/body&gt;</span>
+<span class="x">&lt;/html&gt;</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>দুই জোড়া বাঁকা বন্ধনীর ভেতরের নাম (যেমন <code>item_id</code>) context থেকে মান বসায়।</li>
+<li><code>for ... endfor</code> দিয়ে তালিকার প্রতিটি জিনিসের জন্য একটি করে লাইন তৈরি হয়।</li>
+<li><code>site_name</code> context-এ দেওয়া হয়নি, তবু আছে, কারণ <code>context_processors</code> সব টেমপ্লেটে এটি যোগ করে।</li>
+<li><code>url_for('static', path=...)</code> স্ট্যাটিক ফাইলের ঠিকানা, আর <code>url_for('read_item', item_id=...)</code> ফাংশনের নাম থেকে রাউটের ঠিকানা তৈরি করে।</li>
+</ul>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p>পুরনো লেখায় <code>TemplateResponse("item.html", {"request": request, ...})</code> দেখতে পারেন। নতুন নিয়মে <code>request</code> আলাদা প্রথম আর্গুমেন্ট (বা <code>request=</code>), আর <code>name=</code> ও <code>context=</code> নাম দিয়ে দেওয়াই পরিষ্কার।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>templates = Jinja2Templates(directory="templates")</code>।</li>
+<li><code>templates.TemplateResponse(request=request, name="x.html", context={...})</code>।</li>
+<li>সব পেজে একই তথ্য দরকার হলে <code>context_processors</code>।</li>
+</ul>
+</div>
+<h2 id="bn-full-api">পূর্ণ API তালিকা</h2>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.templating.Jinja2Templates">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.templating.Jinja2Templates</span>
+</h2>
+<div class="doc-overloads">
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">Jinja2Templates</span><span class="p">(</span>
+    <span class="n">directory</span><span class="p">:</span> <span class="p">(</span>
+        <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/os.html#os.PathLike" rel="noopener noreferrer" target="_blank">PathLike</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence" rel="noopener noreferrer" target="_blank">Sequence</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/os.html#os.PathLike" rel="noopener noreferrer" target="_blank">PathLike</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">]]</span>
+    <span class="p">),</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">context_processors</span><span class="p">:</span> <span class="p">(</span>
+        <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#list">list</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[[</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/reference/request#fastapi.Request">Request</a></span><span class="p">],</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]]]</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div><div class="doc-signature highlight"><pre><span></span><code><span class="nf">Jinja2Templates</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">env</span><span class="p">:</span> <span class="n"><span title="jinja2.Environment">Environment</span></span><span class="p">,</span>
+    <span class="n">context_processors</span><span class="p">:</span> <span class="p">(</span>
+        <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#list">list</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[[</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/reference/request#fastapi.Request">Request</a></span><span class="p">],</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]]]</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div> </div>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">Jinja2Templates</span><span class="p">(</span>
+    <span class="n">directory</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">context_processors</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">env</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p>Jinja2 টেমপ্লেট রেন্ডারার।</p>
+<details class="example" open="">
+<summary>Example</summary>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">starlette.templating</span><span class="w"> </span><span class="kn">import</span> <span class="n">Jinja2Templates</span>
+<span class="n">templates</span> <span class="o">=</span> <span class="n">Jinja2Templates</span><span class="p">(</span><span class="n">directory</span><span class="o">=</span><span class="s2">"templates"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">homepage</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">templates</span><span class="o">.</span><span class="n">TemplateResponse</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="s2">"index.html"</span><span class="p">)</span>
+</code></pre></div>
+</details>
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/templating.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/templating.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.templating.Jinja2Templates.context_processors">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">context_processors</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">context_processors</span> <span class="o">=</span> <span class="n"><span title="starlette.templating.Jinja2Templates(context_processors)">context_processors</span></span> <span class="ow">or</span> <span class="p">[]</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.templating.Jinja2Templates.env">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">env</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">env</span> <span class="o">=</span> <span class="n"><span title="jinja2">jinja2</span></span><span class="o">.</span><span class="n"><span title="jinja2.Environment">Environment</span></span><span class="p">(</span>
+    <span class="n"><span title="jinja2.Environment(loader)">loader</span></span><span class="o">=</span><span class="n"><span title="loader">loader</span></span><span class="p">,</span> <span class="n"><span title="jinja2.Environment(autoescape)">autoescape</span></span><span class="o">=</span><span class="n"><span title="jinja2">jinja2</span></span><span class="o">.</span><span class="n"><span title="jinja2.select_autoescape">select_autoescape</span></span><span class="p">()</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.templating.Jinja2Templates.get_template">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">get_template</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">get_template</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/templating.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/templating.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.templating.Jinja2Templates.TemplateResponse">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">TemplateResponse</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">TemplateResponse</span><span class="p">(</span>
+    <span class="n">request</span><span class="p">,</span>
+    <span class="n">name</span><span class="p">,</span>
+    <span class="n">context</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">status_code</span><span class="o">=</span><span class="mi">200</span><span class="p">,</span>
+    <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">media_type</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">background</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>একটি টেমপ্লেট রেন্ডার করে একটি HTML রেসপন্স রিটার্ন করুন।</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>request</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>আসা রিকোয়েস্ট ইনস্ট্যান্স।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/fastapi/reference/request#fastapi.Request">Request</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>name</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>রেন্ডার করার টেমপ্লেট ফাইলের নাম।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>context</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>টেমপ্লেটে পাঠানোর ভেরিয়েবল।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict">dict</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>status_code</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>রেসপন্সের HTTP স্ট্যাটাস কোড।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#integers">int</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>200</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>headers</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>রেসপন্সে অন্তর্ভুক্ত করার অতিরিক্ত হেডার।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" rel="noopener noreferrer" target="_blank">Mapping</a>[<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a>] | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>media_type</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>রেসপন্সের মিডিয়া টাইপ।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>background</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>রেসপন্স পাঠানোর পরে চালানোর ব্যাকগ্রাউন্ড টাস্ক।</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="starlette.background.BackgroundTask">BackgroundTask</span> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><span title="starlette.templating._TemplateResponse">_TemplateResponse</span></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>রেন্ডার করা টেমপ্লেট কনটেন্টসহ একটি HTML রেসপন্স।</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/templating.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/templating.py</a></p>
+</div>
+</div>
+</div>
+</div>
+</div>

@@ -1,0 +1,247 @@
+<!-- {"title": "tuple আর range: অপরিবর্তনীয় sequence", "description": "tuple কেন আছে যখন list আছে: কমা দিয়ে tuple বানানো, packing আর unpacking-এর সব রূপ, a, b = b, a ভেতরে কীভাবে চলে, constant tuple আর মেমোরি, immutable হলেও ভেতরের list বদলায় কেন, hashable হওয়ার শর্ত, namedtuple আর NamedTuple; আর range: অলস sequence, O(1) membership, slice আর তুলনার নিয়ম।", "group": "Built-in টাইপ: গভীরে", "order": 35, "eyebrow": "টাইপ · ৬"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>Library Reference-এর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#tuples" target="_blank" rel="noopener noreferrer">Tuples</a> আর <a href="https://docs.python.org/3.15/builtins/stdtypes.html#ranges" target="_blank" rel="noopener noreferrer">Ranges</a>, <a href="https://docs.python.org/3.15/library/collections.html#collections.namedtuple" target="_blank" rel="noopener noreferrer">namedtuple</a>, আর Programming FAQ-এর "a_tuple[i] += ['item'] কেন exception দেয় অথচ কাজও করে"। সব sequence-এর সাধারণ অপারেশন (index, slice, <code>in</code>…) <a href="/blog/python/types/list">list পোস্টে</a> দেখেছি; tuple আর range-এ সেগুলো একই।</p>
+</div>
+
+<h2 id="why-tuple">১. list থাকতে tuple কেন?</h2>
+<p>দুটোই sequence, কিন্তু উদ্দেশ্য আলাদা:</p>
+<table>
+<thead><tr><th></th><th><code>list</code></th><th><code>tuple</code></th></tr></thead>
+<tbody>
+<tr><td>বদলানো যায়?</td><td>হ্যাঁ</td><td>না (immutable)</td></tr>
+<tr><td>সাধারণ ব্যবহার</td><td>একই রকম জিনিসের সংগ্রহ, যা বাড়ে-কমে (ছাত্রদের তালিকা)</td><td>বিভিন্ন রকম জিনিসের একটা স্থির "রেকর্ড" (নাম, বয়স, শহর); অবস্থানেরই অর্থ আছে</td></tr>
+<tr><td>dict key / set-এ রাখা যায়?</td><td>না</td><td>হ্যাঁ, যদি ভেতরের সবকিছু hashable হয়</td></tr>
+<tr><td>মেমোরি</td><td>বেশি (বাড়তি জায়গা আগে নেওয়া)</td><td>কম, হুবহু মাপের</td></tr>
+<tr><td>মেথড</td><td>১১টা</td><td>মাত্র ২টা: <code>count</code>, <code>index</code></td></tr>
+</tbody>
+</table>
+<p>Python-এর নিজের API-তেও এই নীতি দেখবেন: <code>enumerate()</code> দেয় <code>(index, value)</code> tuple, <code>dict.items()</code> দেয় <code>(key, value)</code>, <code>divmod()</code> দেয় <code>(ভাগফল, ভাগশেষ)</code>। প্রতিটা ক্ষেত্রে অবস্থান ঠিক করে দেয় কোনটা কী।</p>
+
+<h2 id="create">২. tuple বানানো: কমাই আসল</h2>
+<p>tuple বানায় <strong>কমা</strong>, বন্ধনী নয়। বন্ধনী শুধু দ্ব্যর্থতা দূর করে (আর খালি tuple-এ লাগে)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; t = 1, 2, 3
+&gt;&gt;&gt; t, type(t)
+((1, 2, 3), &lt;class 'tuple'&gt;)
+&gt;&gt;&gt; single = 1,                     # এক উপাদানের tuple: কমা আবশ্যক
+&gt;&gt;&gt; single, (1), type((1))          # (1) শুধু বন্ধনীতে মোড়া int
+((1,), 1, &lt;class 'int'&gt;)
+&gt;&gt;&gt; (), tuple(), tuple("abc"), tuple([1, 2])
+((), (), ('a', 'b', 'c'), (1, 2))
+&gt;&gt;&gt; len((1, 2)), len(((1, 2),))     # f((a, b)) মানে একটা tuple আর্গুমেন্ট
+(2, 1)</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">ভুলে বসা কমা</p>
+<p><code>x = 5,</code> লিখলে <code>x</code> হয় <code>(5,)</code>, সংখ্যা নয়। ফাংশনের শেষে <code>return result,</code> লিখলেও একই। এরর আসে অনেক পরে, অন্য জায়গায়: "can only concatenate tuple"।</p>
+</div>
+
+<h2 id="unpacking">৩. packing আর unpacking: tuple-এর আসল শক্তি</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; point = (3, 4)
+&gt;&gt;&gt; x, y = point                    # unpacking: সংখ্যা মিলতে হবে
+&gt;&gt;&gt; x, y
+(3, 4)
+&gt;&gt;&gt; first, *rest = [1, 2, 3, 4]     # starred: বাকি সব একটা list-এ
+&gt;&gt;&gt; first, rest
+(1, [2, 3, 4])
+&gt;&gt;&gt; *init, last = "hello"
+&gt;&gt;&gt; init, last
+(['h', 'e', 'l', 'l'], 'o')
+&gt;&gt;&gt; (a, b), c = (1, 2), 3           # নেস্টেড
+&gt;&gt;&gt; a, b, c
+(1, 2, 3)
+&gt;&gt;&gt; name, _, city = ("রহিম", 30, "ঢাকা")   # _ = "এটা লাগবে না"
+&gt;&gt;&gt; city
+'ঢাকা'
+&gt;&gt;&gt; x, y = 1, 2, 3
+Traceback (most recent call last):
+  ...
+ValueError: too many values to unpack (expected 2, got 3)</code></pre></div>
+<p>unpacking যেকোনো iterable-এর উপর চলে: list, str, dict (key), generator, ফাইল। লুপে: <code>for i, (name, score) in enumerate(pairs):</code>। ফাংশন থেকে "একাধিক মান ফেরত" আসলে একটা tuple ফেরত, যেটা ডাকার জায়গায় unpack হয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def min_max(xs):
+...     return min(xs), max(xs)          # একটা tuple
+&gt;&gt;&gt; lo, hi = min_max([3, 1, 4, 1, 5])
+&gt;&gt;&gt; lo, hi
+(1, 5)</code></pre></div>
+
+<h3 id="swap">৩.১ <code>a, b = b, a</code>: ভেতরে কী ঘটে</h3>
+<p>অন্য ভাষায় অদলবদলে একটা অস্থায়ী ভেরিয়েবল লাগে। Python-এ ডান পাশ <em>পুরোটা আগে</em> মূল্যায়ন হয়, তারপর বাম পাশে বসে। নিয়ম অনুযায়ী মাঝে একটা tuple তৈরি হওয়ার কথা, কিন্তু compiler চালাক: দুটো নামের ক্ষেত্রে সে tuple-ই বানায় না, শুধু stack-এ দুটো মান তুলে উল্টো ক্রমে নামিয়ে রাখে:</p>
+<div class="highlight"><pre><code class="language-text">&gt;&gt;&gt; def f(a, b):
+...     a, b = b, a
+...     return a, b
+&gt;&gt;&gt; dis.dis(f)
+  4           LOAD_FAST_LOAD_FAST     16 (b, a)      # b আর a stack-এ
+              STORE_FAST_STORE_FAST   16 (b, a)      # উপরেরটা b-তে?! না: a←b, b←a
+  5           LOAD_FAST_BORROW_LOAD_FAST_BORROW 1 (a, b)
+              BUILD_TUPLE              2              # return-এ সত্যিই tuple লাগে
+              RETURN_VALUE</code></pre></div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; a, b = 1, 2
+&gt;&gt;&gt; a, b = b, a
+&gt;&gt;&gt; a, b
+(2, 1)
+&gt;&gt;&gt; fib = [0, 1]
+&gt;&gt;&gt; x, y = 0, 1
+&gt;&gt;&gt; for _ in range(5):
+...     x, y = y, x + y                  # ডানের দুটো আগে হিসাব, তারপর বসানো
+&gt;&gt;&gt; x, y
+(5, 8)</code></pre></div>
+
+<h2 id="internals">৪. ভেতরের গঠন আর গতি</h2>
+<ul>
+<li>tuple-এর pointer গুলো হেডারের ঠিক পরেই, একই মেমোরি-ব্লকে (list-এ আলাদা ব্লক); বাড়তি জায়গা নেই। তাই ছোট আর এক ধাপ কম লাফ।</li>
+<li>শুধু constant দিয়ে লেখা tuple compiler আগেই বানিয়ে code object-এ রেখে দেয়: চালানোর সময় খরচ শূন্য। একই list প্রতিবার নতুন করে বানাতে হয়।</li>
+<li>খালি tuple <code>()</code> পুরো প্রোগ্রামে একটাই object। <code>tuple(t)</code> বা <code>t[:]</code> নতুন কপি বানায় না, একই object ফেরত দেয় (বদলানো যায় না, তাই কপির দরকার নেই)।</li>
+</ul>
+<div class="highlight"><pre><code class="language-text">&gt;&gt;&gt; dis.dis("x = (1, 2, 3)\ny = [1, 2, 3]")
+  1           LOAD_CONST               1 ((1, 2, 3))   # তৈরি tuple সরাসরি তোলা
+              STORE_NAME               0 (x)
+  2           BUILD_LIST               0               # list প্রতিবার নতুন
+              LOAD_CONST               1 ((1, 2, 3))
+              LIST_EXTEND              1
+              STORE_NAME               1 (y)</code></pre></div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; sys.getsizeof((1, 2, 3)), sys.getsizeof([1, 2, 3])
+(72, 88)
+&gt;&gt;&gt; t = (1, 2, 3)
+&gt;&gt;&gt; tuple(t) is t, t[:] is t
+(True, True)</code></pre></div>
+<p>তাই কোনো sequence বদলাবে না জানলে tuple ব্যবহার করুন: উদ্দেশ্য পরিষ্কার হয়, আর একটু দ্রুতও।</p>
+
+<h2 id="immutable-trap">৫. "immutable" মানে কী, আর কী নয়</h2>
+<p>tuple immutable মানে: কোন কোন object-এর দিকে সে নির্দেশ করে, সেই তালিকা বদলায় না। কিন্তু সেই object-গুলো নিজেরা mutable হলে তারা বদলাতে পারে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; record = ([1], "x")
+&gt;&gt;&gt; record[0].append(2)              # list নিজে বদলাল; tuple একই list-কেই দেখছে
+&gt;&gt;&gt; record
+([1, 2], 'x')
+&gt;&gt;&gt; record[0] = [9]                  # কিন্তু অন্য object বসানো যাবে না
+Traceback (most recent call last):
+  ...
+TypeError: 'tuple' object does not support item assignment</code></pre></div>
+<h3 id="plus-equals">৫.১ FAQ-এর বিখ্যাত ধাঁধা: এরর দিল, তবু বদলে গেল!</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; record = ([1, 2], "x")
+&gt;&gt;&gt; record[0] += [3]
+Traceback (most recent call last):
+  ...
+TypeError: 'tuple' object does not support item assignment
+&gt;&gt;&gt; record                           # অথচ!
+([1, 2, 3], 'x')</code></pre></div>
+<p>কেন? <code>record[0] += [3]</code> আসলে দুই ধাপ:</p>
+<ol>
+<li><code>tmp = record[0].__iadd__([3])</code>: list-এর <code>+=</code> জায়গায় extend করে, আর একই list ফেরত দেয়। এই ধাপ সফল, list বদলে গেছে।</li>
+<li><code>record[0] = tmp</code>: tuple-এ বসানো, যা নিষেধ। এখানে এরর।</li>
+</ol>
+<p>শিক্ষা: augmented assignment (<code>+=</code>) মানে "হিসাব + বসানো", আর বসানোর ধাপটা আলাদা। tuple-এর ভেতরের list বদলাতে সরাসরি <code>record[0].extend([3])</code> লিখুন।</p>
+
+<h3 id="hashable">৫.২ কখন tuple hashable</h3>
+<p>tuple-এর hash হিসাব হয় ভেতরের সব উপাদানের hash থেকে। তাই সব উপাদান hashable হলে তবেই tuple dict key বা set-এ যেতে পারে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; distance = {("ঢাকা", "চট্টগ্রাম"): 244, ("ঢাকা", "সিলেট"): 241}
+&gt;&gt;&gt; distance[("ঢাকা", "সিলেট")]
+241
+&gt;&gt;&gt; visited = {(0, 0), (0, 1)}       # গ্রিডের স্থানাঙ্ক: খুব প্রচলিত কৌশল
+&gt;&gt;&gt; (0, 1) in visited
+True
+&gt;&gt;&gt; hash(([1], 2))
+Traceback (most recent call last):
+  ...
+TypeError: unhashable type: 'list'</code></pre></div>
+
+<h2 id="methods">৬. tuple-এর অপারেশন</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; t = (1, 2, 1, 3)
+&gt;&gt;&gt; t.count(1), t.index(3), t[1:3], t[::-1], 3 in t
+(2, 3, (2, 1), (3, 1, 2, 1), True)
+&gt;&gt;&gt; (1, 2) + (3,), (0,) * 3
+((1, 2, 3), (0, 0, 0))
+&gt;&gt;&gt; sorted([(2, "b"), (1, "z"), (2, "a")])     # প্রথম উপাদান, সমান হলে দ্বিতীয়
+[(1, 'z'), (2, 'a'), (2, 'b')]
+&gt;&gt;&gt; max([("রহিম", 85), ("করিম", 92)], key=lambda p: p[1])
+('করিম', 92)</code></pre></div>
+<p>tuple বারবার <code>+</code> দিয়ে বাড়ানো O(n²): প্রতিবার পুরোটা কপি। বাড়াতে হলে list-এ জমিয়ে শেষে <code>tuple(lst)</code>।</p>
+
+<h2 id="namedtuple">৭. নামসহ tuple: namedtuple আর NamedTuple</h2>
+<p><code>p[0]</code>, <code>p[1]</code> পড়তে কষ্ট; <code>p.x</code>, <code>p.y</code> সহজ। namedtuple একটা tuple subclass বানায় যার প্রতিটা অবস্থানের নাম আছে: মেমোরি সাধারণ tuple-এর সমান, unpacking আর index সবই চলে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from collections import namedtuple
+&gt;&gt;&gt; P = namedtuple("P", "x y")
+&gt;&gt;&gt; p = P(3, 4)
+&gt;&gt;&gt; p, p.x, p[1], isinstance(p, tuple)
+(P(x=3, y=4), 3, 4, True)
+&gt;&gt;&gt; x, y = p
+&gt;&gt;&gt; p._asdict(), p._replace(x=9), P._fields, P._make([5, 6])
+({'x': 3, 'y': 4}, P(x=9, y=4), ('x', 'y'), P(x=5, y=6))
+&gt;&gt;&gt; from typing import NamedTuple
+&gt;&gt;&gt; class Point(NamedTuple):           # class লেখার ভঙ্গিতে, type hint আর ডিফল্টসহ
+...     x: float
+...     y: float = 0.0
+...     def norm(self) -&gt; float:
+...         return (self.x ** 2 + self.y ** 2) ** 0.5
+&gt;&gt;&gt; Point(3, 4).norm(), Point(1)
+(5.0, Point(x=1, y=0.0))
+&gt;&gt;&gt; import copy
+&gt;&gt;&gt; copy.replace(Point(1, 2), y=0)     # 3.13+: সাধারণ "কপি করে একটা বদলাও"
+Point(x=1, y=0)</code></pre></div>
+<p>কোনটা কখন: অপরিবর্তনীয় ছোট রেকর্ড, যেটা tuple-এর মতো unpack-ও করতে হবে: <code>NamedTuple</code>। বদলানো যায় এমন বা বেশি ফিচারওয়ালা ক্লাস: <code>dataclass</code> (<a href="/blog/python/stdlib/dataclasses-contextlib">dataclass পোস্ট</a>)।</p>
+
+<h2 id="range">৮. range: যে sequence মেমোরিতে নেই</h2>
+<p><code>range</code> কোনো সংখ্যা জমা রাখে না; শুধু <code>start</code>, <code>stop</code>, <code>step</code> তিনটা মান। কেউ <code>r[i]</code> চাইলে সূত্রে হিসাব করে: <code>start + step * i</code>। তাই একশো কোটির range-ও কয়েক বাইট:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; big = range(10 ** 12)
+&gt;&gt;&gt; sys.getsizeof(big), len(big), big[-1]
+(48, 1000000000000, 999999999999)
+&gt;&gt;&gt; 10 ** 11 in big                  # int হলে O(1): লুপ নয়, গণিত
+True
+&gt;&gt;&gt; r = range(0, 20, 3)
+&gt;&gt;&gt; list(r), r[2], r[-1], r.index(9), r.count(9)
+([0, 3, 6, 9, 12, 15, 18], 6, 18, 3, 1)
+&gt;&gt;&gt; r[1:3], range(5)[::-1]           # slice-ও একটা range
+(range(3, 9, 3), range(4, -1, -1))
+&gt;&gt;&gt; r.start, r.stop, r.step
+(0, 20, 3)
+&gt;&gt;&gt; list(range(5, 0, -1)), list(range(1, 0)), list(range(0, -10, -3))
+([5, 4, 3, 2, 1], [], [0, -3, -6, -9])</code></pre></div>
+<h3 id="range-rules">৮.১ range-এর সূক্ষ্ম নিয়ম</h3>
+<ul>
+<li>আর্গুমেন্ট int (বা <code>__index__</code> আছে এমন) হতেই হবে; <code>range(0.5)</code> TypeError। <code>step=0</code> হলে ValueError।</li>
+<li>দুটো range সমান কিনা দেখা হয় <em>sequence হিসেবে</em>: একই সংখ্যাগুলো দিলেই সমান, start/stop আলাদা হলেও।</li>
+<li><code>+</code> আর <code>*</code> নেই (ফল আর নিয়মিত প্যাটার্ন থাকবে না)।</li>
+<li>range নিজে iterator নয়, iterable: যতবার খুশি লুপ চালানো যায়। (<a href="/blog/python/types/iterators-generators">iterator বনাম iterable</a>)</li>
+<li>float-এর জন্য O(1) কৌশল কাজ করে না: <code>2.0 in range(3)</code> সত্য, কিন্তু একটা একটা করে দেখে বের করে।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; range(0) == range(2, 1, 3), range(0, 3, 2) == range(0, 4, 2)
+(True, True)
+&gt;&gt;&gt; r = range(3)
+&gt;&gt;&gt; list(r), list(r)                 # বারবার লুপ চলে
+([0, 1, 2], [0, 1, 2])
+&gt;&gt;&gt; it = iter(r)
+&gt;&gt;&gt; next(it), type(it).__name__
+(0, 'range_iterator')
+&gt;&gt;&gt; range(0.5)
+Traceback (most recent call last):
+  ...
+TypeError: 'float' object cannot be interpreted as an integer</code></pre></div>
+
+<h2 id="many-ways">৯. একই কাজ, অনেক উপায়</h2>
+<table>
+<thead><tr><th>কাজ</th><th>উপায়গুলো</th><th>Pythonic</th></tr></thead>
+<tbody>
+<tr><td>index-সহ লুপ</td><td><code>for i in range(len(xs)): xs[i]</code>, <code>for i, x in enumerate(xs)</code></td><td><code>enumerate</code></td></tr>
+<tr><td>উল্টো গোনা</td><td><code>range(n-1, -1, -1)</code>, <code>reversed(range(n))</code></td><td><code>reversed(range(n))</code>: ভুলের সুযোগ কম</td></tr>
+<tr><td>n বার কিছু করা</td><td><code>for i in range(n)</code> (i অব্যবহৃত), <code>for _ in range(n)</code></td><td><code>_</code></td></tr>
+<tr><td>অদলবদল</td><td>temp ভেরিয়েবল, <code>a, b = b, a</code></td><td>দ্বিতীয়টা</td></tr>
+<tr><td>একাধিক মান ফেরত</td><td>list, dict, tuple, NamedTuple, dataclass</td><td>২-৩টা হলে tuple; বেশি বা নামের দরকার হলে NamedTuple/dataclass</td></tr>
+<tr><td>জোড়ায় জোড়ায় লুপ</td><td><code>zip(xs, xs[1:])</code>, <code>itertools.pairwise(xs)</code></td><td><code>pairwise</code> (3.10+)</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list(reversed(range(4)))
+[3, 2, 1, 0]
+&gt;&gt;&gt; from itertools import pairwise
+&gt;&gt;&gt; [b - a for a, b in pairwise([1, 4, 9, 16])]   # পাশাপাশি পার্থক্য
+[3, 5, 7]</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>কমা tuple বানায়; একটা উপাদানে <code>(x,)</code>।</li>
+<li>tuple = স্থির রেকর্ড, অবস্থানের অর্থ আছে; list = বাড়ে-কমে এমন সংগ্রহ।</li>
+<li>unpacking (<code>a, *rest = …</code>) Python-এর সবচেয়ে কাজের কৌশলগুলোর একটা।</li>
+<li>tuple immutable, কিন্তু ভেতরের mutable জিনিস বদলাতে পারে, আর তখন সেটা hashable থাকে না।</li>
+<li>range অলস: বিশাল range-এ মেমোরি খরচ নেই, int membership O(1)।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/types/bytes">bytes, bytearray আর memoryview</a>।</p>

@@ -1,0 +1,178 @@
+<!-- {"title": "টেক্সটের মডিউল: string, textwrap, difflib, shlex, html, pprint আর base64", "description": "str-এর মেথডের বাইরে স্ট্যান্ডার্ড লাইব্রেরির টেক্সট-যন্ত্র: string-এর ধ্রুবক আর capwords বনাম title-এর ফাঁদ, textwrap দিয়ে লাইন ভাঙা, সংক্ষেপ আর dedent, difflib দিয়ে মিল খোঁজা ('did you mean'), diff বানানো আর ৩.১৫-এর রঙিন diff, shlex দিয়ে নিরাপদে শেল-কমান্ড ভাঙা ও জোড়া, html.escape দিয়ে XSS ঠেকানো, pprint আর ৩.১৫-এর expand, reprlib, আর base64 (৩.১৫-এর padded, wrapcol)।", "group": "স্ট্যান্ডার্ড লাইব্রেরি", "order": 91, "eyebrow": "স্ট্যান্ডার্ড লাইব্রেরি · ১"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/library/text.html" target="_blank" rel="noopener noreferrer">Text Processing Services</a> অধ্যায় আর তার আশপাশের কিছু মডিউল। str-এর নিজস্ব মেথড আছে <a href="/blog/python/types/str">str পোস্টে</a>, ফরম্যাটিং আর t-string <a href="/blog/python/types/string-formatting">ফরম্যাটিং পোস্টে</a>, regex <a href="/blog/python/howto/regex">regex পোস্টে</a>, আর এনকোডিং ও unicodedata <a href="/blog/python/howto/unicode">ইউনিকোড পোস্টে</a>। এখানে থাকছে বাকি দরকারি যন্ত্রগুলো, যেগুলো না জানলে মানুষ প্রায়ই হাতে লিখে নিজের সময় নষ্ট করে।</p>
+</div>
+
+<h2 id="string">string: ধ্রুবক আর capwords</h2>
+<p><code>string</code> মডিউলে অক্ষরের কিছু তৈরি তালিকা আছে। পাসওয়ার্ড বানানো, ইনপুট যাচাই বা ছাঁকার সময় এগুলো হাতে টাইপ করার চেয়ে নিরাপদ:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import string
+&gt;&gt;&gt; string.ascii_lowercase, string.digits
+('abcdefghijklmnopqrstuvwxyz', '0123456789')
+&gt;&gt;&gt; string.punctuation
+'!"#$%&amp;\'()*+,-./:;&lt;=&gt;?@[\\]^_`{|}~'
+&gt;&gt;&gt; "".join(c for c in "হ্যালো, বিশ্ব!!" if c not in string.punctuation)
+'হ্যালো বিশ্ব'</code></pre></div>
+<p>এখানে <code>ascii_letters</code>, <code>hexdigits</code>, <code>whitespace</code>, <code>printable</code>-ও আছে। মনে রাখুন, এগুলো শুধু ASCII; বাংলা দাঁড়ি (।) বা বাংলা অঙ্ক এদের মধ্যে পড়ে না।</p>
+<p><code>str.title()</code>-এর একটা পরিচিত ফাঁদ আছে: সে যেকোনো অ-অক্ষরের পরের অক্ষরকে বড় হাতের করে, তাই apostrophe-র পরেও। <code>string.capwords()</code> শুধু ফাঁকা জায়গায় ভাগ করে প্রতিটা শব্দের প্রথম অক্ষর বড় করে (আর মাঝের একাধিক ফাঁকা একটায় নামিয়ে আনে):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; "it's a dog's life".title()
+"It'S A Dog'S Life"
+&gt;&gt;&gt; string.capwords("it's a dog's life")
+"It's A Dog's Life"
+&gt;&gt;&gt; string.capwords("hello   python world")
+'Hello Python World'</code></pre></div>
+<p><code>string.Template</code> (<code>$name</code> ধাঁচের সরল টেমপ্লেট, ব্যবহারকারীর দেওয়া টেমপ্লেটের জন্য নিরাপদ) আর ৩.১৪-এর <code>string.templatelib</code> (t-string) নিয়ে বিস্তারিত আছে <a href="/blog/python/types/string-formatting#template">ফরম্যাটিং পোস্টে</a>।</p>
+
+<h2 id="textwrap">textwrap: লাইন ভাঙা, ছোট করা, ইনডেন্ট</h2>
+<p>লম্বা টেক্সট নির্দিষ্ট প্রস্থে ভাঙা (টার্মিনাল, ইমেইল, CLI-এর help), সংক্ষেপে দেখানো, আর কোডের ভেতরে লেখা বহু-লাইনের স্ট্রিং থেকে বাড়তি ইনডেন্ট সরানো: এই তিন কাজের জন্য <code>textwrap</code>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import textwrap
+&gt;&gt;&gt; print(textwrap.fill("The quick brown fox jumps over the lazy dog", width=15))
+The quick brown
+fox jumps over
+the lazy dog
+&gt;&gt;&gt; textwrap.wrap("Python একটি সহজ এবং শক্তিশালী প্রোগ্রামিং ভাষা", width=30)
+['Python একটি সহজ এবং শক্তিশালী', 'প্রোগ্রামিং ভাষা']
+&gt;&gt;&gt; textwrap.shorten("The quick brown fox jumps over the lazy dog", width=25)
+'The quick brown fox [...]'
+&gt;&gt;&gt; textwrap.shorten("The quick brown fox jumps over the lazy dog", width=25, placeholder=" …")
+'The quick brown fox …'</code></pre></div>
+<p><code>wrap</code> লাইনের লিস্ট দেয়, <code>fill</code> সেগুলো <code>\n</code> দিয়ে জুড়ে একটা স্ট্রিং। <code>shorten</code> শব্দের মাঝখানে কাটে না। সবগুলো শব্দের সীমানায় ভাঙে, তাই বাংলাতেও যুক্তাক্ষর ভাঙে না। কিন্তু প্রস্থ মাপা হয় code point দিয়ে (<a href="/blog/python/howto/unicode#str-length">ইউনিকোড পোস্টে</a> দেখেছি, "ক্ষমা" ৫টা), তাই বাংলা লাইন পর্দায় ইংরেজির চেয়ে ছোট দেখায়। পর্দার আসল প্রস্থ মেলাতে হলে নিজস্ব হিসাব লাগবে।</p>
+<p>বহু-লাইনের স্ট্রিং কোডের ভেতরে লিখলে কোডের ইনডেন্টও স্ট্রিংয়ে ঢুকে যায়। <code>dedent</code> সব লাইনের সাধারণ ইনডেন্ট সরায়, আর <code>indent</code> প্রতিটা লাইনের শুরুতে কিছু যোগ করে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def make_sql():
+...     return textwrap.dedent("""\
+...         SELECT name
+...         FROM users
+...         WHERE active""")
+...
+&gt;&gt;&gt; print(make_sql())
+SELECT name
+FROM users
+WHERE active
+&gt;&gt;&gt; print(textwrap.indent("প্রথম লাইন\nদ্বিতীয় লাইন", "&gt; "))
+&gt; প্রথম লাইন
+&gt; দ্বিতীয় লাইন</code></pre></div>
+<p>শুরুর <code>"""\</code>-এর ব্যাকস্ল্যাশ প্রথম লাইনের নিউলাইন বাদ দেয়। <code>indent</code> ডিফল্টে শুধু ফাঁকা নয় এমন লাইনে উপসর্গ বসায়; সব লাইনে চাইলে <code>predicate=lambda line: True</code>। ইমেইলের উত্তরে উদ্ধৃতি (<code>&gt; </code>) বা লগে কোড-ব্লক বসাতে কাজের।</p>
+
+<h2 id="difflib">difflib: মিল খোঁজা আর পার্থক্য দেখানো</h2>
+<h3 id="close-matches">"আপনি কি এটা বোঝাতে চেয়েছেন?"</h3>
+<p>ব্যবহারকারী ভুল বানানে কিছু লিখলে কাছাকাছি সঠিক বিকল্প দেখানো খুব কাজের একটা ফিচার। <code>difflib.get_close_matches</code> এক লাইনেই এটা করে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import difflib
+&gt;&gt;&gt; difflib.get_close_matches("appel", ["ape", "apple", "peach", "puppy"])
+['apple', 'ape']
+&gt;&gt;&gt; cities = ["ঢাকা", "চট্টগ্রাম", "খুলনা", "রাজশাহী", "সিলেট"]
+&gt;&gt;&gt; difflib.get_close_matches("রাজসাহী", cities)
+['রাজশাহী']
+&gt;&gt;&gt; difflib.get_close_matches("বরিশাল", cities)
+[]</code></pre></div>
+<p>ফলগুলো মিলের মাত্রা অনুযায়ী সাজানো; <code>n</code> (সর্বোচ্চ কয়টা, ডিফল্ট ৩) আর <code>cutoff</code> (০ থেকে ১-এর মধ্যে ন্যূনতম মিল, ডিফল্ট ০.৬) বদলানো যায়। কোনোটাই যথেষ্ট কাছে না হলে খালি লিস্ট।</p>
+<p>ভেতরে কাজ করে <code>SequenceMatcher</code>, যেটা দুটো সারির মধ্যে সবচেয়ে লম্বা মিলে যাওয়া অংশগুলো খোঁজে, আর তা থেকে মিলের একটা অনুপাত দেয়: ২ × মিলে যাওয়া উপাদান ÷ মোট উপাদান। এটা স্ট্রিং ছাড়াও যেকোনো hashable উপাদানের সারিতে চলে, যেমন লাইনের লিস্ট:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; sm = difflib.SequenceMatcher(None, "kitten", "sitting")
+&gt;&gt;&gt; round(sm.ratio(), 3)
+0.615
+&gt;&gt;&gt; difflib.SequenceMatcher(None, "abcd", "abxd").get_opcodes()
+[('equal', 0, 2, 0, 2), ('replace', 2, 3, 2, 3), ('equal', 3, 4, 3, 4)]</code></pre></div>
+<p><code>get_opcodes</code> বলে দেয় প্রথমটাকে দ্বিতীয়টায় বদলাতে কী কী করতে হবে: কোন অংশ একই (equal), কোনটা বদলাবে (replace), কোনটা মুছবে (delete) বা যোগ হবে (insert)। এটা দিয়ে নিজের মতো করে পার্থক্য রঙিন করে দেখানো যায়।</p>
+<h3 id="diff">diff বানানো</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; before = ["চা\n", "চিনি\n", "দুধ\n"]
+&gt;&gt;&gt; after = ["চা\n", "গুড়\n", "দুধ\n", "বিস্কুট\n"]
+&gt;&gt;&gt; print("".join(difflib.unified_diff(before, after, fromfile="আগে.txt", tofile="পরে.txt")))
+--- আগে.txt
++++ পরে.txt
+@@ -1,3 +1,4 @@
+ চা
+-চিনি
++গুড়
+ দুধ
++বিস্কুট
+&lt;BLANKLINE&gt;</code></pre></div>
+<p>এটা git diff-এর মতো একই "unified" ফরম্যাট, তাই patch টুলও পড়তে পারে। ৩.১৫-এ <code>unified_diff(..., color=True)</code> দিলে git-এর মতো রঙিন আউটপুট আসে (যোগ সবুজ, মোছা লাল), আর এনভায়রনমেন্ট ভেরিয়েবল দিয়ে নিয়ন্ত্রণ করা যায়। এছাড়া আছে <code>ndiff</code> (অক্ষর-স্তরের পার্থক্যও দেখায়), <code>context_diff</code>, আর <code>HtmlDiff</code> (পাশাপাশি তুলনার HTML টেবিল; ৩.১৫-এ এর চেহারা আধুনিক HTML5-এ নতুন করে সাজানো)। কমান্ড লাইনেই চালানো যায়: <code>python -m difflib</code> নেই, কিন্তু ডকুমেন্টেশনে একটা পূর্ণ diff স্ক্রিপ্টের উদাহরণ আছে।</p>
+
+<h2 id="shlex">shlex: শেল-কমান্ড নিরাপদে ভাঙা আর জোড়া</h2>
+<p>একটা কমান্ড-লাইন স্ট্রিংকে শব্দে ভাঙতে <code>str.split()</code> ব্যবহার করলে উদ্ধৃতির ভেতরের ফাঁকা জায়গাও ভেঙে যায়। <code>shlex.split</code> শেলের নিয়ম মেনে ভাঙে। উল্টো দিকে, ব্যবহারকারীর দেওয়া মান শেল-কমান্ডে বসাতে হলে <code>shlex.quote</code> ছাড়া কখনো নয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import shlex
+&gt;&gt;&gt; 'git commit -m "প্রথম কমিট"'.split()
+['git', 'commit', '-m', '"প্রথম', 'কমিট"']
+&gt;&gt;&gt; shlex.split('git commit -m "প্রথম কমিট" --amend')
+['git', 'commit', '-m', 'প্রথম কমিট', '--amend']
+&gt;&gt;&gt; filename = "report; rm -rf ~"
+&gt;&gt;&gt; shlex.quote(filename)
+"'report; rm -rf ~'"
+&gt;&gt;&gt; shlex.join(["echo", "হ্যালো বিশ্ব", "$HOME"])
+"echo 'হ্যালো বিশ্ব' '$HOME'"</code></pre></div>
+<p>quote ছাড়া <code>f"cat {filename}"</code> শেলে পাঠালে শেল <code>;</code>-এর পরের অংশটাকে আলাদা কমান্ড হিসেবে চালাবে: এটাই shell injection। তবে সবচেয়ে ভালো সমাধান শেল এড়িয়ে চলা: <code>subprocess.run(["cat", filename])</code>-এর মতো লিস্ট দিলে কোনো শেল জড়িত থাকে না, তাই quote-এরও দরকার নেই (<a href="/blog/python/stdlib/concurrency">concurrency পোস্টে</a> subprocess)। <code>shlex.quote</code> শুধু POSIX শেলের (bash, sh) জন্য, Windows-এর cmd-এর জন্য নয়।</p>
+
+<h2 id="html">html: escape আর unescape</h2>
+<p>ব্যবহারকারীর লেখা HTML পাতায় বসানোর আগে escape না করলে কেউ <code>&lt;script&gt;</code> ঢুকিয়ে অন্যদের ব্রাউজারে কোড চালাতে পারে (XSS)। <code>html.escape</code> বিশেষ অক্ষরগুলোকে নিরাপদ রূপে বদলায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import html
+&gt;&gt;&gt; html.escape('&lt;script&gt;alert("x")&lt;/script&gt; &amp; \'y\'')
+'&amp;lt;script&amp;gt;alert(&amp;quot;x&amp;quot;)&amp;lt;/script&amp;gt; &amp;amp; &amp;#x27;y&amp;#x27;'
+&gt;&gt;&gt; html.unescape("&amp;lt;b&amp;gt; &amp;amp; &amp;copy; &amp;#2453;")
+'&lt;b&gt; &amp; © ক'</code></pre></div>
+<p>ডিফল্টে (<code>quote=True</code>) উদ্ধৃতি চিহ্নও escape হয়, তাই HTML অ্যাট্রিবিউটের ভেতরে বসানোও নিরাপদ। বাস্তবে Jinja2 বা Django-র টেমপ্লেট এটা আপনা থেকেই করে; নিজে HTML স্ট্রিং জোড়া লাগালে তখনই <code>html.escape</code> মনে রাখতে হয়। HTML পার্স করতে <code>html.parser.HTMLParser</code> আছে, তবে জটিল কাজে বাইরের BeautifulSoup বা lxml অনেক সুবিধাজনক।</p>
+
+<h2 id="pprint">pprint: সুন্দর করে ছাপা</h2>
+<p>নেস্টেড dict আর list এক লাইনে ছাপলে পড়া যায় না। <code>pprint</code> প্রস্থ অনুযায়ী ভেঙে, ইনডেন্ট করে ছাপে। <code>pp</code> হলো আধুনিক রূপ, যেটা dict-কে key অনুযায়ী না সাজিয়ে আসল ক্রমেই রাখে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import pprint
+&gt;&gt;&gt; user = {"name": "রহিম", "skills": ["python", "sql", "docker"],
+...         "address": {"city": "ঢাকা", "zip": "1207"}, "active": True}
+&gt;&gt;&gt; pprint.pp(user, width=40)
+{'name': 'রহিম',
+ 'skills': ['python', 'sql', 'docker'],
+ 'address': {'city': 'ঢাকা',
+             'zip': '1207'},
+ 'active': True}
+&gt;&gt;&gt; pprint.pp(user, expand=True, indent=2)
+{
+  'name': 'রহিম',
+  'skills': ['python', 'sql', 'docker'],
+  'address': {'city': 'ঢাকা', 'zip': '1207'},
+  'active': True,
+}</code></pre></div>
+<p>৩.১৫-এর <code>expand=True</code> সুন্দর করে ছাপা JSON-এর মতো বিন্যাস দেয়: খোলা বন্ধনী আলাদা লাইনে, প্রতিটা key নিজের লাইনে, শেষে কমা। ছাপার বদলে স্ট্রিং চাইলে <code>pprint.pformat()</code>, যেটা লগে লেখার জন্য কাজের। ৩.১৫-এ pprint t-string-ও সুন্দর করে দেখায়।</p>
+<p>লম্বা জিনিসের <em>সংক্ষিপ্ত</em> রূপ দরকার হলে (লগ বা ভুলের বার্তায় এক লাখ উপাদানের লিস্ট পুরোটা ছাপা অর্থহীন) <code>reprlib</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import reprlib
+&gt;&gt;&gt; reprlib.repr(list(range(100)))
+'[0, 1, 2, 3, 4, 5, ...]'
+&gt;&gt;&gt; reprlib.repr("x" * 100)
+"'xxxxxxxxxxxx...xxxxxxxxxxxxx'"</code></pre></div>
+<p>নিজের কন্টেইনার ক্লাসের <code>__repr__</code>-এ চক্রাকার রেফারেন্স থাকলে (অবজেক্ট নিজেকেই ধারণ করে), <code>@reprlib.recursive_repr()</code> ডেকোরেটর অসীম recursion ঠেকায়।</p>
+
+<h2 id="base64">base64: বাইনারি ডেটাকে টেক্সট বানানো</h2>
+<p>ইমেইল, JSON, URL, HTTP হেডার: অনেক জায়গায় শুধু টেক্সট চলে। ছবি বা এনক্রিপ্টেড বাইট সেখানে পাঠাতে base64 প্রতি ৩ বাইটকে ৪টা নিরাপদ ASCII অক্ষরে বদলায়, ফলে আকার প্রায় ৩৩% বাড়ে। এটা এনক্রিপশন নয়; যে কেউ উল্টো করতে পারে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import base64
+&gt;&gt;&gt; base64.b64encode("কলম".encode("utf-8"))
+b'4KaV4Kay4Kau'
+&gt;&gt;&gt; base64.b64decode(b"4KaV4Kay4Kau").decode("utf-8")
+'কলম'
+&gt;&gt;&gt; base64.b64encode(b"\xfb\xff"), base64.urlsafe_b64encode(b"\xfb\xff")
+(b'+/8=', b'-_8=')
+&gt;&gt;&gt; base64.b64encode(b"ab"), base64.b64encode(b"ab", padded=False)
+(b'YWI=', b'YWI')</code></pre></div>
+<p>সাধারণ base64-এর <code>+</code> আর <code>/</code> URL-এ বিশেষ অর্থ বহন করে, তাই URL বা ফাইলের নামের জন্য <code>urlsafe_b64encode</code> (<code>-</code> আর <code>_</code>)। শেষের <code>=</code> হলো padding। JWT-এর মতো কিছু ফরম্যাট padding ছাড়া base64 ব্যবহার করে, আর ৩.১৫-এর আগে সেটা হাতে কেটে বা যোগ করে সামলাতে হতো; এখন <code>padded=False</code> আছে। ৩.১৫-এ আরও এসেছে <code>wrapcol</code> (নির্দিষ্ট কলামে লাইন ভাঙা, ইমেইলের মতো), আর base64 এখন প্রায় ২-৩ গুণ দ্রুত।</p>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>টেক্সট থেকে বিরামচিহ্ন সরানো</strong>:</p>
+<div class="highlight"><pre><code class="language-python">import re, string
+
+s = "হ্যালো, বিশ্ব!!"
+"".join(c for c in s if c not in string.punctuation)        # সহজ, পড়তে স্পষ্ট
+s.translate(str.maketrans("", "", string.punctuation))     # দ্রুততম
+re.sub(r"[^\w\s]", "", s)                                    # সাবধান: \w বাংলা কার-চিহ্ন বাদ দেয়!</code></pre></div>
+<p>শেষ লাইনের regex-টা "শুধু শব্দ আর ফাঁকা রাখো" বলছে, কিন্তু <a href="/blog/python/howto/regex#bangla-w"><code>\w</code> বাংলার কার আর হসন্তকে শব্দের অংশ মনে করে না</a>, তাই "হ্যালো" ভেঙে যায়। বাংলা টেক্সটে প্রথম দুটো উপায়ই নিরাপদ।</p>
+<p><strong>লম্বা টেক্সট ছোট করে দেখানো</strong>: <code>textwrap.shorten(s, 50)</code> (শব্দ না ভেঙে), <code>s[:50] + "…"</code> (দ্রুত, কিন্তু শব্দ আর যুক্তাক্ষর ভাঙতে পারে), গ্রাফিম ধরে কাটা (<a href="/blog/python/howto/unicode#graphemes">ইউনিকোড পোস্টের</a> <code>truncate</code>), বা লগের জন্য <code>reprlib.repr(obj)</code>।</p>
+<p><strong>দুটো টেক্সট কতটা কাছাকাছি</strong>: <code>difflib.SequenceMatcher(None, a, b).ratio()</code> (স্ট্যান্ডার্ড লাইব্রেরিতে), Levenshtein দূরত্ব (বাইরের rapidfuzz, অনেক দ্রুত), বা normalize করে তুলনা (<code>casefold</code>, NFC) যদি শুধু লেখার ধরনের পার্থক্য উপেক্ষা করতে চান।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>অক্ষরের তালিকা হাতে নয়: <code>string.ascii_letters</code>, <code>digits</code>, <code>punctuation</code>।</li>
+<li>শব্দের শুরু বড় হাতের করতে <code>title()</code> নয়, <code>string.capwords()</code>।</li>
+<li>লাইন ভাঙা <code>textwrap.fill</code>, সংক্ষেপ <code>shorten</code>, কোডের ভেতরের স্ট্রিং <code>dedent</code>।</li>
+<li>"did you mean": <code>difflib.get_close_matches</code>; diff: <code>unified_diff</code> (৩.১৫-এ <code>color=True</code>)।</li>
+<li>কমান্ড ভাঙতে <code>shlex.split</code>; শেলে মান বসাতে <code>shlex.quote</code>, তার চেয়েও ভালো শেল এড়ানো।</li>
+<li>HTML-এ ব্যবহারকারীর লেখা বসানোর আগে <code>html.escape</code>।</li>
+<li>নেস্টেড ডেটা দেখতে <code>pprint.pp</code> (৩.১৫-এ <code>expand=True</code>); লম্বা জিনিস সংক্ষেপে <code>reprlib</code>।</li>
+<li>base64 এনক্রিপশন নয়; URL-এ <code>urlsafe_b64encode</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/stdlib/collections">collections, heapq, bisect আর অন্যান্য ডেটা কাঠামো</a>।</p>

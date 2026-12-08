@@ -1,0 +1,613 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা পাবেন</p>
+<ul>
+<li>middleware কী, আর কীভাবে যোগ করতে হয়।</li>
+<li>FastAPI-এর সাথে আসা চারটি তৈরি middleware (CORS, GZip, HTTPS রিডাইরেক্ট, Trusted Host): প্রতিটির সব প্যারামিটার সারণি আর উদাহরণসহ।</li>
+<li>নিজের ছোট middleware লেখা।</li>
+<li>সবশেষে স্বয়ংক্রিয়ভাবে তৈরি পূর্ণ API তালিকা।</li>
+</ul>
+</div>
+<p>Starlette সরাসরি কয়েকটি middleware দেয়।</p>
+<p>এগুলো সম্পর্কে আরও পড়ুন <a href="/blog/fastapi/advanced/middleware">Middleware নিয়ে FastAPI ডকসে</a>।</p>
+<h2 id="bn-overview">এক নজরে</h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>middleware হলো অফিসের রিসেপশন। প্রত্যেক অতিথি (রিকোয়েস্ট) ভেতরে যাওয়ার আগে রিসেপশন পার হয়, আর ফেরার পথেও (রেসপন্স)। রিসেপশন পরিচয় দেখতে পারে, অতিথি ফেরাতে পারে, বা ফেরার সময় হাতে একটি ব্যাগ (হেডার) দিতে পারে। প্রতিটি রাউটে আলাদা করে কিছু লিখতে হয় না।</p>
+</div>
+<table>
+<thead>
+<tr>
+<th>middleware</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CORSMiddleware</code></td>
+<td>অন্য ডোমেইনের ওয়েবসাইট (যেমন আপনার React ফ্রন্টএন্ড) থেকে আপনার API-তে রিকোয়েস্ট পাঠানোর অনুমতি দেয়</td>
+</tr>
+<tr>
+<td><code>GZipMiddleware</code></td>
+<td>বড় রেসপন্স সংকুচিত করে পাঠায়, ফলে দ্রুত পৌঁছায়</td>
+</tr>
+<tr>
+<td><code>HTTPSRedirectMiddleware</code></td>
+<td><code>http://</code> দিয়ে আসা সব রিকোয়েস্ট <code>https://</code>-এ পাঠিয়ে দেয়</td>
+</tr>
+<tr>
+<td><code>TrustedHostMiddleware</code></td>
+<td>শুধু অনুমোদিত ডোমেইন নামের (Host হেডার) রিকোয়েস্ট গ্রহণ করে</td>
+</tr>
+</tbody>
+</table>
+<p>সবগুলো একইভাবে যোগ হয়: <code>app.add_middleware(MiddlewareClass, প্যারামিটার=...)</code>।</p>
+<div class="admonition info">
+<p class="admonition-title">ক্রম কেন গুরুত্বপূর্ণ</p>
+<p>শেষে যোগ করা middleware সবচেয়ে বাইরে থাকে, অর্থাৎ রিকোয়েস্ট সবার আগে সেটিতেই পৌঁছায়। যেমন <code>CORSMiddleware</code> সাধারণত সবশেষে যোগ করা হয়, যাতে অন্য middleware এরর দিলেও রেসপন্সে CORS হেডার থাকে।</p>
+</div>
+<h2 id="bn-cors"><code>CORSMiddleware</code></h2>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>ডিফল্ট</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>allow_origins</code></td>
+<td><code>()</code></td>
+<td>যে ঠিকানাগুলো থেকে রিকোয়েস্ট অনুমোদিত, যেমন <code>["https://myapp.com"]</code>; সব অনুমোদনে <code>["*"]</code></td>
+</tr>
+<tr>
+<td><code>allow_origin_regex</code></td>
+<td><code>None</code></td>
+<td>ঠিকানা মেলানোর regex, যেমন <code>r"https://.*\.myapp\.com"</code></td>
+</tr>
+<tr>
+<td><code>allow_methods</code></td>
+<td><code>("GET",)</code></td>
+<td>অনুমোদিত HTTP মেথড; সব অনুমোদনে <code>["*"]</code></td>
+</tr>
+<tr>
+<td><code>allow_headers</code></td>
+<td><code>()</code></td>
+<td>ক্লায়েন্ট যে হেডারগুলো পাঠাতে পারবে; সব অনুমোদনে <code>["*"]</code></td>
+</tr>
+<tr>
+<td><code>allow_credentials</code></td>
+<td><code>False</code></td>
+<td>কুকি আর <code>Authorization</code> হেডার পাঠানো যাবে কিনা</td>
+</tr>
+<tr>
+<td><code>expose_headers</code></td>
+<td><code>()</code></td>
+<td>ব্রাউজারের JavaScript যে রেসপন্স হেডার পড়তে পারবে</td>
+</tr>
+<tr>
+<td><code>max_age</code></td>
+<td><code>600</code></td>
+<td>ব্রাউজার CORS অনুমতির ফল কত সেকেন্ড মনে রাখবে</td>
+</tr>
+<tr>
+<td><code>allow_private_network</code></td>
+<td><code>False</code></td>
+<td>পাবলিক সাইট থেকে লোকাল নেটওয়ার্কের সার্ভারে রিকোয়েস্টের অনুমতি</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.cors</span><span class="w"> </span><span class="kn">import</span> <span class="n">CORSMiddleware</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span>
+    <span class="n">CORSMiddleware</span><span class="p">,</span>
+    <span class="n">allow_origins</span><span class="o">=</span><span class="p">[</span><span class="s2">"http://localhost:3000"</span><span class="p">,</span> <span class="s2">"https://myapp.com"</span><span class="p">],</span>
+    <span class="n">allow_credentials</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">allow_methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">],</span>
+    <span class="n">allow_headers</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">],</span>
+    <span class="n">expose_headers</span><span class="o">=</span><span class="p">[</span><span class="s2">"X-Total-Count"</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p><code>allow_credentials=True</code> এর সাথে <code>allow_origins=["*"]</code> দিলে ব্রাউজার কুকি পাঠাবে না; নিয়ম অনুযায়ী তখন নির্দিষ্ট ঠিকানাগুলো লিখতে হয়।</p>
+</div>
+<h2 id="bn-gzip"><code>GZipMiddleware</code></h2>
+<p>শুধু তখনই সংকোচন করে যখন ক্লায়েন্ট <code>Accept-Encoding: gzip</code> হেডার পাঠায়।</p>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>ডিফল্ট</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>minimum_size</code></td>
+<td><code>500</code></td>
+<td>এর চেয়ে ছোট (bytes) রেসপন্স সংকুচিত হবে না</td>
+</tr>
+<tr>
+<td><code>compresslevel</code></td>
+<td><code>9</code></td>
+<td>সংকোচনের মাত্রা 1 থেকে 9; বেশি মানে ছোট ফাইল কিন্তু বেশি CPU</td>
+</tr>
+<tr>
+<td><code>thread_minimum_size</code></td>
+<td><code>131072</code> (128 KiB)</td>
+<td>এর চেয়ে বড় অংশ আলাদা থ্রেডে সংকুচিত হয়, যাতে সার্ভার আটকে না যায়</td>
+</tr>
+<tr>
+<td><code>exclude_content_types</code></td>
+<td>gRPC, gzip ইত্যাদি</td>
+<td>যে ধরনের রেসপন্স সংকুচিত হবে না (আগে থেকেই সংকুচিত ফাইল)</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.gzip</span><span class="w"> </span><span class="kn">import</span> <span class="n">GZipMiddleware</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">GZipMiddleware</span><span class="p">,</span> <span class="n">minimum_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">compresslevel</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="bn-https-redirect"><code>HTTPSRedirectMiddleware</code></h2>
+<p>কোনো প্যারামিটার নেই। <code>http</code>/<code>ws</code> রিকোয়েস্ট এলে একই ঠিকানার <code>https</code>/<code>wss</code> সংস্করণে রিডাইরেক্ট করে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.httpsredirect</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPSRedirectMiddleware</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">HTTPSRedirectMiddleware</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="bn-trusted-host"><code>TrustedHostMiddleware</code></h2>
+<p><code>Host</code> হেডার জাল করে করা আক্রমণ ঠেকায়। অনুমোদিত নয় এমন Host এলে <code>400</code> রেসপন্স দেয়।</p>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>ডিফল্ট</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>allowed_hosts</code></td>
+<td><code>["*"]</code></td>
+<td>অনুমোদিত ডোমেইন; <code>"*.example.com"</code> দিলে সব সাবডোমেইন</td>
+</tr>
+<tr>
+<td><code>www_redirect</code></td>
+<td><code>True</code></td>
+<td><code>www.example.com</code> অনুমোদিত থাকলে <code>example.com</code>-এর রিকোয়েস্ট <code>www</code>-তে রিডাইরেক্ট</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.trustedhost</span><span class="w"> </span><span class="kn">import</span> <span class="n">TrustedHostMiddleware</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">add_middleware</span><span class="p">(</span><span class="n">TrustedHostMiddleware</span><span class="p">,</span> <span class="n">allowed_hosts</span><span class="o">=</span><span class="p">[</span><span class="s2">"example.com"</span><span class="p">,</span> <span class="s2">"*.example.com"</span><span class="p">])</span>
+</code></pre></div>
+<h2 id="bn-custom">নিজের middleware</h2>
+<p>ছোট কাজের জন্য <code>@app.middleware("http")</code> ডেকোরেটরই যথেষ্ট:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">middleware</span><span class="p">(</span><span class="s2">"http"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">add_process_time</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">,</span> <span class="n">call_next</span><span class="p">):</span>
+    <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">call_next</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>  <span class="c1"># রিকোয়েস্ট ভেতরে পাঠানো</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"X-Process-Time"</span><span class="p">]</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">start</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">return</span> <span class="n">response</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>app.add_middleware(Class, ...)</code> দিয়ে যোগ করুন; শেষে যোগ করা middleware সবার আগে রিকোয়েস্ট পায়।</li>
+<li>ফ্রন্টএন্ড আলাদা ডোমেইনে থাকলে <code>CORSMiddleware</code> লাগবেই।</li>
+<li>বড় JSON/HTML দ্রুত পাঠাতে <code>GZipMiddleware</code>; নিরাপত্তায় <code>HTTPSRedirectMiddleware</code> আর <code>TrustedHostMiddleware</code>।</li>
+</ul>
+</div>
+<h2 id="bn-full-api">পূর্ণ API তালিকা</h2>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.middleware.cors.CORSMiddleware</span>
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">CORSMiddleware</span><span class="p">(</span>
+    <span class="n">app</span><span class="p">,</span>
+    <span class="n">allow_origins</span><span class="o">=</span><span class="p">(),</span>
+    <span class="n">allow_methods</span><span class="o">=</span><span class="p">(</span><span class="s2">"GET"</span><span class="p">,),</span>
+    <span class="n">allow_headers</span><span class="o">=</span><span class="p">(),</span>
+    <span class="n">allow_credentials</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">allow_origin_regex</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">allow_private_network</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">expose_headers</span><span class="o">=</span><span class="p">(),</span>
+    <span class="n">max_age</span><span class="o">=</span><span class="mi">600</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/cors.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/cors.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.app">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">app</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">app</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.cors.CORSMiddleware(app)">app</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_origins">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_origins</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_origins</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.cors.CORSMiddleware(allow_origins)">allow_origins</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_methods">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_methods</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_methods</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.cors.CORSMiddleware(allow_methods)">allow_methods</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_headers">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_headers</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_headers</span> <span class="o">=</span> <span class="p">[</span><span class="n"><span title="h">h</span></span><span class="o">.</span><span class="n"><span title="h.lower">lower</span></span><span class="p">()</span> <span class="k">for</span> <span class="n"><span title="h">h</span></span> <span class="ow">in</span> <span class="n"><span title="starlette.middleware.cors.CORSMiddleware(allow_headers)">allow_headers</span></span><span class="p">]</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_all_origins">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_all_origins</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_all_origins</span> <span class="o">=</span> <span class="n"><span title="allow_all_origins">allow_all_origins</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_all_headers">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_all_headers</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_all_headers</span> <span class="o">=</span> <span class="n"><span title="allow_all_headers">allow_all_headers</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_credentials">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_credentials</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_credentials</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.cors.CORSMiddleware(allow_credentials)">allow_credentials</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.preflight_explicit_allow_origin">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">preflight_explicit_allow_origin</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">preflight_explicit_allow_origin</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n"><span title="preflight_explicit_allow_origin">preflight_explicit_allow_origin</span></span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_origin_regex">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_origin_regex</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_origin_regex</span> <span class="o">=</span> <span class="n"><span title="compiled_allow_origin_regex">compiled_allow_origin_regex</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_private_network">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_private_network</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_private_network</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.cors.CORSMiddleware(allow_private_network)">allow_private_network</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.simple_headers">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">simple_headers</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">simple_headers</span> <span class="o">=</span> <span class="n"><span title="simple_headers">simple_headers</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.preflight_headers">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">preflight_headers</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">preflight_headers</span> <span class="o">=</span> <span class="n"><span title="preflight_headers">preflight_headers</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.is_allowed_origin">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">is_allowed_origin</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">is_allowed_origin</span><span class="p">(</span><span class="n">origin</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/cors.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/cors.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.preflight_response">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">preflight_response</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">preflight_response</span><span class="p">(</span><span class="n">request_headers</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/cors.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/cors.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.simple_response">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">simple_response</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">simple_response</span><span class="p">(</span><span class="n">scope</span><span class="p">,</span> <span class="n">receive</span><span class="p">,</span> <span class="n">send</span><span class="p">,</span> <span class="n">request_headers</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/cors.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/cors.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.send">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">send</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">send</span><span class="p">(</span><span class="n">message</span><span class="p">,</span> <span class="n">send</span><span class="p">,</span> <span class="n">request_headers</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/cors.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/cors.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.middleware.cors.CORSMiddleware.allow_explicit_origin">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">allow_explicit_origin</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-staticmethod"><code>staticmethod</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">allow_explicit_origin</span><span class="p">(</span><span class="n">headers</span><span class="p">,</span> <span class="n">origin</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/cors.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/cors.py</a></p>
+</div>
+</div>
+</div>
+</div>
+</div><p>এটি <code>fastapi</code> থেকে ইম্পোর্ট করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.cors</span><span class="w"> </span><span class="kn">import</span> <span class="n">CORSMiddleware</span>
+</code></pre></div>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.middleware.gzip.GZipMiddleware">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.middleware.gzip.GZipMiddleware</span>
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">GZipMiddleware</span><span class="p">(</span>
+    <span class="n">app</span><span class="p">,</span>
+    <span class="n">minimum_size</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span>
+    <span class="n">compresslevel</span><span class="o">=</span><span class="mi">9</span><span class="p">,</span>
+    <span class="n">thread_minimum_size</span><span class="o">=</span><span class="mi">128</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">exclude_content_types</span><span class="o">=</span><span class="n"><span title="starlette.middleware.gzip.DEFAULT_EXCLUDED_CONTENT_TYPES">DEFAULT_EXCLUDED_CONTENT_TYPES</span></span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/gzip.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/gzip.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.gzip.GZipMiddleware.app">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">app</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">app</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.gzip.GZipMiddleware(app)">app</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.gzip.GZipMiddleware.minimum_size">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">minimum_size</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">minimum_size</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.gzip.GZipMiddleware(minimum_size)">minimum_size</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.gzip.GZipMiddleware.compresslevel">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">compresslevel</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">compresslevel</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.gzip.GZipMiddleware(compresslevel)">compresslevel</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.gzip.GZipMiddleware.thread_minimum_size">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">thread_minimum_size</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">thread_minimum_size</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.gzip.GZipMiddleware(thread_minimum_size)">thread_minimum_size</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.gzip.GZipMiddleware.exclude_content_types">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">exclude_content_types</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">exclude_content_types</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.gzip._normalize_content_types">_normalize_content_types</span></span><span class="p">(</span>
+    <span class="n"><span title="starlette.middleware.gzip.GZipMiddleware(exclude_content_types)">exclude_content_types</span></span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+</div>
+</div>
+</div><p>এটি <code>fastapi</code> থেকে ইম্পোর্ট করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.gzip</span><span class="w"> </span><span class="kn">import</span> <span class="n">GZipMiddleware</span>
+</code></pre></div>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.middleware.httpsredirect.HTTPSRedirectMiddleware">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.middleware.httpsredirect.HTTPSRedirectMiddleware</span>
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">HTTPSRedirectMiddleware</span><span class="p">(</span><span class="n">app</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/httpsredirect.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/httpsredirect.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.httpsredirect.HTTPSRedirectMiddleware.app">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">app</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">app</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.httpsredirect.HTTPSRedirectMiddleware(app)">app</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+</div>
+</div>
+</div><p>এটি <code>fastapi</code> থেকে ইম্পোর্ট করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.httpsredirect</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPSRedirectMiddleware</span>
+</code></pre></div>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.middleware.trustedhost.TrustedHostMiddleware">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.middleware.trustedhost.TrustedHostMiddleware</span>
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">TrustedHostMiddleware</span><span class="p">(</span>
+    <span class="n">app</span><span class="p">,</span> <span class="n">allowed_hosts</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">www_redirect</span><span class="o">=</span><span class="kc">True</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/middleware/trustedhost.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/middleware/trustedhost.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.trustedhost.TrustedHostMiddleware.app">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">app</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">app</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.trustedhost.TrustedHostMiddleware(app)">app</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.trustedhost.TrustedHostMiddleware.allowed_hosts">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allowed_hosts</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allowed_hosts</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n"><a class="autorefs autorefs-internal" href="https://ai.pydantic.dev/evals/evaluators/framework-integrations#pattern" rel="noopener noreferrer" target="_blank">pattern</a></span><span class="o">.</span><span class="n"><span title="pattern.lower">lower</span></span><span class="p">()</span> <span class="k">for</span> <span class="n"><a class="autorefs autorefs-internal" href="https://ai.pydantic.dev/evals/evaluators/framework-integrations#pattern" rel="noopener noreferrer" target="_blank">pattern</a></span> <span class="ow">in</span> <span class="n"><span title="starlette.middleware.trustedhost.TrustedHostMiddleware(allowed_hosts)">allowed_hosts</span></span>
+<span class="p">]</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.trustedhost.TrustedHostMiddleware.allow_any">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">allow_any</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">allow_any</span> <span class="o">=</span> <span class="s1">'*'</span> <span class="ow">in</span> <span class="n"><span title="starlette.middleware.trustedhost.TrustedHostMiddleware(allowed_hosts)">allowed_hosts</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.middleware.trustedhost.TrustedHostMiddleware.www_redirect">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">www_redirect</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">www_redirect</span> <span class="o">=</span> <span class="n"><span title="starlette.middleware.trustedhost.TrustedHostMiddleware(www_redirect)">www_redirect</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+</div>
+</div>
+</div><p>এটি <code>fastapi</code> থেকে ইম্পোর্ট করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.middleware.trustedhost</span><span class="w"> </span><span class="kn">import</span> <span class="n">TrustedHostMiddleware</span>
+</code></pre></div>

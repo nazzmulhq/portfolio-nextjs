@@ -1,0 +1,340 @@
+<!-- {"title": "Execution model: নাম, বাইন্ডিং, স্কোপ (LEGB) আর রানটাইমের স্তর", "description": "কোড ব্লক আর frame, কোন কোন জিনিস নাম বাঁধে, কম্পাইলার কীভাবে পুরো ব্লক দেখে লোকাল ঠিক করে (symtable দিয়ে দেখা), UnboundLocalError-এর আসল কারণ, global/nonlocal, late binding আর লুপের lambda ফাঁদ, ক্লাস স্কোপের অদ্ভুত নিয়ম, annotation scope আর lazy type alias, eval/exec-এর সীমা, আর process/interpreter/thread-এর স্তর।", "group": "ল্যাঙ্গুয়েজ রেফারেন্স", "order": 63, "eyebrow": "রেফারেন্স · ৪"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/reference/executionmodel.html" target="_blank" rel="noopener noreferrer">Execution model</a> অধ্যায়। প্রশ্ন একটাই: কোডে একটা নাম লিখলে Python কোন অবজেক্টটা বোঝে? উত্তরের অর্ধেক কম্পাইলের সময় ঠিক হয়, অর্ধেক চলার সময়। bytecode স্তরের ছবিটা আছে <a href="/blog/python/how-python-runs#names-in-bytecode">Python কীভাবে চলে পোস্টে</a>।</p>
+</div>
+
+<h2 id="blocks">১. কোড ব্লক আর frame</h2>
+<p>Python প্রোগ্রাম কতগুলো <strong>কোড ব্লক</strong> দিয়ে তৈরি। ব্লক মানে এক টুকরো কোড যা একসাথে একটা ইউনিট হিসেবে চলে:</p>
+<ul>
+<li>একটা মডিউল (স্ক্রিপ্ট ফাইল, <code>python -m</code>, <code>python -c "..."</code>-এর স্ট্রিং)</li>
+<li>একটা ফাংশনের বডি (lambda আর comprehension-ও)</li>
+<li>একটা ক্লাস সংজ্ঞার বডি</li>
+<li>REPL-এ টাইপ করা প্রতিটা কমান্ড</li>
+<li><code>eval()</code> আর <code>exec()</code>-কে দেওয়া স্ট্রিং</li>
+</ul>
+<p>প্রতিটা ব্লক কম্পাইল হয়ে একটা code object হয়, আর চলে একটা <strong>execution frame</strong>-এ (frame কী, তা <a href="/blog/python/reference/data-model#frames">ডেটা মডেল পোস্টে</a>)। মনে রাখার মতো ব্যাপার: <code>if</code>, <code>for</code>, <code>while</code>, <code>with</code>, <code>try</code> নতুন ব্লক <strong>নয়</strong>। তাই C বা Java-র মতো "ব্লক স্কোপ" Python-এ নেই:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; for i in range(3):
+...     last = i * 10
+&gt;&gt;&gt; i, last                 # লুপ শেষেও দুটোই বেঁচে আছে
+(2, 20)
+&gt;&gt;&gt; if True:
+...     inside = "if-এর ভেতরে বানানো"
+&gt;&gt;&gt; inside
+'if-এর ভেতরে বানানো'</code></pre></div>
+
+<h2 id="binding">২. কোন কোন জিনিস নাম "বাঁধে"</h2>
+<p>নাম হলো একটা লেবেল যা কোনো অবজেক্টকে নির্দেশ করে। এই লেবেল লাগানোকে বলে <strong>binding</strong>। শুধু <code>=</code> নয়, এগুলো সবই নাম বাঁধে:</p>
+<table>
+<thead><tr><th>কনস্ট্রাক্ট</th><th>যে নাম বাঁধে</th></tr></thead>
+<tbody>
+<tr><td><code>x = …</code>, <code>x += …</code>, <code>x: int = …</code></td><td><code>x</code></td></tr>
+<tr><td><code>(x := …)</code></td><td><code>x</code> (comprehension-এ থাকলেও বাইরের ফাংশনে)</td></tr>
+<tr><td><code>def f</code>, <code>class C</code></td><td><code>f</code>, <code>C</code></td></tr>
+<tr><td>ফাংশনের প্যারামিটার</td><td>প্রতিটা প্যারামিটারের নাম</td></tr>
+<tr><td><code>for x in …</code></td><td><code>x</code></td></tr>
+<tr><td><code>with … as x</code>, <code>except E as x</code></td><td><code>x</code></td></tr>
+<tr><td><code>import m</code>, <code>from m import y</code>, <code>import a.b as c</code></td><td><code>m</code>, <code>y</code>, <code>c</code></td></tr>
+<tr><td><code>case Point(x=px)</code>, <code>case [a, *rest]</code></td><td>capture প্যাটার্নের নাম</td></tr>
+<tr><td><code>type Alias = …</code>, <code>def f[T]()</code></td><td><code>Alias</code>, <code>T</code></td></tr>
+<tr><td><code>del x</code></td><td>বাঁধন খোলে, কিন্তু স্কোপের হিসাবে "বাঁধা" ধরা হয়</td></tr>
+</tbody>
+</table>
+<p><code>from m import *</code> আন্ডারস্কোর দিয়ে শুরু না হওয়া সব নাম বাঁধে, আর এটা শুধু মডিউল স্তরে লেখা যায়।</p>
+
+<h2 id="resolution">৩. নাম খোঁজা: LEGB</h2>
+<p>কোনো ব্লকে একটা নাম ব্যবহার হলে Python সবচেয়ে কাছের স্কোপ থেকে খোঁজে:</p>
+<div class="highlight"><pre><code class="language-text">B  Built-in    len, print, ValueError …        (builtins মডিউল)
+ ▲
+G  Global      মডিউলের উপরের স্তরের নাম          (মডিউলের __dict__)
+ ▲
+E  Enclosing   বাইরের ফাংশনগুলোর লোকাল          (closure cell)
+ ▲
+L  Local       বর্তমান ফাংশনের নাম                (frame-এর fast locals)</code></pre></div>
+<p>কোথাও না পেলে <code>NameError</code>। কিন্তু আসল সূক্ষ্মতা হলো <strong>কোন নাম কোন স্কোপের, তা কম্পাইলার আগেই ঠিক করে ফেলে।</strong> নিয়মটা ডকুমেন্টেশনের ভাষায়: কোনো ব্লকের <em>যেকোনো জায়গায়</em> একটা নাম বাঁধা হলে, সেই ব্লকে ওই নামের <em>সব</em> ব্যবহার লোকাল বোঝায়। Python-এ ভেরিয়েবল ঘোষণা নেই, তাই কম্পাইলার পুরো ব্লকটা পড়ে বাঁধার জায়গাগুলো খুঁজে লোকাল নামের তালিকা বানায়।</p>
+<h3 id="symtable">কম্পাইলারের সিদ্ধান্ত নিজের চোখে: <code>symtable</code></h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import symtable
+&gt;&gt;&gt; src = '''
+... x = 1
+... def outer(a):
+...     b = 2
+...     def inner():
+...         nonlocal b
+...         b += 1
+...         return a + b + x + len("")
+...     return inner
+... '''
+&gt;&gt;&gt; st = symtable.symtable(src, "demo", "exec")
+&gt;&gt;&gt; def child(table, name):
+...     return next(c for c in table.get_children() if c.get_name() == name)
+&gt;&gt;&gt; inner = child(child(st, "outer"), "inner")
+&gt;&gt;&gt; for s in sorted(inner.get_symbols(), key=lambda s: s.get_name()):
+...     kinds = [k for k in ("local", "global", "free", "nonlocal") if getattr(s, "is_" + k)()]
+...     print(s.get_name(), kinds)
+a ['free']
+b ['free', 'nonlocal']
+len ['global']
+x ['global']</code></pre></div>
+<ul>
+<li><code>a</code> আর <code>b</code> <strong>free</strong>: inner এদের বাঁধে না, বাইরের ফাংশন বাঁধে। তাই এরা closure cell থেকে আসবে (E)।</li>
+<li><code>x</code> আর <code>len</code> "global" (অন্তর্নিহিত): কোনো ফাংশনে বাঁধা নেই, তাই চলার সময় আগে মডিউলের dict-এ, তারপর builtins-এ খোঁজা হবে (G, B)।</li>
+<li>এই সিদ্ধান্ত থেকেই bytecode-এ আলাদা নির্দেশ আসে: লোকালের জন্য <code>LOAD_FAST</code>, closure-এর জন্য <code>LOAD_DEREF</code>, global/built-in-এর জন্য <code>LOAD_GLOBAL</code>।</li>
+</ul>
+
+<h2 id="unboundlocal">৪. UnboundLocalError: সবচেয়ে বিখ্যাত বিভ্রান্তি</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; x = 10
+&gt;&gt;&gt; def f():
+...     print(x)          # "global x-ই তো ছাপবে?" না!
+...     x = 1
+&gt;&gt;&gt; f()
+Traceback (most recent call last):
+  ...
+UnboundLocalError: cannot access local variable 'x' where it is not associated with a value</code></pre></div>
+<p>কম্পাইলার পুরো ফাংশনে <code>x = 1</code> দেখেছে, তাই এই ফাংশনের <em>সব</em> <code>x</code> লোকাল। <code>print(x)</code> চলার সময় লোকাল x-এ এখনো কিছু বসানো হয়নি। bytecode-এ সেটা স্পষ্ট:</p>
+<div class="highlight"><pre><code class="language-text">&gt;&gt;&gt; dis.dis(f)
+  2           LOAD_GLOBAL              1 (print + NULL)
+              LOAD_FAST_CHECK          0 (x)      ← লোকাল, আর "খালি কিনা দেখো"
+              CALL                     1
+              ...
+  3           LOAD_SMALL_INT           1
+              STORE_FAST               0 (x)</code></pre></div>
+<p><code>LOAD_FAST_CHECK</code> লোকাল স্লট খালি পেয়ে UnboundLocalError তোলে। global-এ দেখার কোনো নির্দেশই নেই। একই ঘটনা <code>x += 1</code>-এ (এটাও x বাঁধে), এমনকি অনেক নিচে কোনো <code>if</code>-এর ভেতরে <code>x = ...</code> থাকলেও, যা কখনো চলে না।</p>
+
+<h2 id="global-nonlocal">৫. <code>global</code> আর <code>nonlocal</code></h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; hits = 0
+&gt;&gt;&gt; def hit():
+...     global hits           # "এই ফাংশনে hits মানে মডিউলের hits"
+...     hits += 1
+&gt;&gt;&gt; hit(); hit(); hits
+2
+&gt;&gt;&gt; def make_counter():
+...     count = 0
+...     def inc():
+...         nonlocal count    # "বাইরের ফাংশনের count"
+...         count += 1
+...         return count
+...     return inc
+&gt;&gt;&gt; c = make_counter()
+&gt;&gt;&gt; c(), c(), c()
+(1, 2, 3)</code></pre></div>
+<ul>
+<li><code>global</code> নামটা ব্যবহারের <em>আগে</em> লিখতে হয়। global-এ না থাকলে প্রথম অ্যাসাইনমেন্টে মডিউলে নতুন নাম তৈরি হয়।</li>
+<li><code>nonlocal</code> শুধু বাইরের <em>ফাংশন</em> স্কোপে খোঁজে (global-এ নয়), আর না পেলে কম্পাইলের সময়েই SyntaxError।</li>
+<li>শুধু <em>পড়তে</em> কোনোটাই লাগে না; লাগে শুধু নতুন মান <em>বাঁধতে</em>। <code>items.append(x)</code> লিস্ট বদলায়, নাম নয়, তাই global ছাড়াই চলে।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; exec("def f():\n    nonlocal q\n")
+Traceback (most recent call last):
+  ...
+SyntaxError: no binding for nonlocal 'q' found</code></pre></div>
+
+<h2 id="late-binding">৬. free variable খোঁজা হয় চলার সময়: late binding</h2>
+<p>কোন <em>স্কোপে</em> খুঁজবে তা কম্পাইলার ঠিক করে, কিন্তু সেখানে <em>কী মান</em> আছে তা দেখা হয় ডাকার মুহূর্তে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; i = 10
+&gt;&gt;&gt; def show():
+...     return i
+&gt;&gt;&gt; i = 42
+&gt;&gt;&gt; show()                  # সংজ্ঞার সময়ের 10 নয়
+42</code></pre></div>
+<p>closure-এর বেলায়ও তাই, আর এখান থেকেই Python-এর সবচেয়ে পরিচিত ফাঁদ:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; fs = [lambda: i for i in range(3)]
+&gt;&gt;&gt; [f() for f in fs]       # 0, 1, 2 আশা করেছিলেন?
+[2, 2, 2]</code></pre></div>
+<p>তিনটা lambda-ই একই <code>i</code> নির্দেশ করে (একই cell), আর ডাকার সময় সেই i-এর শেষ মান 2। সমাধানের উপায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; fs = [lambda i=i: i for i in range(3)]          # ১. ডিফল্ট আর্গুমেন্ট: def-এর সময়েই মান বসে
+&gt;&gt;&gt; [f() for f in fs]
+[0, 1, 2]
+&gt;&gt;&gt; from functools import partial
+&gt;&gt;&gt; fs = [partial(lambda n: n, i) for i in range(3)]  # ২. partial: মান এখনই বেঁধে ফেলা
+&gt;&gt;&gt; [f() for f in fs]
+[0, 1, 2]
+&gt;&gt;&gt; def make(n):
+...     return lambda: n                               # ৩. প্রতিবার নতুন স্কোপ
+&gt;&gt;&gt; [f() for f in [make(i) for i in range(3)]]
+[0, 1, 2]</code></pre></div>
+
+<h2 id="class-scope">৭. ক্লাস স্কোপ: যে নিয়মে সবাই একবার আটকায়</h2>
+<p>ক্লাস বডি একটা সাধারণ ব্লক হিসেবে চলে, আর তার namespace পরে ক্লাসের <code>__dict__</code> হয়। কিন্তু একটা বিশেষ নিয়ম আছে: <strong>ক্লাস বডির নাম ভেতরের ফাংশনগুলো দেখতে পায় না।</strong> মেথড তো নয়ই, comprehension আর generator expression-ও নয়, কারণ এরাও ভেতরে ফাংশন:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class A:
+...     a = 42
+...     def method(self):
+...         return a              # ক্লাসের a নয়!
+&gt;&gt;&gt; A().method()
+Traceback (most recent call last):
+  ...
+NameError: name 'a' is not defined
+&gt;&gt;&gt; class B:
+...     a = 42
+...     try:
+...         b = [a + i for i in range(3)]      # comprehension-ও দেখে না
+...     except NameError as e:
+...         err = str(e)
+&gt;&gt;&gt; B.err
+"name 'a' is not defined"
+&gt;&gt;&gt; class C:
+...     a = 3
+...     b = [i * 10 for i in range(a)]         # কিন্তু প্রথম iterable ক্লাস স্কোপেই চলে
+&gt;&gt;&gt; C.b
+[0, 10, 20]</code></pre></div>
+<p>মেথডের ভেতরে ক্লাসের অ্যাট্রিবিউট চাইলে <code>self.a</code> বা <code>type(self).a</code>। এই নিয়মের কারণ: মেথডগুলো পরে অনেক অবজেক্টের জন্য ডাকা হবে, তখন "ক্লাস বডির লোকাল" বলে কিছু আর নেই; আছে শুধু ক্লাস অবজেক্ট, যা <code>self</code>-এর মাধ্যমে পাওয়া যায়।</p>
+<div class="admonition note">
+<p class="admonition-title">ক্লাস বডির আরেকটা পার্থক্য</p>
+<p>ফাংশনে কোনো নাম লোকাল হলে, সেটা বাঁধার আগে পড়লে UnboundLocalError। কিন্তু ক্লাস বডিতে, লোকালে না পেলে Python global-এ খোঁজে। তাই <code>class K: x = x</code> মডিউলের x পড়ে ক্লাসের x বানায়।</p>
+</div>
+
+<h2 id="comprehension-scope">৮. comprehension-এর স্কোপ আর walrus</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; n = "বাইরের"
+&gt;&gt;&gt; squares = [n * n for n in range(4)]
+&gt;&gt;&gt; n                         # Python 3-এ লুপ ভেরিয়েবল বাইরে ফাঁস হয় না
+'বাইরের'
+&gt;&gt;&gt; def first_big(data):
+...     if any((big := x) &gt; 10 for x in data):
+...         return big            # := কিন্তু বাইরের ফাংশনে বাঁধে
+&gt;&gt;&gt; first_big([1, 5, 12, 30])
+12</code></pre></div>
+<p>3.12 থেকে list/dict/set comprehension আর আলাদা ফাংশন হিসেবে চলে না, বাইরের ফাংশনের ভেতরেই inline হয় (PEP 709), ফলে দ্রুত। কিন্তু স্কোপের নিয়ম আগের মতোই: লুপ ভেরিয়েবল ভেতরেই থাকে, আর ক্লাস স্কোপ দেখা যায় না। generator expression এখনো আলাদা ফাংশন। বিস্তারিত <a href="/blog/python/pythonic/comprehensions">comprehension পোস্টে</a>।</p>
+
+<h2 id="annotation-scopes">৯. annotation scope আর lazy evaluation</h2>
+<p>3.12 থেকে টাইপ প্যারামিটার (<code>def f[T]()</code>, <code>class Box[T]</code>), <code>type</code> স্টেটমেন্ট, আর 3.14 থেকে সব annotation একটা বিশেষ স্কোপে চলে: <strong>annotation scope</strong>। এটা প্রায় ফাংশন স্কোপের মতো, দুটো তফাত ছাড়া:</p>
+<ul>
+<li>এরা <strong>ঘিরে থাকা ক্লাসের নাম দেখতে পায়</strong> (সাধারণ মেথড যা পায় না)।</li>
+<li>বেশিরভাগই <strong>lazy</strong>: মান হিসাব হয় শুধু দরকার হলে।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; type Alias = 1 / 0               # কোনো এরর নেই!
+&gt;&gt;&gt; Alias.__value__                   # মান চাইলে তখন হিসাব
+Traceback (most recent call last):
+  ...
+ZeroDivisionError: division by zero
+&gt;&gt;&gt; class K:
+...     type Al = Nested              # Nested এখনো লেখা হয়নি, আর এটা ক্লাসের নাম
+...     class Nested: pass
+&gt;&gt;&gt; K.Al.__value__
+&lt;class '__main__.K.Nested'&gt;</code></pre></div>
+<p>lazy হওয়ার আসল সুবিধা: পরস্পরকে নির্দেশ করা টাইপ লেখা যায়, যা আগে স্ট্রিং ছাড়া সম্ভব ছিল না:</p>
+<div class="highlight"><pre><code>from typing import Literal
+
+type SimpleExpr = int | Parenthesized
+type Parenthesized = tuple[Literal["("], Expr, Literal[")"]]
+type Expr = SimpleExpr | tuple[SimpleExpr, Literal["+", "-"], Expr]</code></pre></div>
+<p>ফাংশন annotation-ও একই কারণে 3.14 থেকে lazy; দেখুন <a href="/blog/python/reference/data-model#lazy-annotations">ডেটা মডেল পোস্ট</a>।</p>
+
+<h2 id="builtins">১০. builtins: সবার শেষের স্কোপ</h2>
+<p>B স্কোপ আসলে <code>builtins</code> মডিউল। প্রতিটা frame এটা খুঁজে পায় তার global namespace-এ <code>__builtins__</code> নাম দিয়ে (<code>__main__</code>-এ এটা মডিউল, অন্য মডিউলে তার dict: CPython-এর খুঁটিনাটি, এতে হাত দেবেন না)। built-in নাম ঢেকে ফেলা সহজ, আর এটা একটা বাস্তব বাগের উৎস:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; list = [1, 2, 3]              # global list এখন built-in list-কে ঢেকে দিল
+&gt;&gt;&gt; list("abc")
+Traceback (most recent call last):
+  ...
+TypeError: 'list' object is not callable
+&gt;&gt;&gt; del list                      # global নামটা মুছলে আবার built-in দেখা যায়
+&gt;&gt;&gt; list("abc")
+['a', 'b', 'c']</code></pre></div>
+<p>পুরো প্রোগ্রামের জন্য built-in বদলাতে চাইলে (টেস্টে mock করতে) <code>import builtins; builtins.print = ...</code>, তবে বাস্তবে <code>unittest.mock.patch("builtins.print")</code> নিরাপদ।</p>
+
+<h2 id="eval-exec">১১. <code>eval</code>/<code>exec</code> সব স্কোপ দেখে না</h2>
+<p>কম্পাইলার যখন বাইরের ফাংশন কম্পাইল করে, তখন সে জানে না eval-এর স্ট্রিং-এ কোন নাম থাকবে। তাই কোনো closure cell তৈরি হয় না, আর eval বাইরের ফাংশনের লোকাল দেখতে পায় না:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def outer():
+...     y = 5
+...     def inner():
+...         return eval("y")
+...     return inner()
+&gt;&gt;&gt; outer()
+Traceback (most recent call last):
+  ...
+NameError: name 'y' is not defined
+&gt;&gt;&gt; def outer2():
+...     y = 5
+...     def inner():
+...         y                     # এখন inner সত্যিই y ব্যবহার করে: cell তৈরি হলো
+...         return eval("y")
+...     return inner()
+&gt;&gt;&gt; outer2()
+5</code></pre></div>
+<p>সমাধান সাধারণত eval বাদ দেওয়া, অথবা দরকারি নামগুলো স্পষ্টভাবে একটা dict-এ দিয়ে দেওয়া: <code>eval(expr, {"y": y})</code>। নিরাপত্তার দিক আছে <a href="/blog/python/builtins/code-io">eval/exec পোস্টে</a>।</p>
+
+<h2 id="exceptions-model">১২. এক্সেপশনের মডেল: "termination"</h2>
+<p>Python-এর এক্সেপশন মডেল <strong>termination model</strong>: হ্যান্ডলার জানতে পারে কী হয়েছে, আর বাইরের কোনো স্তরে কাজ চালিয়ে যেতে পারে, কিন্তু যেখানে ভুল হয়েছিল সেখানে ফিরে গিয়ে "আবার চেষ্টা" করতে পারে না (কিছু ভাষায় "resumption" সম্ভব)। আবার চেষ্টা চাইলে কোডটা আবার ডাকতে হয়, যেমন একটা লুপে:</p>
+<div class="highlight"><pre><code>import time
+
+def fetch_with_retry(fetch, attempts=3):
+    for n in range(1, attempts + 1):
+        try:
+            return fetch()
+        except ConnectionError:
+            if n == attempts:
+                raise
+            time.sleep(2 ** n)        # exponential backoff</code></pre></div>
+<p>আর ডকুমেন্টেশন স্পষ্ট বলে: <strong>এক্সেপশনের বার্তা API-র অংশ নয়</strong>, ভার্শন বদলালে বার্তা বদলাতে পারে। তাই কোডে বার্তার টেক্সট মিলিয়ে সিদ্ধান্ত নেবেন না; টাইপ আর অ্যাট্রিবিউট দেখুন (দেখুন <a href="/blog/python/builtins/constants-exceptions#exception-attrs">এক্সেপশন পোস্ট</a>)।</p>
+
+<h2 id="runtime">১৩. রানটাইমের স্তর: process, interpreter, thread</h2>
+<div class="highlight"><pre><code class="language-text">হোস্ট মেশিন
+ └─ process                    মেমরি, ফাইল হ্যান্ডেল, সকেট, env (সবার শেয়ার)
+     └─ Python global runtime  সব interpreter-এর তালিকা
+         └─ interpreter        নিজস্ব sys.modules, builtins, import state
+             └─ thread         bytecode চালায়
+                 └─ thread state   নিজস্ব call stack (frame-গুলো), বর্তমান এক্সেপশন</code></pre></div>
+<ul>
+<li><strong>process</strong> একে অপর থেকে বিচ্ছিন্ন। <code>multiprocessing</code>, <code>subprocess</code> নতুন process বানায়; ডেটা পাঠাতে pickle লাগে।</li>
+<li><strong>interpreter</strong>: এক process-এ একাধিক Python interpreter থাকতে পারে, প্রতিটার আলাদা <code>sys.modules</code>। 3.14 থেকে <code>concurrent.interpreters</code> মডিউল দিয়ে Python কোড থেকেই এগুলো চালানো যায়।</li>
+<li><strong>thread</strong> একই interpreter-এর সব অবজেক্ট শেয়ার করে। প্রতিটা thread-এর নিজস্ব thread state: নিজের stack, নিজের "বর্তমান এক্সেপশন"।</li>
+<li><strong>coroutine</strong> (asyncio) সাধারণত একটা thread-এর ভেতরেই চলে, পালা করে।</li>
+</ul>
+<p>thread একসাথে চললে শেয়ার করা ডেটা যেকোনো মুহূর্তে অসামঞ্জস্য অবস্থায় থাকতে পারে, তাই লক বা নিরাপদ কাঠামো লাগে। GIL আর 3.13+-এর free-threaded Python-এ এর মানে কী, তা <a href="/blog/python/howto/free-threading">free-threading পোস্টে</a>, আর কোন উপায় কখন তা <a href="/blog/python/stdlib/concurrency">concurrency পোস্টে</a>।</p>
+
+<h2 id="many-ways">১৪. একই কাজ, অনেক উপায়: ফাংশনের মধ্যে অবস্থা রাখা</h2>
+<p>"ফাংশনটা কতবার ডাকা হলো গুনে রাখো": পাঁচটা উপায়, পাঁচ রকম স্কোপ।</p>
+<div class="highlight"><pre><code>import itertools
+
+# ১. global: সহজ, কিন্তু মডিউলের যেকোনো জায়গা থেকে বদলানো যায়
+calls = 0
+def f1():
+    global calls
+    calls += 1
+    return calls
+
+# ২. closure + nonlocal: অবস্থা লুকানো, প্রতিটা counter আলাদা
+def make_f2():
+    calls = 0
+    def f2():
+        nonlocal calls
+        calls += 1
+        return calls
+    return f2
+f2 = make_f2()
+
+# ৩. ফাংশনের নিজের অ্যাট্রিবিউট: ফাংশনও অবজেক্ট
+def f3():
+    f3.calls += 1
+    return f3.calls
+f3.calls = 0
+
+# ৪. ক্লাস + __call__: অবস্থা স্পষ্ট, পরীক্ষা আর রিসেট সহজ
+class F4:
+    def __init__(self):
+        self.calls = 0
+    def __call__(self):
+        self.calls += 1
+        return self.calls
+f4 = F4()
+
+# ৫. iterator-এর ভেতরে অবস্থা
+_counter = itertools.count(1)
+def f5():
+    return next(_counter)
+
+assert [f() for f in (f1, f2, f3, f4, f5) for _ in range(2)][-1] == 2</code></pre></div>
+<p>পরামর্শ: ছোট, স্থানীয় কাজে closure (২); অবস্থা দেখা, রিসেট বা টেস্ট করতে হলে ক্লাস (৪); global (১) এড়িয়ে চলুন, কারণ টেস্ট আর thread দুটোতেই সমস্যা করে।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>ব্লক = মডিউল, ফাংশন, ক্লাস। <code>if</code>/<code>for</code>/<code>with</code> নতুন স্কোপ নয়।</li>
+<li>LEGB: Local → Enclosing → Global → Built-in।</li>
+<li>ব্লকের যেকোনো জায়গায় বাঁধা নাম পুরো ব্লকেই লোকাল; সিদ্ধান্ত কম্পাইলের সময়।</li>
+<li>বাঁধতে লাগে <code>global</code>/<code>nonlocal</code>; শুধু পড়তে বা অবজেক্ট বদলাতে লাগে না।</li>
+<li>free variable-এর মান দেখা হয় ডাকার সময় (late binding); লুপের lambda-য় <code>i=i</code>।</li>
+<li>ক্লাস বডির নাম মেথড আর comprehension দেখে না; ব্যবহার করুন <code>self.x</code>।</li>
+<li><code>type</code> alias আর annotation lazy; ক্লাসের নাম দেখতে পায়।</li>
+<li>built-in নাম (<code>list</code>, <code>id</code>, <code>type</code>, <code>input</code>) ভেরিয়েবল হিসেবে ব্যবহার করবেন না।</li>
+<li>এক্সেপশনের বার্তা API নয়; টাইপ দেখে সিদ্ধান্ত নিন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/reference/import-system">import system</a>, যেখানে একটা <code>import</code> লাইনের পেছনের পুরো যন্ত্র।</p>

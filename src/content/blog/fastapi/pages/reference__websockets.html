@@ -1,0 +1,659 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা পাবেন</p>
+<ul>
+<li>WebSocket কী, আর সাধারণ HTTP থেকে কীভাবে আলাদা।</li>
+<li><code>WebSocket</code> অবজেক্টের প্রতিটি মেথড (সংযোগ গ্রহণ, বার্তা গ্রহণ/পাঠানো, বন্ধ করা) সারণি আর উদাহরণসহ।</li>
+<li><code>WebSocketDisconnect</code> আর <code>WebSocketState</code> ক্লাস।</li>
+<li>একাধিক ক্লায়েন্টকে একসাথে বার্তা পাঠানোর (চ্যাট রুম) উদাহরণ।</li>
+<li>সবশেষে স্বয়ংক্রিয়ভাবে তৈরি পূর্ণ API তালিকা।</li>
+</ul>
+</div>
+<p>WebSocket সংজ্ঞায়িত করার সময়, আপনি সাধারণত <code>WebSocket</code> টাইপের একটি প্যারামিটার ঘোষণা করেন, আর এটি দিয়ে ক্লায়েন্ট থেকে ডেটা পড়তে আর তাকে ডেটা পাঠাতে পারেন।</p>
+<p>এ সম্পর্কে আরও পড়ুন <a href="/blog/fastapi/advanced/websockets">WebSocket নিয়ে FastAPI ডকসে</a></p>
+<p>এটি সরাসরি Starlette দেয়, কিন্তু আপনি এটি <code>fastapi</code> থেকে ইম্পোর্ট করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocket</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>যখন এমন ডিপেন্ডেন্সি তৈরি করতে চান যা HTTP আর WebSocket দুটোর সাথেই মানানসই হবে, তখন <code>Request</code> বা <code>WebSocket</code>-এর বদলে <code>HTTPConnection</code> নেয় এমন একটি প্যারামিটার সংজ্ঞায়িত করতে পারেন।</p>
+</div>
+<h2 id="bn-overview">এক নজরে</h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>সাধারণ HTTP হলো চিঠি: একটি প্রশ্ন পাঠালেন, একটি উত্তর এল, ব্যস। WebSocket হলো ফোন কল: একবার সংযোগ হলে দুই দিক থেকেই যখন খুশি কথা বলা যায়, যতক্ষণ না কেউ ফোন রাখে। চ্যাট, লাইভ খেলার স্কোর, একসাথে ডকুমেন্ট সম্পাদনার মতো কাজে এটি দরকার।</p>
+</div>
+<p>একটি WebSocket সংযোগের জীবনচক্র:</p>
+<ol>
+<li>ক্লায়েন্ট সংযোগের অনুরোধ পাঠায় (অবস্থা <code>CONNECTING</code>)।</li>
+<li>আপনি <code>await websocket.accept()</code> দিয়ে গ্রহণ করেন (অবস্থা <code>CONNECTED</code>)।</li>
+<li>দুই দিক থেকে বার্তা আদান-প্রদান চলে।</li>
+<li>কেউ একজন সংযোগ বন্ধ করে (অবস্থা <code>DISCONNECTED</code>); ক্লায়েন্ট বন্ধ করলে আপনার কোডে <code>WebSocketDisconnect</code> এক্সেপশন আসে।</li>
+</ol>
+<h2 id="bn-methods">মেথড</h2>
+<h3 id="bn-accept-close">সংযোগ গ্রহণ আর বন্ধ</h3>
+<table>
+<thead>
+<tr>
+<th>মেথড</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>await websocket.accept(subprotocol=None, headers=None)</code></td>
+<td>সংযোগ গ্রহণ করে; বার্তা পাঠানো/গ্রহণের আগে অবশ্যই ডাকতে হয়</td>
+</tr>
+<tr>
+<td><code>await websocket.close(code=1000, reason=None)</code></td>
+<td>সংযোগ বন্ধ করে; <code>code</code> হলো বন্ধের কারণের কোড</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bn-receive">বার্তা গ্রহণ</h3>
+<table>
+<thead>
+<tr>
+<th>মেথড</th>
+<th>কী ফেরত দেয়</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>await websocket.receive_text()</code></td>
+<td>একটি টেক্সট বার্তা (<code>str</code>)</td>
+</tr>
+<tr>
+<td><code>await websocket.receive_bytes()</code></td>
+<td>একটি বাইনারি বার্তা (<code>bytes</code>)</td>
+</tr>
+<tr>
+<td><code>await websocket.receive_json(mode="text")</code></td>
+<td>JSON পার্স করা ডেটা (<code>dict</code>, <code>list</code> ...)</td>
+</tr>
+<tr>
+<td><code>websocket.iter_text()</code> / <code>iter_bytes()</code> / <code>iter_json()</code></td>
+<td><code>async for</code> লুপে একের পর এক বার্তা; সংযোগ বন্ধ হলে লুপ নিজে থেকে শেষ হয়</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bn-send">বার্তা পাঠানো</h3>
+<table>
+<thead>
+<tr>
+<th>মেথড</th>
+<th>কী পাঠায়</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>await websocket.send_text(data)</code></td>
+<td>টেক্সট</td>
+</tr>
+<tr>
+<td><code>await websocket.send_bytes(data)</code></td>
+<td>bytes</td>
+</tr>
+<tr>
+<td><code>await websocket.send_json(data, mode="text")</code></td>
+<td>যেকোনো JSON-যোগ্য ডেটা</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bn-attributes">অ্যাট্রিবিউট</h3>
+<p><code>Request</code>-এর মতোই এখানেও <code>url</code>, <code>headers</code>, <code>query_params</code>, <code>path_params</code>, <code>cookies</code>, <code>client</code>, <code>state</code>, <code>app</code> আছে। সাথে আছে <code>client_state</code> আর <code>application_state</code>: দুই দিকের সংযোগের বর্তমান অবস্থা (<code>WebSocketState</code>)।</p>
+<h2 id="bn-examples">উদাহরণ</h2>
+<h3 id="bn-echo">সাধারণ echo সার্ভার</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">WebSocket</span><span class="p">,</span> <span class="n">WebSocketDisconnect</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/ws"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">chat</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">text</span> <span class="o">=</span> <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+            <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"আপনি লিখেছেন: </span><span class="si">{</span><span class="n">text</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">WebSocketDisconnect</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"ক্লায়েন্ট চলে গেছে"</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>accept()</code>: ফোন তোলা।</li>
+<li><code>while True</code> লুপ: যতক্ষণ সংযোগ আছে, প্রতিটি বার্তা পড়ে উত্তর পাঠানো।</li>
+<li><code>WebSocketDisconnect</code>: ক্লায়েন্ট ফোন রেখে দিলে লুপ থেকে বের হওয়ার সংকেত।</li>
+</ul>
+</div>
+<h3 id="bn-json">JSON বার্তা আর <code>iter_json()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/ws/calc"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">calc</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+    <span class="k">async</span> <span class="k">for</span> <span class="n">msg</span> <span class="ow">in</span> <span class="n">websocket</span><span class="o">.</span><span class="n">iter_json</span><span class="p">():</span>  <span class="c1"># যেমন {"a": 2, "b": 3}</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_json</span><span class="p">({</span><span class="s2">"sum"</span><span class="p">:</span> <span class="n">msg</span><span class="p">[</span><span class="s2">"a"</span><span class="p">]</span> <span class="o">+</span> <span class="n">msg</span><span class="p">[</span><span class="s2">"b"</span><span class="p">]})</span>
+</code></pre></div>
+<h3 id="bn-chat-room">একাধিক ক্লায়েন্ট: ছোট চ্যাট রুম</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">WebSocket</span><span class="p">,</span> <span class="n">WebSocketDisconnect</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ConnectionManager</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">WebSocket</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">connect</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">websocket</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">disconnect</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">websocket</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">broadcast</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">connection</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">connection</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+<span class="n">manager</span> <span class="o">=</span> <span class="n">ConnectionManager</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/ws/</span><span class="si">{username}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">room</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">,</span> <span class="n">username</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="n">websocket</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">broadcast</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">username</span><span class="si">}</span><span class="s2"> যোগ দিয়েছেন"</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">text</span> <span class="o">=</span> <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+            <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">broadcast</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">username</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">text</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">WebSocketDisconnect</span><span class="p">:</span>
+        <span class="n">manager</span><span class="o">.</span><span class="n">disconnect</span><span class="p">(</span><span class="n">websocket</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">broadcast</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">username</span><span class="si">}</span><span class="s2"> চলে গেছেন"</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<ul>
+<li><code>accept()</code> না করে <code>send_text()</code> বা <code>receive_text()</code> ডাকলে এরর হয়।</li>
+<li>ওপরের <code>ConnectionManager</code> শুধু একটি প্রসেসের মেমোরিতে তালিকা রাখে। একাধিক সার্ভার বা worker চালালে সবার কাছে বার্তা পৌঁছাতে Redis-এর মতো আলাদা ব্যবস্থা লাগে।</li>
+</ul>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>@app.websocket("/path")</code> আর প্যারামিটারে <code>websocket: WebSocket</code>।</li>
+<li>আগে <code>await websocket.accept()</code>, তারপর <code>receive_*</code> / <code>send_*</code>।</li>
+<li>ক্লায়েন্ট চলে গেলে <code>WebSocketDisconnect</code> ধরুন; নিজে বন্ধ করতে <code>await websocket.close()</code>।</li>
+</ul>
+</div>
+<h2 id="bn-full-api">পূর্ণ API তালিকা</h2>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.WebSocket">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.WebSocket</span>
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">WebSocket</span><span class="p">(</span><span class="n">scope</span><span class="p">,</span> <span class="n">receive</span><span class="p">,</span> <span class="n">send</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" href="/blog/fastapi/reference/httpconnection#fastapi.requests.HTTPConnection">HTTPConnection</a>[<span title="starlette.requests.StateT">StateT</span>]</code></p>
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.scope">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">scope</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">scope</span> <span class="o">=</span> <span class="n"><span title="starlette.requests.HTTPConnection(scope)">scope</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.app">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">app</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">app</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.url">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">url</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">url</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.base_url">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">base_url</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">base_url</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.headers">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">headers</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">headers</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.query_params">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">query_params</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">query_params</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.path_params">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">path_params</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">path_params</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.cookies">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">cookies</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">cookies</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.client">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">client</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">client</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.state">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">state</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-property"><code>property</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">state</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.client_state">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">client_state</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">client_state</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/reference/websockets#fastapi.websockets.WebSocketState">WebSocketState</a></span><span class="o">.</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/reference/websockets#fastapi.websockets.WebSocketState.CONNECTING">CONNECTING</a></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.application_state">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">application_state</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">application_state</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/reference/websockets#fastapi.websockets.WebSocketState">WebSocketState</a></span><span class="o">.</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/fastapi/reference/websockets#fastapi.websockets.WebSocketState.CONNECTING">CONNECTING</a></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.url_for">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">url_for</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">url_for</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">/</span><span class="p">,</span> <span class="o">**</span><span class="n">path_params</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/requests.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/requests.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.receive">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">receive</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">receive</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>বৈধ অবস্থা পরিবর্তন নিশ্চিত করে ASGI websocket মেসেজ গ্রহণ করুন।</p>
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.send">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">send</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">send</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>বৈধ অবস্থা পরিবর্তন নিশ্চিত করে ASGI websocket মেসেজ পাঠান।</p>
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.accept">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">accept</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">accept</span><span class="p">(</span><span class="n">subprotocol</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.receive_text">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">receive_text</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">receive_text</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.receive_bytes">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">receive_bytes</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">receive_bytes</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.receive_json">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">receive_json</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">receive_json</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'text'</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.iter_text">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">iter_text</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">iter_text</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.iter_bytes">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">iter_bytes</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">iter_bytes</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.iter_json">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">iter_json</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">iter_json</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.send_text">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">send_text</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">send_text</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.send_bytes">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">send_bytes</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">send_bytes</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.send_json">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">send_json</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">send_json</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'text'</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="fastapi.WebSocket.close">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code> <span class="doc doc-object-name doc-function-name">close</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-async"><code>async</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">close</span><span class="p">(</span><span class="n">code</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+</div>
+</div>
+</div>
+</div>
+</div><h2 id="websockets-additional-classes">WebSockets - অতিরিক্ত ক্লাস</h2>
+<p>WebSocket সামলানোর জন্য অতিরিক্ত ক্লাস।</p>
+<p>সরাসরি Starlette দেয়, কিন্তু আপনি এগুলো <code>fastapi</code> থেকে ইম্পোর্ট করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.websockets</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocketDisconnect</span><span class="p">,</span> <span class="n">WebSocketState</span>
+</code></pre></div>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.websockets.WebSocketDisconnect">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.websockets.WebSocketDisconnect</span>
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">WebSocketDisconnect</span><span class="p">(</span><span class="n">code</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents first">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/exceptions.html#Exception" rel="noopener noreferrer" target="_blank">Exception</a></code></p>
+<p class="doc-source"><a href="https://github.com/encode/starlette/blob/master/starlette/websockets.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: starlette/websockets.py</a></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.websockets.WebSocketDisconnect.code">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">code</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">code</span> <span class="o">=</span> <span class="n"><span title="starlette.websockets.WebSocketDisconnect(code)">code</span></span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.websockets.WebSocketDisconnect.reason">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">reason</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">reason</span> <span class="o">=</span> <span class="n"><span title="starlette.websockets.WebSocketDisconnect(reason)">reason</span></span> <span class="ow">or</span> <span class="s1">''</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+</div>
+</div>
+</div><p>যখন একজন ক্লায়েন্ট সংযোগ বিচ্ছিন্ন করে, তখন একটি <code>WebSocketDisconnect</code> এক্সেপশন raise হয়, আপনি এটি ধরতে (catch করতে) পারেন।</p>
+<p>আপনি এটি সরাসরি <code>fastapi</code> থেকে ইম্পোর্ট করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocketDisconnect</span>
+</code></pre></div>
+<p>এ সম্পর্কে আরও পড়ুন <a href="/blog/fastapi/advanced/websockets#handling-disconnections-and-multiple-clients">WebSocket নিয়ে FastAPI ডকসে</a></p>
+<p>এক্সেপশনটির দুটি অ্যাট্রিবিউট কাজে লাগে: <code>code</code> (বন্ধের কোড, যেমন <code>1000</code> = স্বাভাবিকভাবে বন্ধ, <code>1001</code> = পেজ ছেড়ে চলে গেছে) আর <code>reason</code> (কারণের লেখা, থাকলে)।</p>
+<div class="highlight"><pre><span></span><code><span class="k">try</span><span class="p">:</span>
+    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">WebSocketDisconnect</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"বন্ধের কোড:"</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">code</span><span class="p">,</span> <span class="s2">"কারণ:"</span><span class="p">,</span> <span class="n">exc</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-object doc-class">
+<h2 class="doc doc-heading" id="fastapi.websockets.WebSocketState">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">fastapi.websockets.WebSocketState</span>
+</h2>
+<div class="doc doc-contents first">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/enum.html#enum.Enum" rel="noopener noreferrer" target="_blank">Enum</a></code></p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.websockets.WebSocketState.CONNECTING">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">CONNECTING</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">CONNECTING</span> <span class="o">=</span> <span class="mi">0</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.websockets.WebSocketState.CONNECTED">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">CONNECTED</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">CONNECTED</span> <span class="o">=</span> <span class="mi">1</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.websockets.WebSocketState.DISCONNECTED">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">DISCONNECTED</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">DISCONNECTED</span> <span class="o">=</span> <span class="mi">2</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="fastapi.websockets.WebSocketState.RESPONSE">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">RESPONSE</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-class-attribute"><code>class-attribute</code></small>
+<small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">RESPONSE</span> <span class="o">=</span> <span class="mi">3</span>
+</code></pre></div>
+<div class="doc doc-contents">
+</div>
+</div>
+</div>
+</div>
+</div><p><code>WebSocketState</code> হলো একটি WebSocket সংযোগের সম্ভাব্য অবস্থাগুলোর একটি enumeration (নির্দিষ্ট মানের তালিকা):</p>
+<table>
+<thead>
+<tr>
+<th>মান</th>
+<th>অর্থ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CONNECTING</code></td>
+<td>সংযোগ হচ্ছে, এখনো গ্রহণ করা হয়নি</td>
+</tr>
+<tr>
+<td><code>CONNECTED</code></td>
+<td>সংযুক্ত, বার্তা আদান-প্রদান চলতে পারে</td>
+</tr>
+<tr>
+<td><code>DISCONNECTED</code></td>
+<td>বিচ্ছিন্ন</td>
+</tr>
+<tr>
+<td><code>RESPONSE</code></td>
+<td>সংযোগ গ্রহণ না করে একটি সাধারণ HTTP রেসপন্স পাঠানো হয়েছে</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.websockets</span><span class="w"> </span><span class="kn">import</span> <span class="n">WebSocketState</span>
+<span class="k">if</span> <span class="n">websocket</span><span class="o">.</span><span class="n">client_state</span> <span class="o">==</span> <span class="n">WebSocketState</span><span class="o">.</span><span class="n">CONNECTED</span><span class="p">:</span>
+    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="s2">"এখনো সংযুক্ত আছেন"</span><span class="p">)</span>
+</code></pre></div>

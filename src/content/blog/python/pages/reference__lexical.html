@@ -1,0 +1,378 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/reference/lexical_analysis.html" target="_blank" rel="noopener noreferrer">Lexical analysis</a> অধ্যায়। Python কোড চলার আগে প্রথম ধাপ হলো লেখাকে টোকেনে ভাঙা। বড় ছবিটা (টোকেন → AST → bytecode) আছে <a href="/blog/python/how-python-runs#tokens">Python কীভাবে চলে পোস্টে</a>; এখানে টোকেনাইজারের নিয়মগুলো এক এক করে। স্ট্রিং লিটারেলের escape আর prefix আছে <a href="/blog/python/types/str">str পোস্টে</a>, f-string/t-string <a href="/blog/python/types/string-formatting">ফরম্যাটিং পোস্টে</a>, সংখ্যার লিটারেল <a href="/blog/python/types/numbers">সংখ্যা পোস্টে</a>।</p>
+</div>
+
+<h2 id="why">১. কেন এটা জানা দরকার</h2>
+<p>লেক্সার (tokenizer) Python-এর প্রথম পাহারাদার। <code>IndentationError</code>, <code>TabError</code>, "invalid decimal literal", "unexpected character after line continuation character": এসব এরর আসে এই ধাপ থেকে, কোড চলার আগেই। নিয়মগুলো জানা থাকলে এই এররগুলো দেখে সাথে সাথে বোঝা যায় কী ভুল। আর <code>tokenize</code> মডিউল দিয়ে নিজেই দেখা যায় Python আপনার কোড কীভাবে পড়ছে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">tokenize</span><span class="o">,</span><span class="w"> </span><span class="nn">io</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">src</span> <span class="o">=</span> <span class="s2">"if x &gt; 0:</span><span class="se">\n</span><span class="s2">    y = x * 2  # দ্বিগুণ</span><span class="se">\n</span><span class="s2">print(y)</span><span class="se">\n</span><span class="s2">"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tokenize</span><span class="o">.</span><span class="n">generate_tokens</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">StringIO</span><span class="p">(</span><span class="n">src</span><span class="p">)</span><span class="o">.</span><span class="n">readline</span><span class="p">):</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tokenize</span><span class="o">.</span><span class="n">tok_name</span><span class="p">[</span><span class="n">t</span><span class="o">.</span><span class="n">type</span><span class="p">]</span><span class="si">:</span><span class="s2">10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">t</span><span class="o">.</span><span class="n">string</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+<span class="n">NAME</span>       <span class="s1">'if'</span>
+<span class="n">NAME</span>       <span class="s1">'x'</span>
+<span class="n">OP</span>         <span class="s1">'&gt;'</span>
+<span class="n">NUMBER</span>     <span class="s1">'0'</span>
+<span class="n">OP</span>         <span class="s1">':'</span>
+<span class="n">NEWLINE</span>    <span class="s1">'</span><span class="se">\n</span><span class="s1">'</span>
+<span class="n">INDENT</span>     <span class="s1">'    '</span>
+<span class="n">NAME</span>       <span class="s1">'y'</span>
+<span class="n">OP</span>         <span class="s1">'='</span>
+<span class="n">NAME</span>       <span class="s1">'x'</span>
+<span class="n">OP</span>         <span class="s1">'*'</span>
+<span class="n">NUMBER</span>     <span class="s1">'2'</span>
+<span class="n">COMMENT</span>    <span class="s1">'# দ্বিগুণ'</span>
+<span class="n">NEWLINE</span>    <span class="s1">'</span><span class="se">\n</span><span class="s1">'</span>
+<span class="n">DEDENT</span>     <span class="s1">''</span>
+<span class="n">NAME</span>       <span class="s1">'print'</span>
+<span class="n">OP</span>         <span class="s1">'('</span>
+<span class="n">NAME</span>       <span class="s1">'y'</span>
+<span class="n">OP</span>         <span class="s1">')'</span>
+<span class="n">NEWLINE</span>    <span class="s1">'</span><span class="se">\n</span><span class="s1">'</span>
+<span class="n">ENDMARKER</span>  <span class="s1">''</span>
+</code></pre></div>
+<p>দেখুন: ব্লক শুরু হওয়ার জন্য কোনো <code>{</code> নেই, তার জায়গায় টোকেনাইজার নিজেই <code>INDENT</code> আর <code>DEDENT</code> টোকেন বানিয়েছে। পার্সারের চোখে Python-ও বন্ধনী-ওয়ালা ভাষা, শুধু বন্ধনীগুলো অদৃশ্য। কমান্ড লাইন থেকেও দেখা যায়: <code>python -m tokenize file.py</code>, আর গাছটা <code>python -m ast file.py</code>।</p>
+
+<h2 id="lines">২. লাইনের গঠন: ফিজিক্যাল বনাম লজিক্যাল</h2>
+<ul>
+<li><strong>ফিজিক্যাল লাইন</strong>: ফাইলে যেমন দেখেন, নিউলাইন পর্যন্ত। LF (Unix), CR LF (Windows) আর শুধু CR (পুরোনো Mac): তিনটাই চলে, এক ফাইলে মিশিয়েও। পড়ার সময় সবগুলো LF হয়ে যায়, এমনকি স্ট্রিং-এর ভেতরেও।</li>
+<li><strong>লজিক্যাল লাইন</strong>: একটা স্টেটমেন্ট, যার শেষে টোকেনাইজার একটা <code>NEWLINE</code> টোকেন দেয়। এক বা একাধিক ফিজিক্যাল লাইন জুড়ে একটা লজিক্যাল লাইন হতে পারে।</li>
+</ul>
+<h3 id="explicit-join">স্পষ্ট জোড়া: ব্যাকস্ল্যাশ</h3>
+<div class="highlight"><pre><span></span><code><span class="n">year</span><span class="p">,</span> <span class="n">month</span><span class="p">,</span> <span class="n">day</span> <span class="o">=</span> <span class="mi">2026</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">7</span>
+<span class="n">valid</span> <span class="o">=</span> <span class="mi">1900</span> <span class="o">&lt;</span> <span class="n">year</span> <span class="o">&lt;</span> <span class="mi">2100</span> <span class="ow">and</span> <span class="mi">1</span> <span class="o">&lt;=</span> <span class="n">month</span> <span class="o">&lt;=</span> <span class="mi">12</span> \
+        <span class="ow">and</span> <span class="mi">1</span> <span class="o">&lt;=</span> <span class="n">day</span> <span class="o">&lt;=</span> <span class="mi">31</span>
+</code></pre></div>
+<p>লাইনের শেষে <code>\</code> থাকলে টোকেনাইজার <code>\</code> আর নিউলাইন দুটোই মুছে পরের লাইনের সাথে জুড়ে দেয়। নিয়মগুলো কড়া:</p>
+<ul>
+<li><code>\</code>-এর পর একই লাইনে কমেন্ট দেওয়া যায় না, এমনকি একটা স্পেসও না।</li>
+<li>স্ট্রিং ছাড়া অন্য কোনো টোকেন <code>\</code> দিয়ে ভাঙা যায় না (নামের মাঝখানে না)।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="nb">compile</span><span class="p">(</span><span class="s2">"x = 1 + </span><span class="se">\\</span><span class="s2"> # comment</span><span class="se">\n</span><span class="s2">    2"</span><span class="p">,</span> <span class="s2">"demo"</span><span class="p">,</span> <span class="s2">"exec"</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">SyntaxError</span><span class="p">:</span> <span class="n">unexpected</span> <span class="n">character</span> <span class="n">after</span> <span class="n">line</span> <span class="n">continuation</span> <span class="n">character</span>
+</code></pre></div>
+<h3 id="implicit-join">অন্তর্নিহিত জোড়া: বন্ধনী (এটাই ব্যবহার করুন)</h3>
+<p><code>()</code>, <code>[]</code>, <code>{}</code>-এর ভেতরে যত খুশি লাইন ভাঙুন, কোনো <code>\</code> লাগে না, প্রতিটা লাইনে কমেন্টও দেওয়া যায়, আর পরের লাইনের ইনডেন্টেশন কোনো ব্যাপার না:</p>
+<div class="highlight"><pre><span></span><code><span class="n">month_names</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"জানুয়ারি"</span><span class="p">,</span> <span class="s2">"ফেব্রুয়ারি"</span><span class="p">,</span> <span class="s2">"মার্চ"</span><span class="p">,</span>     <span class="c1"># প্রথম প্রান্তিক</span>
+               <span class="s2">"এপ্রিল"</span><span class="p">,</span> <span class="s2">"মে"</span><span class="p">,</span> <span class="s2">"জুন"</span><span class="p">]</span>                 <span class="c1"># দ্বিতীয়</span>
+
+<span class="n">valid</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1900</span> <span class="o">&lt;</span> <span class="n">year</span> <span class="o">&lt;</span> <span class="mi">2100</span>
+         <span class="ow">and</span> <span class="mi">1</span> <span class="o">&lt;=</span> <span class="n">month</span> <span class="o">&lt;=</span> <span class="mi">12</span>
+         <span class="ow">and</span> <span class="mi">1</span> <span class="o">&lt;=</span> <span class="n">day</span> <span class="o">&lt;=</span> <span class="mi">31</span><span class="p">)</span>
+
+<span class="n">message</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"এটা একটা লম্বা বার্তা, "</span>      <span class="c1"># পাশাপাশি স্ট্রিং লিটারেল</span>
+           <span class="s2">"যা দুই লাইনে লেখা।"</span><span class="p">)</span>          <span class="c1"># কম্পাইলের সময়েই জোড়া লাগে</span>
+</code></pre></div>
+<p>টোকেন স্তরে তফাতটা দেখুন: বন্ধনীর ভেতরের লাইন-ভাঙা <code>NL</code> টোকেন (উপেক্ষিত), আর স্টেটমেন্টের শেষ <code>NEWLINE</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">src</span> <span class="o">=</span> <span class="s2">"nums = [1,</span><span class="se">\n</span><span class="s2">        2]</span><span class="se">\n</span><span class="s2">"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">tokenize</span><span class="o">.</span><span class="n">tok_name</span><span class="p">[</span><span class="n">t</span><span class="o">.</span><span class="n">type</span><span class="p">]</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tokenize</span><span class="o">.</span><span class="n">generate_tokens</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">StringIO</span><span class="p">(</span><span class="n">src</span><span class="p">)</span><span class="o">.</span><span class="n">readline</span><span class="p">)]</span>
+<span class="p">[</span><span class="s1">'NAME'</span><span class="p">,</span> <span class="s1">'OP'</span><span class="p">,</span> <span class="s1">'OP'</span><span class="p">,</span> <span class="s1">'NUMBER'</span><span class="p">,</span> <span class="s1">'OP'</span><span class="p">,</span> <span class="s1">'NL'</span><span class="p">,</span> <span class="s1">'NUMBER'</span><span class="p">,</span> <span class="s1">'OP'</span><span class="p">,</span> <span class="s1">'NEWLINE'</span><span class="p">,</span> <span class="s1">'ENDMARKER'</span><span class="p">]</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">Pythonic নিয়ম</p>
+<p>PEP 8 বলে লম্বা লাইন ভাঙতে বন্ধনী ব্যবহার করুন, ব্যাকস্ল্যাশ নয়। ব্যাকস্ল্যাশের পরে ভুল করে একটা স্পেস থাকলেই SyntaxError হয়, আর চোখে পড়ে না। একমাত্র ব্যতিক্রম ছিল পুরোনো লম্বা <code>with</code> স্টেটমেন্ট, কিন্তু 3.10 থেকে সেখানেও বন্ধনী চলে: <code>with (open(a) as f, open(b) as g):</code>।</p>
+</div>
+<h3 id="comments-blank">কমেন্ট, খালি লাইন আর <code>;</code></h3>
+<ul>
+<li><code>#</code> থেকে লাইনের শেষ পর্যন্ত কমেন্ট (স্ট্রিং-এর ভেতরের <code>#</code> নয়)। Python-এ মাল্টি-লাইন কমেন্ট নেই; triple-quoted স্ট্রিং আসলে একটা এক্সপ্রেশন যা কেউ ব্যবহার করে না (ফাংশনের প্রথম লাইনে হলে সেটা docstring)।</li>
+<li>শুধু স্পেস বা কমেন্টওয়ালা লাইন উপেক্ষিত, কোনো NEWLINE টোকেন হয় না। ব্যতিক্রম REPL: সেখানে পুরো ফাঁকা লাইন মানে "মাল্টি-লাইন স্টেটমেন্ট শেষ"।</li>
+<li><code>a = 1; b = 2</code>: সেমিকোলন দিয়ে এক লাইনে একাধিক সরল স্টেটমেন্ট। চলে, কিন্তু Pythonic নয়।</li>
+</ul>
+
+<h2 id="encoding">৩. সোর্স এনকোডিং আর BOM</h2>
+<p>Python সোর্স ফাইল ডিফল্টে <strong>UTF-8</strong>, তাই বাংলা কমেন্ট, স্ট্রিং, এমনকি ভেরিয়েবলের নাম কোনো ঘোষণা ছাড়াই চলে। অন্য এনকোডিং হলে প্রথম বা দ্বিতীয় লাইনে একটা বিশেষ কমেন্ট লাগে, যা এই রেগুলার এক্সপ্রেশনের সাথে মেলে: <code>coding[=:]\s*([-\w.]+)</code></p>
+<div class="highlight"><pre><span></span><code><span class="ch">#!/usr/bin/env python3</span>
+<span class="c1"># -*- coding: latin-1 -*-</span>
+<span class="n">s</span> <span class="o">=</span> <span class="s2">"café"</span>
+</code></pre></div>
+<ul>
+<li>প্রথম লাইনে shebang (<code>#!</code>) থাকলে এনকোডিং ঘোষণা দ্বিতীয় লাইনে যায়।</li>
+<li>UTF-8 ফাইলের শুরুতে BOM (<code>b'\xef\xbb\xbf'</code>, Windows Notepad যা যোগ করে) নিঃশব্দে উপেক্ষিত হয়।</li>
+<li>NUL অক্ষর ছাড়া যেকোনো ইউনিকোড অক্ষর সোর্সে থাকতে পারে।</li>
+<li>আজকাল নতুন কোডে এনকোডিং ঘোষণা লেখার কারণ নেই; সব ফাইল UTF-8 রাখুন।</li>
+</ul>
+
+<h2 id="indentation">৪. ইনডেন্টেশন: স্ট্যাক থেকে INDENT আর DEDENT</h2>
+<p>ব্লক বোঝাতে Python ইনডেন্টেশন ব্যবহার করে, আর টোকেনাইজার সেটা একটা <strong>স্ট্যাক</strong> দিয়ে সামলায়। অ্যালগরিদমটা ছোট:</p>
+<ol>
+<li>শুরুতে স্ট্যাকে একটা <code>0</code> রাখা হয়, যা কখনো সরে না।</li>
+<li>প্রতিটা লজিক্যাল লাইনের শুরুর ফাঁকা জায়গা গোনা হয়।</li>
+<li>স্ট্যাকের উপরের সংখ্যার <strong>সমান</strong> হলে: কিছু না (একই ব্লক)।</li>
+<li><strong>বেশি</strong> হলে: সংখ্যাটা push, একটা <code>INDENT</code> টোকেন।</li>
+<li><strong>কম</strong> হলে: সংখ্যাটা অবশ্যই স্ট্যাকে আগে থেকে থাকতে হবে। তার চেয়ে বড় প্রতিটা সংখ্যা pop, প্রতিটার জন্য একটা <code>DEDENT</code>। না থাকলে এরর।</li>
+<li>ফাইল শেষে স্ট্যাকে 0-এর উপরে যা থাকে, প্রতিটার জন্য একটা DEDENT।</li>
+</ol>
+<div class="highlight"><pre><span></span><code>কোড                          ইনডেন্ট   স্ট্যাক       টোকেন
+def f(x):                    0         [0]
+    if x:                    4         [0, 4]        INDENT
+        return 1             8         [0, 4, 8]     INDENT
+    return 0                 4         [0, 4]        DEDENT          (8 pop)
+(ফাইল শেষ)                             [0]           DEDENT          (4 pop)
+</code></pre></div>
+<p><code>python -m tokenize</code> একই জিনিস দেখায় (লাইন,কলাম অবস্থানসহ):</p>
+<div class="highlight"><pre><span></span><code>2,0-2,4:            INDENT         '    '
+...
+3,0-3,8:            INDENT         '        '
+3,8-3,14:           NAME           'return'
+...
+4,4-4,4:            DEDENT         ''
+4,4-4,10:           NAME           'return'
+...
+5,0-5,0:            DEDENT         ''
+5,0-5,0:            ENDMARKER      ''
+</code></pre></div>
+<h3 id="indent-errors">ইনডেন্টেশনের এরর, আর কোনটা কোথা থেকে আসে</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">check</span><span class="p">(</span><span class="n">src</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">compile</span><span class="p">(</span><span class="n">src</span><span class="p">,</span> <span class="s2">"demo.py"</span><span class="p">,</span> <span class="s2">"exec"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">except</span> <span class="ne">SyntaxError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="o">.</span><span class="n">msg</span><span class="si">}</span><span class="s2"> (লাইন </span><span class="si">{</span><span class="n">e</span><span class="o">.</span><span class="n">lineno</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">check</span><span class="p">(</span><span class="s2">"def f():</span><span class="se">\n</span><span class="s2">  x = 1</span><span class="se">\n</span><span class="s2">    y = 2</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>       <span class="c1"># হঠাৎ বেশি ইনডেন্ট</span>
+<span class="ne">IndentationError</span><span class="p">:</span> <span class="n">unexpected</span> <span class="n">indent</span> <span class="p">(</span><span class="n">লাইন</span> <span class="mi">3</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">check</span><span class="p">(</span><span class="s2">"def f():</span><span class="se">\n</span><span class="s2">    x = 1</span><span class="se">\n</span><span class="s2">  y = 2</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>       <span class="c1"># 2 স্ট্যাকে নেই [0, 4]</span>
+<span class="ne">IndentationError</span><span class="p">:</span> <span class="n">unindent</span> <span class="n">does</span> <span class="ow">not</span> <span class="n">match</span> <span class="nb">any</span> <span class="n">outer</span> <span class="n">indentation</span> <span class="n">level</span> <span class="p">(</span><span class="n">লাইন</span> <span class="mi">3</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">check</span><span class="p">(</span><span class="s2">"if True:</span><span class="se">\n</span><span class="s2">x = 1</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>                    <span class="c1"># ব্লক খালি</span>
+<span class="ne">IndentationError</span><span class="p">:</span> <span class="n">expected</span> <span class="n">an</span> <span class="n">indented</span> <span class="n">block</span> <span class="n">after</span> <span class="s1">'if'</span> <span class="n">statement</span> <span class="n">on</span> <span class="n">line</span> <span class="mi">1</span> <span class="p">(</span><span class="n">লাইন</span> <span class="mi">2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">check</span><span class="p">(</span><span class="s2">"if True:</span><span class="se">\n\t</span><span class="s2">x = 1</span><span class="se">\n</span><span class="s2">        y = 2</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>   <span class="c1"># একটা ট্যাব আর আটটা স্পেস</span>
+<span class="ne">TabError</span><span class="p">:</span> <span class="n">inconsistent</span> <span class="n">use</span> <span class="n">of</span> <span class="n">tabs</span> <span class="ow">and</span> <span class="n">spaces</span> <span class="ow">in</span> <span class="n">indentation</span> <span class="p">(</span><span class="n">লাইন</span> <span class="mi">3</span><span class="p">)</span>
+</code></pre></div>
+<p>দ্বিতীয় এররটাই একমাত্র যা সরাসরি স্ট্যাক অ্যালগরিদমের "সংখ্যাটা স্ট্যাকে থাকতে হবে" নিয়ম থেকে আসে; বাকিগুলো ধরে পার্সার।</p>
+<h3 id="tabs">ট্যাব কেন বিপজ্জনক</h3>
+<p>লেক্সারের হিসাবে একটা ট্যাব পরের 8-এর গুণিতক কলাম পর্যন্ত যায়। কিন্তু আপনার এডিটর হয়তো ট্যাবকে 4 কলাম দেখায়। ফলে চোখে একই রকম দেখানো দুটো লাইন Python-এর কাছে আলাদা ব্লকে পড়তে পারত। তাই ট্যাব আর স্পেস এমনভাবে মেশানো, যাতে অর্থ ট্যাবের প্রস্থের ওপর নির্ভর করে, সরাসরি <code>TabError</code>। সমাধান: <strong>সবসময় 4টা স্পেস</strong> (PEP 8), আর এডিটরে "insert spaces" চালু।</p>
+<div class="admonition note">
+<p class="admonition-title">ইনডেন্টেশনের গভীরতা কোনো ব্যাপার না, ধারাবাহিকতা ব্যাপার</p>
+<p>এক ব্লকে 2 স্পেস, আরেক ব্লকে 7 স্পেস: Python-এর কাছে পুরোপুরি বৈধ, যতক্ষণ একই ব্লকের সব লাইন একই কলামে। শুধু বন্ধনীর ভেতরের লাইনের ইনডেন্ট পুরোপুরি স্বাধীন, কারণ সেখানে লাইন জোড়া লাগে আর ইনডেন্ট হিসাবই হয় না।</p>
+</div>
+
+<h2 id="tokens-longest">৫. টোকেনের ধরন আর "সবচেয়ে লম্বা টোকেন" নিয়ম</h2>
+<p>NEWLINE, INDENT, DEDENT ছাড়া টোকেনের মূল ধরন: <strong>NAME</strong> (নাম আর কিওয়ার্ড), <strong>NUMBER</strong>, <strong>STRING</strong> (আর f/t-string-এর আলাদা টুকরা), আর <strong>OP</strong> (অপারেটর ও ডিলিমিটার)। স্পেস নিজে টোকেন নয়, শুধু টোকেন আলাদা করে। আর স্পেস লাগে শুধু তখন, যখন দুটো টোকেন জুড়লে অন্য টোকেন হয়ে যায়: <code>ab</code> একটা নাম, <code>a b</code> দুটো।</p>
+<p>দ্বিধা থাকলে টোকেনাইজার বাম থেকে <strong>সবচেয়ে লম্বা বৈধ টোকেন</strong> নেয়। এর কিছু মজার ফল:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="mi">1</span> <span class="o">.</span><span class="n">real</span>          <span class="c1"># স্পেস থাকলে: 1, তারপর .real</span>
+<span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">real</span>
+<span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="mf">1.</span><span class="o">.</span><span class="n">real</span>          <span class="c1"># "1." একটা float, তারপর .real</span>
+<span class="mf">1.0</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span> <span class="o">=</span> <span class="mi">5</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span><span class="o">**-</span><span class="mi">1</span>            <span class="c1"># ** একটা টোকেন, তারপর -, তারপর 1</span>
+<span class="mf">0.2</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span><span class="o">&gt;=</span><span class="mi">3</span>             <span class="c1"># &gt;= একটা টোকেন, &gt; আর = আলাদা নয়</span>
+<span class="kc">True</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="mf">1.</span><span class="n">real</span>           <span class="c1"># "1." একটা float নিয়ে নিল, তারপর "real" বাঁচল</span>
+  File <span class="nb">"&lt;stdin&gt;"</span>, line <span class="m">1</span>
+<span class="w">    </span><span class="mf">1.</span><span class="n">real</span>
+<span class="w">    </span><span class="pm">^</span>
+<span class="gr">SyntaxError</span>: <span class="n">invalid decimal literal</span>
+</code></pre></div>
+<p>f-string আর t-string 3.12 থেকে আর একটা বড় STRING টোকেন নয়; টোকেনাইজার এদের টুকরো করে, যাতে <code>{}</code>-এর ভেতরে পুরো Python এক্সপ্রেশন লেখা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">src</span> <span class="o">=</span> <span class="s1">'name = f"হ্যালো </span><span class="si">{user!r:&gt;10}</span><span class="s1">"</span><span class="se">\n</span><span class="s1">'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tokenize</span><span class="o">.</span><span class="n">generate_tokens</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">StringIO</span><span class="p">(</span><span class="n">src</span><span class="p">)</span><span class="o">.</span><span class="n">readline</span><span class="p">):</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tokenize</span><span class="o">.</span><span class="n">tok_name</span><span class="p">[</span><span class="n">t</span><span class="o">.</span><span class="n">type</span><span class="p">]</span><span class="si">:</span><span class="s2">16</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">t</span><span class="o">.</span><span class="n">string</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+<span class="n">NAME</span>             <span class="s1">'name'</span>
+<span class="n">OP</span>               <span class="s1">'='</span>
+<span class="n">FSTRING_START</span>    <span class="s1">'f"'</span>
+<span class="n">FSTRING_MIDDLE</span>   <span class="s1">'হ্যালো '</span>
+<span class="n">OP</span>               <span class="s1">'{'</span>
+<span class="n">NAME</span>             <span class="s1">'user'</span>
+<span class="n">OP</span>               <span class="s1">'!'</span>
+<span class="n">NAME</span>             <span class="s1">'r'</span>
+<span class="n">OP</span>               <span class="s1">':'</span>
+<span class="n">FSTRING_MIDDLE</span>   <span class="s1">'&gt;10'</span>
+<span class="n">OP</span>               <span class="s1">'}'</span>
+<span class="n">FSTRING_END</span>      <span class="s1">'"'</span>
+<span class="n">NEWLINE</span>          <span class="s1">'</span><span class="se">\n</span><span class="s1">'</span>
+<span class="n">ENDMARKER</span>        <span class="s1">''</span>
+</code></pre></div>
+<p>t-string-এর জন্য একই রকম <code>TSTRING_START</code>/<code>TSTRING_MIDDLE</code>/<code>TSTRING_END</code>।</p>
+
+<h2 id="names">৬. নাম (identifier): বাংলায় ভেরিয়েবল?</h2>
+<p>নামের ASCII নিয়ম সবাই জানেন: অক্ষর, <code>_</code> আর অঙ্ক, কিন্তু অঙ্ক দিয়ে শুরু নয়, আর বড়-ছোট হাতের অক্ষর আলাদা (<code>Name</code> ≠ <code>name</code>)। দৈর্ঘ্যের কোনো সীমা নেই। কিন্তু Python 3 নন-ASCII নামও মানে (PEP 3131):</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">নাম</span> <span class="o">=</span> <span class="s2">"রহিম"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">বয়স</span> <span class="o">=</span> <span class="mi">30</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">মোট_দাম২</span> <span class="o">=</span> <span class="mi">5</span>          <span class="c1"># বাংলা অঙ্ক নামের মাঝে চলে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">নাম</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">বয়স</span><span class="si">}</span><span class="s2">"</span>
+<span class="s1">'রহিম: 30'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="s2">"নাম"</span><span class="o">.</span><span class="n">isidentifier</span><span class="p">(),</span> <span class="s2">"ক্ষ"</span><span class="o">.</span><span class="n">isidentifier</span><span class="p">()</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="s2">"২য়"</span><span class="o">.</span><span class="n">isidentifier</span><span class="p">(),</span> <span class="s2">"৳"</span><span class="o">.</span><span class="n">isidentifier</span><span class="p">(),</span> <span class="s2">"🐍"</span><span class="o">.</span><span class="n">isidentifier</span><span class="p">()</span>
+<span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="kc">False</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p>নিয়মটা ইউনিকোড ক্যাটাগরি দিয়ে। শুরুর অক্ষর হতে হবে "অক্ষরের মতো" (<code>XID_Start</code>: Lu, Ll, Lt, Lm, Lo, Nl আর <code>_</code>)। পরের অক্ষর এগুলো ছাড়াও হতে পারে "অঙ্ক বা চিহ্নের মতো" (<code>XID_Continue</code>: Nd অঙ্ক, Mn/Mc যুক্ত চিহ্ন, Pc সংযোগ চিহ্ন)। বাংলায় এর মানে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">unicodedata</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[(</span><span class="n">c</span><span class="p">,</span> <span class="n">unicodedata</span><span class="o">.</span><span class="n">category</span><span class="p">(</span><span class="n">c</span><span class="p">))</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">"ক্ষি"</span><span class="p">]</span>
+<span class="p">[(</span><span class="s1">'ক'</span><span class="p">,</span> <span class="s1">'Lo'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'্'</span><span class="p">,</span> <span class="s1">'Mn'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'ষ'</span><span class="p">,</span> <span class="s1">'Lo'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'ি'</span><span class="p">,</span> <span class="s1">'Mc'</span><span class="p">)]</span>
+</code></pre></div>
+<ul>
+<li>ব্যঞ্জন আর স্বরবর্ণ (Lo): শুরুতে বা মাঝে, যেকোনো জায়গায়।</li>
+<li>হসন্ত (Mn) আর কার-চিহ্ন (Mc): শুধু মাঝে বা শেষে। এগুলো দিয়ে নাম শুরু হয় না, তবে বাংলায় এমনিতেও কেউ এভাবে লেখে না।</li>
+<li>বাংলা অঙ্ক (Nd): শুধু মাঝে বা শেষে। তাই <code>২য়</code> বৈধ নাম নয়।</li>
+<li><code>৳</code> (Sc, মুদ্রা চিহ্ন) আর ইমোজি কোথাও চলে না।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="nb">int</span><span class="p">(</span><span class="s2">"১০"</span><span class="p">)</span>              <span class="c1"># int() বাংলা অঙ্ক বোঝে</span>
+<span class="mi">10</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">eval</span><span class="p">(</span><span class="s2">"১০"</span><span class="p">)</span>             <span class="c1"># কিন্তু সংখ্যার লিটারেল শুধু ASCII অঙ্কে</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">SyntaxError</span><span class="p">:</span> <span class="n">invalid</span> <span class="n">character</span> <span class="s1">'১'</span> <span class="p">(</span><span class="n">U</span><span class="o">+</span><span class="mf">09E7</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="nfkc">NFKC: দেখতে আলাদা, Python-এর কাছে একই নাম</h3>
+<p>পার্সার প্রতিটা নামকে NFKC ফর্মে নরমালাইজ করে। তাই কিছু "বাহারি" অক্ষর তাদের সাধারণ রূপে বদলে যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">ns</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">exec</span><span class="p">(</span><span class="s2">"ﬁnal = 3"</span><span class="p">,</span> <span class="n">ns</span><span class="p">)</span>            <span class="c1"># 'ﬁ' একটা ligature অক্ষর (U+FB01)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">ns</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">k</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"__"</span><span class="p">)]</span>
+<span class="p">[</span><span class="s1">'final'</span><span class="p">]</span>
+</code></pre></div>
+<p>সাবধান: এটা শুধু লেক্সার স্তরে। <code>globals()["ﬁnal"]</code>-এর মতো রানটাইমে স্ট্রিং দিয়ে নাম খুঁজলে নরমালাইজেশন হয় না, তাই খুঁজে পাবে না।</p>
+<div class="admonition warning">
+<p class="admonition-title">বাংলা নাম কি ব্যবহার করবেন?</p>
+<p>শেখানো, নোটবুক বা নিজের স্ক্রিপ্টে চলে, পড়তেও মজা। কিন্তু শেয়ার করা কোড বা লাইব্রেরিতে ASCII ইংরেজি নামই রীতি (PEP 8): সবাই টাইপ করতে পারে, সব টুল ঠিকঠাক বোঝে। দেখতে একই রকম কিন্তু আলাদা অক্ষর (যেমন ল্যাটিন <code>a</code> আর সিরিলিক <code>а</code>) দিয়ে প্রতারণাও সম্ভব; PEP 672 এই নিরাপত্তা ঝুঁকিগুলো আলোচনা করে। বাংলা থাকুক স্ট্রিং আর কমেন্টে।</p>
+</div>
+
+<h2 id="keywords">৭. কিওয়ার্ড আর soft keyword</h2>
+<p>৩৫টা <strong>কিওয়ার্ড</strong> পুরোপুরি সংরক্ষিত: কোথাও নাম হিসেবে ব্যবহার করা যায় না।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">keyword</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">keyword</span><span class="o">.</span><span class="n">kwlist</span><span class="p">)</span>
+<span class="mi">35</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">keyword</span><span class="o">.</span><span class="n">kwlist</span>
+<span class="p">[</span><span class="s1">'False'</span><span class="p">,</span> <span class="s1">'None'</span><span class="p">,</span> <span class="s1">'True'</span><span class="p">,</span> <span class="s1">'and'</span><span class="p">,</span> <span class="s1">'as'</span><span class="p">,</span> <span class="s1">'assert'</span><span class="p">,</span> <span class="s1">'async'</span><span class="p">,</span> <span class="s1">'await'</span><span class="p">,</span> <span class="s1">'break'</span><span class="p">,</span> <span class="s1">'class'</span><span class="p">,</span> <span class="s1">'continue'</span><span class="p">,</span> <span class="s1">'def'</span><span class="p">,</span> <span class="s1">'del'</span><span class="p">,</span> <span class="s1">'elif'</span><span class="p">,</span> <span class="s1">'else'</span><span class="p">,</span> <span class="s1">'except'</span><span class="p">,</span> <span class="s1">'finally'</span><span class="p">,</span> <span class="s1">'for'</span><span class="p">,</span> <span class="s1">'from'</span><span class="p">,</span> <span class="s1">'global'</span><span class="p">,</span> <span class="s1">'if'</span><span class="p">,</span> <span class="s1">'import'</span><span class="p">,</span> <span class="s1">'in'</span><span class="p">,</span> <span class="s1">'is'</span><span class="p">,</span> <span class="s1">'lambda'</span><span class="p">,</span> <span class="s1">'nonlocal'</span><span class="p">,</span> <span class="s1">'not'</span><span class="p">,</span> <span class="s1">'or'</span><span class="p">,</span> <span class="s1">'pass'</span><span class="p">,</span> <span class="s1">'raise'</span><span class="p">,</span> <span class="s1">'return'</span><span class="p">,</span> <span class="s1">'try'</span><span class="p">,</span> <span class="s1">'while'</span><span class="p">,</span> <span class="s1">'with'</span><span class="p">,</span> <span class="s1">'yield'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">keyword</span><span class="o">.</span><span class="n">softkwlist</span>
+<span class="p">[</span><span class="s1">'_'</span><span class="p">,</span> <span class="s1">'case'</span><span class="p">,</span> <span class="s1">'lazy'</span><span class="p">,</span> <span class="s1">'match'</span><span class="p">,</span> <span class="s1">'type'</span><span class="p">]</span>
+</code></pre></div>
+<p><strong>Soft keyword</strong> শুধু নির্দিষ্ট জায়গায় কিওয়ার্ড, বাকি সব জায়গায় সাধারণ নাম। এগুলো টোকেনাইজার আলাদা করে না (সবই NAME), পার্সার প্রসঙ্গ দেখে ঠিক করে। এভাবে নতুন সিনট্যাক্স যোগ হয় পুরোনো কোড না ভেঙে, কারণ লাখো প্রোগ্রামে <code>match</code> বা <code>type</code> নামে ভেরিয়েবল আছে।</p>
+<table>
+<thead><tr><th>soft keyword</th><th>কোথায় কিওয়ার্ড</th><th>যোগ হয়েছে</th></tr></thead>
+<tbody>
+<tr><td><code>match</code>, <code>case</code>, <code>_</code></td><td><code>match</code> স্টেটমেন্টে (<code>_</code> = wildcard প্যাটার্ন)</td><td>3.10</td></tr>
+<tr><td><code>type</code></td><td><code>type Point = tuple[float, float]</code> স্টেটমেন্টে</td><td>3.12</td></tr>
+<tr><td><code>lazy</code></td><td><code>lazy import x</code> / <code>lazy from x import y</code>-এ</td><td>3.15</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">match</span> <span class="o">=</span> <span class="mi">5</span>                  <span class="c1"># সাধারণ নাম হিসেবে দিব্যি চলে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">lazy</span> <span class="o">=</span> <span class="s2">"অলস"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span> <span class="o">=</span> <span class="mi">7</span>                   <span class="c1"># (built-in type ঢেকে যায়; বাস্তবে করবেন না)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">match</span><span class="p">,</span> <span class="n">lazy</span><span class="p">,</span> <span class="nb">type</span>
+<span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'অলস'</span><span class="p">,</span> <span class="mi">7</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">del</span> <span class="nb">type</span>                   <span class="c1"># builtins-এর type আবার দেখা যায়</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">keyword</span><span class="o">.</span><span class="n">iskeyword</span><span class="p">(</span><span class="s2">"match"</span><span class="p">),</span> <span class="n">keyword</span><span class="o">.</span><span class="n">issoftkeyword</span><span class="p">(</span><span class="s2">"lazy"</span><span class="p">)</span>
+<span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p>এক সময় <code>async</code>/<code>await</code>-ও এমন ছিল (3.5–3.6), 3.7-এ পূর্ণ কিওয়ার্ড হয়েছে। <code>print</code> একসময় (Python 2) কিওয়ার্ড ছিল; এখন সাধারণ ফাংশন।</p>
+
+<h2 id="reserved-names">৮. আন্ডারস্কোরের ভাষা: <code>_</code>, <code>_x</code>, <code>__x</code>, <code>__x__</code></h2>
+<table>
+<thead><tr><th>ধরন</th><th>অর্থ</th><th>কে মানে</th></tr></thead>
+<tbody>
+<tr><td><code>_x</code></td><td>"ভেতরের জিনিস, বাইরে থেকে ছোঁবেন না"</td><td>শুধু রীতি; তবে <code>from m import *</code> এগুলো আনে না (যদি <code>__all__</code> না থাকে)</td></tr>
+<tr><td><code>__x</code> (ক্লাসের ভেতরে)</td><td>name mangling: <code>_ClassName__x</code> হয়ে যায়</td><td>কম্পাইলার, ক্লাসের বডিতে</td></tr>
+<tr><td><code>__x__</code></td><td>"dunder": Python-এর নিজস্ব বিশেষ নাম</td><td>ইন্টারপ্রেটার; নিজে নতুন বানাবেন না</td></tr>
+<tr><td><code>x_</code></td><td>কিওয়ার্ড বা built-in-এর সাথে সংঘাত এড়াতে (<code>class_</code>, <code>type_</code>)</td><td>রীতি (PEP 8)</td></tr>
+<tr><td><code>_</code></td><td>"এই মান লাগবে না"; REPL-এ শেষ ফলাফল; <code>case _:</code>-এ wildcard; gettext-এ অনুবাদ ফাংশন</td><td>প্রসঙ্গ অনুযায়ী</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Account</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">__pin</span> <span class="o">=</span> <span class="mi">1234</span>              <span class="c1"># কম্পাইলের সময়েই _Account__pin হয়ে যায়</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">acc</span> <span class="o">=</span> <span class="n">Account</span><span class="p">()</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">vars</span><span class="p">(</span><span class="n">acc</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'_Account__pin'</span><span class="p">:</span> <span class="mi">1234</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">acc</span><span class="o">.</span><span class="n">__pin</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">AttributeError</span><span class="p">:</span> <span class="s1">'Account'</span> <span class="nb">object</span> <span class="n">has</span> <span class="n">no</span> <span class="n">attribute</span> <span class="s1">'__pin'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">acc</span><span class="o">.</span><span class="n">_Account__pin</span>                  <span class="c1"># গোপনীয়তা নয়, শুধু নামের সংঘাত এড়ানো</span>
+<span class="mi">1234</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">2</span><span class="p">):</span>                 <span class="c1"># লুপ ভেরিয়েবল লাগবে না</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"হ্যালো"</span><span class="p">)</span>
+<span class="n">হ্যালো</span>
+<span class="n">হ্যালো</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">first</span><span class="p">,</span> <span class="o">*</span><span class="n">_</span><span class="p">,</span> <span class="n">last</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>      <span class="c1"># মাঝেরগুলো ফেলে দাও</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">first</span><span class="p">,</span> <span class="n">last</span>
+<span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>
+</code></pre></div>
+<p>Mangling-এর আসল উদ্দেশ্য গোপনীয়তা নয়: সাবক্লাস ভুল করে একই নামের অ্যাট্রিবিউট বানিয়ে বেস ক্লাসেরটা মুছে ফেলবে না, সেটা নিশ্চিত করা। Python-এ সত্যিকারের private নেই; "আমরা সবাই প্রাপ্তবয়স্ক" দর্শন। বিস্তারিত <a href="/blog/python/pythonic/oop">OOP পোস্টে</a>।</p>
+
+<h2 id="literals">৯. লিটারেল: এক নজরে</h2>
+<p>লিটারেল মানে কোডে সরাসরি লেখা কোনো constant মান। লেক্সারের কাছে তিন ধরনের লিটারেল: স্ট্রিং, bytes আর সংখ্যা। <code>None</code>/<code>True</code>/<code>False</code> আসলে কিওয়ার্ড, আর <code>...</code> একটা বিশেষ টোকেন।</p>
+<table>
+<thead><tr><th>ধরন</th><th>উদাহরণ</th><th>খুঁটিনাটি</th></tr></thead>
+<tbody>
+<tr><td>স্ট্রিং</td><td><code>'a'</code> <code>"a"</code> <code>'''a'''</code> <code>"""a"""</code></td><td>prefix: <code>r</code>, <code>b</code>, <code>f</code>, <code>t</code>, <code>u</code> (কোনো প্রভাব নেই), আর <code>rb</code>/<code>br</code>/<code>rf</code>/<code>fr</code>/<code>rt</code>/<code>tr</code>; বড়-ছোট হাতের অক্ষর দুটোই চলে</td></tr>
+<tr><td>পূর্ণসংখ্যা</td><td><code>42</code> <code>0b1010</code> <code>0o17</code> <code>0xff</code> <code>1_000_000</code></td><td>দশমিক সংখ্যা <code>0</code> দিয়ে শুরু হয় না (<code>0123</code> এরর); <code>_</code> শুধু অঙ্কের মাঝে বা base prefix-এর পরে</td></tr>
+<tr><td>float</td><td><code>3.14</code> <code>10.</code> <code>.5</code> <code>1e3</code> <code>6.022e23</code></td><td>শুরুর শূন্য চলে (<code>077.0</code>)</td></tr>
+<tr><td>imaginary</td><td><code>2j</code> <code>4.2J</code></td><td>complex লিটারেল নেই: <code>3+4j</code> আসলে তিনটা টোকেন</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="mi">0_0</span><span class="p">,</span> <span class="mo">0o17</span><span class="p">,</span> <span class="mb">0b1010</span><span class="p">,</span> <span class="mh">0x_ff</span><span class="p">,</span> <span class="mi">10</span><span class="n">j</span><span class="p">,</span> <span class="mf">0e0</span>
+<span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">15</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">255</span><span class="p">,</span> <span class="mi">10</span><span class="n">j</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="o">-</span><span class="mi">1</span>               <span class="c1"># এটা লিটারেল নয়! unary - অপারেটর আর লিটারেল 1</span>
+<span class="o">-</span><span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"এক"</span>
+<span class="o">...</span>      <span class="s2">"দুই"</span><span class="p">)</span>      <span class="c1"># পাশাপাশি লিটারেল: কম্পাইলের সময় জোড়া লাগে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span>
+<span class="s1">'একদুই'</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="mi">0123</span>
+  File <span class="nb">"&lt;stdin&gt;"</span>, line <span class="m">1</span>
+<span class="w">    </span><span class="mi">0123</span>
+<span class="w">    </span><span class="pm">^</span>
+<span class="gr">SyntaxError</span>: <span class="n">leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers</span>
+</code></pre></div>
+<p>পাশাপাশি লিটারেলের এই নিয়মের একটা বিপজ্জনক দিক: লিস্টে একটা কমা ভুলে গেলে কোনো এরর হয় না, দুটো স্ট্রিং চুপচাপ জুড়ে যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">colors</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"লাল"</span><span class="p">,</span> <span class="s2">"নীল"</span>    <span class="c1"># কমা নেই!</span>
+<span class="o">...</span>           <span class="s2">"সবুজ"</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">colors</span>
+<span class="p">[</span><span class="s1">'লাল'</span><span class="p">,</span> <span class="s1">'নীলসবুজ'</span><span class="p">]</span>
+</code></pre></div>
+
+<h2 id="operators">১০. অপারেটর আর ডিলিমিটার: পূর্ণ তালিকা</h2>
+<table>
+<thead><tr><th>দল</th><th>টোকেন</th></tr></thead>
+<tbody>
+<tr><td>গাণিতিক</td><td><code>+ - * / // % ** @</code></td></tr>
+<tr><td>বিটওয়াইজ</td><td><code>&amp; | ^ ~ &lt;&lt; &gt;&gt;</code></td></tr>
+<tr><td>তুলনা</td><td><code>&lt; &gt; &lt;= &gt;= == !=</code></td></tr>
+<tr><td>অ্যাসাইনমেন্ট</td><td><code>= += -= *= /= //= %= **= @= &amp;= |= ^= &lt;&lt;= &gt;&gt;= :=</code></td></tr>
+<tr><td>বন্ধনী</td><td><code>( ) [ ] { }</code></td></tr>
+<tr><td>অন্যান্য ডিলিমিটার</td><td><code>, : ; . -&gt; ! ...</code></td></tr>
+<tr><td>কিওয়ার্ড অপারেটর</td><td><code>and or not in is</code> (আর <code>not in</code>, <code>is not</code>)</td></tr>
+</tbody>
+</table>
+<p>একই টোকেনের একাধিক ভূমিকা থাকে: <code>*</code> গুণও, unpacking-ও; <code>@</code> ম্যাট্রিক্স গুণও (NumPy), decorator-ও; <code>!</code> শুধু f-string-এর <code>!r</code> আর <code>!=</code>-এ। <code>$</code>, <code>?</code> আর <code>`</code> (backtick) স্ট্রিং বা কমেন্টের বাইরে কোথাও বৈধ নয়। কোন অপারেটর কোন ডান্ডার মেথড ডাকে আর অগ্রাধিকার কী, তা আছে <a href="/blog/python/reference/expressions">এক্সপ্রেশন পোস্টে</a>।</p>
+
+<h2 id="pipeline-recap">১১. পুরো পথটা আবার, ছোট করে</h2>
+<div class="highlight"><pre><span></span><code>bytes (ফাইল)
+  │  এনকোডিং খোঁজা (ডিফল্ট UTF-8, BOM বাদ)
+  ▼
+str (ইউনিকোড টেক্সট)
+  │  লাইন জোড়া, ইনডেন্ট স্ট্যাক, সবচেয়ে লম্বা টোকেন, নামের NFKC
+  ▼
+টোকেন  NAME NUMBER STRING OP NEWLINE INDENT DEDENT …   ← এই পোস্ট
+  │  PEG পার্সার (soft keyword এখানে ঠিক হয়)
+  ▼
+AST    Assign(targets=[Name('x')], value=BinOp(...))
+  │  কম্পাইলার (mangling, constant folding, স্কোপ ঠিক করা)
+  ▼
+bytecode → ইন্টারপ্রেটার চালায়
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">ast</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">print</span><span class="p">(</span><span class="n">ast</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">ast</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="s2">"x = 1 + 2 * y"</span><span class="p">)))</span>
+<span class="n">Module</span><span class="p">(</span><span class="n">body</span><span class="o">=</span><span class="p">[</span><span class="n">Assign</span><span class="p">(</span><span class="n">targets</span><span class="o">=</span><span class="p">[</span><span class="n">Name</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'x'</span><span class="p">,</span> <span class="n">ctx</span><span class="o">=</span><span class="n">Store</span><span class="p">())],</span> <span class="n">value</span><span class="o">=</span><span class="n">BinOp</span><span class="p">(</span><span class="n">left</span><span class="o">=</span><span class="n">Constant</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">op</span><span class="o">=</span><span class="n">Add</span><span class="p">(),</span> <span class="n">right</span><span class="o">=</span><span class="n">BinOp</span><span class="p">(</span><span class="n">left</span><span class="o">=</span><span class="n">Constant</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span> <span class="n">op</span><span class="o">=</span><span class="n">Mult</span><span class="p">(),</span> <span class="n">right</span><span class="o">=</span><span class="n">Name</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'y'</span><span class="p">))))])</span>
+</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>লম্বা লাইন ভাঙুন বন্ধনী দিয়ে, <code>\</code> দিয়ে নয়।</li>
+<li>ইনডেন্টেশন = স্ট্যাক; ডিডেন্ট অবশ্যই আগের কোনো স্তরে ফিরতে হবে।</li>
+<li>সবসময় 4 স্পেস, ট্যাব কখনো না।</li>
+<li>দ্বিধায় টোকেনাইজার সবচেয়ে লম্বা টোকেন নেয় (<code>1.real</code> এরর, <code>1 .real</code> চলে)।</li>
+<li>বাংলা নাম বৈধ (NFKC নরমালাইজড), কিন্তু শেয়ার করা কোডে ASCII।</li>
+<li><code>match</code>, <code>case</code>, <code>type</code>, <code>lazy</code>, <code>_</code> soft keyword: নাম হিসেবেও চলে।</li>
+<li><code>__x</code> mangling সংঘাত এড়ায়, গোপন করে না।</li>
+<li>লিস্টে কমা ভুললে স্ট্রিং চুপচাপ জুড়ে যায়।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/reference/data-model">ডেটা মডেল</a>, যেখানে "সবকিছুই অবজেক্ট" কথাটার আসল অর্থ।</p>

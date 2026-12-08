@@ -1,0 +1,216 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>Pydantic-এর দুই অংশ: Python-এ লেখা <code>pydantic</code> আর Rust-এ লেখা <code>pydantic-core</code>, আর তারা কীভাবে একসাথে কাজ করে।</li>
+<li>"core schema" কী: দুই অংশের মধ্যে কথা বলার ভাষা।</li>
+<li>মডেল সংজ্ঞায়িত করা থেকে শুরু করে যাচাই, সিরিয়ালাইজেশন আর JSON Schema তৈরি পর্যন্ত পুরো পথ।</li>
+</ul>
+</div>
+<div class="admonition note">
+<p class="admonition-title">মনে রাখুন</p>
+<p>এই অংশটি <em>ভেতরের কাঠামো</em> (internals) ডকুমেন্টেশনের অংশ, আর আংশিকভাবে অবদানকারীদের (contributors) জন্য লেখা। সাধারণ ব্যবহারের জন্য এটি জানা জরুরি নয়, তবে Pydantic কেন এত দ্রুত আর কিছু এরর কেন আসে তা বুঝতে সাহায্য করে।</p>
+</div>
+<p>Pydantic V2 থেকে কোডের একটি অংশ Rust-এ লেখা, <code>pydantic-core</code> নামের একটি আলাদা প্যাকেজে।
+এটি করা হয়েছে আংশিকভাবে যাচাই আর সিরিয়ালাইজেশনের পারফরম্যান্স বাড়াতে (এর বিনিময়ে ভেতরের যুক্তি
+নিজের মতো করা আর বাড়ানোর সুযোগ কিছুটা সীমিত হয়েছে)।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি রেস্টুরেন্ট ভাবুন। <code>pydantic</code> হলো ওয়েটার: গ্রাহকের (আপনার) সাথে আপনার ভাষায় (Python) কথা বলে, অর্ডার (মডেলের সংজ্ঞা) বুঝে নেয়, আর রান্নাঘরের জন্য একটি নির্দিষ্ট ফরম্যাটে অর্ডার স্লিপ লেখে, সেটিই <strong>core schema</strong>। <code>pydantic-core</code> হলো রান্নাঘর: খুব দ্রুত কাজ করে (Rust), কিন্তু শুধু ঠিক ফরম্যাটের স্লিপই বোঝে। প্রতিবার খাবার (যাচাই) রান্নাঘরেই হয়, ওয়েটার শুধু একবার স্লিপ লেখে।</p>
+</div>
+<p>এই architecture ডকুমেন্টেশন প্রথমে দেখাবে <code>pydantic</code> আর <code>pydantic-core</code> এই দুটি প্যাকেজ কীভাবে একসাথে
+কাজ করে, তারপর বিভিন্ন পদ্ধতির (মডেল সংজ্ঞা, যাচাই, সিরিয়ালাইজেশন, JSON Schema) architecture-এর খুঁটিনাটি দেখাবে।</p>
+<p>Pydantic লাইব্রেরির ব্যবহার দুই ভাগে ভাগ করা যায়:</p>
+<ul>
+<li>মডেল সংজ্ঞা, যা হয় <code>pydantic</code> প্যাকেজে।</li>
+<li>মডেলের যাচাই আর সিরিয়ালাইজেশন, যা হয় <code>pydantic-core</code> প্যাকেজে।</li>
+</ul>
+<div class="highlight"><pre><span></span><code>আপনার কোড: class Model(BaseModel): foo: bool
+        │
+        ▼  (ক্লাস সংজ্ঞায়িত হওয়ার সময়, একবার)
+pydantic (Python): annotation, config, validator সংগ্রহ → GenerateSchema → core schema
+        │
+        ▼
+pydantic-core (Rust): SchemaValidator + SchemaSerializer তৈরি
+        │
+        ▼  (প্রতিবার Model(...), model_dump() ডাকলে)
+দ্রুত যাচাই আর সিরিয়ালাইজেশন
+</code></pre></div>
+<h2 id="model-definition">মডেল সংজ্ঞা</h2>
+<p>যখনই একটি Pydantic <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel"><code>BaseModel</code></a> সংজ্ঞায়িত হয়, metaclass
+মডেলের ভেতরের অংশ বিশ্লেষণ করে কয়েকটি উপাদান সংগ্রহ করে:</p>
+<ul>
+<li>মডেলের ফিল্ড তৈরির জন্য সংজ্ঞায়িত annotation (<a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_fields"><code>model_fields</code></a> অ্যাট্রিবিউটে সংগৃহীত)।</li>
+<li>মডেলের কনফিগারেশন, যা <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_config"><code>model_config</code></a> দিয়ে সেট করা।</li>
+<li>বাড়তি validator/serializer।</li>
+<li>private অ্যাট্রিবিউট, class variable, generic প্যারামিটার শনাক্ত করা ইত্যাদি।</li>
+</ul>
+<h3 id="communicating-between-pydantic-and-pydantic-core-the-core-schema"><code>pydantic</code> আর <code>pydantic-core</code>-এর মধ্যে যোগাযোগ: core schema</h3>
+<p>এরপর মডেল সংজ্ঞা থেকে সংগৃহীত তথ্য <code>pydantic-core</code>-এ পৌঁছানোর একটি উপায় দরকার,
+যাতে সেই অনুযায়ী যাচাই আর সিরিয়ালাইজেশন হয়। এজন্য Pydantic core schema ধারণা
+ব্যবহার করে: একটি গোছানো (আর সিরিয়ালাইজযোগ্য) Python ডিকশনারি (<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypedDict" rel="noopener noreferrer" target="_blank"><code>TypedDict</code></a> সংজ্ঞা দিয়ে
+প্রকাশিত), যা একটি নির্দিষ্ট যাচাই আর সিরিয়ালাইজেশনের যুক্তি বর্ণনা করে। <code>pydantic</code> আর <code>pydantic-core</code>
+প্যাকেজের মধ্যে যোগাযোগের মূল ডেটা কাঠামো এটিই। প্রতিটি core schema-তে একটি বাধ্যতামূলক <code>type</code> key থাকে, আর এই <code>type</code> অনুযায়ী বাড়তি property।</p>
+<p>core schema তৈরি একটিমাত্র জায়গায় সামলানো হয়, <code>GenerateSchema</code> ক্লাসে
+(Pydantic মডেলের জন্য হোক বা অন্য কিছুর জন্য)।</p>
+<div class="admonition note">
+<p class="admonition-title">মনে রাখুন</p>
+<p>নিজের core schema টাইপ সংজ্ঞায়িত করা সম্ভব নয়। একটি core schema <code>pydantic-core</code> প্যাকেজের
+বুঝতে পারা দরকার, তাই আমরা শুধু নির্দিষ্ট সংখ্যক core schema টাইপ সমর্থন করি।
+<code>GenerateSchema</code> সত্যিকার অর্থে প্রকাশ্য আর ঠিকমতো ডকুমেন্ট করা না হওয়ার এটিও একটি কারণ।</p>
+<p>core schema-র সংজ্ঞাগুলো পাওয়া যাবে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core_schema#pydantic_core.core_schema"><code>pydantic_core.core_schema</code></a> মডিউলে।</p>
+</div>
+<p>Pydantic মডেলের ক্ষেত্রে, একটি core schema তৈরি হয়ে
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.__pydantic_core_schema__"><code>__pydantic_core_schema__</code></a> অ্যাট্রিবিউটে বসানো হয়।</p>
+<p>core schema দেখতে কেমন তা বোঝাতে, আমরা
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core_schema#pydantic_core.core_schema.bool_schema"><code>bool</code></a> core schema-র উদাহরণ নেব:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">BoolSchema</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+    <span class="nb">type</span><span class="p">:</span> <span class="n">Required</span><span class="p">[</span><span class="n">Literal</span><span class="p">[</span><span class="s1">'bool'</span><span class="p">]]</span>
+    <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span>
+    <span class="n">ref</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">metadata</span><span class="p">:</span> <span class="n">Any</span>
+    <span class="n">serialization</span><span class="p">:</span> <span class="n">SerSchema</span>
+</code></pre></div>
+<p>একটি boolean ফিল্ডসহ Pydantic মডেল সংজ্ঞায়িত করলে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><code>foo</code> ফিল্ডের core schema দেখতে হবে এমন:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+    <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'bool'</span><span class="p">,</span>
+    <span class="s1">'strict'</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+<span class="p">}</span>
+</code></pre></div>
+<p class="annotate"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core_schema#pydantic_core.core_schema.bool_schema"><code>BoolSchema</code></a> সংজ্ঞায় যেমন দেখা যায়,
+সিরিয়ালাইজেশনের যুক্তিও core schema-তেই সংজ্ঞায়িত।
+<code>foo</code>-এর জন্য একটি নিজের সিরিয়ালাইজেশন ফাংশন (1) সংজ্ঞায়িত করলে, <code>serialization</code> key দেখতে হবে এমন:</p>
+<ol>
+<li>
+<p>যেমন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.field_serializer"><code>field_serializer</code></a> decorator দিয়ে:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'foo'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'plain'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">serialize_foo</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="o">...</span>
+</code></pre></div>
+</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+    <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'function-plain'</span><span class="p">,</span>
+    <span class="s1">'function'</span><span class="p">:</span> <span class="o">&lt;</span><span class="n">function</span> <span class="n">Model</span><span class="o">.</span><span class="n">serialize_foo</span> <span class="n">at</span> <span class="mh">0x111</span><span class="o">&gt;</span><span class="p">,</span>
+    <span class="s1">'is_field_serializer'</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="s1">'info_arg'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="s1">'return_schema'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'int'</span><span class="p">},</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>মনে রাখুন, এটিও একটি core schema সংজ্ঞা, শুধু এটি সিরিয়ালাইজেশনের সময় <code>pydantic-core</code>-এর জন্যই প্রাসঙ্গিক।</p>
+<p>core schema-র পরিসর বিস্তৃত, আর Python আর Rust অংশের মধ্যে যোগাযোগের দরকার হলেই এগুলো ব্যবহার হয়।
+আগের উদাহরণগুলো যাচাই আর সিরিয়ালাইজেশন নিয়ে হলেও, তাত্ত্বিকভাবে এটি যেকোনো কিছুর জন্য ব্যবহার করা যায়:
+এরর ব্যবস্থাপনা, বাড়তি metadata ইত্যাদি।</p>
+<div class="admonition tip">
+<p class="admonition-title">নিজে দেখে নিন</p>
+<p>যেকোনো মডেলের core schema দেখতে পারেন: <code>print(Model.__pydantic_core_schema__)</code>। শেখার জন্য দারুণ, তবে এই কাঠামোর ওপর নির্ভর করে কোড লিখবেন না; ভেতরের জিনিস বলে এটি সংস্করণ ভেদে বদলাতে পারে।</p>
+</div>
+<h3 id="json-schema-generation">JSON Schema তৈরি</h3>
+<p>হয়তো লক্ষ করেছেন, আগের সিরিয়ালাইজেশন core schema-তে একটি <code>return_schema</code> key আছে।
+কারণ সংশ্লিষ্ট JSON Schema তৈরিতেও core schema ব্যবহার হয়।</p>
+<p>core schema যেভাবে তৈরি হয় তার মতোই, JSON Schema তৈরি সামলায়
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.GenerateJsonSchema"><code>GenerateJsonSchema</code></a> ক্লাস।
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.GenerateJsonSchema.generate"><code>generate</code></a> মেথড
+হলো প্রধান প্রবেশপথ, আর একে সেই মডেলের core schema দেওয়া হয়।</p>
+<p>আমাদের <code>bool</code> ফিল্ডের উদাহরণে ফিরে গেলে, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.GenerateJsonSchema.bool_schema"><code>bool_schema</code></a>
+মেথডকে আগে তৈরি করা <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core_schema#pydantic_core.core_schema.bool_schema">boolean core schema</a> দেওয়া হবে
+আর এটি নিচের JSON Schema ফেরত দেবে:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"boolean"</span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<h3 id="customizing-the-core-schema-and-json-schema">core schema আর JSON schema নিজের মতো করা</h3>
+<div class="admonition info">
+<p class="admonition-title">ব্যবহারের ডকুমেন্টেশন</p>
+<p><a href="/blog/pydantic/concepts/types#custom-types">নিজের টাইপ</a></p>
+<p><a href="/blog/pydantic/concepts/json_schema#implementing-__get_pydantic_core_schema__"><code>__get_pydantic_core_schema__</code> বাস্তবায়ন</a></p>
+<p><a href="/blog/pydantic/concepts/json_schema#implementing-__get_pydantic_json_schema__"><code>__get_pydantic_json_schema__</code> বাস্তবায়ন</a></p>
+</div>
+<p><code>GenerateSchema</code> আর <a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.GenerateJsonSchema"><code>GenerateJsonSchema</code></a> ক্লাস
+সংশ্লিষ্ট schema তৈরি সামলালেও, কিছু ক্ষেত্রে Pydantic একটি wrapper (মোড়ক) পদ্ধতি মেনে সেগুলো নিজের মতো করার উপায় দেয়।
+এই কাস্টমাইজেশন হয় <code>__get_pydantic_core_schema__</code> আর <code>__get_pydantic_json_schema__</code> মেথড দিয়ে।</p>
+<p>এই wrapper পদ্ধতি বুঝতে, আমরা <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>Annotated</code></a>-এর সাথে ব্যবহৃত metadata ক্লাসের উদাহরণ নেব,
+যেখানে <code>__get_pydantic_core_schema__</code> মেথড ব্যবহার করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">CoreSchema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">GetCoreSchemaHandler</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyStrict</span><span class="p">:</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="n">schema</span> <span class="o">=</span> <span class="n">handler</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+        <span class="n">schema</span><span class="p">[</span><span class="s1">'strict'</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">return</span> <span class="n">schema</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyGt</span><span class="p">:</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="n">schema</span> <span class="o">=</span> <span class="n">handler</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>  <span class="c1"># (2)!</span>
+        <span class="n">schema</span><span class="p">[</span><span class="s1">'gt'</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
+        <span class="k">return</span> <span class="n">schema</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">MyStrict</span><span class="p">(),</span> <span class="n">MyGt</span><span class="p">()])</span>
+</code></pre></div>
+<ol>
+<li><code>MyStrict</code> প্রথম প্রয়োগ হওয়া annotation। এই সময়ে <code>schema = {'type': 'int'}</code>।</li>
+<li><code>MyGt</code> শেষে প্রয়োগ হওয়া annotation। এই সময়ে <code>schema = {'type': 'int', 'strict': True}</code>।</li>
+</ol>
+<p class="annotate"><code>GenerateSchema</code> ক্লাস যখন <code>Annotated[int, MyStrict(), MyGt()]</code>-এর core schema তৈরি করে, তখন এটি
+<code>MyGt.__get_pydantic_core_schema__</code> মেথডে পাঠানোর জন্য একটি <code>GetCoreSchemaHandler</code>-এর instance তৈরি করবে। (1)</p>
+<ol>
+<li>আমাদের <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>Annotated</code></a> পদ্ধতির ক্ষেত্রে, <code>GetCoreSchemaHandler</code> নেস্টেডভাবে সংজ্ঞায়িত।
+    এটি ডাকলে পুনরাবৃত্তভাবে অন্য <code>__get_pydantic_core_schema__</code> মেথডগুলো ডাকা হয়, যতক্ষণ না <code>int</code> annotation-এ পৌঁছায়,
+    যেখানে একটি সাধারণ <code>{'type': 'int'}</code> schema ফেরত আসে।</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>রাশিয়ান পুতুলের (matryoshka) মতো: সবচেয়ে বাইরের পুতুল <code>MyGt</code>। এটি <code>handler(source)</code> ডেকে ভেতরের পুতুল খোলে (<code>MyStrict</code>), সেটিও <code>handler</code> ডেকে আরও ভেতরে যায়, শেষে সবচেয়ে ছোট পুতুল <code>int</code> পাওয়া যায় (<code>{'type': 'int'}</code>)। তারপর ফেরার পথে প্রতিটি স্তর নিজের অংশ যোগ করে: <code>strict</code>, তারপর <code>gt</code>।</p>
+</div>
+<p><code>source</code> আর্গুমেন্ট নির্ভর করে core schema তৈরির পদ্ধতির ওপর। <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>Annotated</code></a>-এর ক্ষেত্রে,
+<code>source</code> হবে যে টাইপে annotation দেওয়া হচ্ছে সেটি। <a href="/blog/pydantic/concepts/types#as-a-method-on-a-custom-type">নিজের টাইপ সংজ্ঞায়িত করার</a> সময়,
+<code>source</code> হবে সেই আসল ক্লাস যেখানে <code>__get_pydantic_core_schema__</code> সংজ্ঞায়িত।</p>
+<h2 id="model-validation-and-serialization">মডেলের যাচাই আর সিরিয়ালাইজেশন</h2>
+<p>মডেল সংজ্ঞার পরিসর ছিল <em>ক্লাস</em> পর্যায়ে (অর্থাৎ মডেল সংজ্ঞায়িত করার সময়), কিন্তু মডেলের যাচাই
+আর সিরিয়ালাইজেশন হয় <em>instance</em> পর্যায়ে। এই দুটোই সামলানো হয় <code>pydantic-core</code>-এ
+(Pydantic V1-এর তুলনায় ৫ থেকে ২০ গুণ পারফরম্যান্স বৃদ্ধি দিয়ে), আগে তৈরি core schema ব্যবহার করে।</p>
+<p>এই কাজগুলো করতে <code>pydantic-core</code> একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.SchemaValidator"><code>SchemaValidator</code></a> আর
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.SchemaSerializer"><code>SchemaSerializer</code></a> ক্লাস প্রকাশ করে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'foo'</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span>  <span class="c1"># (1)!</span>
+<span class="n">dumped</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">()</span>  <span class="c1"># (2)!</span>
+</code></pre></div>
+<ol>
+<li>দেওয়া ডেটা <code>pydantic-core</code>-এ পাঠানো হয়
+   <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.SchemaValidator.validate_python"><code>SchemaValidator.validate_python</code></a> মেথড দিয়ে।
+   <code>pydantic-core</code> (মডেলের core schema মেনে) ডেটা যাচাই করবে আর
+   মডেলের <code>__dict__</code> অ্যাট্রিবিউট পূরণ করবে।</li>
+<li><code>model</code> instance-টি <code>pydantic-core</code>-এ পাঠানো হয়
+   <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.SchemaSerializer.to_python"><code>SchemaSerializer.to_python</code></a> মেথড দিয়ে।
+   <code>pydantic-core</code> instance-এর <code>__dict__</code> অ্যাট্রিবিউট পড়বে আর উপযুক্ত ফল তৈরি করবে
+   (আবারও, মডেলের core schema মেনে)।</li>
+</ol>
+<h3 id="the-plugin-hook-around-validation">যাচাইকে ঘিরে plugin hook</h3>
+<p>Pydantic <code>SchemaValidator</code>-কে একটি plugin স্তরে মুড়ে রাখে: plugin ইনস্টল থাকলে,
+<code>validate_python</code>, <code>validate_json</code> আর <code>validate_strings</code>-এর প্রতিটি ডাক মাঝপথে ধরা যায়, ফলে একটি plugin
+প্রতিটি যাচাইয়ের ইনপুট, ফল আর যেকোনো এরর দেখতে পারে। <a href="/blog/pydantic/integrations/logfire">Logfire</a>-এর মতো
+পর্যবেক্ষণ টুলের পেছনে এই ব্যবস্থাই কাজ করে, যা প্রতিটি ডাকে আলাদা কোড না লিখেই যাচাই রেকর্ড করে।
+plugin প্রতিটি মডেলের জন্য কনফিগার করা হয়
+[<code>plugin_settings</code>][pydantic.ConfigDict.plugin_settings] কনফিগারেশন মান দিয়ে।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>pydantic</code> (Python) মডেল বোঝে আর একবার core schema বানায়; <code>pydantic-core</code> (Rust) সেই schema দিয়ে প্রতিবার দ্রুত যাচাই আর সিরিয়ালাইজ করে।</li>
+<li>core schema হলো <code>type</code> key-সহ একটি ডিকশনারি; নতুন ধরনের core schema বানানো যায় না।</li>
+<li>JSON Schema-ও core schema থেকে তৈরি (<code>GenerateJsonSchema</code>)।</li>
+<li>নিজের মতো করতে <code>__get_pydantic_core_schema__</code> / <code>__get_pydantic_json_schema__</code>, যারা <code>handler</code> ডেকে ভেতরের schema নেয় আর তাতে যোগ করে।</li>
+</ul>
+</div>

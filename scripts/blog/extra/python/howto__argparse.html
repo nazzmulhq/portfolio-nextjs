@@ -1,0 +1,363 @@
+<!-- {"title": "argparse: কমান্ড-লাইন প্রোগ্রাম বানানো, sys.argv থেকে সাবকমান্ড পর্যন্ত", "description": "শেল কীভাবে আর্গুমেন্ট ভাগ করে আর sys.argv-তে কী আসে, প্রথম parser, positional বনাম optional, স্বয়ংক্রিয় --help, action (store_true, count, append, BooleanOptionalAction), nargs, type আর নিজের টাইপ-ফাংশন, choices আর ভুলের বার্তা (৩.১৫-এ 'maybe you meant' ডিফল্টে চালু), গ্রুপ আর পরস্পর-বর্জনীয় অপশন, set_defaults দিয়ে সাবকমান্ড, argparse ভেতরে কীভাবে পার্স করে, পরীক্ষাযোগ্য main(argv), আর getopt/optparse/click-এর মধ্যে কোনটা কখন।", "group": "HOWTO গাইড", "order": 87, "eyebrow": "HOWTO · ৮"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/argparse.html" target="_blank" rel="noopener noreferrer">Argparse Tutorial</a>, <a href="https://docs.python.org/3.15/library/argparse.html" target="_blank" rel="noopener noreferrer">argparse</a> রেফারেন্স, <a href="https://docs.python.org/3.15/howto/argparse-optparse.html" target="_blank" rel="noopener noreferrer">optparse থেকে argparse</a> আর optparse পাতার "Choosing an argument parsing library" অংশ। git, pip, docker: যে টুলগুলো রোজ টার্মিনালে লেখেন, সবগুলোই কমান্ড-লাইন প্রোগ্রাম। argparse দিয়ে পাইথনেও এমন প্রোগ্রাম কয়েক লাইনে বানানো যায়, সাথে সুন্দর <code>--help</code>, ভুল ইনপুটে বোধগম্য বার্তা আর সাবকমান্ড। এই পোস্টের সব টার্মিনাল আউটপুট পাইথন ৩.১৫-এ আসলেই চালিয়ে নেওয়া।</p>
+</div>
+
+<h2 id="argv">শুরুর আগে: sys.argv-তে কী আসে</h2>
+<p>টার্মিনালে <code>python todo.py add "দুধ কেনা" -p 1</code> লিখলে প্রোগ্রাম চালু হওয়ার আগেই শেল (bash, zsh, PowerShell) লাইনটাকে টুকরো করে, তারপর টুকরোগুলোর একটা লিস্ট পাইথনকে দেয়। সেই লিস্টই <code>sys.argv</code>:</p>
+<div class="highlight"><pre><code class="language-python">import sys
+print(sys.argv)</code></pre></div>
+<div class="highlight"><pre><code class="language-text">$ python argv.py add "দুধ কেনা" -p 1
+['argv.py', 'add', 'দুধ কেনা', '-p', '1']</code></pre></div>
+<p>কয়েকটা জিনিস লক্ষ করুন। প্রথম উপাদান স্ক্রিপ্টের নিজের নাম। উদ্ধৃতি চিহ্নের ভেতরের "দুধ কেনা" একটাই টুকরো, কারণ শেল ফাঁকা জায়গায় ভাগ করে কিন্তু উদ্ধৃতি সম্মান করে; উদ্ধৃতি চিহ্ন নিজে প্রোগ্রাম পর্যন্ত পৌঁছায় না। আর সবকিছুই স্ট্রিং: <code>1</code> সংখ্যা নয়, <code>'1'</code>। <code>*.txt</code> লিখলে শেল নিজেই সেটাকে মেলানো ফাইলের নামে বদলে দেয় (globbing), পাইথন তারকা চিহ্ন দেখেই না।</p>
+<p>দুই-একটা আর্গুমেন্টের জন্য <code>sys.argv[1]</code> পড়াই যথেষ্ট। কিন্তু তারপর লাগে ঐচ্ছিক অপশন, ডিফল্ট মান, সংখ্যায় রূপান্তর, ভুল ইনপুটে বার্তা আর সাহায্য-পাতা। এই সবকিছু প্রতিবার হাতে লেখা ক্লান্তিকর আর ভুলপ্রবণ। argparse এই কাজটাই করে: আপনি বলেন <em>কী</em> আর্গুমেন্ট আশা করছেন, বাকি সব সে সামলায়।</p>
+
+<h2 id="first-parser">প্রথম parser</h2>
+<p>তিন ধাপ: একটা <code>ArgumentParser</code> বানাও, <code>add_argument</code> দিয়ে কী কী আর্গুমেন্ট আছে বলো, তারপর <code>parse_args()</code>। পরীক্ষার সুবিধার জন্য <code>parse_args</code>-কে একটা লিস্ট দেওয়া যায়; না দিলে সে নিজে <code>sys.argv[1:]</code> পড়ে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import argparse
+&gt;&gt;&gt; parser = argparse.ArgumentParser(prog="greet", description="নাম ধরে শুভেচ্ছা জানায়।")
+&gt;&gt;&gt; parser.add_argument("name", help="কাকে শুভেচ্ছা")
+_StoreAction(...)
+&gt;&gt;&gt; parser.add_argument("-t", "--times", type=int, default=1, help="কতবার (ডিফল্ট: %(default)s)")
+_StoreAction(...)
+&gt;&gt;&gt; args = parser.parse_args(["রহিম", "-t", "2"])
+&gt;&gt;&gt; args
+Namespace(name='রহিম', times=2)
+&gt;&gt;&gt; args.name, args.times
+('রহিম', 2)
+&gt;&gt;&gt; parser.parse_args(["--times=3", "করিম"])
+Namespace(name='করিম', times=3)
+&gt;&gt;&gt; vars(parser.parse_args(["সাদিয়া"]))
+{'name': 'সাদিয়া', 'times': 1}</code></pre></div>
+<p><code>add_argument</code> প্রতিটা আর্গুমেন্টের জন্য একটা Action অবজেক্ট বানিয়ে ফেরত দেয়, তাই REPL সেটা ছেপে দেখায় (এখানে সংক্ষেপে <code>_StoreAction(...)</code>); স্ক্রিপ্টে এই ফেরত মান সাধারণত কেউ ব্যবহার করে না। <code>parse_args</code>-এর ফলটা একটা <code>Namespace</code> অবজেক্ট, যার অ্যাট্রিবিউটে প্রতিটা আর্গুমেন্টের মান থাকে। <code>type=int</code> থাকায় <code>times</code> এখন সত্যিকারের int। অপশন আর positional-এর ক্রম মুক্ত, আর <code>--times=3</code> আর <code>--times 3</code> দুটোই চলে। dict দরকার হলে <code>vars(args)</code>।</p>
+<p>আর কিছু না লিখেই একটা সাহায্য-পাতা পাওয়া গেছে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; print(parser.format_help())
+usage: greet [-h] [-t TIMES] name
+&lt;BLANKLINE&gt;
+নাম ধরে শুভেচ্ছা জানায়।
+&lt;BLANKLINE&gt;
+positional arguments:
+  name               কাকে শুভেচ্ছা
+&lt;BLANKLINE&gt;
+options:
+  -h, --help         show this help message and exit
+  -t, --times TIMES  কতবার (ডিফল্ট: 1)
+&lt;BLANKLINE&gt;</code></pre></div>
+<p>help-এর ভেতরে <code>%(default)s</code> লিখলে আসল ডিফল্ট মান বসে যায়; ডিফল্ট বদলালে help আপনা থেকে ঠিক থাকে। ৩.১৪ থেকে টার্মিনালে help আর ভুলের বার্তা রঙিন দেখায় (<code>color=False</code> দিলে বা <code>NO_COLOR</code> এনভায়রনমেন্ট ভেরিয়েবল থাকলে বন্ধ)। ৩.১৫ থেকে description, epilog আর help-এ <code>`backtick`</code> দিয়ে কোড চিহ্নিত করলে সেটা আলাদা রঙে দেখায়।</p>
+
+<h2 id="positional-optional">positional বনাম optional</h2>
+<p>argparse দুই ধরনের আর্গুমেন্ট চেনে, আর পার্থক্যটা নাম দেখেই বোঝে:</p>
+<ul>
+<li><strong>positional</strong>: নামের শুরুতে <code>-</code> নেই (<code>"name"</code>)। অবস্থান দেখে চেনা হয়, আর ডিফল্টে <em>বাধ্যতামূলক</em>। <code>cp উৎস গন্তব্য</code>-এর মতো, যেখানে মানেটা ক্রম থেকেই বোঝা যায়।</li>
+<li><strong>optional</strong> (অপশন): <code>-</code> বা <code>--</code> দিয়ে শুরু (<code>"-t", "--times"</code>)। নাম ধরে দেওয়া হয়, যেকোনো ক্রমে, আর ডিফল্টে <em>ঐচ্ছিক</em>। ছোট রূপ (<code>-t</code>) টাইপ করতে সুবিধা, লম্বা রূপ (<code>--times</code>) স্ক্রিপ্টে পড়তে সুবিধা।</li>
+</ul>
+<p>Namespace-এ অ্যাট্রিবিউটের নাম আসে প্রথম লম্বা অপশন থেকে, ড্যাশ বাদ দিয়ে আর মাঝের <code>-</code> কে <code>_</code> বানিয়ে: <code>--dry-run</code> হয় <code>args.dry_run</code>। অন্য নাম চাইলে <code>dest="..."</code>, আর help-এ মানের জায়গায় অন্য লেখা চাইলে <code>metavar="..."</code>।</p>
+<p>কয়েকটা সুবিধাজনক আচরণ ডিফল্টে চালু থাকে:</p>
+<ul>
+<li><strong>সংক্ষেপ</strong>: দ্ব্যর্থহীন হলে লম্বা অপশনের শুরুটুকু লিখলেই চলে (<code>--al</code> = <code>--all</code>)। বন্ধ করতে <code>allow_abbrev=False</code>।</li>
+<li><strong>ছোট অপশন জোড়া</strong>: <code>-vvv</code>, বা মানসহ <code>-p1</code>।</li>
+<li><strong><code>--</code> বিভাজক</strong>: এর পরের সবকিছু positional, ড্যাশ দিয়ে শুরু হলেও। <code>-f</code> নামের ফাইল মুছতে <code>rm -- -f</code>-এর মতো।</li>
+<li><strong>ঋণাত্মক সংখ্যা</strong>: parser-এ এমন কোনো অপশন না থাকলে, যেটা নিজেই সংখ্যার মতো দেখতে (যেমন <code>-1</code>), <code>-2.5e-3</code> একটা মান হিসেবে গণ্য হয়, অপশন হিসেবে নয়। ৩.১৪ থেকে বৈজ্ঞানিক রূপ, আন্ডারস্কোর আর জটিল সংখ্যাও চেনে।</li>
+</ul>
+
+<h2 id="actions">action: অপশন দেখলে কী করবে</h2>
+<p>ডিফল্ট action হলো <code>"store"</code>: পরের মানটা জমা রাখো। কিন্তু অনেক অপশন কোনো মান নেয় না, শুধু উপস্থিতিটাই তথ্য। এর জন্য আলাদা action আছে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; p = argparse.ArgumentParser(prog="tool")
+&gt;&gt;&gt; p.add_argument("-q", "--quiet", action="store_true")       # দিলে True
+_StoreTrueAction(...)
+&gt;&gt;&gt; p.add_argument("-v", "--verbose", action="count", default=0)  # কতবার দেওয়া হলো
+_CountAction(...)
+&gt;&gt;&gt; p.add_argument("--tag", action="append")                    # বারবার দিলে লিস্ট
+_AppendAction(...)
+&gt;&gt;&gt; p.add_argument("--color", action=argparse.BooleanOptionalAction, default=True)
+BooleanOptionalAction(...)
+&gt;&gt;&gt; p.add_argument("--version", action="version", version="%(prog)s 1.2.0")
+_VersionAction(...)
+&gt;&gt;&gt; p.parse_args([])
+Namespace(quiet=False, verbose=0, tag=None, color=True)
+&gt;&gt;&gt; p.parse_args(["-q", "-vvv", "--tag", "জরুরি", "--tag", "বাসা", "--no-color"])
+Namespace(quiet=True, verbose=3, tag=['জরুরি', 'বাসা'], color=False)</code></pre></div>
+<ul>
+<li><code>store_true</code>/<code>store_false</code>: পতাকা। <code>store_true</code>-এর ডিফল্ট আপনা থেকেই False।</li>
+<li><code>count</code>: <code>-v</code>, <code>-vv</code>, <code>-vvv</code> দিয়ে বাড়তে থাকা বিস্তারিতের মাত্রা। <code>default=0</code> দিন, নইলে না দিলে None আসে আর <code>args.verbose &gt; 1</code> TypeError দেয়।</li>
+<li><code>append</code>: একই অপশন বারবার দিয়ে লিস্ট বানানো।</li>
+<li><code>BooleanOptionalAction</code>: একটা ঘোষণায় <code>--color</code> আর <code>--no-color</code> দুটোই তৈরি করে। ৩.১৫ থেকে এক-ড্যাশের লম্বা অপশন আর ভিন্ন prefix অক্ষরেও চলে।</li>
+<li><code>version</code>: সংস্করণ ছেপে প্রোগ্রাম বন্ধ করে; <code>%(prog)s</code> প্রোগ্রামের নাম বসায়।</li>
+<li><code>store_const</code>, <code>append_const</code>, <code>extend</code>: কম লাগে; <code>extend</code> হলো <code>append</code>-এর মতো, কিন্তু প্রতিবার কয়েকটা মান নিতে পারে।</li>
+</ul>
+
+<h2 id="nargs">nargs: কয়টা মান</h2>
+<p>ডিফল্টে প্রতিটা আর্গুমেন্ট ঠিক একটা মান নেয়। <code>nargs</code> সেটা বদলায়:</p>
+<table>
+<thead><tr><th>nargs</th><th>মানে</th><th>ফল</th></tr></thead>
+<tbody>
+<tr><td><code>N</code> (যেমন ২)</td><td>ঠিক N-টা</td><td>লিস্ট</td></tr>
+<tr><td><code>"?"</code></td><td>শূন্য বা একটা</td><td>একটা মান, বা না থাকলে default/const</td></tr>
+<tr><td><code>"*"</code></td><td>শূন্য বা যত খুশি</td><td>লিস্ট (খালিও হতে পারে)</td></tr>
+<tr><td><code>"+"</code></td><td>অন্তত একটা</td><td>লিস্ট; একটাও না দিলে ভুল</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; p2 = argparse.ArgumentParser(prog="pack")
+&gt;&gt;&gt; p2.add_argument("files", nargs="+")
+_StoreAction(...)
+&gt;&gt;&gt; p2.add_argument("--level", nargs="?", const="high", default="low")
+_StoreAction(...)
+&gt;&gt;&gt; p2.parse_args(["a.txt", "b.txt"])
+Namespace(files=['a.txt', 'b.txt'], level='low')
+&gt;&gt;&gt; p2.parse_args(["a.txt", "--level"])
+Namespace(files=['a.txt'], level='high')
+&gt;&gt;&gt; p2.parse_args(["a.txt", "--level", "mid"])
+Namespace(files=['a.txt'], level='mid')</code></pre></div>
+<p><code>nargs="?"</code> অপশনের তিনটা অবস্থা আছে: একদম না দিলে <code>default</code>, শুধু অপশনটা দিলে <code>const</code>, আর মানসহ দিলে সেই মান।</p>
+
+<h2 id="types">type: স্ট্রিং থেকে আসল মান</h2>
+<p><code>type</code>-এ যেকোনো callable দেওয়া যায়, যেটা একটা স্ট্রিং নিয়ে রূপান্তরিত মান ফেরত দেয়: <code>int</code>, <code>float</code>, <code>pathlib.Path</code>, <code>datetime.date.fromisoformat</code>, বা নিজের ফাংশন। রূপান্তরে <code>ValueError</code> বা <code>TypeError</code> হলে argparse নিজেই একটা পরিচ্ছন্ন ভুল-বার্তা দেখায়। নিজের বার্তা দিতে চাইলে <code>ArgumentTypeError</code> তুলুন:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def positive(text):
+...     n = int(text)
+...     if n &lt;= 0:
+...         raise argparse.ArgumentTypeError(f"{text} ধনাত্মক নয়")
+...     return n
+...
+&gt;&gt;&gt; p3 = argparse.ArgumentParser(prog="work", exit_on_error=False)
+&gt;&gt;&gt; p3.add_argument("--workers", type=positive, default=4)
+_StoreAction(...)
+&gt;&gt;&gt; p3.parse_args(["--workers", "8"])
+Namespace(workers=8)
+&gt;&gt;&gt; p3.parse_args(["--workers", "0"])
+Traceback (most recent call last):
+  ...
+argparse.ArgumentError: argument --workers: 0 ধনাত্মক নয়</code></pre></div>
+<p>এখানে <code>exit_on_error=False</code> দিয়েছি যাতে ভুল হলে প্রোগ্রাম বন্ধ না হয়ে exception আসে; আসল প্রোগ্রামে এটা দরকার হয় না (নিচে দেখুন)।</p>
+<div class="admonition warning">
+<p class="admonition-title">argparse.FileType নয়, Path</p>
+<p><code>type=argparse.FileType("w")</code> parse করার মুহূর্তেই ফাইল খুলে ফেলে। পরের কোনো আর্গুমেন্টে ভুল হলে ফাইলটা খোলাই থেকে যায়, আর লেখার মোডে হলে পুরোনো ফাইলটা ততক্ষণে মুছেও যায়। এজন্য এটা ৩.১৪ থেকে deprecated। এর বদলে <code>type=pathlib.Path</code> নিন, আর parse শেষে <code>with args.out.open("w", encoding="utf-8") as f:</code> দিয়ে নিজে খুলুন।</p>
+</div>
+
+<h2 id="choices-errors">choices, required আর ভুলের বার্তা</h2>
+<p><code>choices</code> অনুমোদিত মানের তালিকা দেয়; তালিকার বাইরের মান এলে argparse ব্যবহারকারীকে বলে দেয় কোনগুলো চলবে। <code>required=True</code> একটা অপশনকে বাধ্যতামূলক করে, তবে ডকুমেন্টেশন মনে করিয়ে দেয় যে "অপশন" স্বভাবতই ঐচ্ছিক হওয়ার কথা; বাধ্যতামূলক জিনিস সাধারণত positional হলে ভালো।</p>
+<p>ভুল ইনপুটে argparse তিনটা কাজ করে: stderr-এ ছোট usage লাইন আর ভুলের বার্তা লেখে, তারপর exit কোড <strong>২</strong> দিয়ে প্রোগ্রাম বন্ধ করে (ইউনিক্সের প্রথা: ২ মানে "ভুল ব্যবহার")। নিচের todo প্রোগ্রামের কয়েকটা আসল ভুল:</p>
+<div class="highlight"><pre><code class="language-text">$ python todo.py add
+usage: todo add [-h] [-p {1,2,3}] title
+todo add: error: the following arguments are required: title
+
+$ python todo.py add x -p 5
+usage: todo add [-h] [-p {1,2,3}] title
+todo add: error: argument -p/--priority: invalid choice: '5' (choose from '1', '2', '3')
+
+$ python todo.py add x -p abc
+usage: todo add [-h] [-p {1,2,3}] title
+todo add: error: argument -p/--priority: invalid int value: 'abc'
+
+$ python todo.py lst
+usage: todo [-h] [-v] [--db DB] {add,list} ...
+todo: error: argument command: invalid choice: 'lst', maybe you meant 'list'? (choose from 'add', 'list')
+
+$ python todo.py list --alll
+usage: todo [-h] [-v] [--db DB] {add,list} ...
+todo: error: unrecognized arguments: --alll</code></pre></div>
+<p>"maybe you meant 'list'?" পরামর্শটা ৩.১৪-এ <code>suggest_on_error</code> প্যারামিটার হিসেবে এসেছিল, আর ৩.১৫ থেকে এটা ডিফল্টে চালু। শুধু স্ট্রিং choices আর সাবকমান্ডের নামের ক্ষেত্রে কাজ করে।</p>
+
+<h2 id="groups">গ্রুপ আর পরস্পর-বর্জনীয় অপশন</h2>
+<p>অপশন অনেক হলে help পড়া কঠিন হয়। <code>add_argument_group</code> শুধু help-কে শিরোনামসহ ভাগে সাজায়, parse করায় কোনো প্রভাব ফেলে না। আর কিছু অপশন একসাথে অর্থহীন, যেমন <code>--json</code> আর <code>--csv</code>। <code>add_mutually_exclusive_group</code> সেই নিয়ম বসায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; p4 = argparse.ArgumentParser(prog="export", exit_on_error=False)
+&gt;&gt;&gt; fmt = p4.add_mutually_exclusive_group()
+&gt;&gt;&gt; fmt.add_argument("--json", action="store_true")
+_StoreTrueAction(...)
+&gt;&gt;&gt; fmt.add_argument("--csv", action="store_true")
+_StoreTrueAction(...)
+&gt;&gt;&gt; p4.parse_args(["--csv"])
+Namespace(json=False, csv=True)
+&gt;&gt;&gt; p4.parse_args(["--json", "--csv"])
+Traceback (most recent call last):
+  ...
+argparse.ArgumentError: argument --csv: not allowed with argument --json</code></pre></div>
+<p><code>add_mutually_exclusive_group(required=True)</code> দিলে দুটোর অন্তত একটা দিতেই হবে। গ্রুপের ভেতরে গ্রুপ বসানো ৩.১৪ থেকে সরাসরি ভুল দেয়; সেটা কখনো ঠিকমতো কাজ করত না।</p>
+
+<h2 id="subcommands">সাবকমান্ড: git add, git commit-এর মতো</h2>
+<p>বড় টুলে একাধিক কাজ থাকে, আর প্রতিটা কাজের নিজস্ব আর্গুমেন্ট। <code>add_subparsers()</code> একটা বিশেষ positional বানায়, যার প্রতিটা মান নিজেই একটা আলাদা parser। প্রতিটা সাবকমান্ডের সাথে কোন ফাংশন চলবে, সেটা <code>set_defaults(func=...)</code> দিয়ে জুড়ে দেওয়া সবচেয়ে পরিচ্ছন্ন কৌশল। পুরো প্রোগ্রামটা:</p>
+<div class="highlight"><pre><code class="language-python">"""ছোট্ট টু-ডু অ্যাপ।"""
+import argparse
+from pathlib import Path
+
+
+def cmd_add(args):
+    print(f"যোগ হলো: {args.title} (অগ্রাধিকার {args.priority})")
+
+
+def cmd_list(args):
+    print(f"তালিকা দেখাচ্ছি (সব: {args.all})")
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="todo",
+        description="ছোট্ট টু-ডু অ্যাপ: কাজ যোগ করুন, দেখুন।",
+    )
+    parser.add_argument("-v", "--verbose", action="count", default=0,
+                        help="আরও বিস্তারিত (-vv আরও বেশি)")
+    parser.add_argument("--db", type=Path, default=Path("todo.json"),
+                        help="ডেটা ফাইল (ডিফল্ট: %(default)s)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    add = sub.add_parser("add", help="নতুন কাজ যোগ করুন")
+    add.add_argument("title", help="কাজের নাম")
+    add.add_argument("-p", "--priority", type=int, choices=range(1, 4), default=2,
+                     help="১ (জরুরি) থেকে ৩")
+    add.set_defaults(func=cmd_add)
+
+    ls = sub.add_parser("list", help="কাজের তালিকা")
+    ls.add_argument("-a", "--all", action="store_true", help="শেষ হওয়াগুলোও দেখাও")
+    ls.set_defaults(func=cmd_list)
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.verbose:
+        print("args =", args)
+    args.func(args)          # সাবকমান্ড অনুযায়ী সঠিক ফাংশন
+
+
+if __name__ == "__main__":
+    main()</code></pre></div>
+<div class="highlight"><pre><code class="language-text">$ python todo.py --help
+usage: todo [-h] [-v] [--db DB] {add,list} ...
+
+ছোট্ট টু-ডু অ্যাপ: কাজ যোগ করুন, দেখুন।
+
+positional arguments:
+  {add,list}
+    add          নতুন কাজ যোগ করুন
+    list         কাজের তালিকা
+
+options:
+  -h, --help     show this help message and exit
+  -v, --verbose  আরও বিস্তারিত (-vv আরও বেশি)
+  --db DB        ডেটা ফাইল (ডিফল্ট: todo.json)
+
+$ python todo.py add --help
+usage: todo add [-h] [-p {1,2,3}] title
+
+positional arguments:
+  title                 কাজের নাম
+
+options:
+  -h, --help            show this help message and exit
+  -p, --priority {1,2,3}
+                        ১ (জরুরি) থেকে ৩
+
+$ python todo.py add "দুধ কেনা" -p 1
+যোগ হলো: দুধ কেনা (অগ্রাধিকার 1)
+
+$ python todo.py -v list --all
+args = Namespace(verbose=1, db=PosixPath('todo.json'), command='list', all=True, func=&lt;function cmd_list at 0x7f23eac00040&gt;)
+তালিকা দেখাচ্ছি (সব: True)
+
+$ python todo.py list --al
+তালিকা দেখাচ্ছি (সব: True)</code></pre></div>
+<p>কয়েকটা খুঁটিনাটি খেয়াল করুন:</p>
+<ul>
+<li><code>-v</code> আর <code>--db</code> মূল parser-এর, তাই সাবকমান্ডের <em>আগে</em> দিতে হয় (<code>todo -v list</code>, <code>todo list -v</code> নয়)।</li>
+<li><code>required=True</code> না দিলে কোনো সাবকমান্ড ছাড়া চালালে <code>args.func</code> থাকবে না, আর AttributeError আসবে। <code>dest="command"</code> দিলে কোন সাবকমান্ড বেছে নেওয়া হলো, সেটাও Namespace-এ থাকে।</li>
+<li><code>choices=range(1, 4)</code> চলে, কারণ argparse শুধু <code>in</code> দিয়ে পরীক্ষা করে। help-এ <code>{1,2,3}</code> হিসেবে দেখায়।</li>
+<li>৩.১৪ থেকে <code>prog</code> ঠিক করে প্রোগ্রাম কীভাবে চালানো হয়েছে, সেই অনুযায়ী: <code>python -m mytool</code> দিয়ে চালালে usage লাইনে আসে <code>python -m mytool</code>, শুধু <code>__main__.py</code> নয়।</li>
+<li>পুরোনো সাবকমান্ড সরাতে চাইলে প্রথমে <code>sub.add_parser("fly", deprecated=True)</code> (৩.১৩): ব্যবহার করলে কাজ চলে, কিন্তু একটা সতর্কবার্তা দেখায়। অপশনেও <code>deprecated=True</code> দেওয়া যায়।</li>
+</ul>
+
+<h2 id="how-it-parses">ভেতরে argparse কীভাবে পার্স করে</h2>
+<p>argparse-এর আচরণ কখনো কখনো রহস্যময় লাগে, বিশেষ করে <code>nargs</code> মেশালে। ভেতরের ধারণাটা জানলে সেটা অনুমান করা যায়:</p>
+<ol>
+<li><strong>শ্রেণিবিভাগ</strong>: প্রতিটা টুকরোকে চিহ্নিত করা হয়, <code>O</code> (অপশনের মতো দেখতে: ড্যাশ দিয়ে শুরু আর কোনো পরিচিত অপশনের সাথে মেলে, বা সংক্ষেপে মেলে) বা <code>A</code> (সাধারণ মান)। <code>--</code>-এর পরের সবকিছু <code>A</code>। <code>add x -p 1</code> হয়ে যায় একটা প্যাটার্ন স্ট্রিং, মোটামুটি <code>AAOA</code>।</li>
+<li><strong>অপশন খাওয়া</strong>: প্রতিটা <code>O</code>-এর পরে তার nargs অনুযায়ী কয়টা <code>A</code> সে নেবে, সেটা ঠিক হয়। মান সরাসরি জোড়া থাকলে (<code>--times=3</code>, <code>-p1</code>) আলাদা টুকরো লাগে না।</li>
+<li><strong>positional মেলানো</strong>: অপশনের মাঝের <code>A</code>-গুলো positional-দের মধ্যে ক্রমানুসারে ভাগ হয়, প্রতিটার nargs যেন একটা ছোট regular expression (<code>"?"</code>, <code>"*"</code>, <code>"+"</code>)। মেলানোটা লোভী: আগের positional যত পারে নেয়।</li>
+<li><strong>রূপান্তর আর যাচাই</strong>: প্রতিটা মানে <code>type</code> চলে, তারপর <code>choices</code> পরীক্ষা, তারপর action Namespace-এ মান বসায়।</li>
+<li><strong>শেষ পরীক্ষা</strong>: বাধ্যতামূলক আর্গুমেন্ট বাদ পড়ল কি না, পরস্পর-বর্জনীয় নিয়ম ভাঙল কি না। যে অপশন দেওয়া হয়নি, তার ডিফল্ট বসে (স্ট্রিং ডিফল্ট হলে তার ওপরও <code>type</code> চলে)।</li>
+</ol>
+<p>এর একটা ফল দেখুন। positional-গুলো ভাগ হয় অপশনের মাঝের ফাঁকে ফাঁকে, তাই <code>nargs="*"</code> positional-এর মাঝখানে একটা অপশন বসালে বাকি অংশ আর মেলে না:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; p5 = argparse.ArgumentParser(prog="rm2", exit_on_error=False)
+&gt;&gt;&gt; p5.add_argument("files", nargs="*")
+_StoreAction(...)
+&gt;&gt;&gt; p5.add_argument("-f", action="store_true")
+_StoreTrueAction(...)
+&gt;&gt;&gt; p5.parse_intermixed_args(["a", "-f", "b"])
+Namespace(files=['a', 'b'], f=True)
+&gt;&gt;&gt; p5.parse_args(["--", "-f", "x"])
+Namespace(files=['-f', 'x'], f=False)</code></pre></div>
+<p><code>parse_args(["a", "-f", "b"])</code> দিলে প্রথম ফাঁকে <code>files</code> শুধু <code>a</code> নিয়ে "সম্পূর্ণ" হয়ে যায়, আর <code>b</code> বাড়তি থেকে যায় (<code>unrecognized arguments: b</code>)। <code>parse_intermixed_args</code> আগে সব অপশন সরিয়ে নেয়, তারপর বাকি মানগুলো একসাথে positional-দের দেয়। আর <code>--</code>-এর পরে <code>-f</code> আর অপশন নয়, শুধু একটা ফাইলের নাম।</p>
+
+<h2 id="testing">পরীক্ষাযোগ্য CLI</h2>
+<p>উপরের todo প্রোগ্রামের <code>main(argv=None)</code> কাঠামোটা ইচ্ছাকৃত। <code>parse_args(None)</code> নিজে <code>sys.argv[1:]</code> পড়ে, তাই টার্মিনালে স্বাভাবিকভাবে চলে, আর টেস্টে সরাসরি লিস্ট পাঠানো যায়:</p>
+<div class="highlight"><pre><code class="language-python">def test_add(capsys):
+    main(["add", "দুধ কেনা", "-p", "1"])
+    assert "দুধ কেনা" in capsys.readouterr().out
+
+def test_bad_priority():
+    import pytest
+    with pytest.raises(SystemExit) as exc:
+        main(["add", "x", "-p", "9"])
+    assert exc.value.code == 2</code></pre></div>
+<p>ভুলের ক্ষেত্রে argparse <code>sys.exit(2)</code> ডাকে, যেটা আসলে একটা <code>SystemExit</code> exception, তাই টেস্টে সেটা ধরা যায়। প্রোগ্রাম বন্ধ না করে নিজে ভুল সামলাতে চাইলে <code>ArgumentParser(exit_on_error=False)</code>: তখন বেশিরভাগ ভুলে <code>argparse.ArgumentError</code> আসে। আর অচেনা আর্গুমেন্টগুলো অন্য প্রোগ্রামের কাছে পাঠাতে হলে <code>parse_known_args()</code>, যেটা চেনা অংশের Namespace আর বাকি টুকরোর লিস্ট দুটোই ফেরত দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; p3.parse_known_args(["--workers", "2", "--gpu", "1"])
+(Namespace(workers=2), ['--gpu', '1'])</code></pre></div>
+
+<h2 id="extras">আরও কিছু সুবিধা</h2>
+<ul>
+<li><strong>ফাইল থেকে আর্গুমেন্ট</strong>: <code>ArgumentParser(fromfile_prefix_chars="@")</code> দিলে <code>@args.txt</code> লেখা মানে ফাইলের প্রতিটা লাইন একটা করে আর্গুমেন্ট। লম্বা কনফিগারেশনের জন্য কাজের।</li>
+<li><strong>parser-স্তরের ডিফল্ট</strong>: <code>parser.set_defaults(debug=False)</code> এমন মানও Namespace-এ বসায়, যার কোনো অপশন নেই। সাবকমান্ডের <code>func</code> এভাবেই কাজ করে।</li>
+<li><strong>help-এর বিন্যাস</strong>: <code>formatter_class=argparse.RawDescriptionHelpFormatter</code> description-এর লাইন ভাঙা অক্ষত রাখে (উদাহরণের তালিকার জন্য), আর <code>ArgumentDefaultsHelpFormatter</code> প্রতিটা অপশনের পাশে ডিফল্ট মান নিজেই যোগ করে।</li>
+<li><strong>একাধিক parser-এর সাধারণ অপশন</strong>: <code>parents=[common_parser]</code> দিয়ে আরেক parser-এর অপশন ধার নেওয়া যায়।</li>
+<li><strong>বার্তা অনুবাদ</strong>: argparse-এর নিজস্ব বার্তাগুলো (যেমন "show this help message and exit") gettext দিয়ে অনুবাদযোগ্য।</li>
+</ul>
+
+<h2 id="choosing">কোন টুল কখন</h2>
+<table>
+<thead><tr><th>পরিস্থিতি</th><th>পছন্দ</th></tr></thead>
+<tbody>
+<tr><td>এক-দুটো আর্গুমেন্টের ছোট স্ক্রিপ্ট</td><td><code>sys.argv</code></td></tr>
+<tr><td>সাধারণ কমান্ড-লাইন প্রোগ্রাম, বাইরের নির্ভরতা নয়</td><td><code>argparse</code> (ডকুমেন্টেশনের সুপারিশ)</td></tr>
+<tr><td>পুরোনো optparse কোড যা ঠিকঠাক চলছে, বা অপশন আর positional-এর মিশ্রণে খুব সূক্ষ্ম নিয়ন্ত্রণ দরকার</td><td><code>optparse</code> (৩.১৩ থেকে আর "ব্যবহার কোরো না" তালিকায় নেই)</td></tr>
+<tr><td>C-এর getopt-এর মতো আচরণ হুবহু নকল করা</td><td><code>getopt</code></td></tr>
+<tr><td>অনেক সাবকমান্ডের বড় টুল, টাইপ হিন্ট থেকে CLI</td><td>বাইরের লাইব্রেরি click বা typer</td></tr>
+</tbody>
+</table>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>একটা হ্যাঁ/না পতাকা</strong>:</p>
+<div class="highlight"><pre><code class="language-python">p = argparse.ArgumentParser()
+p.add_argument("--debug", action="store_true")                          # শুধু চালু করা যায়
+p.add_argument("--no-cache", dest="cache", action="store_false")       # শুধু বন্ধ করা যায়
+p.add_argument("--color", action=argparse.BooleanOptionalAction, default=True)  # দুটোই
+p.add_argument("--mode", choices=["on", "off"], default="on")          # মান হিসেবে</code></pre></div>
+<p><strong>কয়েকটা মান নেওয়া</strong>: <code>nargs="+"</code> (<code>--tags a b c</code>), <code>action="append"</code> (<code>--tag a --tag b</code>), <code>action="extend", nargs="+"</code> (দুটোই মেশানো যায়), বা একটা স্ট্রিং নিয়ে নিজে ভাগ করা (<code>--tags a,b,c</code> আর <code>type=lambda s: s.split(",")</code>)।</p>
+<p><strong>সাবকমান্ড অনুযায়ী কাজ বেছে নেওয়া</strong>:</p>
+<div class="highlight"><pre><code class="language-python"># ১. set_defaults(func=...): সবচেয়ে পরিচ্ছন্ন
+args.func(args)
+
+# ২. dest দিয়ে নাম, তারপর match
+match args.command:
+    case "add":
+        cmd_add(args)
+    case "list":
+        cmd_list(args)
+
+# ৩. নাম থেকে ফাংশনের dict
+{"add": cmd_add, "list": cmd_list}[args.command](args)</code></pre></div>
+<p><strong>ভুল হলে প্রোগ্রাম থামানো</strong>: argparse-এর নিয়ম মানতে নিজের যাচাইয়ের পরে <code>parser.error("--start আর --end একসাথে দিন")</code>, যেটা একই ফরম্যাটে বার্তা দেখিয়ে exit কোড ২ দেয়।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>শেল লাইন ভাগ করে, সব স্ট্রিং হিসেবে <code>sys.argv</code>-তে আসে; argparse রূপান্তর আর যাচাই করে।</li>
+<li>ড্যাশ ছাড়া নাম = positional (বাধ্যতামূলক); ড্যাশসহ = optional।</li>
+<li><code>type</code> দিয়ে রূপান্তর; নিজের যাচাইয়ে <code>ArgumentTypeError</code>।</li>
+<li>পতাকা: <code>store_true</code>, <code>count</code> (default=0), <code>BooleanOptionalAction</code>।</li>
+<li><code>nargs</code>: <code>?</code>, <code>*</code>, <code>+</code>, N; <code>?</code>-এ default আর const আলাদা।</li>
+<li>help-এ <code>%(default)s</code>; FileType নয়, Path।</li>
+<li>সাবকমান্ড: <code>add_subparsers(required=True)</code> + <code>set_defaults(func=...)</code>।</li>
+<li>ভুলে exit কোড ২; ৩.১৫-এ বানান ভুলের পরামর্শ ডিফল্টে।</li>
+<li><code>main(argv=None)</code> রাখুন, যাতে টেস্টে লিস্ট পাঠানো যায়।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/unicode">ইউনিকোড আর বাংলা টেক্সট: str, bytes আর এনকোডিং</a>।</p>

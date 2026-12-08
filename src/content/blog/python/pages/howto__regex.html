@@ -1,0 +1,256 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/regex.html" target="_blank" rel="noopener noreferrer">Regular Expression HOWTO</a> আর <a href="https://docs.python.org/3.15/library/re.html" target="_blank" rel="noopener noreferrer">re মডিউলের রেফারেন্স</a>। regex একটা ছোট আলাদা ভাষা, যা দিয়ে টেক্সটের "নকশা" বর্ণনা করা হয়: "চার অঙ্ক, ড্যাশ, দুই অঙ্ক…"। শক্তিশালী, কিন্তু সহজেই দুর্বোধ্য হয়ে যায়; তাই কখন <em>ব্যবহার করবেন না</em>, সেটাও এখানে।</p>
+</div>
+
+<h2 id="when">১. আগে প্রশ্ন: regex লাগবে তো?</h2>
+<p>নির্দিষ্ট একটা স্ট্রিং খোঁজা, বদলানো বা ভাগ করা হলে স্ট্রিং মেথড দ্রুত, সহজ, আর ভুলের ঝুঁকি কম:</p>
+<table>
+<thead><tr><th>কাজ</th><th>স্ট্রিং মেথড</th><th>regex লাগে যখন</th></tr></thead>
+<tbody>
+<tr><td>আছে কি না</td><td><code>"abc" in s</code></td><td>নকশা খুঁজতে (যেকোনো চার অঙ্ক)</td></tr>
+<tr><td>শুরু/শেষ</td><td><code>s.startswith(("http:", "https:"))</code></td><td>শুরুর অংশ পরিবর্তনশীল</td></tr>
+<tr><td>বদলানো</td><td><code>s.replace("a", "b")</code></td><td>নকশা বদলানো, বা মিল থেকে নতুন লেখা বানানো</td></tr>
+<tr><td>ভাগ করা</td><td><code>s.split(",")</code>, <code>s.split()</code></td><td>একাধিক বিভাজক (<code>[,;]\s*</code>)</td></tr>
+<tr><td>শুধু অঙ্ক কি না</td><td><code>s.isdecimal()</code></td><td>নির্দিষ্ট আকৃতি (ফোন নম্বর)</td></tr>
+</tbody>
+</table>
+<p>আর কিছু জিনিস regex দিয়ে করা উচিত নয়: HTML/XML (<code>html.parser</code>, তৃতীয় পক্ষের BeautifulSoup), JSON (<code>json</code>), CSV (<code>csv</code>), URL (<code>urllib.parse</code>), তারিখ (<code>datetime.strptime</code>), ইমেইলের পূর্ণ যাচাই (একটা নিশ্চিতকরণ মেইল পাঠানোই একমাত্র নিশ্চিত উপায়)।</p>
+
+<h2 id="syntax">২. নকশার ভাষা: মৌলিক অংশ</h2>
+<p>বেশিরভাগ অক্ষর নিজেকেই মেলায় (<code>cat</code> মেলায় "cat")। বিশেষ অর্থের অক্ষর (metacharacter): <code>. ^ $ * + ? { } [ ] \ | ( )</code>। এগুলো আক্ষরিক অর্থে চাইলে সামনে <code>\</code>, বা <code>re.escape()</code>।</p>
+<table>
+<thead><tr><th>নকশা</th><th>মেলায়</th></tr></thead>
+<tbody>
+<tr><td><code>.</code></td><td>newline ছাড়া যেকোনো একটা অক্ষর (<code>re.S</code> দিলে newline-ও)</td></tr>
+<tr><td><code>[abc]</code>, <code>[a-z]</code>, <code>[^0-9]</code></td><td>এর যেকোনো একটা; পরিসর; <code>^</code> শুরুতে = "এগুলো ছাড়া"</td></tr>
+<tr><td><code>\d</code>, <code>\w</code>, <code>\s</code></td><td>অঙ্ক, "শব্দের অক্ষর", ফাঁকা জায়গা (বড় হাতের <code>\D \W \S</code> = উল্টো)। Unicode-এ এদের অর্থ বিস্তৃত, <a href="#bangla">নিচে দেখুন</a></td></tr>
+<tr><td><code>^</code>, <code>$</code></td><td>শুরু, শেষ (<code>re.M</code>-এ প্রতিটা লাইনের)</td></tr>
+<tr><td><code>\A</code>, <code>\z</code></td><td>পুরো স্ট্রিংয়ের একদম শুরু, একদম শেষ (<code>\z</code> 3.14+; পুরোনো নাম <code>\Z</code>)</td></tr>
+<tr><td><code>\b</code></td><td>শব্দের সীমানা (কোনো অক্ষর নয়, একটা অবস্থান)</td></tr>
+<tr><td><code>a|b</code></td><td>a অথবা b</td></tr>
+<tr><td><code>(...)</code></td><td>দল, আর মিলটা ধরে রাখা</td></tr>
+</tbody>
+</table>
+<h3 id="quantifiers">quantifier: কতবার</h3>
+<table>
+<thead><tr><th>greedy (যত বেশি সম্ভব)</th><th>lazy (যত কম সম্ভব)</th><th>possessive (বেশি, আর ফেরত দেয় না; 3.11+)</th><th>অর্থ</th></tr></thead>
+<tbody>
+<tr><td><code>*</code></td><td><code>*?</code></td><td><code>*+</code></td><td>০ বা বেশি</td></tr>
+<tr><td><code>+</code></td><td><code>+?</code></td><td><code>++</code></td><td>১ বা বেশি</td></tr>
+<tr><td><code>?</code></td><td><code>??</code></td><td><code>?+</code></td><td>০ বা ১</td></tr>
+<tr><td><code>{m,n}</code></td><td><code>{m,n}?</code></td><td><code>{m,n}+</code></td><td>m থেকে n বার (<code>{m}</code> ঠিক m বার)</td></tr>
+</tbody>
+</table>
+
+<h2 id="raw-strings">৩. raw string: ব্যাকস্ল্যাশের প্লেগ</h2>
+<p>regex-এ <code>\</code> বিশেষ, আবার Python স্ট্রিংয়েও <code>\</code> বিশেষ। ফলে দুবার escape লাগত: আক্ষরিক একটা <code>\</code> মেলাতে নকশায় <code>\\</code>, আর Python স্ট্রিংয়ে সেটা <code>"\\\\"</code>! আরও খারাপ, কিছু escape Python নিজেই খেয়ে ফেলে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="s2">"</span><span class="se">\b</span><span class="s2">"</span> <span class="o">==</span> <span class="s2">"</span><span class="se">\x08</span><span class="s2">"</span><span class="p">,</span> <span class="sa">r</span><span class="s2">"\b"</span> <span class="o">==</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">b"</span>       <span class="c1"># "\b" = backspace অক্ষর, r"\b" = দুটো অক্ষর \ আর b</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p>নিয়ম: <strong>regex সবসময় raw string-এ লিখুন</strong> (<code>r"..."</code>)। তখন Python ব্যাকস্ল্যাশ ছোঁয় না, সব re-এর কাছে যায়। (raw string-ও একা <code>\</code> দিয়ে শেষ হতে পারে না।) অচেনা escape (<code>"\d"</code>) সাধারণ স্ট্রিংয়ে 3.12 থেকে SyntaxWarning দেয়।</p>
+
+<h2 id="api">৪. re-এর ফাংশন: কোনটা কী করে</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">prefixmatch</span><span class="p">(</span><span class="s2">"super"</span><span class="p">,</span> <span class="s2">"superstition"</span><span class="p">)</span><span class="o">.</span><span class="n">span</span><span class="p">()</span>   <span class="c1"># শুধু শুরুতে (3.15-এর নতুন নাম)</span>
+<span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">print</span><span class="p">(</span><span class="n">re</span><span class="o">.</span><span class="n">prefixmatch</span><span class="p">(</span><span class="s2">"super"</span><span class="p">,</span> <span class="s2">"insuperable"</span><span class="p">))</span>    <span class="c1"># শুরুতে নেই: None</span>
+<span class="kc">None</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="s2">"super"</span><span class="p">,</span> <span class="s2">"insuperable"</span><span class="p">)</span><span class="o">.</span><span class="n">span</span><span class="p">()</span>         <span class="c1"># যেকোনো জায়গায়, প্রথমটা</span>
+<span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">7</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d</span><span class="si">{3}</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"123"</span><span class="p">),</span> <span class="n">re</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d</span><span class="si">{3}</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"1234"</span><span class="p">)</span>   <span class="c1"># পুরো স্ট্রিং মিলতে হবে</span>
+<span class="p">(</span><span class="o">&lt;</span><span class="n">re</span><span class="o">.</span><span class="n">Match</span> <span class="nb">object</span><span class="p">;</span> <span class="n">span</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">match</span><span class="o">=</span><span class="s1">'123'</span><span class="o">&gt;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead><tr><th>ফাংশন</th><th>ফেরত দেয়</th></tr></thead>
+<tbody>
+<tr><td><code>prefixmatch(p, s)</code> (= পুরোনো <code>match</code>)</td><td>শুরুতে মিললে Match, নইলে None</td></tr>
+<tr><td><code>search(p, s)</code></td><td>প্রথম মিল, যেখানেই হোক</td></tr>
+<tr><td><code>fullmatch(p, s)</code></td><td>পুরো স্ট্রিং মিললে; যাচাইয়ে এটাই</td></tr>
+<tr><td><code>findall(p, s)</code></td><td>সব মিলের list (স্ট্রিং বা group-এর tuple)</td></tr>
+<tr><td><code>finditer(p, s)</code></td><td>সব মিলের Match অবজেক্ট, lazy</td></tr>
+<tr><td><code>sub(p, repl, s)</code> / <code>subn</code></td><td>বদলানো স্ট্রিং / (স্ট্রিং, কয়টা বদলাল)</td></tr>
+<tr><td><code>split(p, s)</code></td><td>ভাগ করা list</td></tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title"><code>match()</code> থেকে <code>prefixmatch()</code> কেন (3.15)</p>
+<p>অন্য প্রায় সব ভাষায় "match" মানে Python-এর <code>search</code> (যেকোনো জায়গায়)। তাই <code>re.match</code> দেখে অনেকে ভুল বুঝত যে এটা পুরো স্ট্রিং ঘাঁটে। 3.15-এ স্পষ্ট নাম <code>prefixmatch</code> এসেছে, আর <code>match</code> "soft deprecated": সরানো হবে না, কিন্তু নতুন কোডে <code>prefixmatch</code> পছন্দ। পুরোনো Python সমর্থন করতে হলে <code>match</code>-ই লিখুন।</p>
+</div>
+<h3 id="compile">compile, আর মডিউল-স্তরের cache</h3>
+<p><code>re.compile(p)</code> নকশাকে একটা Pattern অবজেক্টে রূপান্তর করে (ভেতরে একটা ছোট bytecode, যা C-তে লেখা regex ইঞ্জিন চালায়)। মডিউল-স্তরের ফাংশন (<code>re.search(p, s)</code>) নিজেরাও compile করে একটা cache-এ রাখে, তাই বারবার একই নকশায় গতির পার্থক্য সামান্য। তবু compile করে নাম দেওয়া Pythonic: নকশাটা একবার, নামসহ, ফাংশনের বাইরে সংজ্ঞায়িত থাকে।</p>
+
+<h2 id="match-object">৫. Match অবজেক্ট আর group</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">DATE</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"(?P&lt;year&gt;\d</span><span class="si">{4}</span><span class="s2">)-(?P&lt;month&gt;\d</span><span class="si">{2}</span><span class="s2">)-(?P&lt;day&gt;\d</span><span class="si">{2}</span><span class="s2">)"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span> <span class="o">=</span> <span class="n">DATE</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="s2">"জন্ম: 2001-09-15, ভর্তি: 2019-07-01"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span>
+<span class="o">&lt;</span><span class="n">re</span><span class="o">.</span><span class="n">Match</span> <span class="nb">object</span><span class="p">;</span> <span class="n">span</span><span class="o">=</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mi">16</span><span class="p">),</span> <span class="n">match</span><span class="o">=</span><span class="s1">'2001-09-15'</span><span class="o">&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">"year"</span><span class="p">),</span> <span class="n">m</span><span class="p">[</span><span class="s2">"day"</span><span class="p">]</span>          <span class="c1"># 0 = পুরো মিল; নাম বা নম্বর দিয়ে</span>
+<span class="p">(</span><span class="s1">'2001-09-15'</span><span class="p">,</span> <span class="s1">'2001'</span><span class="p">,</span> <span class="s1">'15'</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span><span class="o">.</span><span class="n">groups</span><span class="p">(),</span> <span class="n">m</span><span class="o">.</span><span class="n">groupdict</span><span class="p">()</span>
+<span class="p">((</span><span class="s1">'2001'</span><span class="p">,</span> <span class="s1">'09'</span><span class="p">,</span> <span class="s1">'15'</span><span class="p">),</span> <span class="p">{</span><span class="s1">'year'</span><span class="p">:</span> <span class="s1">'2001'</span><span class="p">,</span> <span class="s1">'month'</span><span class="p">:</span> <span class="s1">'09'</span><span class="p">,</span> <span class="s1">'day'</span><span class="p">:</span> <span class="s1">'15'</span><span class="p">})</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span><span class="o">.</span><span class="n">start</span><span class="p">(),</span> <span class="n">m</span><span class="o">.</span><span class="n">end</span><span class="p">(),</span> <span class="n">m</span><span class="o">.</span><span class="n">span</span><span class="p">(</span><span class="s2">"month"</span><span class="p">)</span>            <span class="c1"># কোথায় মিলল</span>
+<span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="p">(</span><span class="mi">11</span><span class="p">,</span> <span class="mi">13</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">if</span> <span class="n">m</span> <span class="o">:=</span> <span class="n">DATE</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="s2">"কোনো তারিখ নেই"</span><span class="p">):</span>          <span class="c1"># না মিললে None: সবসময় পরীক্ষা</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">[</span><span class="s2">"year"</span><span class="p">])</span>
+<span class="o">...</span> <span class="k">else</span><span class="p">:</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"মেলেনি"</span><span class="p">)</span>
+<span class="n">মেলেনি</span>
+</code></pre></div>
+<h3 id="findall-trap">findall-এর ফাঁদ: group থাকলে ফল বদলে যায়</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">DATE</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="s2">"2001-09-15 এবং 2019-07-01"</span><span class="p">)</span>        <span class="c1"># group থাকলে: group-গুলোর tuple</span>
+<span class="p">[(</span><span class="s1">'2001'</span><span class="p">,</span> <span class="s1">'09'</span><span class="p">,</span> <span class="s1">'15'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'2019'</span><span class="p">,</span> <span class="s1">'07'</span><span class="p">,</span> <span class="s1">'01'</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"(\d+)-(\d+)"</span><span class="p">,</span> <span class="s2">"1-2 3-4"</span><span class="p">),</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"(?:\d+)-(?:\d+)"</span><span class="p">,</span> <span class="s2">"1-2 3-4"</span><span class="p">)</span>
+<span class="p">([(</span><span class="s1">'1'</span><span class="p">,</span> <span class="s1">'2'</span><span class="p">),</span> <span class="p">(</span><span class="s1">'3'</span><span class="p">,</span> <span class="s1">'4'</span><span class="p">)],</span> <span class="p">[</span><span class="s1">'1-2'</span><span class="p">,</span> <span class="s1">'3-4'</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">()</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">DATE</span><span class="o">.</span><span class="n">finditer</span><span class="p">(</span><span class="s2">"2001-09-15 এবং 2019-07-01"</span><span class="p">)]</span>   <span class="c1"># পুরো মিল চাইলে</span>
+<span class="p">[</span><span class="s1">'2001-09-15'</span><span class="p">,</span> <span class="s1">'2019-07-01'</span><span class="p">]</span>
+</code></pre></div>
+<p>শুধু দলবদ্ধ করতে (যেমন <code>(?:ab)+</code>) কিন্তু ধরে রাখতে না চাইলে non-capturing group <code>(?:...)</code>। findall-এর ফল নিয়ে সন্দেহ হলে finditer: সবসময় পূর্ণ Match অবজেক্ট দেয়। একই নামের আগের মিল আবার খুঁজতে backreference: <code>(\w+) \1</code> "is is"-এর মতো দ্বিরুক্তি ধরে।</p>
+
+<h2 id="flags">৬. flag</h2>
+<table>
+<thead><tr><th>flag</th><th>inline</th><th>প্রভাব</th></tr></thead>
+<tbody>
+<tr><td><code>re.I</code> (IGNORECASE)</td><td><code>(?i)</code></td><td>বড়-ছোট হাতের পার্থক্য উপেক্ষা</td></tr>
+<tr><td><code>re.M</code> (MULTILINE)</td><td><code>(?m)</code></td><td><code>^</code>/<code>$</code> প্রতিটা লাইনের শুরু/শেষে</td></tr>
+<tr><td><code>re.S</code> (DOTALL)</td><td><code>(?s)</code></td><td><code>.</code> newline-ও মেলায়</td></tr>
+<tr><td><code>re.X</code> (VERBOSE)</td><td><code>(?x)</code></td><td>নকশায় ফাঁকা জায়গা উপেক্ষা, <code>#</code> মন্তব্য চলে</td></tr>
+<tr><td><code>re.A</code> (ASCII)</td><td><code>(?a)</code></td><td><code>\d \w \s \b</code> শুধু ASCII</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">EMAIL</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"""</span>
+<span class="s2">...     (?P&lt;user&gt;[\w.+-]+)                  # ইউজারনেম: অক্ষর, ডট, প্লাস, ড্যাশ</span>
+<span class="s2">...     @</span>
+<span class="s2">...     (?P&lt;domain&gt;[\w-]+(?:\.[\w-]+)+)     # ডোমেইন: অন্তত একটা ডট</span>
+<span class="s2">... """</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">VERBOSE</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">EMAIL</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="s2">"যোগাযোগ: rahim.k@example.com.bd"</span><span class="p">)</span><span class="o">.</span><span class="n">groupdict</span><span class="p">()</span>
+<span class="p">{</span><span class="s1">'user'</span><span class="p">:</span> <span class="s1">'rahim.k'</span><span class="p">,</span> <span class="s1">'domain'</span><span class="p">:</span> <span class="s1">'example.com.bd'</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^\w+"</span><span class="p">,</span> <span class="s2">"first line</span><span class="se">\n</span><span class="s2">second line"</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">M</span><span class="p">)</span>
+<span class="p">[</span><span class="s1">'first'</span><span class="p">,</span> <span class="s1">'second'</span><span class="p">]</span>
+</code></pre></div>
+<p>কয়েক অংশের বেশি লম্বা নকশা হলে VERBOSE প্রায় বাধ্যতামূলক: মন্তব্যসহ লেখা regex ছয় মাস পরেও পড়া যায়। মনে রাখুন VERBOSE-এ আক্ষরিক ফাঁকা জায়গা চাইলে <code>\ </code> বা <code>[ ]</code>।</p>
+
+<h2 id="lookaround">৭. lookaround: পাশে কী আছে দেখা, কিন্তু না খেয়ে</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\w+(?=\.com)"</span><span class="p">,</span> <span class="s2">"a.com b.org c.com"</span><span class="p">)</span>      <span class="c1"># পরে ".com" আছে এমন শব্দ</span>
+<span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"(?&lt;=\$)\d+"</span><span class="p">,</span> <span class="s2">"দাম $30 আর $45"</span><span class="p">)</span>           <span class="c1"># আগে "$" আছে এমন সংখ্যা</span>
+<span class="p">[</span><span class="s1">'30'</span><span class="p">,</span> <span class="s1">'45'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\b(?!test)\w+"</span><span class="p">,</span> <span class="s2">"test testing hello"</span><span class="p">)</span>     <span class="c1"># "test" দিয়ে শুরু নয়</span>
+<span class="p">[</span><span class="s1">'hello'</span><span class="p">]</span>
+</code></pre></div>
+<p><code>(?=…)</code> সামনে আছে, <code>(?!…)</code> সামনে নেই, <code>(?&lt;=…)</code> পেছনে আছে, <code>(?&lt;!…)</code> পেছনে নেই। এরা অবস্থান পরীক্ষা করে, অক্ষর মিলের অংশ হয় না। Python-এর re-এ lookbehind-এর দৈর্ঘ্য নির্দিষ্ট হতে হয় (<code>(?&lt;=a+)</code> চলে না)।</p>
+
+<h2 id="sub-split">৮. বদলানো আর ভাগ করা</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">DATE</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\g&lt;day&gt;/\g&lt;month&gt;/\g&lt;year&gt;"</span><span class="p">,</span> <span class="s2">"তারিখ 2001-09-15"</span><span class="p">)</span>    <span class="c1"># নামে উল্লেখ</span>
+<span class="s1">'তারিখ 15/09/2001'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d+"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">())</span> <span class="o">*</span> <span class="mi">2</span><span class="p">),</span> <span class="s2">"3 আপেল আর 10 কলা"</span><span class="p">)</span>   <span class="c1"># প্রতিটা মিলে ফাংশন</span>
+<span class="s1">'6 আপেল আর 20 কলা'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">subn</span><span class="p">(</span><span class="sa">r</span><span class="s2">"o"</span><span class="p">,</span> <span class="s2">"0"</span><span class="p">,</span> <span class="s2">"foo boo"</span><span class="p">)</span>
+<span class="p">(</span><span class="s1">'f00 b00'</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[,;]\s*"</span><span class="p">,</span> <span class="s2">"a, b;c,  d"</span><span class="p">)</span>                   <span class="c1"># একাধিক বিভাজক</span>
+<span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">,</span> <span class="s1">'d'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="sa">r</span><span class="s2">"([,;])"</span><span class="p">,</span> <span class="s2">"a,b;c"</span><span class="p">)</span>                          <span class="c1"># group থাকলে বিভাজকও ফলে থাকে</span>
+<span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">','</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">,</span> <span class="s1">';'</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\s+"</span><span class="p">,</span> <span class="s2">"a b c"</span><span class="p">,</span> <span class="n">maxsplit</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>                 <span class="c1"># maxsplit keyword-এ দিন (3.13)</span>
+<span class="p">[</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b c'</span><span class="p">]</span>
+</code></pre></div>
+<p>replacement-এ ফাংশন দিলে প্রতিটা Match তাকে দেওয়া হয় আর ফেরত স্ট্রিং বসে: হিসাব, dict থেকে খোঁজা, শর্তসাপেক্ষ বদল সব সম্ভব। <code>sub</code>/<code>split</code>-এ <code>count</code>/<code>maxsplit</code>/<code>flags</code> অবস্থান দিয়ে পাঠানো 3.13 থেকে deprecated (<code>re.sub(p, r, s, re.I)</code>-এ <code>re.I</code> আসলে count হয়ে যেত: পুরোনো বাগের উৎস)।</p>
+
+<h2 id="greedy">৯. greedy বনাম lazy</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"&lt;.*&gt;"</span><span class="p">,</span> <span class="s2">"&lt;b&gt;bold&lt;/b&gt;"</span><span class="p">)</span>       <span class="c1"># greedy: প্রথম &lt; থেকে শেষ &gt; পর্যন্ত গিলে ফেলে</span>
+<span class="p">[</span><span class="s1">'&lt;b&gt;bold&lt;/b&gt;'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"&lt;.*?&gt;"</span><span class="p">,</span> <span class="s2">"&lt;b&gt;bold&lt;/b&gt;"</span><span class="p">)</span>      <span class="c1"># lazy: যত কম সম্ভব</span>
+<span class="p">[</span><span class="s1">'&lt;b&gt;'</span><span class="p">,</span> <span class="s1">'&lt;/b&gt;'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"&lt;[^&gt;]*&gt;"</span><span class="p">,</span> <span class="s2">"&lt;b&gt;bold&lt;/b&gt;"</span><span class="p">)</span>   <span class="c1"># আরও ভালো: "&gt; ছাড়া যেকোনো কিছু"</span>
+<span class="p">[</span><span class="s1">'&lt;b&gt;'</span><span class="p">,</span> <span class="s1">'&lt;/b&gt;'</span><span class="p">]</span>
+</code></pre></div>
+<p>ইঞ্জিন কীভাবে চলে বুঝলে এটা পরিষ্কার: <code>.*</code> প্রথমে যতদূর পারে খায় (স্ট্রিংয়ের শেষ পর্যন্ত), তারপর <code>&gt;</code> মেলাতে এক এক অক্ষর পেছায় (backtrack) যতক্ষণ না মেলে। lazy উল্টো: শূন্য থেকে শুরু করে এক এক করে বাড়ায়। নেতিবাচক character class (<code>[^&gt;]*</code>) সবচেয়ে স্পষ্ট আর backtracking-ও কম।</p>
+
+<h2 id="dollar">১০. যাচাইয়ের ফাঁদ: <code>$</code> শেষের newline মেনে নেয়</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="nb">bool</span><span class="p">(</span><span class="n">re</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^\d+$"</span><span class="p">,</span> <span class="s2">"123</span><span class="se">\n</span><span class="s2">"</span><span class="p">))</span>        <span class="c1"># $ = শেষে, অথবা শেষের newline-এর ঠিক আগে!</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">bool</span><span class="p">(</span><span class="n">re</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="sa">r</span><span class="s2">"^\d+\z"</span><span class="p">,</span> <span class="s2">"123</span><span class="se">\n</span><span class="s2">"</span><span class="p">))</span>       <span class="c1"># \z = একদম শেষ (3.14+)</span>
+<span class="kc">False</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">bool</span><span class="p">(</span><span class="n">re</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d+"</span><span class="p">,</span> <span class="s2">"123</span><span class="se">\n</span><span class="s2">"</span><span class="p">))</span>       <span class="c1"># fullmatch-ও কঠোর</span>
+<span class="kc">False</span>
+</code></pre></div>
+<p>ইউজার ইনপুট যাচাইয়ে <code>^…$</code> ব্যবহার করলে শেষে newline লুকিয়ে ঢুকতে পারে (লগ ইনজেকশন, হেডার ইনজেকশন)। যাচাইয়ে সবসময় <code>fullmatch</code>।</p>
+
+<h2 id="bangla">১১. বাংলা টেক্সটে দুটো বড় ফাঁদ</h2>
+<h3 id="bangla-w"><code>\w</code> কার-চিহ্ন আর হসন্তে ভেঙে যায়</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\w+"</span><span class="p">,</span> <span class="s2">"আমি ভাত খাই"</span><span class="p">)</span>            <span class="c1"># প্রত্যাশা: তিনটা শব্দ</span>
+<span class="p">[</span><span class="s1">'আম'</span><span class="p">,</span> <span class="s1">'ভ'</span><span class="p">,</span> <span class="s1">'ত'</span><span class="p">,</span> <span class="s1">'খ'</span><span class="p">,</span> <span class="s1">'ই'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">unicodedata</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">unicodedata</span><span class="o">.</span><span class="n">category</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">"হ্যালো"</span><span class="p">]</span>
+<span class="p">[</span><span class="s1">'Lo'</span><span class="p">,</span> <span class="s1">'Mn'</span><span class="p">,</span> <span class="s1">'Lo'</span><span class="p">,</span> <span class="s1">'Mc'</span><span class="p">,</span> <span class="s1">'Lo'</span><span class="p">,</span> <span class="s1">'Mc'</span><span class="p">]</span>
+</code></pre></div>
+<p>কেন: Python-এর re-এ <code>\w</code> মানে "অক্ষর বা অঙ্ক বা _" (<code>str.isalnum()</code>-এর মতো)। বাংলার কার-চিহ্ন (া, ি, ো…) আর হসন্ত Unicode-এ "Mark" শ্রেণির (Mn, Mc), অক্ষর (L) নয়। তাই <code>\w+</code> প্রতিটা কার-চিহ্নে থেমে যায়, আর <code>\b</code>-ও সেখানে "শব্দের সীমানা" দেখে। হিন্দি, তামিল, আরবির হরকতেও একই সমস্যা। সমাধান:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">text</span> <span class="o">=</span> <span class="s2">"আমি ভাত খাই, তুমি কী খাও? ১২৩"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[ঀ-৿]+"</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>                  <span class="c1"># ১. বাংলা Unicode ব্লক পুরোটা</span>
+<span class="p">[</span><span class="s1">'আমি'</span><span class="p">,</span> <span class="s1">'ভাত'</span><span class="p">,</span> <span class="s1">'খাই'</span><span class="p">,</span> <span class="s1">'তুমি'</span><span class="p">,</span> <span class="s1">'কী'</span><span class="p">,</span> <span class="s1">'খাও'</span><span class="p">,</span> <span class="s1">'১২৩'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[^\s,।?!]+"</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>                         <span class="c1"># ২. "বিভাজক নয়" এমন সব</span>
+<span class="p">[</span><span class="s1">'আমি'</span><span class="p">,</span> <span class="s1">'ভাত'</span><span class="p">,</span> <span class="s1">'খাই'</span><span class="p">,</span> <span class="s1">'তুমি'</span><span class="p">,</span> <span class="s1">'কী'</span><span class="p">,</span> <span class="s1">'খাও'</span><span class="p">,</span> <span class="s1">'১২৩'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="sa">r</span><span class="s2">"(?&lt;=[।?!])\s+"</span><span class="p">,</span> <span class="s2">"আমি যাব। তুমি যাবে? হ্যাঁ!"</span><span class="p">)</span>   <span class="c1"># দাঁড়ি দিয়ে বাক্য ভাগ</span>
+<span class="p">[</span><span class="s1">'আমি যাব।'</span><span class="p">,</span> <span class="s1">'তুমি যাবে?'</span><span class="p">,</span> <span class="s1">'হ্যাঁ!'</span><span class="p">]</span>
+</code></pre></div>
+<p>৩. তৃতীয় পক্ষের <code>regex</code> মডিউল Unicode-এর নিয়ম (TR#18) মেনে <code>\w</code>-তে mark-ও ধরে, আর <code>\X</code> দিয়ে একটা পূর্ণ "দেখা অক্ষর" (grapheme) মেলায়; বহুভাষিক টেক্সটে সেটাই ভালো।</p>
+<h3 id="bangla-d"><code>\d</code> বাংলা (আর অন্য সব) অঙ্ক নেয়</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d+"</span><span class="p">,</span> <span class="s2">"১২৩ এবং 456"</span><span class="p">)</span>              <span class="c1"># Unicode-এর সব দশমিক অঙ্ক</span>
+<span class="p">[</span><span class="s1">'১২৩'</span><span class="p">,</span> <span class="s1">'456'</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">int</span><span class="p">(</span><span class="s2">"১২৩"</span><span class="p">)</span>                                       <span class="c1"># আর int() সেগুলো সংখ্যায় বদলেও দেয়</span>
+<span class="mi">123</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d+"</span><span class="p">,</span> <span class="s2">"১২৩ এবং 456"</span><span class="p">,</span> <span class="n">flags</span><span class="o">=</span><span class="n">re</span><span class="o">.</span><span class="n">ASCII</span><span class="p">),</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[0-9]+"</span><span class="p">,</span> <span class="s2">"১২৩ এবং 456"</span><span class="p">)</span>
+<span class="p">([</span><span class="s1">'456'</span><span class="p">],</span> <span class="p">[</span><span class="s1">'456'</span><span class="p">])</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[০-৯]+"</span><span class="p">,</span> <span class="s2">"ফোন: ০১৭১২৩৪৫৬৭৮"</span><span class="p">)</span>          <span class="c1"># শুধু বাংলা অঙ্ক</span>
+<span class="p">[</span><span class="s1">'০১৭১২৩৪৫৬৭৮'</span><span class="p">]</span>
+</code></pre></div>
+<p>সুবিধাও, বিপদও: বাংলা অঙ্কে লেখা ফর্ম গ্রহণ করতে চাইলে চমৎকার। কিন্তু যেখানে শুধু ASCII অঙ্ক প্রত্যাশিত (OTP, কার্ড নম্বর, অন্য সিস্টেমে পাঠানো আইডি), সেখানে <code>[0-9]</code> বা <code>re.ASCII</code> লিখুন। আর <code>.isdigit()</code>-ও একই রকম উদার (বরং আরও: superscript ² সহ)।</p>
+
+<h2 id="backtracking">১২. catastrophic backtracking: যে regex সার্ভার থামিয়ে দেয়</h2>
+<p>Python-এর re একটা backtracking ইঞ্জিন: মিল না হলে আগের সিদ্ধান্ত বদলে অন্য পথ চেষ্টা করে। নেস্টেড quantifier থাকলে পথের সংখ্যা সূচকীয় হারে বাড়ে। <code>(a+)+b</code> নকশা "aaaa…" (শেষে b নেই) স্ট্রিংয়ে, এই মেশিনে:</p>
+<table>
+<thead><tr><th>a-এর সংখ্যা</th><th><code>(a+)+b</code></th><th><code>(a++)+b</code> (possessive)</th></tr></thead>
+<tbody>
+<tr><td>20</td><td>0.12 সেকেন্ড</td><td>~0.0001 সেকেন্ড</td></tr>
+<tr><td>22</td><td>0.49 সেকেন্ড</td><td>~0.00001 সেকেন্ড</td></tr>
+<tr><td>24</td><td>1.82 সেকেন্ড</td><td>~0.00001 সেকেন্ড</td></tr>
+</tbody>
+</table>
+<p>প্রতি দুটো অক্ষরে সময় প্রায় চারগুণ: ৪০টা অক্ষরে কয়েক দিন। ইউজারের দেওয়া ইনপুটে এমন regex চালানো একটা পরিচিত আক্রমণ (ReDoS)। প্রতিকার:</p>
+<ul>
+<li>নেস্টেড quantifier (<code>(x+)+</code>, <code>(x*)*</code>, <code>(a|aa)+</code>) এড়ান; প্রায়ই <code>a+b</code>-ই যথেষ্ট।</li>
+<li>possessive quantifier (<code>a++</code>) বা atomic group (<code>(?&gt;…)</code>), 3.11 থেকে: একবার যা খেয়েছে তা আর ফেরত দেয় না, তাই পেছনে ফিরে বিকল্প পথ খোঁজে না।</li>
+<li>বিকল্পগুলো পরস্পর-বর্জিত রাখুন, নেতিবাচক class ব্যবহার করুন (<code>[^"]*</code>)।</li>
+<li>ইনপুটের দৈর্ঘ্য সীমিত করুন।</li>
+</ul>
+
+<h2 id="many-ways">১৩. একই কাজ, অনেক উপায়: স্ট্রিং থেকে সব সংখ্যা</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">s</span> <span class="o">=</span> <span class="s2">"দাম 120 টাকা, ছাড় 15, মোট 105"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">w</span><span class="p">)</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">s</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">","</span><span class="p">,</span> <span class="s2">" "</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">()</span> <span class="k">if</span> <span class="n">w</span><span class="o">.</span><span class="n">isdecimal</span><span class="p">()]</span>   <span class="c1"># ১. split + isdecimal</span>
+<span class="p">[</span><span class="mi">120</span><span class="p">,</span> <span class="mi">15</span><span class="p">,</span> <span class="mi">105</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d+"</span><span class="p">,</span> <span class="n">s</span><span class="p">)]</span>                          <span class="c1"># ২. regex: শব্দের ভেতরেও পায়</span>
+<span class="p">[</span><span class="mi">120</span><span class="p">,</span> <span class="mi">15</span><span class="p">,</span> <span class="mi">105</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">itertools</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">g</span><span class="p">))</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">itertools</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="nb">str</span><span class="o">.</span><span class="n">isdecimal</span><span class="p">)</span> <span class="k">if</span> <span class="n">k</span><span class="p">]</span>   <span class="c1"># ৩. অক্ষর দলবদ্ধ করে</span>
+<span class="p">[</span><span class="mi">120</span><span class="p">,</span> <span class="mi">15</span><span class="p">,</span> <span class="mi">105</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d+"</span><span class="p">,</span> <span class="s2">"দাম120টাকা"</span><span class="p">),</span> <span class="p">[</span><span class="n">w</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="s2">"দাম120টাকা"</span><span class="o">.</span><span class="n">split</span><span class="p">()</span> <span class="k">if</span> <span class="n">w</span><span class="o">.</span><span class="n">isdecimal</span><span class="p">()]</span>
+<span class="p">([</span><span class="s1">'120'</span><span class="p">],</span> <span class="p">[])</span>
+</code></pre></div>
+<p>সংখ্যা যদি সবসময় ফাঁকা দিয়ে আলাদা থাকে, ১ সবচেয়ে সরল আর regex লাগে না। শব্দের সাথে লেগে থাকা সংখ্যা ধরতে ২। দশমিক, ঋণাত্মক বা কমাসহ হাজার (1,200.50) লাগলে নকশা দ্রুত জটিল হয়: <code>r"-?\d{1,3}(?:,\d{3})*(?:\.\d+)?"</code>; তখন VERBOSE আর টেস্ট লিখুন।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>সরল খোঁজা/বদল/ভাগে স্ট্রিং মেথড; HTML/JSON/CSV-তে parser।</li>
+<li>regex সবসময় <code>r"..."</code>।</li>
+<li>3.15: শুরুতে মেলাতে <code>prefixmatch</code>; যেকোনো জায়গায় <code>search</code>; যাচাইয়ে <code>fullmatch</code>।</li>
+<li>Match না পেলে None: সবসময় পরীক্ষা (<code>if m := ...</code>)।</li>
+<li>group থাকলে findall tuple দেয়; শুধু দল বাঁধতে <code>(?:…)</code>।</li>
+<li>লম্বা নকশায় <code>re.VERBOSE</code> আর named group।</li>
+<li><code>.*</code> greedy; <code>[^x]*</code> প্রায়ই ভালো।</li>
+<li><code>$</code> শেষের newline মানে; <code>\z</code> বা fullmatch মানে না।</li>
+<li>বাংলায় <code>\w</code> কার-চিহ্নে ভাঙে; <code>\d</code> বাংলা অঙ্ক নেয়।</li>
+<li>নেস্টেড quantifier = ReDoS; possessive/atomic দিয়ে সারান।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/descriptors-mro">descriptor আর MRO: অ্যাট্রিবিউট খোঁজার আসল যন্ত্র</a>।</p>
