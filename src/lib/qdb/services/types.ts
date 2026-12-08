@@ -70,6 +70,12 @@ export interface PlanFeatureSummary {
     featureKey: string;
     enabled: boolean;
     limitValue: number | null;
+    /** UTC ISO instant the feature switches on; null = already on. */
+    availableFrom: string | null;
+    /** UTC ISO instant the feature switches off; null = never. */
+    availableUntil: string | null;
+    /** Lowest extension version that gets the feature (x.y.z); null = any. */
+    minVersion: string | null;
 }
 
 export interface PlanWithFeatures extends PlanSummary {
@@ -93,6 +99,11 @@ export interface EffectiveEntitlements {
             daily_limit?: number | null;
             used_today?: number;
             source?: string;
+            /** Why a plan-enabled feature is off right now. */
+            gated?: "not_started" | "ended" | "version";
+            available_from?: string | null;
+            available_until?: string | null;
+            min_version?: string | null;
         }
     >;
     device: {

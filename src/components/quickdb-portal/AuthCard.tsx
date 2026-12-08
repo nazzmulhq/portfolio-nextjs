@@ -102,7 +102,7 @@ function HeroAside({ hero }: { hero: Hero }) {
 export function Brand({ href = "/quickdb" }: { href?: string }) {
     return (
         <Link href={href} className="qdb-brand">
-            {/* eslint-disable-next-line @next/next/no-img-element -- next/image emits an inline style that the strict CSP blocks */}
+            {/* Plain <img>: next/image emits an inline style that the strict CSP blocks. */}
             <img src="/images/quickdb-portal/quickdb-mark.webp" alt="" className="qdb-brand-img" />
             <span>
                 <span className="qdb-brand-name">QuickDB</span>

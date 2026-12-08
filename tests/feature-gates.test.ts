@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+    compareVersions,
+    evaluateGate,
+    hasGate,
+} from "../src/lib/qdb/featureGates";
+import {
+    parsePlanForm,
+    PLAN_FEATURE_KEYS,
+} from "../src/lib/qdb/services/planCatalogService";
+
+const NOW = new Date("2026-06-15T12:00:00Z");
+const base = {
+    code: "pro",
+    name: "Pro",
+    price: "19",
+    device_limit: "3",
+    storage_limit_mb: "100",
+};
+
+describe("feature gates", () => {
+    it("compares versions numerically, not as text", () => {
+        assert.equal(compareVersions("1.10.0", "1.9.0"), 1);
+        assert.equal(compareVersions("1.2.26", "1.2.26"), 0);
+        assert.equal(compareVersions("0.9.9", "1.0.0"), -1);
+        assert.equal(compareVersions("1.2", "1.0.0"), null);
+        assert.equal(compareVersions("v1.2.3", "1.0.0"), null);
+    });
+
+    it("no gate means open", () => {
+        assert.equal(hasGate(null), false);
+        assert.equal(
+            hasGate({
+                availableFrom: null,
+                availableUntil: null,
+                minVersion: null,
+            }),
+            false,
+        );
+        assert.equal(evaluateGate(null, NOW, "0.0.1"), null);
+    });
+
+    it("opens and closes on its dates (until is exclusive)", () => {
+        const g = {
+            availableFrom: "2026-07-01T00:00:00.000Z",
+            availableUntil: "2026-08-01T00:00:00.000Z",
+            minVersion: null,
+        };
+        assert.equal(evaluateGate(g, NOW), "not_started");
+        assert.equal(evaluateGate(g, new Date("2026-07-01T00:00:00Z")), null);
+        assert.equal(evaluateGate(g, new Date("2026-07-31T23:59:59Z")), null);
+        assert.equal(
+            evaluateGate(g, new Date("2026-08-01T00:00:00Z")),
+            "ended",
+        );
+    });
+
+    it("version gate: older or unknown extensions are held back, the portal is not", () => {
+        const g = {
+            availableFrom: null,
+            availableUntil: null,
+            minVersion: "1.4.0",
+        };
+        assert.equal(evaluateGate(g, NOW, "1.3.9"), "version");
+        assert.equal(evaluateGate(g, NOW, "1.4.0"), null);
+        assert.equal(evaluateGate(g, NOW, "1.10.0"), null);
+        assert.equal(
+            evaluateGate(g, NOW, null),
+            "version",
+            "an extension that sends no version fails closed",
+        );
+        assert.equal(evaluateGate(g, NOW, "not-a-version"), "version");
+        assert.equal(
+            evaluateGate(g, NOW, undefined),
+            null,
+            "the member portal has no client version",
+        );
+    });
+
+    it("a closed window wins over a satisfied version", () => {
+        const g = {
+            availableFrom: null,
+            availableUntil: "2026-01-01T00:00:00.000Z",
+            minVersion: "1.0.0",
+        };
+        assert.equal(evaluateGate(g, NOW, "9.9.9"), "ended");
+    });
+});
+
+describe("plan form: feature availability fields", () => {
+    const ok = (extra: Record<string, string>) =>
+        parsePlanForm({ ...base, ...extra });
+
+    it("blank gate fields mean no gate", () => {
+        const r = ok({});
+        assert.ok(r.ok);
+        if (r.ok) {
+            for (const f of r.value.features) {
+                assert.equal(f.availableFrom, null);
+                assert.equal(f.availableUntil, null);
+                assert.equal(f.minVersion, null);
+            }
+        }
+    });
+
+    it("reads dates as UTC and a minimum version", () => {
+        const key = PLAN_FEATURE_KEYS[0];
+        const r = ok({
+            [`feature_${key}_from`]: "2026-07-01T09:30",
+            [`feature_${key}_until`]: "2026-08-01T00:00",
+            [`feature_${key}_minver`]: " 1.4.0 ",
+        });
+        assert.ok(r.ok);
+        if (r.ok) {
+            const f = r.value.features.find(x => x.featureKey === key)!;
+            assert.equal(
+                f.availableFrom?.toISOString(),
+                "2026-07-01T09:30:00.000Z",
+            );
+            assert.equal(
+                f.availableUntil?.toISOString(),
+                "2026-08-01T00:00:00.000Z",
+            );
+            assert.equal(f.minVersion, "1.4.0");
+        }
+    });
+
+    it("rejects an end before the start, a bad date and a bad version", () => {
+        const key = PLAN_FEATURE_KEYS[0];
+        const endBeforeStart = ok({
+            [`feature_${key}_from`]: "2026-08-01T00:00",
+            [`feature_${key}_until`]: "2026-07-01T00:00",
+        });
+        assert.equal(endBeforeStart.ok, false);
+        assert.equal(ok({ [`feature_${key}_from`]: "next tuesday" }).ok, false);
+        assert.equal(ok({ [`feature_${key}_minver`]: "1.4" }).ok, false);
+        assert.equal(ok({ [`feature_${key}_minver`]: "1.4.0-beta" }).ok, false);
+    });
+});

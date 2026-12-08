@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 type Mode = "light" | "dark";
 
@@ -11,18 +11,24 @@ const getInitial = (): Mode => {
     return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 };
 
-const ThemeToggle = () => {
-    const [mode, setMode] = useState<Mode>("dark");
-    const [mounted, setMounted] = useState(false);
+// False on the server and during hydration, true afterwards: the real theme is
+// only known in the browser, so the first render matches the server's markup.
+const subscribeNever = () => () => {};
+const useMounted = () =>
+    useSyncExternalStore(
+        subscribeNever,
+        () => true,
+        () => false,
+    );
 
-    useEffect(() => {
-        setMounted(true);
-        setMode(getInitial());
-    }, []);
+const ThemeToggle = () => {
+    const mounted = useMounted();
+    const [picked, setPicked] = useState<Mode | null>(null);
+    const mode: Mode = picked ?? (mounted ? getInitial() : "dark");
 
     const toggle = () => {
         const next: Mode = mode === "dark" ? "light" : "dark";
-        setMode(next);
+        setPicked(next);
         document.documentElement.setAttribute("data-theme", next);
         try {
             localStorage.setItem("theme", next);

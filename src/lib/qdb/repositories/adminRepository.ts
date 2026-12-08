@@ -1,6 +1,15 @@
 import { randomUuid } from "../crypto";
 import { executeSql, queryOne, queryRows, withTransaction } from "../db";
 
+export interface PlanFeatureInput {
+    featureKey: string;
+    enabled: boolean;
+    limitValue: number | null;
+    availableFrom: Date | null;
+    availableUntil: Date | null;
+    minVersion: string | null;
+}
+
 function safeLimit(limit: number, max = 500): number {
     return Math.max(1, Math.min(max, Math.trunc(limit) || 1));
 }
@@ -493,7 +502,7 @@ export const adminRepository = {
         isPublic: boolean;
         sortOrder: number;
         badgeLabel: string | null;
-        features: { featureKey: string; enabled: boolean; limitValue: number | null }[];
+        features: PlanFeatureInput[];
     }): Promise<void> {
         await withTransaction(async tx => {
             await tx.executeSql(
@@ -519,9 +528,10 @@ export const adminRepository = {
             );
             for (const f of input.features) {
                 await tx.executeSql(
-                    `INSERT INTO plan_features (id, plan_id, feature_key, is_enabled, limit_value, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
-                    [randomUuid(), input.id, f.featureKey, f.enabled, f.limitValue],
+                    `INSERT INTO plan_features
+                     (id, plan_id, feature_key, is_enabled, limit_value, available_from, available_until, min_extension_version, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
+                    [randomUuid(), input.id, f.featureKey, f.enabled, f.limitValue, f.availableFrom, f.availableUntil, f.minVersion],
                 );
             }
         });
@@ -540,7 +550,7 @@ export const adminRepository = {
         isPublic: boolean;
         sortOrder: number;
         badgeLabel: string | null;
-        features: { featureKey: string; enabled: boolean; limitValue: number | null }[];
+        features: PlanFeatureInput[];
     }): Promise<string[]> {
         return withTransaction(async tx => {
             await tx.executeSql(
@@ -566,11 +576,15 @@ export const adminRepository = {
             );
             for (const f of input.features) {
                 await tx.executeSql(
-                    `INSERT INTO plan_features (id, plan_id, feature_key, is_enabled, limit_value, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                    `INSERT INTO plan_features
+                     (id, plan_id, feature_key, is_enabled, limit_value, available_from, available_until, min_extension_version, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
                      ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled), limit_value = VALUES(limit_value),
+                                             available_from = VALUES(available_from),
+                                             available_until = VALUES(available_until),
+                                             min_extension_version = VALUES(min_extension_version),
                                              updated_at = UTC_TIMESTAMP(6)`,
-                    [randomUuid(), input.id, f.featureKey, f.enabled, f.limitValue],
+                    [randomUuid(), input.id, f.featureKey, f.enabled, f.limitValue, f.availableFrom, f.availableUntil, f.minVersion],
                 );
             }
             const subscribers = await tx.queryRows<{ user_id: string }>(

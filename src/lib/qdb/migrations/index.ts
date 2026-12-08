@@ -3,6 +3,7 @@ import { getDbPool, queryRows, withTransaction, type QueryExecutor } from "../db
 import { qdbLogger } from "../logger";
 import { down0001, MIGRATION_0001_NAME, up0001 } from "./0001_initial_platform_schema";
 import { down0002, MIGRATION_0002_NAME, up0002 } from "./0002_plan_catalog_controls";
+import { down0003, MIGRATION_0003_NAME, up0003 } from "./0003_plan_feature_gates";
 
 export interface MigrationDef {
     name: string;
@@ -20,6 +21,11 @@ export const MIGRATIONS: MigrationDef[] = [
         name: MIGRATION_0002_NAME,
         up: up0002,
         down: down0002,
+    },
+    {
+        name: MIGRATION_0003_NAME,
+        up: up0003,
+        down: down0003,
     },
 ];
 

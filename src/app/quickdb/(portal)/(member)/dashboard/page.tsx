@@ -102,6 +102,12 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
                                         <td>
                                             {val.enabled ? (
                                                 <Badge tone="green">Included</Badge>
+                                            ) : val.gated === "not_started" ? (
+                                                <Badge tone="amber">Opens {val.available_from?.slice(0, 10)}</Badge>
+                                            ) : val.gated === "ended" ? (
+                                                <Badge tone="slate">Ended {val.available_until?.slice(0, 10)}</Badge>
+                                            ) : val.gated === "version" ? (
+                                                <Badge tone="amber">Needs v{val.min_version}+</Badge>
                                             ) : (
                                                 <Badge tone="slate">Not included</Badge>
                                             )}

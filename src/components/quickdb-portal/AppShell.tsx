@@ -46,7 +46,7 @@ export default function AppShell({
             <aside className="qdb-sidebar" id="qdb-sidebar" aria-label="Main navigation">
                 <div className="qdb-sidebar-head">
                     <Link href={variant === "admin" ? "/quickdb/admin" : "/quickdb/dashboard"} className="qdb-brand">
-                        {/* eslint-disable-next-line @next/next/no-img-element -- next/image emits an inline style that the strict CSP blocks */}
+                        {/* Plain <img>: next/image emits an inline style that the strict CSP blocks. */}
                         <img src="/images/quickdb-portal/quickdb-mark.webp" alt="" className="qdb-brand-img" />
                         <span className="qdb-brand-name">QuickDB</span>
                     </Link>
