@@ -16,7 +16,7 @@ const Education: FC = () => {
                 title="Education"
             />
 
-            <ol className="edu-list mt-12 sm:mt-14">
+            <ol className="edu-list mt-8 sm:mt-10">
                 {education.map(item => (
                     <li className="edu-item" data-reveal key={item.title}>
                         <p className="edu-years">

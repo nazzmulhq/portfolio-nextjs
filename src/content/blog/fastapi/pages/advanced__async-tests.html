@@ -1,0 +1,145 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>টেস্ট ফাংশনকে <code>async def</code> হিসেবে লেখা, যাতে টেস্টের ভেতরে <code>await</code> ব্যবহার করা যায়।</li>
+<li><code>@pytest.mark.anyio</code> মার্কার কী করে।</li>
+<li><code>TestClient</code>-এর বদলে HTTPX-এর <code>AsyncClient</code> দিয়ে রিকোয়েস্ট পাঠানো।</li>
+</ul>
+</div>
+<p>আপনি ইতিমধ্যে দেখেছেন দেওয়া <code>TestClient</code> দিয়ে কীভাবে আপনার <strong>FastAPI</strong> অ্যাপ্লিকেশন টেস্ট করতে হয়। এখন পর্যন্ত আপনি শুধু সিঙ্ক্রোনাস টেস্ট লেখা দেখেছেন, <code>async</code> ফাংশন ব্যবহার না করে।</p>
+<p>টেস্টে অ্যাসিঙ্ক্রোনাস ফাংশন ব্যবহার করতে পারা কাজে লাগতে পারে, যেমন যখন আপনি অ্যাসিঙ্ক্রোনাসভাবে ডেটাবেসে কোয়েরি করছেন। ধরুন আপনি আপনার FastAPI অ্যাপ্লিকেশনে রিকোয়েস্ট পাঠিয়ে তারপর যাচাই করতে চান যে আপনার ব্যাকএন্ড ডেটাবেসে সঠিক ডেটা সফলভাবে লিখেছে, আর আপনি একটি অ্যাসিঙ্ক ডেটাবেস লাইব্রেরি ব্যবহার করছেন।</p>
+<p>চলুন দেখি কীভাবে এটি কাজ করানো যায়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>async</code>/<code>await</code> মানে "অপেক্ষার সময় অন্য কাজ করা" (বিস্তারিত দেখুন <a href="/blog/fastapi/async">Concurrency এবং async / await</a>)। সাধারণ (<code>def</code>) টেস্ট ফাংশনের ভেতরে <code>await</code> লেখা যায় না, ঠিক যেমন রান্নাঘরে না ঢুকে চুলায় ভাত বসানো যায় না। তাই টেস্টের ভেতরে অ্যাসিঙ্ক ডেটাবেস কল <code>await</code> করতে হলে টেস্ট ফাংশনকেও <code>async def</code> বানাতে হয়।</p>
+</div>
+<h2 id="pytest-mark-anyio">pytest.mark.anyio</h2>
+<p>টেস্টে অ্যাসিঙ্ক্রোনাস ফাংশন কল করতে চাইলে আমাদের টেস্ট ফাংশনগুলোকেও অ্যাসিঙ্ক্রোনাস হতে হবে। AnyIO এর জন্য একটি চমৎকার প্লাগইন দেয়, যা দিয়ে আমরা নির্দিষ্ট করে দিতে পারি যে কিছু টেস্ট ফাংশন অ্যাসিঙ্ক্রোনাসভাবে কল হবে।</p>
+<h2 id="httpx">HTTPX</h2>
+<p>আপনার <strong>FastAPI</strong> অ্যাপ্লিকেশন <code>async def</code>-এর বদলে সাধারণ <code>def</code> ফাংশন ব্যবহার করলেও, ভেতরে এটি তবুও একটি <code>async</code> অ্যাপ্লিকেশন।</p>
+<p><code>TestClient</code> ভেতরে কিছু জাদু করে, যাতে সাধারণ pytest দিয়ে আপনার সাধারণ <code>def</code> টেস্ট ফাংশনে অ্যাসিঙ্ক্রোনাস FastAPI অ্যাপ্লিকেশন কল করা যায়। কিন্তু অ্যাসিঙ্ক্রোনাস ফাংশনের ভেতরে ব্যবহার করলে সেই জাদু আর কাজ করে না। টেস্ট অ্যাসিঙ্ক্রোনাসভাবে চালালে আমরা আর টেস্ট ফাংশনের ভেতরে <code>TestClient</code> ব্যবহার করতে পারি না।</p>
+<p><code>TestClient</code> তৈরি <a href="https://www.python-httpx.org" rel="noopener noreferrer" target="_blank">HTTPX</a>-এর ওপর ভিত্তি করে, আর সৌভাগ্যক্রমে আমরা API টেস্ট করতে সরাসরি এটিই ব্যবহার করতে পারি।</p>
+<h2 id="example">উদাহরণ</h2>
+<p>একটি সহজ উদাহরণের জন্য, <a href="/blog/fastapi/tutorial/bigger-applications">বড় অ্যাপ্লিকেশন</a> আর <a href="/blog/fastapi/tutorial/testing">টেস্টিং</a>-এ বর্ণিত কাঠামোর মতো একটি ফাইল কাঠামো ধরা যাক:</p>
+<div class="highlight"><pre><span></span><code>.
+├── app
+│   ├── __init__.py
+│   ├── main.py
+│   └── test_main.py
+</code></pre></div>
+<p><code>main.py</code> ফাইলে থাকবে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">root</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Tomato"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p><code>test_main.py</code> ফাইলে <code>main.py</code>-এর টেস্টগুলো থাকবে, এখন এটি দেখতে এমন হতে পারে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">httpx</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGITransport</span><span class="p">,</span> <span class="n">AsyncClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.main</span><span class="w"> </span><span class="kn">import</span> <span class="n">app</span>
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">anyio</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_root</span><span class="p">():</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncClient</span><span class="p">(</span>
+        <span class="n">transport</span><span class="o">=</span><span class="n">ASGITransport</span><span class="p">(</span><span class="n">app</span><span class="o">=</span><span class="n">app</span><span class="p">),</span> <span class="n">base_url</span><span class="o">=</span><span class="s2">"http://test"</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="n">ac</span><span class="p">:</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">ac</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Tomato"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h2 id="run-it">চালান</h2>
+<p>যথারীতি এভাবে টেস্ট চালাতে পারেন:</p>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>uv run pytest
+<span class="go"></span>
+<span class="go">---&gt; 100%</span></code></pre></div></div>
+<h2 id="in-detail">বিস্তারিত</h2>
+<p><code>@pytest.mark.anyio</code> মার্কারটি pytest-কে বলে যে এই টেস্ট ফাংশনটি অ্যাসিঙ্ক্রোনাসভাবে কল করতে হবে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">httpx</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGITransport</span><span class="p">,</span> <span class="n">AsyncClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.main</span><span class="w"> </span><span class="kn">import</span> <span class="n">app</span>
+<span class="hll"><span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">anyio</span>
+</span><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_root</span><span class="p">():</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncClient</span><span class="p">(</span>
+        <span class="n">transport</span><span class="o">=</span><span class="n">ASGITransport</span><span class="p">(</span><span class="n">app</span><span class="o">=</span><span class="n">app</span><span class="p">),</span> <span class="n">base_url</span><span class="o">=</span><span class="s2">"http://test"</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="n">ac</span><span class="p">:</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">ac</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Tomato"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>লক্ষ্য করুন, টেস্ট ফাংশনটি এখন <code>async def</code>, <code>TestClient</code> ব্যবহারের সময়ের মতো শুধু <code>def</code> নয়।</p>
+</div>
+<p>তারপর অ্যাপ দিয়ে একটি <code>AsyncClient</code> তৈরি করে <code>await</code> ব্যবহার করে এটিতে অ্যাসিঙ্ক রিকোয়েস্ট পাঠাতে পারি।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:1"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">httpx</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGITransport</span><span class="p">,</span> <span class="n">AsyncClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.main</span><span class="w"> </span><span class="kn">import</span> <span class="n">app</span>
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">mark</span><span class="o">.</span><span class="n">anyio</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_root</span><span class="p">():</span>
+<span class="hll">    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncClient</span><span class="p">(</span>
+</span><span class="hll">        <span class="n">transport</span><span class="o">=</span><span class="n">ASGITransport</span><span class="p">(</span><span class="n">app</span><span class="o">=</span><span class="n">app</span><span class="p">),</span> <span class="n">base_url</span><span class="o">=</span><span class="s2">"http://test"</span>
+</span><span class="hll">    <span class="p">)</span> <span class="k">as</span> <span class="n">ac</span><span class="p">:</span>
+</span><span class="hll">        <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">ac</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+</span>    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Tomato"</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ২: HTTPX থেকে <code>ASGITransport</code> আর <code>AsyncClient</code> ইমপোর্ট।</li>
+<li>লাইন ৭: <code>@pytest.mark.anyio</code> জানায় যে টেস্টটি অ্যাসিঙ্কভাবে চলবে।</li>
+<li>লাইন ৯–১০: <code>ASGITransport(app=app)</code> রিকোয়েস্টগুলো সত্যিকারের নেটওয়ার্কে না পাঠিয়ে সরাসরি আপনার FastAPI অ্যাপে পৌঁছে দেয়। <code>base_url="http://test"</code> শুধু একটি নামমাত্র ঠিকানা।</li>
+<li>লাইন ১২: <code>await ac.get("/")</code> রিকোয়েস্ট পাঠায় আর উত্তরের জন্য অপেক্ষা করে।</li>
+<li>লাইন ১৩–১৪: আগের মতোই <code>assert</code> দিয়ে status code আর JSON যাচাই।</li>
+</ul>
+</div>
+<p>এটি এর সমতুল্য:</p>
+<div class="highlight"><pre><span></span><code><span class="n">response</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'/'</span><span class="p">)</span>
+</code></pre></div>
+<p>...যা দিয়ে আমরা <code>TestClient</code> ব্যবহার করে রিকোয়েস্ট পাঠাতাম।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>লক্ষ্য করুন, নতুন <code>AsyncClient</code>-এর সাথে আমরা async/await ব্যবহার করছি - রিকোয়েস্টটি অ্যাসিঙ্ক্রোনাস।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>আপনার অ্যাপ্লিকেশন যদি lifespan ইভেন্টের ওপর নির্ভর করে, তাহলে <code>AsyncClient</code> এই ইভেন্টগুলো চালু করবে না। এগুলো চালু নিশ্চিত করতে <a href="https://github.com/florimondmanca/asgi-lifespan#usage" rel="noopener noreferrer" target="_blank">florimondmanca/asgi-lifespan</a> থেকে <code>LifespanManager</code> ব্যবহার করুন।</p>
+</div>
+<h2 id="other-asynchronous-function-calls">অন্যান্য অ্যাসিঙ্ক্রোনাস ফাংশন কল</h2>
+<p>যেহেতু টেস্ট ফাংশন এখন অ্যাসিঙ্ক্রোনাস, তাই টেস্টে আপনার FastAPI অ্যাপ্লিকেশনে রিকোয়েস্ট পাঠানো ছাড়াও অন্যান্য <code>async</code> ফাংশন কল (আর <code>await</code>) করতে পারেন, ঠিক যেমন কোডের অন্য যেকোনো জায়গায় করতেন।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>টেস্টে অ্যাসিঙ্ক্রোনাস ফাংশন কল যুক্ত করার সময় যদি <code>RuntimeError: Task attached to a different loop</code> পান (যেমন <a href="https://stackoverflow.com/questions/41584243/runtimeerror-task-attached-to-a-different-loop" rel="noopener noreferrer" target="_blank">MongoDB-এর MotorClient</a> ব্যবহারের সময়), মনে রাখবেন যে event loop দরকার এমন অবজেক্টগুলো শুধু async ফাংশনের ভেতরেই তৈরি করুন, যেমন একটি <code>@app.on_event("startup")</code> কলব্যাকে।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>টেস্টের ভেতরে <code>await</code> লাগলে টেস্ট ফাংশনকে <code>async def</code> বানান আর <code>@pytest.mark.anyio</code> দিন।</li>
+<li><code>TestClient</code>-এর বদলে <code>AsyncClient(transport=ASGITransport(app=app), base_url="http://test")</code> ব্যবহার করুন।</li>
+<li><code>AsyncClient</code> lifespan চালায় না, দরকার হলে <code>LifespanManager</code> ব্যবহার করুন।</li>
+</ul>
+</div>

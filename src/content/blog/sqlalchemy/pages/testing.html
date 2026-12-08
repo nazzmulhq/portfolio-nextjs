@@ -1,0 +1,194 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>ডেটাবেসসহ FastAPI অ্যাপ টেস্ট করার নির্ভরযোগ্য কৌশল: প্রতি টেস্ট শেষে সব rollback।</li>
+<li><code>pytest</code> + <code>pytest-asyncio</code> + <code>httpx</code> দিয়ে async টেস্ট।</li>
+<li><code>app.dependency_overrides</code> দিয়ে আসল সেশনের বদলে টেস্টের সেশন ঢোকানো।</li>
+<li>ডুপ্লিকেট (409), PATCH, soft delete আর <strong>N+1 কুয়েরি</strong>র টেস্ট।</li>
+</ul>
+</div>
+<p>এই পেজের টেস্টগুলো <a href="/blog/sqlalchemy/fastapi-project">পূর্ণ FastAPI প্রজেক্ট</a>-এর Order API-র ওপর লেখা, আর PostgreSQL-এ চালিয়ে সবগুলো পাস করেছে।</p>
+<h2 id="bn-strategy">কৌশল: প্রতি টেস্টে একটি ট্রানজ্যাকশন, শেষে rollback</h2>
+<p>টেস্টের প্রধান সমস্যা: এক টেস্টে তৈরি ডেটা যেন পরের টেস্টে না থাকে। প্রতি টেস্টে টেবিল মুছে নতুন করে বানানো খুব ধীর। তার বদলে:</p>
+<ol>
+<li>পুরো টেস্ট রানে <strong>একবার</strong> টেবিল তৈরি।</li>
+<li>প্রতিটি টেস্টের শুরুতে একটি কানেকশনে একটি <strong>বাইরের ট্রানজ্যাকশন</strong> খোলা।</li>
+<li>অ্যাপের কোড <code>commit()</code> করলেও সেটা আসলে শুধু একটি <strong>savepoint</strong> শেষ করে, বাইরের ট্রানজ্যাকশন খোলাই থাকে।</li>
+<li>টেস্ট শেষে বাইরের ট্রানজ্যাকশন <strong>rollback</strong>। টেস্টের সব ডেটা উধাও, আর খুব দ্রুত।</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>পেনসিল দিয়ে খসড়া খাতায় অঙ্ক করা। প্রতিটি অঙ্ক শেষে পুরো পাতা মুছে ফেলা হয়, তাই পরের অঙ্ক সবসময় পরিষ্কার পাতায় শুরু হয়। আসল খাতায় (ডেটাবেসে) কখনো কিছু লেখা হয় না।</p>
+</div>
+<h2 id="bn-install">ইনস্টল ও কনফিগারেশন</h2>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>pytest<span class="w"> </span>pytest-asyncio<span class="w"> </span>httpx
+</code></pre></div>
+<p>আলাদা একটি টেস্ট ডেটাবেস বানান। কখনো ডেভেলপমেন্ট বা প্রোডাকশনের ডেটাবেসে টেস্ট চালাবেন না:</p>
+<div class="highlight"><pre><span></span><code>createdb<span class="w"> </span>shop_test<span class="w">        </span><span class="c1"># অথবা: psql -c "CREATE DATABASE shop_test"</span>
+</code></pre></div>
+<p><code>pyproject.toml</code>-এ pytest-asyncio কনফিগারেশন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">[tool.pytest.ini_options]</span>
+<span class="n">asyncio_mode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"auto"</span>
+<span class="n">asyncio_default_fixture_loop_scope</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"session"</span>
+<span class="n">asyncio_default_test_loop_scope</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"session"</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কনফিগারেশন সহজ ভাষায়</p>
+<ul>
+<li><code>asyncio_mode = "auto"</code>: প্রতিটি <code>async def test_...</code>-এর ওপর আলাদা করে <code>@pytest.mark.asyncio</code> লিখতে হয় না।</li>
+<li>দুটি <code>loop_scope = "session"</code>: সব টেস্ট আর ফিক্সচার <strong>একটি</strong> ইভেন্ট লুপে চলে। async engine যে লুপে তৈরি, সেই লুপেই ব্যবহার করতে হয়। আলাদা লুপ হলে <code>attached to a different loop</code> জাতীয় এরর আসে।</li>
+</ul>
+</div>
+<h2 id="bn-conftest"><code>tests/conftest.py</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">httpx</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASGITransport</span><span class="p">,</span> <span class="n">AsyncClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncEngine</span><span class="p">,</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">create_async_engine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">NullPool</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app</span><span class="w"> </span><span class="kn">import</span> <span class="n">models</span>  <span class="c1"># noqa: F401  — সব টেবিল metadata-তে লোড</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span><span class="p">,</span> <span class="n">get_db</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.main</span><span class="w"> </span><span class="kn">import</span> <span class="n">app</span>
+<span class="n">TEST_DATABASE_URL</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span>
+    <span class="s2">"TEST_DATABASE_URL"</span><span class="p">,</span> <span class="s2">"postgresql+asyncpg://postgres:postgres@localhost:5432/shop_test"</span>
+<span class="p">)</span>
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span><span class="p">(</span><span class="n">scope</span><span class="o">=</span><span class="s2">"session"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">engine</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">AsyncEngine</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""পুরো টেস্ট রানে একবার: টেবিল তৈরি, শেষে মুছে ফেলা।"""</span>
+    <span class="n">engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="n">TEST_DATABASE_URL</span><span class="p">,</span> <span class="n">poolclass</span><span class="o">=</span><span class="n">NullPool</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">run_sync</span><span class="p">(</span><span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">drop_all</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">run_sync</span><span class="p">(</span><span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">)</span>
+    <span class="k">yield</span> <span class="n">engine</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">run_sync</span><span class="p">(</span><span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">drop_all</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">session</span><span class="p">(</span><span class="n">engine</span><span class="p">:</span> <span class="n">AsyncEngine</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""প্রতিটি টেস্টের জন্য একটি সেশন; টেস্ট শেষে সব পরিবর্তন rollback।"""</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="n">outer</span> <span class="o">=</span> <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>                       <span class="c1"># বাইরের transaction — কখনো commit হবে না</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncSession</span><span class="p">(</span>
+            <span class="n">bind</span><span class="o">=</span><span class="n">conn</span><span class="p">,</span>
+            <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+            <span class="n">join_transaction_mode</span><span class="o">=</span><span class="s2">"create_savepoint"</span><span class="p">,</span>    <span class="c1"># কোডের commit() আসলে SAVEPOINT release করে</span>
+        <span class="p">)</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">s</span>
+        <span class="k">await</span> <span class="n">outer</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>                           <span class="c1"># টেস্টের সব ডেটা উধাও</span>
+<span class="nd">@pytest</span><span class="o">.</span><span class="n">fixture</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">client</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">AsyncClient</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""আসল get_db-এর বদলে টেস্টের সেশন ঢুকিয়ে দেওয়া HTTP ক্লায়েন্ট।"""</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">override_get_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">]:</span>
+        <span class="k">yield</span> <span class="n">session</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="p">[</span><span class="n">get_db</span><span class="p">]</span> <span class="o">=</span> <span class="n">override_get_db</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncClient</span><span class="p">(</span><span class="n">transport</span><span class="o">=</span><span class="n">ASGITransport</span><span class="p">(</span><span class="n">app</span><span class="o">=</span><span class="n">app</span><span class="p">),</span> <span class="n">base_url</span><span class="o">=</span><span class="s2">"http://test"</span><span class="p">)</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">c</span>
+    <span class="n">app</span><span class="o">.</span><span class="n">dependency_overrides</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><strong><code>engine</code> ফিক্সচার</strong> (<code>scope="session"</code>): টেস্ট রানের শুরুতে একবার টেবিল বানায়, শেষে মুছে ফেলে। <code>NullPool</code> দেওয়ায় টেস্টে কোনো কানেকশন পুলে আটকে থাকে না।</li>
+<li><strong><code>session</code> ফিক্সচার</strong>: প্রতিটি টেস্টে নতুন।<ul>
+<li><code>conn.begin()</code>: বাইরের ট্রানজ্যাকশন।</li>
+<li><code>join_transaction_mode="create_savepoint"</code>: সেশনটি ওই খোলা ট্রানজ্যাকশনে "যোগ দেয়"। অ্যাপের <code>commit()</code> তখন একটি savepoint শেষ করে, আর <code>rollback()</code> শুধু সেই savepoint বাতিল করে। ফলে অ্যাপের কোড একটুও না বদলে টেস্ট করা যায়।</li>
+<li>শেষে <code>outer.rollback()</code>: সব মুছে যায়।</li>
+</ul>
+</li>
+<li><strong><code>client</code> ফিক্সচার</strong>: <code>app.dependency_overrides[get_db] = ...</code> দিয়ে FastAPI-কে বলা হলো, "<code>get_db</code> চাইলে আসলটা নয়, এটা দাও"। <code>ASGITransport</code> দিয়ে অ্যাপে সরাসরি রিকোয়েস্ট যায়, আসল সার্ভার চালাতে হয় না।</li>
+</ul>
+<p>ডিপেন্ডেন্সি ওভাররাইড নিয়ে আরও পড়ুন <a href="/blog/fastapi/advanced/testing-dependencies">ওভাররাইডসহ ডিপেন্ডেন্সি টেস্ট</a> পেজে।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p>conftest-এ <code>import app.models</code> লিখবেন না। এই লাইন <code>app</code> নামটিকে <strong>প্যাকেজ</strong> বানিয়ে দেয়, ফলে ওপরের <code>from app.main import app</code> থেকে পাওয়া FastAPI অ্যাপটি ঢাকা পড়ে যায়। লিখুন <code>from app import models</code>।</p>
+</div>
+<h2 id="bn-tests"><code>tests/test_orders.py</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">event</span><span class="p">,</span> <span class="n">func</span><span class="p">,</span> <span class="n">select</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.models.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">Order</span>
+<span class="n">ORDER</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"customer_id"</span><span class="p">:</span> <span class="mi">7</span><span class="p">,</span>
+    <span class="s2">"order_code"</span><span class="p">:</span> <span class="s2">"ORD-001"</span><span class="p">,</span>
+    <span class="s2">"items"</span><span class="p">:</span> <span class="p">[</span>
+        <span class="p">{</span><span class="s2">"product_sku"</span><span class="p">:</span> <span class="s2">"PEN"</span><span class="p">,</span> <span class="s2">"quantity"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"unit_price"</span><span class="p">:</span> <span class="s2">"10.50"</span><span class="p">},</span>
+        <span class="p">{</span><span class="s2">"product_sku"</span><span class="p">:</span> <span class="s2">"BOOK"</span><span class="p">,</span> <span class="s2">"quantity"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"unit_price"</span><span class="p">:</span> <span class="s2">"250.00"</span><span class="p">},</span>
+    <span class="p">],</span>
+<span class="p">}</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_create_order</span><span class="p">(</span><span class="n">client</span><span class="p">):</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/api/v1/orders/"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">ORDER</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">201</span>
+    <span class="n">body</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+    <span class="k">assert</span> <span class="n">body</span><span class="p">[</span><span class="s2">"total_amount"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"271.00"</span>
+    <span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">body</span><span class="p">[</span><span class="s2">"items"</span><span class="p">])</span> <span class="o">==</span> <span class="mi">2</span>
+    <span class="k">assert</span> <span class="n">body</span><span class="p">[</span><span class="s2">"version"</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_each_test_starts_with_empty_db</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">):</span>
+    <span class="c1"># আগের টেস্টে তৈরি অর্ডার rollback হয়ে গেছে</span>
+    <span class="n">count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">Order</span><span class="p">))</span>
+    <span class="k">assert</span> <span class="n">count</span> <span class="o">==</span> <span class="mi">0</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_duplicate_order_code_returns_409</span><span class="p">(</span><span class="n">client</span><span class="p">):</span>
+    <span class="k">assert</span> <span class="p">(</span><span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/api/v1/orders/"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">ORDER</span><span class="p">))</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">201</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/api/v1/orders/"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">ORDER</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">409</span>
+    <span class="c1"># 409-এর পরও একই সেশন ব্যবহারযোগ্য</span>
+    <span class="k">assert</span> <span class="p">(</span><span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/api/v1/orders/"</span><span class="p">))</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_patch_changes_only_sent_fields</span><span class="p">(</span><span class="n">client</span><span class="p">):</span>
+    <span class="n">order_id</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/api/v1/orders/"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">ORDER</span><span class="p">))</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s2">"order_id"</span><span class="p">]</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span><span class="sa">f</span><span class="s2">"/api/v1/orders/</span><span class="si">{</span><span class="n">order_id</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"PAID"</span><span class="p">})</span>
+    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span>
+    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"PAID"</span>
+    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s2">"total_amount"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"271.00"</span>     <span class="c1"># অপরিবর্তিত</span>
+    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s2">"version"</span><span class="p">]</span> <span class="o">==</span> <span class="mi">2</span>                 <span class="c1"># optimistic-lock ভার্সন বেড়েছে</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_soft_delete_hides_order</span><span class="p">(</span><span class="n">client</span><span class="p">):</span>
+    <span class="n">order_id</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/api/v1/orders/"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">ORDER</span><span class="p">))</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s2">"order_id"</span><span class="p">]</span>
+    <span class="k">assert</span> <span class="p">(</span><span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="sa">f</span><span class="s2">"/api/v1/orders/</span><span class="si">{</span><span class="n">order_id</span><span class="si">}</span><span class="s2">"</span><span class="p">))</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">204</span>
+    <span class="k">assert</span> <span class="p">(</span><span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="sa">f</span><span class="s2">"/api/v1/orders/</span><span class="si">{</span><span class="n">order_id</span><span class="si">}</span><span class="s2">"</span><span class="p">))</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">404</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">test_list_orders_has_no_n_plus_1</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">5</span><span class="p">):</span>
+        <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/api/v1/orders/"</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="o">**</span><span class="n">ORDER</span><span class="p">,</span> <span class="s2">"order_code"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"ORD-</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span><span class="p">})</span>
+    <span class="n">statements</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">count_sql</span><span class="p">(</span><span class="n">conn</span><span class="p">,</span> <span class="n">cursor</span><span class="p">,</span> <span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">executemany</span><span class="p">):</span>
+        <span class="n">statements</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">statement</span><span class="p">)</span>
+    <span class="n">sync_engine</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">bind</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">sync_engine</span>
+    <span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">sync_engine</span><span class="p">,</span> <span class="s2">"before_cursor_execute"</span><span class="p">,</span> <span class="n">count_sql</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/api/v1/orders/"</span><span class="p">)</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="n">event</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">sync_engine</span><span class="p">,</span> <span class="s2">"before_cursor_execute"</span><span class="p">,</span> <span class="n">count_sql</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">r</span><span class="o">.</span><span class="n">status_code</span> <span class="o">==</span> <span class="mi">200</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">())</span> <span class="o">==</span> <span class="mi">5</span>
+    <span class="n">selects</span> <span class="o">=</span> <span class="p">[</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">statements</span> <span class="k">if</span> <span class="n">s</span><span class="o">.</span><span class="n">lstrip</span><span class="p">()</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"SELECT"</span><span class="p">)]</span>
+    <span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">selects</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span>        <span class="c1"># orders + এক ব্যাচে সব items (selectinload)</span>
+</code></pre></div>
+<p>চালান:</p>
+<div class="highlight"><pre><span></span><code><span class="nv">TEST_DATABASE_URL</span><span class="o">=</span>postgresql+asyncpg://postgres:postgres@localhost:5432/shop_test<span class="w"> </span>pytest<span class="w"> </span>-q
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>......                                                                   [100%]
+6 passed in 0.27s
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">টেস্টগুলো সহজ ভাষায়</p>
+<ul>
+<li><strong><code>test_each_test_starts_with_empty_db</code></strong>: আগের টেস্টে অর্ডার তৈরি হলেও এখানে সংখ্যা ০, কারণ rollback কাজ করছে।</li>
+<li><strong><code>test_duplicate_order_code_returns_409</code></strong>: দ্বিতীয়বার একই কোডে <code>409</code>। আর তারপরও <code>GET</code> কাজ করছে, মানে router-এর <code>rollback()</code> শুধু savepoint বাতিল করেছে, টেস্টের সেশন ভাঙেনি।</li>
+<li><strong><code>test_patch_changes_only_sent_fields</code></strong>: শুধু <code>status</code> বদলেছে, <code>total_amount</code> আগের মতো, আর <code>version</code> ১ থেকে ২।</li>
+<li><strong><code>test_list_orders_has_no_n_plus_1</code></strong>: SQLAlchemy-র <code>before_cursor_execute</code> event দিয়ে ডেটাবেসে যাওয়া প্রতিটি SQL গোনা হয়েছে। ৫টি অর্ডার হোক বা ৫০০টি, SELECT ঠিক ২টি। কেউ ভুল করে <code>selectinload</code> সরিয়ে দিলে এই টেস্ট সাথে সাথে ফেইল করবে।</li>
+</ul>
+</div>
+<h2 id="bn-tips">আরও কিছু পরামর্শ</h2>
+<ul>
+<li><strong>প্রোডাকশনের মতো ডেটাবেসে টেস্ট।</strong> PostgreSQL-এর বদলে SQLite-এ টেস্ট করলে <code>ON CONFLICT</code>, <code>FOR UPDATE</code>, JSONB, টাইমজোন সংক্রান্ত বাগ ধরা পড়বে না। CI-তে Docker দিয়ে PostgreSQL চালান।</li>
+<li><strong>CI-তে মাইগ্রেশনও টেস্ট করুন।</strong> <code>create_all()</code>-এর বদলে টেস্টের শুরুতে <code>alembic upgrade head</code> চালালে মাইগ্রেশনের ভুলও ধরা পড়ে। সাথে <code>alembic check</code>।</li>
+<li><strong>টেস্ট ডেটা বানানোর হেল্পার।</strong> বারবার একই dict লেখার বদলে ছোট ফাংশন বানান: <code>async def make_order(session, **overrides) -&gt; Order: ...</code>।</li>
+<li><strong>একই সময়ে একাধিক রিকোয়েস্টের টেস্ট</strong> (concurrency) এই rollback কৌশলে হয় না, কারণ সব একই কানেকশনে চলে। সেগুলোর জন্য আলাদা টেস্ট লিখুন, যেখানে আসল commit হয় আর শেষে নিজে পরিষ্কার করেন।</li>
+</ul>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>আলাদা টেস্ট ডেটাবেস; টেবিল একবার তৈরি।</li>
+<li>প্রতি টেস্টে বাইরের ট্রানজ্যাকশন + <code>join_transaction_mode="create_savepoint"</code> + শেষে rollback।</li>
+<li><code>app.dependency_overrides[get_db]</code> দিয়ে টেস্টের সেশন; <code>httpx.AsyncClient(transport=ASGITransport(app=app))</code>।</li>
+<li><code>before_cursor_execute</code> দিয়ে কুয়েরি গুনে N+1-এর টেস্ট।</li>
+<li>প্রোডাকশনের মতো একই ডেটাবেসে টেস্ট।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> inheritance, hybrid property আর event শিখুন <a href="/blog/sqlalchemy/advanced-mapping">অ্যাডভান্সড ম্যাপিং ও Event</a> অধ্যায়ে।</p>

@@ -1,0 +1,211 @@
+<!-- {"title": "functional ধাঁচে Python: pure ফাংশন, map/filter/reduce, operator, itertools-এর রেসিপি", "description": "Functional Programming HOWTO-র সারকথা বাংলায়: functional প্রোগ্রামিং কী আর Python-এ কতটুকু, pure ফাংশন আর পার্শ্বপ্রতিক্রিয়া, immutable ডেটা (tuple, frozenset, 3.15-এর frozendict), map/filter বনাম comprehension, reduce কখন আর কখন নয়, operator মডিউলের itemgetter/attrgetter/methodcaller, ফাংশন জোড়া লাগানো, lambda নিয়ে Fredrik Lundh-এর নিয়ম, আর itertools দিয়ে বাস্তব রেসিপি।", "group": "Pythonic ভাবে চিন্তা", "order": 75, "eyebrow": "Pythonic · ৬"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/howto/functional.html" target="_blank" rel="noopener noreferrer">Functional Programming HOWTO</a>, সাথে <a href="https://docs.python.org/3.15/library/operator.html" target="_blank" rel="noopener noreferrer">operator</a> আর <a href="https://docs.python.org/3.15/library/itertools.html#itertools-recipes" target="_blank" rel="noopener noreferrer">itertools-এর রেসিপি</a>। iterator আর generator-এর ভেতরের কাজ আর itertools-এর প্রতিটা ফাংশনের সারণি আছে <a href="/blog/python/types/iterators-generators#itertools">generator পোস্টে</a>; এখানে সেগুলো দিয়ে <em>কীভাবে চিন্তা</em> করতে হয়।</p>
+</div>
+
+<h2 id="what">১. functional প্রোগ্রামিং কী, আর Python-এ কতটুকু</h2>
+<p>প্রোগ্রাম লেখার কয়েকটা ধাঁচ আছে:</p>
+<ul>
+<li><strong>procedural</strong>: ধাপে ধাপে নির্দেশ, ভেরিয়েবল বদলাতে বদলাতে (C)।</li>
+<li><strong>object-oriented</strong>: অবস্থা আর আচরণ একসাথে অবজেক্টে (Java)।</li>
+<li><strong>declarative</strong>: "কী চাই" বলা, "কীভাবে" নয় (SQL)।</li>
+<li><strong>functional</strong>: সমস্যাকে ছোট ছোট ফাংশনে ভাঙা, যারা ইনপুট নিয়ে আউটপুট দেয়, কিছু বদলায় না (Haskell)।</li>
+</ul>
+<p>Python বহু-ধাঁচের ভাষা: চারটাই মেশানো যায়, আর ভালো Python কোড সাধারণত মেশায়। বাইরের কাঠামো অবজেক্টে, ভেতরের ডেটা-রূপান্তর functional ধাঁচে, এমনটা খুব প্রচলিত। HOWTO functional ধাঁচের চারটা সুবিধা বলে:</p>
+<ol>
+<li><strong>প্রমাণযোগ্যতা</strong>: তাত্ত্বিক; বাস্তব Python কোডে প্রায় অপ্রাসঙ্গিক।</li>
+<li><strong>modularity</strong>: ছোট, এক কাজের ফাংশন লিখতে বাধ্য করে।</li>
+<li><strong>ডিবাগ আর টেস্ট সহজ</strong>: প্রতিটা ফাংশনের ইনপুট-আউটপুট আলাদা করে পরীক্ষা করা যায়, কোনো লুকানো অবস্থা সেট করতে হয় না।</li>
+<li><strong>composability</strong>: ছোট ফাংশন জুড়ে নতুন প্রোগ্রাম বানানো যায়।</li>
+</ol>
+<p>কিন্তু Python পুরোপুরি functional ভাষা নয়: tail-call optimization নেই, ভেরিয়েবল বদলানো যায়, লুপ স্বাভাবিক। তাই লক্ষ্য "Python-এ Haskell লেখা" নয়, বরং functional ধারণাগুলো যেখানে কোডকে পরিষ্কার করে সেখানে ব্যবহার করা।</p>
+
+<h2 id="pure">২. pure ফাংশন আর পার্শ্বপ্রতিক্রিয়া</h2>
+<p>pure ফাংশন: (ক) একই ইনপুটে সবসময় একই আউটপুট, (খ) বাইরের কিছু বদলায় না (global, আর্গুমেন্টে পাওয়া list, ফাইল, স্ক্রিন)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; total = 0
+&gt;&gt;&gt; def add_impure(x):                 # global বদলায়: একই ইনপুটে আলাদা আউটপুট
+...     global total
+...     total += x
+...     return total
+&gt;&gt;&gt; add_impure(1), add_impure(1)
+(1, 2)
+&gt;&gt;&gt; def append_impure(item, bucket):   # আর্গুমেন্ট বদলায়: ডাকার লোক অবাক হতে পারে
+...     bucket.append(item)
+...     return bucket
+&gt;&gt;&gt; def append_pure(item, bucket):     # নতুন list ফেরত, মূলটা অক্ষত
+...     return [*bucket, item]
+&gt;&gt;&gt; original = [1, 2]
+&gt;&gt;&gt; append_pure(3, original), original
+([1, 2, 3], [1, 2])</code></pre></div>
+<p>বাস্তব প্রোগ্রামে পার্শ্বপ্রতিক্রিয়া লাগবেই (ফাইলে লেখা, ডাটাবেস, নেটওয়ার্ক)। কৌশল হলো একে <strong>কিনারায়</strong> রাখা: মাঝখানের হিসাব-নিকাশ pure ফাংশনে, আর পড়া/লেখা শুরু আর শেষে কয়েকটা জায়গায়। তখন মূল যুক্তি টেস্ট করতে কোনো mock লাগে না। Python-এর নিজের নিয়মেও এর ছাপ: যে মেথড জায়গাতেই বদলায় (<code>list.sort</code>, <code>list.append</code>) সে ইচ্ছা করে <code>None</code> ফেরত দেয়, যাতে কেউ ভুলে ধরে না নেয় যে নতুন অবজেক্ট এসেছে।</p>
+
+<h2 id="immutability">৩. immutable ডেটা</h2>
+<table>
+<thead><tr><th>mutable</th><th>immutable জোড়া</th></tr></thead>
+<tbody>
+<tr><td><code>list</code></td><td><code>tuple</code></td></tr>
+<tr><td><code>set</code></td><td><code>frozenset</code></td></tr>
+<tr><td><code>dict</code></td><td><code>frozendict</code> (3.15, built-in), বা শুধু-পড়ার দৃশ্য <code>types.MappingProxyType</code></td></tr>
+<tr><td><code>bytearray</code></td><td><code>bytes</code></td></tr>
+<tr><td>সাধারণ class</td><td><code>@dataclass(frozen=True)</code>, <code>NamedTuple</code></td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; fd = frozendict({"a": 1})               # 3.15-এ নতুন built-in
+&gt;&gt;&gt; fd["b"] = 2
+Traceback (most recent call last):
+  ...
+TypeError: 'frozendict' object does not support item assignment
+&gt;&gt;&gt; fd | {"b": 2}                           # "বদলানো" = নতুন অবজেক্ট বানানো
+frozendict({'a': 1, 'b': 2})
+&gt;&gt;&gt; hash(fd) == hash(frozendict(a=1))       # hashable: set-এ রাখা, dict-এর key, cache-এর আর্গুমেন্ট
+True
+&gt;&gt;&gt; hash((1, [2]))                          # tuple তখনই hashable যখন ভেতরের সবাই hashable
+Traceback (most recent call last):
+  ...
+TypeError: unhashable type: 'list'</code></pre></div>
+<p>immutable ডেটার সুবিধা: কেউ পেছন থেকে বদলাতে পারে না (aliasing বাগ নেই), thread-এর মধ্যে নির্ভয়ে শেয়ার করা যায়, আর hashable বলে <code>lru_cache</code>-এ পাঠানো যায়। মনে রাখুন: immutable "অগভীর"; tuple-এর ভেতরের list বদলানো যায়। বিস্তারিত <a href="/blog/python/types/dict#frozendict">frozendict অংশে</a>।</p>
+
+<h2 id="map-filter">৪. <code>map</code> আর <code>filter</code> বনাম comprehension</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; words = ["  আম ", "জাম", " কলা"]
+&gt;&gt;&gt; list(map(str.strip, words))                       # আগে থেকে থাকা ফাংশন: map পরিষ্কার
+['আম', 'জাম', 'কলা']
+&gt;&gt;&gt; [w.strip() for w in words]                        # একই কাজ comprehension-এ
+['আম', 'জাম', 'কলা']
+&gt;&gt;&gt; list(map(lambda w: w.strip() + "!", words))       # lambda লাগলে comprehension-ই ভালো
+['আম!', 'জাম!', 'কলা!']
+&gt;&gt;&gt; import operator
+&gt;&gt;&gt; list(map(operator.add, [1, 2], [10, 20]))         # map একাধিক iterable নেয়, জোড়ায় জোড়ায়
+[11, 22]
+&gt;&gt;&gt; list(filter(None, [0, 1, "", "x", None, []]))     # None = "truthy-গুলো রাখো"
+[1, 'x']
+&gt;&gt;&gt; sum(map(len, ["ab", "cde"]))                       # lazy: মাঝে কোনো list তৈরি হয় না
+5</code></pre></div>
+<p>নিয়ম: ফাংশন আগে থেকেই থাকলে (<code>str.strip</code>, <code>int</code>, <code>len</code>) <code>map</code>/<code>filter</code> ছোট আর দ্রুত। নতুন lambda লিখতে হলে comprehension বা generator expression পড়তে সহজ আর দ্রুতও (<a href="/blog/python/pythonic/comprehensions#speed">মাপ দেখুন</a>)। দুটোই Python 3-এ lazy iterator ফেরত দেয়।</p>
+
+<h2 id="reduce">৫. <code>reduce</code>: শক্তিশালী, কিন্তু প্রায়ই অপ্রয়োজনীয়</h2>
+<p><code>functools.reduce(f, [a, b, c, d])</code> হিসাব করে <code>f(f(f(a, b), c), d)</code>: একটা জমা-মান বাম থেকে ডানে বয়ে নিয়ে যায়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import functools
+&gt;&gt;&gt; functools.reduce(operator.mul, [1, 2, 3, 4])
+24
+&gt;&gt;&gt; functools.reduce(operator.mul, [], 1)             # খালি হলে শুরুর মান ফেরত
+1
+&gt;&gt;&gt; functools.reduce(operator.mul, [])                # শুরুর মান ছাড়া খালি: এরর
+Traceback (most recent call last):
+  ...
+TypeError: reduce() of empty iterable with no initial value</code></pre></div>
+<p>Python 3-এ <code>reduce</code> built-in থেকে সরিয়ে functools-এ পাঠানো হয়েছিল, কারণ বেশিরভাগ ব্যবহারের জন্য আরও স্পষ্ট বিকল্প আছে: যোগে <code>sum</code>, গুণে <code>math.prod</code>, সব/কোনো সত্য কি না <code>all</code>/<code>any</code>, বড়-ছোট <code>max</code>/<code>min</code>, স্ট্রিং জোড়ায় <code>str.join</code>, ধাপের মানগুলো চাইলে <code>itertools.accumulate</code>। HOWTO-র উদাহরণ:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; items = [("a", 3), ("b", 4), ("c", 5)]
+&gt;&gt;&gt; functools.reduce(lambda a, b: (0, a[1] + b[1]), items)[1]    # কী করছে? ভাবতে হয়
+12
+&gt;&gt;&gt; sum(n for _, n in items)                                    # এক নজরে বোঝা যায়
+12</code></pre></div>
+<p>reduce তখনই, যখন জমানোর নিয়মটা কোনো built-in-এ নেই আর একটা নামযুক্ত ফাংশন হিসেবে স্পষ্ট লেখা যায় (যেমন অনেক dict-কে একটা নির্দিষ্ট নিয়মে গভীরভাবে মেশানো)।</p>
+
+<h2 id="operator">৬. <code>operator</code>: lambda ছাড়াই ছোট ফাংশন</h2>
+<p>প্রতিটা অপারেটরের একটা ফাংশন রূপ আছে: <code>add</code>, <code>mul</code>, <code>truediv</code>, <code>neg</code>, <code>eq</code>, <code>lt</code>, <code>not_</code>, <code>and_</code>, <code>is_</code>, <code>contains</code>, <code>getitem</code>… এরা C-তে লেখা, তাই lambda-র চেয়ে দ্রুত। সবচেয়ে কাজের তিনটা "ফাংশন বানানোর ফাংশন":</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from operator import itemgetter, attrgetter, methodcaller
+&gt;&gt;&gt; rows = [("রহিম", 30, "ঢাকা"), ("করিম", 25, "খুলনা"), ("সালমা", 30, "সিলেট")]
+&gt;&gt;&gt; sorted(rows, key=itemgetter(1, 0))            # = lambda r: (r[1], r[0])
+[('করিম', 25, 'খুলনা'), ('রহিম', 30, 'ঢাকা'), ('সালমা', 30, 'সিলেট')]
+&gt;&gt;&gt; list(map(itemgetter(0), rows))                # প্রতিটা সারির প্রথম কলাম
+['রহিম', 'করিম', 'সালমা']
+&gt;&gt;&gt; from dataclasses import dataclass
+&gt;&gt;&gt; @dataclass
+... class User:
+...     name: str
+...     city: str
+&gt;&gt;&gt; sorted([User("b", "x"), User("a", "y")], key=attrgetter("name"))   # = lambda u: u.name
+[User(name='a', city='y'), User(name='b', city='x')]
+&gt;&gt;&gt; list(map(methodcaller("strip", "-"), ["-a-", "--b"]))              # = lambda s: s.strip("-")
+['a', 'b']</code></pre></div>
+<p><code>attrgetter("address.city")</code> ডট দিয়ে নেস্টেড অ্যাট্রিবিউটও পড়ে। এগুলো pickle করা যায়, lambda যায় না।</p>
+
+<h2 id="composition">৭. ফাংশন জোড়া লাগানো (composition)</h2>
+<p>Python-এ <code>compose</code> built-in নেই, কিন্তু reduce দিয়ে এক লাইনে বানানো যায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def compose(*fns):
+...     "বাম থেকে ডানে: compose(f, g, h)(x) = h(g(f(x)))"
+...     return functools.reduce(lambda f, g: lambda x: g(f(x)), fns)
+&gt;&gt;&gt; slugify = compose(str.strip, str.lower, lambda s: s.replace(" ", "-"))
+&gt;&gt;&gt; slugify("  Hello World  ")
+'hello-world'</code></pre></div>
+<p>বাস্তবে Python-ভাষীরা সাধারণত একটা নামযুক্ত ফাংশনে ধাপগুলো পরপর লেখেন, বা generator pipeline বানান (<a href="/blog/python/types/iterators-generators#pipeline">pipeline</a>): প্রতিটা ধাপ আগেরটার আউটপুট iterator নেয়। এতে মাঝখানের ধাপ পরীক্ষা করা আর ডিবাগ করা সহজ।</p>
+
+<h2 id="lambda">৮. lambda: কখন, আর Fredrik Lundh-এর পাঁচ ধাপ</h2>
+<p>lambda একটা এক্সপ্রেশন দিয়ে নামহীন ফাংশন বানায়। ভেতরে statement (if/elif, try, assignment) চলে না। ছোট key ফাংশন বা কলব্যাকে ঠিক আছে; একটু জটিল হলেই পড়া কঠিন। HOWTO-তে উদ্ধৃত Fredrik Lundh-এর রসিক নিয়ম, lambda-কে পুনর্গঠন করার:</p>
+<ol>
+<li>একটা lambda লিখুন।</li>
+<li>পাশে একটা মন্তব্য লিখুন, lambda-টা আসলে কী করে।</li>
+<li>মন্তব্যটা কিছুক্ষণ দেখুন, আর এমন একটা নাম ভাবুন যা তার সারকথা ধরে।</li>
+<li>lambda-কে সেই নামে একটা <code>def</code> বানান।</li>
+<li>মন্তব্য মুছে দিন।</li>
+</ol>
+<p>মানে: যে lambda-র ব্যাখ্যা লাগে, তার একটা নাম প্রাপ্য। আর নাম দিলে traceback-এ <code>&lt;lambda&gt;</code>-এর বদলে আসল নাম দেখায়।</p>
+
+<h2 id="recipes">৯. itertools দিয়ে বাস্তব রেসিপি</h2>
+<p>itertools-এর ডকুমেন্টেশনে "recipes" অংশে ছোট ছোট ফাংশন আছে যা সরাসরি কপি করে ব্যবহারের জন্য। এগুলো functional চিন্তার চমৎকার উদাহরণ: ছোট lazy টুকরো জুড়ে নতুন টুল।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import itertools, collections
+&gt;&gt;&gt; def take(n, iterable):                            # প্রথম n-টা
+...     return list(itertools.islice(iterable, n))
+&gt;&gt;&gt; take(5, itertools.count(10, 5))                   # অসীম থেকেও নিরাপদে
+[10, 15, 20, 25, 30]
+&gt;&gt;&gt; def sliding_window(iterable, n):                  # চলমান জানালা
+...     it = iter(iterable)
+...     window = collections.deque(itertools.islice(it, n - 1), maxlen=n)
+...     for x in it:
+...         window.append(x)                          # maxlen: পুরোনোটা নিজেই বাদ পড়ে
+...         yield tuple(window)
+&gt;&gt;&gt; list(sliding_window("abcde", 3))
+[('a', 'b', 'c'), ('b', 'c', 'd'), ('c', 'd', 'e')]
+&gt;&gt;&gt; def partition(pred, iterable):                    # শর্ত অনুযায়ী দুই ভাগ, একবার পড়েই
+...     t1, t2 = itertools.tee(iterable)
+...     return itertools.filterfalse(pred, t1), filter(pred, t2)
+&gt;&gt;&gt; evens, odds = partition(lambda x: x % 2, range(10))
+&gt;&gt;&gt; list(evens), list(odds)
+([0, 2, 4, 6, 8], [1, 3, 5, 7, 9])
+&gt;&gt;&gt; def unique_everseen(iterable, key=None):          # ক্রম রেখে অনন্য, key দিয়েও
+...     seen = set()
+...     for el in iterable:
+...         k = el if key is None else key(el)
+...         if k not in seen:
+...             seen.add(k)
+...             yield el
+&gt;&gt;&gt; list(unique_everseen("AaBbCcAa", key=str.lower))
+['A', 'B', 'C']
+&gt;&gt;&gt; list(itertools.accumulate([3, 1, 4, 1, 5], max))  # চলমান সর্বোচ্চ
+[3, 3, 4, 4, 5]
+&gt;&gt;&gt; list(itertools.starmap(pow, [(2, 3), (3, 2)]))    # tuple খুলে ফাংশনে
+[8, 9]</code></pre></div>
+<p>3.12 থেকে <code>batched</code> আর 3.10 থেকে <code>pairwise</code> রেসিপি থেকে আসল ফাংশন হয়েছে। বাকি রেসিপির বড় সংগ্রহ তৃতীয় পক্ষের <code>more-itertools</code> প্যাকেজে।</p>
+
+<h2 id="many-ways">১০. একই কাজ, তিন ধাঁচে: অর্ডারের মোট বিক্রি</h2>
+<p>লক্ষ্য: বাতিল হয়নি এমন অর্ডারগুলোর মোট দাম।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; orders = [{"price": 100, "qty": 2, "cancelled": False},
+...           {"price": 50, "qty": 1, "cancelled": True},
+...           {"price": 30, "qty": 3, "cancelled": False}]
+&gt;&gt;&gt; total = 0                                                    # ১. procedural
+&gt;&gt;&gt; for o in orders:
+...     if not o["cancelled"]:
+...         total += o["price"] * o["qty"]
+&gt;&gt;&gt; t2 = functools.reduce(operator.add,                          # ২. "খাঁটি" functional
+...         map(lambda o: o["price"] * o["qty"],
+...             filter(lambda o: not o["cancelled"], orders)), 0)
+&gt;&gt;&gt; t3 = sum(o["price"] * o["qty"] for o in orders if not o["cancelled"])   # ৩. Pythonic
+&gt;&gt;&gt; total == t2 == t3 == 290
+True</code></pre></div>
+<p>তিনটাই সঠিক। ২ Python-এ সবচেয়ে কঠিন পড়া: ভেতর থেকে বাইরে পড়তে হয়। ৩ functional ধারণাই (কিছু বদলায় না, ছাঁকা → রূপান্তর → জমা), কিন্তু Python-এর নিজের ভাষায়: generator expression আর <code>sum</code>। একেই বলে Pythonic functional।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>Python বহু-ধাঁচের; functional ধারণা ব্যবহার করুন যেখানে কোড পরিষ্কার হয়।</li>
+<li>হিসাব pure ফাংশনে, পড়া/লেখা কিনারায়।</li>
+<li>immutable: tuple, frozenset, frozendict (3.15), frozen dataclass।</li>
+<li>থাকা ফাংশনে <code>map</code>/<code>filter</code>; lambda লাগলে comprehension।</li>
+<li>reduce-এর আগে <code>sum</code>, <code>prod</code>, <code>any</code>, <code>all</code>, <code>max</code>, <code>join</code>, <code>accumulate</code> ভাবুন।</li>
+<li><code>itemgetter</code>/<code>attrgetter</code>/<code>methodcaller</code> lambda-র চেয়ে দ্রুত আর pickle-যোগ্য।</li>
+<li>যে lambda-র ব্যাখ্যা লাগে, তাকে নাম দিন।</li>
+<li>itertools রেসিপি: take, sliding_window, partition, unique_everseen।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/pythonic/oop">Pythonic OOP: composition, protocol, property, dataclass</a>।</p>

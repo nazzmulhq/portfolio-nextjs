@@ -1,0 +1,181 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>টেলিমেট্রি (মেট্রিক, ট্রেস, লগ) কী, আর কেন API চালানোর সময় এগুলো দরকার।</li>
+<li>FastAPI নিজে থেকেই কীভাবে OpenTelemetry ডেটা সংগ্রহ করে।</li>
+<li>এনভায়রনমেন্ট ভেরিয়েবল দিয়ে ডেটা একটি মনিটরিং সার্ভিসে পাঠানো।</li>
+<li>কী রেকর্ড হবে আর কী হবে না, তা নিয়ন্ত্রণ করা।</li>
+</ul>
+</div>
+<p>আপনার API চলার সময় হয়তো জানতে চাইবেন এটি কত ট্রাফিক (রিকোয়েস্ট) পাচ্ছে, কোন রিকোয়েস্টগুলো ধীর, আর কখন এরর হচ্ছে।</p>
+<p><strong>টেলিমেট্রি</strong> হলো আপনার অ্যাপ্লিকেশনের আচরণ সম্পর্কে ডেটা, যা এই প্রশ্নগুলোর উত্তর দিতে সাহায্য করে। প্রচলিত ধরনগুলো হলো:</p>
+<ul>
+<li><strong>মেট্রিক (Metrics)</strong>: সময়ের সাথে সারসংক্ষেপ করা যায় এমন পরিমাপ, যেমন রেসপন্সের সময় আর কতগুলো রিকোয়েস্ট সামলানো হচ্ছে।</li>
+<li><strong>ট্রেস (Traces)</strong>: প্রতিটি আলাদা রিকোয়েস্ট আর সেটি সামলাতে করা কাজগুলোর রেকর্ড। সময় মাপা প্রতিটি কাজকে বলা হয় একটি <strong>span</strong>।</li>
+<li><strong>লগ (Logs)</strong>: সময় লেখা ঘটনার রেকর্ড, যেমন একটি অ্যাপ্লিকেশন চালু হওয়া বা একটি কাজ ব্যর্থ হওয়া।</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>গাড়ির ড্যাশবোর্ডের কথা ভাবুন। স্পিডোমিটার আর জ্বালানির কাঁটা হলো <strong>মেট্রিক</strong> (সংখ্যায় পরিমাপ)। একটি নির্দিষ্ট যাত্রার পুরো রুট আর কোথায় কতক্ষণ থেমেছিল, তা হলো <strong>ট্রেস</strong>। আর "ইঞ্জিন চেক করুন" এর মতো সতর্কবার্তার তালিকা হলো <strong>লগ</strong>। এগুলো দেখে সমস্যা হওয়ার আগেই বা হওয়ার সাথে সাথে বোঝা যায় কী ঘটছে।</p>
+</div>
+<p><a href="https://opentelemetry.io/" rel="noopener noreferrer" target="_blank"><strong>OpenTelemetry</strong></a> হলো টেলিমেট্রি সংগ্রহ করে একটি মনিটরিং সার্ভিসে পাঠানোর জন্য একগুচ্ছ স্ট্যান্ডার্ড আর টুল, যেখানে আপনি ড্যাশবোর্ডে এগুলো দেখতে পারেন।</p>
+<p><strong>FastAPI ডিফল্টভাবেই OpenTelemetry সাপোর্ট দেয়</strong> HTTP রিকোয়েস্টের ট্রেস, মেট্রিক আর লগের জন্য। WebSocket সংযোগও ট্রেস আর লগ দেয়। ওই ডেটা দেখতে, এটি গ্রহণ করতে একটি মনিটরিং সার্ভিস কনফিগার করুন।</p>
+<h2 id="install-fastapi">FastAPI ইনস্টল করুন</h2>
+<p><code>standard</code> extras-সহ FastAPI ইনস্টল করুন, যাতে টেলিমেট্রি পাঠানোর প্যাকেজগুলো আছে:</p>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>uv add "fastapi[standard]"
+<span class="go">---&gt; 100%</span></code></pre></div></div>
+<h2 id="create-the-app">অ্যাপ তৈরি করুন</h2>
+<p>একটি <code>main.py</code> ফাইল তৈরি করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_item</span><span class="p">(</span><span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"item_id"</span><span class="p">:</span> <span class="n">item_id</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>টেলিমেট্রি সংগ্রহ করতে আপনাকে কোনো কাস্টম কোড লিখতে হবে না। এটি একদম সাধারণ একটি অ্যাপ, বাকিটা FastAPI নিজে করে।</p>
+<h2 id="fastapi-cloud">FastAPI Cloud</h2>
+<p><code>fastapi[standard]</code>-সহ <a href="https://fastapicloud.com" rel="noopener noreferrer" target="_blank">FastAPI Cloud</a>-এ ডিপ্লয় করলে মেট্রিক স্বয়ংক্রিয়ভাবে কাজ করে। আর কিছুই কনফিগার করতে হবে না।</p>
+<p>Pro প্ল্যানে আপনি <a href="https://fastapicloud.com/docs/monitoring-and-performance/metrics/" rel="noopener noreferrer" target="_blank">Metrics ড্যাশবোর্ডে</a> রিকোয়েস্টের সংখ্যা, এররের হার আর রেসপন্সের সময় দেখতে পারেন।</p>
+<p><img alt="FastAPI Cloud Pro metrics dashboard with example data" decoding="async" loading="lazy" src="/blog-assets/fastapi/img--tutorial--opentelemetry--image01.png"/></p>
+<h2 id="other-monitoring-services">অন্যান্য মনিটরিং সার্ভিস</h2>
+<p>অন্য কোনো মনিটরিং সার্ভিসে টেলিমেট্রি পাঠাতে, <strong>OTLP</strong> গ্রহণ করে এমন একটি এন্ডপয়েন্ট কনফিগার করুন। OTLP হলো টেলিমেট্রি পাঠানোর OpenTelemetry প্রোটোকল। সার্ভিসটির HTTP/protobuf বেস এন্ডপয়েন্ট ব্যবহার করুন।</p>
+<p>এই এনভায়রনমেন্ট ভেরিয়েবলগুলো সেট করুন, উদাহরণের URL-এর জায়গায় আপনার এন্ডপয়েন্ট দিয়ে:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">FASTAPI_OTEL_AUTO_CONFIGURE</span><span class="o">=</span><span class="nb">true</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">OTEL_SERVICE_NAME</span><span class="o">=</span>my-api
+<span class="nb">export</span><span class="w"> </span><span class="nv">OTEL_EXPORTER_OTLP_ENDPOINT</span><span class="o">=</span>https://collector.example.com
+</code></pre></div>
+<p><code>FASTAPI_OTEL_AUTO_CONFIGURE=true</code> FastAPI-এর স্বয়ংক্রিয় exporter সেটআপ চালু করে। <code>OTEL_SERVICE_NAME</code> মনিটরিং সার্ভিসে আপনার অ্যাপকে শনাক্ত করে। এন্ডপয়েন্ট হলো ডেটা গ্রহণের বেস URL। ওই URL-এর নিচে ট্রেস যায় <code>/v1/traces</code>-এ, মেট্রিক <code>/v1/metrics</code>-এ আর লগ <code>/v1/logs</code>-এ।</p>
+<p>আপনার সার্ভিসে অথেনটিকেশন লাগলে, এটি যে হেডার নির্দিষ্ট করে সেগুলো <code>OTEL_EXPORTER_OTLP_HEADERS</code>-এ সেট করুন, যেমন <code>api-key=YOUR_API_KEY</code>।</p>
+<p>(Grafana, Jaeger, Honeycomb, Datadog, SigNoz এর মতো অনেক মনিটরিং সার্ভিস OTLP গ্রহণ করে। এনভায়রনমেন্ট ভেরিয়েবল নিয়ে আরও জানতে দেখুন <a href="/blog/fastapi/environment-variables">এনভায়রনমেন্ট ভেরিয়েবল</a>।)</p>
+<h2 id="run-the-app">অ্যাপ চালান</h2>
+<p>একই টার্মিনালে অ্যাপটি চালু করুন:</p>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>uv run fastapi run</code></pre></div></div>
+<p>আরেকটি টার্মিনালে একটি রিকোয়েস্ট পাঠান:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">$ </span>curl<span class="w"> </span>http://127.0.0.1:8000/items/1
+<span class="go">{"item_id":1}</span>
+</code></pre></div>
+<p>আপনার মনিটরিং সার্ভিস খুলে <code>my-api</code> খুঁজুন। পরের এক্সপোর্টের পরে আপনি একটি <code>GET /items/{item_id}</code> span-সহ একটি ট্রেস দেখতে পাবেন, সাথে রিকোয়েস্টের সংখ্যা, রেসপন্সের সময়কাল আর সক্রিয় রিকোয়েস্টের মেট্রিক।</p>
+<h2 id="customize-telemetry">টেলিমেট্রি নিজের মতো সাজান</h2>
+<h3 id="configure-providers-and-exporters">Provider আর exporter কনফিগার করুন</h3>
+<p>একটি <strong>provider</strong> সেই অবজেক্টগুলো দেয় যা ট্রেস, মেট্রিক বা লগ রেকর্ড করে। এর কনফিগারেশন নিয়ন্ত্রণ করে ওই ডেটা কীভাবে প্রসেস আর এক্সপোর্ট হবে।</p>
+<p>টেলিমেট্রি লাইব্রেরিগুলো OpenTelemetry-এর গ্লোবাল provider কনফিগার করতে পারে। অ্যাপ চালু হওয়ার আগে লাইব্রেরিটি কনফিগার করুন, আর FastAPI স্বয়ংক্রিয়ভাবে ওই provider-গুলো ব্যবহার করবে।</p>
+<p>ডিফল্টভাবে FastAPI কনফিগার করা provider-গুলো কোনো exporter যোগ না করেই ব্যবহার করে। স্বয়ংক্রিয় সেটআপ চালু থাকলে আর এনভায়রনমেন্টে একটি OTLP এন্ডপয়েন্ট সেট করা থাকলে, FastAPI প্রতিটি চালু provider-এ ওই গন্তব্যের জন্য একটি exporter যোগ করে। বিদ্যমান exporter-গুলো তাদের গন্তব্যে ডেটা পাঠাতে থাকে।</p>
+<p>অন্য কোনো লাইব্রেরি যদি ইতিমধ্যে একই গন্তব্যে এক্সপোর্ট কনফিগার করে থাকে, তাহলে টেলিমেট্রি দুবার যাওয়া এড়াতে <code>FASTAPI_OTEL_AUTO_CONFIGURE</code> সেট না করে রাখুন বা <code>false</code> সেট করুন।</p>
+<p><code>telemetry</code> ডিকশনারিতে সরাসরি একটি provider-ও দিতে পারেন। যেমন, এই provider আপনার টার্মিনালে রিকোয়েস্টের span প্রিন্ট করতে OpenTelemetry-এর কনসোল exporter ব্যবহার করে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">opentelemetry.sdk.trace</span><span class="w"> </span><span class="kn">import</span> <span class="n">TracerProvider</span>
+</span><span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">opentelemetry.sdk.trace.export</span><span class="w"> </span><span class="kn">import</span> <span class="n">BatchSpanProcessor</span><span class="p">,</span> <span class="n">ConsoleSpanExporter</span>
+</span><span class="hll">
+</span><span class="hll"><span class="n">tracer_provider</span> <span class="o">=</span> <span class="n">TracerProvider</span><span class="p">()</span>
+</span><span class="hll"><span class="n">tracer_provider</span><span class="o">.</span><span class="n">add_span_processor</span><span class="p">(</span><span class="n">BatchSpanProcessor</span><span class="p">(</span><span class="n">ConsoleSpanExporter</span><span class="p">()))</span>
+</span><span class="hll">
+</span><span class="hll"><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">telemetry</span><span class="o">=</span><span class="p">{</span><span class="s2">"tracer_provider"</span><span class="p">:</span> <span class="n">tracer_provider</span><span class="p">})</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_item</span><span class="p">(</span><span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"item_id"</span><span class="p">:</span> <span class="n">item_id</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p><strong>exporter</strong> span-গুলো তাদের গন্তব্যে পাঠায়। <code>BatchSpanProcessor</code> span-গুলো দলবদ্ধ করে ব্যাকগ্রাউন্ডে পাঠায়। আপনার মনিটরিং লাইব্রেরির গন্তব্য ব্যবহার করতে কনসোল exporter-এর বদলে ওই লাইব্রেরির দেওয়া একটি exporter বসান। আরও কনফিগারেশন অপশনের জন্য <a href="https://opentelemetry.io/docs/languages/python/instrumentation/" rel="noopener noreferrer" target="_blank">OpenTelemetry-এর Python instrumentation গাইড</a> দেখুন।</p>
+<p>একটি মেট্রিক বা লগ provider দিতে একই ডিকশনারিতে <code>meter_provider</code> বা <code>logger_provider</code> ব্যবহার করুন। যে অ্যাপ্লিকেশন বা লাইব্রেরি একটি provider তৈরি করে, সেটিই তার বন্ধ হওয়া সামলায়। FastAPI শুধু নিজের যোগ করা এক্সপোর্ট কম্পোনেন্টগুলো সামলায়।</p>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>OpenTelemetry ডিফল্টভাবে গ্লোবাল provider ব্যবহার করে। <a href="/blog/fastapi/advanced/sub-applications">mount করা সাব-অ্যাপ্লিকেশনগুলোর</a> জন্য স্বাধীন টেলিমেট্রি কনফিগারেশনের নিশ্চয়তা নেই।</p>
+</div>
+<h3 id="trace-request-operations">রিকোয়েস্টের কাজগুলো ট্রেস করা</h3>
+<p>ডিফল্টভাবে রিকোয়েস্টের ট্রেসে span থাকে ডিপেন্ডেন্সি সমাধান, আপনার পাথ অপারেশন ফাংশন চালানো, রেসপন্স সিরিয়ালাইজ করা আর FastAPI-এর <code>BackgroundTasks</code>-এর প্রতিটি টাস্ক চালানোর জন্য। এই span-গুলো একই provider আর exporter ব্যবহার করে।</p>
+<p>ব্যাকগ্রাউন্ড টাস্কের span রিকোয়েস্টের ট্রেসের অংশই থাকে। এগুলো HTTP রেসপন্সের span শেষ হওয়ার পরে চলে, তাই মাপা রেসপন্সের সময় বাড়ায় না।</p>
+<p>শুধু HTTP রিকোয়েস্টের span রেকর্ড করতে <code>operation_spans</code>-কে <code>False</code> সেট করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">telemetry</span><span class="o">=</span><span class="p">{</span><span class="s2">"operation_spans"</span><span class="p">:</span> <span class="kc">False</span><span class="p">})</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_item</span><span class="p">(</span><span class="n">item_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"item_id"</span><span class="p">:</span> <span class="n">item_id</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h3 id="trace-websocket-connections">WebSocket সংযোগ ট্রেস করা</h3>
+<p>প্রতিটি WebSocket সংযোগের একটি span থাকে, যেমন <code>WS /ws/{room}</code>, যা হ্যান্ডলার আর ডিপেন্ডেন্সির পরিষ্কার পর্যন্ত কভার করে। এটি একই provider আর সেটিংস ব্যবহার করে, ডিপেন্ডেন্সি সমাধান আর এন্ডপয়েন্ট চালানোর জন্য <code>operation_spans</code>-সহ।</p>
+<p>HTTP রিকোয়েস্টের মেট্রিক শুধু HTTP রিকোয়েস্ট কভার করে। <code>1000</code> বা <code>1001</code> কোডসহ স্বাভাবিক WebSocket বিচ্ছিন্নতা এরর লগ তৈরি করে না।</p>
+<h3 id="inspect-errors">এরর পরীক্ষা করা</h3>
+<p>FastAPI অসামলানো এক্সেপশনগুলো OpenTelemetry লগ হিসেবে রেকর্ড করে, রিকোয়েস্ট বা সংযোগের ট্রেসের সাথে যুক্ত করে। ট্রেস স্যাম্পল না হলেও এরর লগ রেকর্ড হয়।</p>
+<p>এক্সেপশন লগে এক্সেপশনের টাইপ, বার্তা আর stack trace থাকে। বার্তা আর stack trace-এ সংবেদনশীল তথ্য থাকতে পারে। এগুলো ফিল্টার বা মুছে দিতে আপনার provider-এর লগ প্রসেসর ব্যবহার করুন, অথবা এই লগগুলো বন্ধ করতে <code>logs</code>-কে <code>False</code> সেট করুন।</p>
+<p>FastAPI রিকোয়েস্ট যাচাইয়ের ব্যর্থতাগুলোও রাউট আর এররের সংখ্যাসহ সতর্কবার্তা লগ হিসেবে রেকর্ড করে। এই লগে অবৈধ ইনপুট থাকে না।</p>
+<h2 id="choose-what-to-record">কী রেকর্ড হবে বেছে নিন</h2>
+<p><code>telemetry</code> ডিকশনারি এই সেটিংসগুলোও গ্রহণ করে:</p>
+<table>
+<thead>
+<tr>
+<th>সেটিং</th>
+<th>কাজ</th>
+<th>ডিফল্ট</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tracing</code></td>
+<td>HTTP রিকোয়েস্ট আর WebSocket সংযোগের span রেকর্ড করা</td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>metrics</code></td>
+<td>HTTP রিকোয়েস্টের মেট্রিক রেকর্ড করা</td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>logs</code></td>
+<td>যাচাই ব্যর্থতা আর অসামলানো এক্সেপশন রেকর্ড করা</td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>operation_spans</code></td>
+<td>রিকোয়েস্টের কাজগুলোর জন্য span যোগ করা</td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>exclude</code></td>
+<td>ASGI scope পাওয়া একটি ফাংশন <code>True</code> ফেরত দিলে সেই রিকোয়েস্ট বাদ দেওয়া</td>
+<td><code>None</code></td>
+</tr>
+<tr>
+<td><code>auto_configure</code></td>
+<td>এনভায়রনমেন্ট ভেরিয়েবলে সেট করা এন্ডপয়েন্টের জন্য exporter যোগ করা</td>
+<td><code>FASTAPI_OTEL_AUTO_CONFIGURE=true</code> হলে <code>True</code>, নইলে <code>False</code></td>
+</tr>
+</tbody>
+</table>
+<p>যেমন, health check (সার্ভার বেঁচে আছে কিনা দেখার রিকোয়েস্ট) বাদ দিয়ে মেট্রিক সংগ্রহ করতে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span>
+    <span class="n">telemetry</span><span class="o">=</span><span class="p">{</span>
+        <span class="s2">"tracing"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="s2">"exclude"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">scope</span><span class="p">:</span> <span class="n">scope</span><span class="p">[</span><span class="s2">"path"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"/health"</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+</code></pre></div>
+<p><code>telemetry</code> ডিকশনারিতে একটি স্পষ্ট <code>auto_configure</code> মান <code>FASTAPI_OTEL_AUTO_CONFIGURE</code>-কে ওভাররাইড করে। কোডে স্বয়ংক্রিয় সেটআপ চালু করতে <code>telemetry={"auto_configure": True}</code>, অথবা এনভায়রনমেন্ট ভেরিয়েবল চালু করলেও একটি অ্যাপের জন্য এটি বন্ধ করতে <code>telemetry={"auto_configure": False}</code> ব্যবহার করুন।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>মেট্রিক = সংখ্যার পরিমাপ, ট্রেস = একেকটি রিকোয়েস্টের পথ (span-সহ), লগ = ঘটনার রেকর্ড।</li>
+<li><code>fastapi[standard]</code> থাকলে FastAPI নিজেই এগুলো সংগ্রহ করে, কোনো কোড লাগে না।</li>
+<li>মনিটরিং সার্ভিসে পাঠাতে <code>FASTAPI_OTEL_AUTO_CONFIGURE=true</code>, <code>OTEL_SERVICE_NAME</code> আর OTLP এন্ডপয়েন্টের এনভায়রনমেন্ট ভেরিয়েবল দিন।</li>
+<li><code>FastAPI(telemetry={...})</code> দিয়ে কী রেকর্ড হবে নিয়ন্ত্রণ করুন, সংবেদনশীল তথ্য লগে যাচ্ছে কিনা খেয়াল রাখুন।</li>
+</ul>
+</div>

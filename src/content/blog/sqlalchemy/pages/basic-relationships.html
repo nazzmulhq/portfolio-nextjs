@@ -1,0 +1,652 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা শিখবেন</p>
+<ul>
+<li>Annotated (<code>Mapped[...]</code>), non-annotated আর imperative: তিন ভাবে <code>relationship()</code> লেখা।</li>
+<li>চারটি মূল প্যাটার্ন: One-to-Many, Many-to-One, One-to-One আর Many-to-Many, একমুখী (unidirectional) ও দ্বিমুখী (bidirectional) দুই রূপেই।</li>
+<li>List-এর বদলে <code>set</code> বা অন্য কালেকশন, nullable many-to-one, <code>uselist</code>, <code>single_parent</code>।</li>
+<li>Many-to-many টেবিল থেকে রো কখন ও কীভাবে মোছে, আর <code>passive_deletes</code>।</li>
+<li>Association Object প্যাটার্ন, এবং কেন সেটাকে সরাসরি many-to-many-এর সাথে মেশানো বিপজ্জনক (<code>viewonly=True</code>)।</li>
+<li>Late evaluation: স্ট্রিং, lambda আর ফাংশন দিয়ে আর্গুমেন্ট দেওয়া, ক্লাস ঘোষণার পরে relationship যোগ করা, আর <code>eval()</code>-এর নিরাপত্তা সতর্কতা।</li>
+</ul>
+</div>
+<p>আগের পোস্ট <a href="/blog/sqlalchemy/relationships">Relationship: টেবিলের মধ্যে সম্পর্ক</a>-এ foreign key, cascade আর লোডিং স্ট্র্যাটেজি দেখেছি। এই পোস্টটি SQLAlchemy 2.1 ডকুমেন্টেশনের <a href="https://docs.sqlalchemy.org/en/21/orm/basic_relationships.html" target="_blank" rel="noopener noreferrer">Basic Relationship Patterns</a> অধ্যায়ের প্রতিটি অংশ ধরে ধরে সহজ বাংলায় ব্যাখ্যা করে। উদাহরণগুলো একটি ছোট লাইব্রেরি/স্কুল অ্যাপের মডেল দিয়ে লেখা, যাতে প্রতিটি প্যাটার্ন বাস্তব কিছুর সাথে মেলানো যায়।</p>
+
+<h2 id="setup">শুরুর প্রস্তুতি: যে import আর Base সব উদাহরণে লাগবে</h2>
+<p>নিচের সব annotated উদাহরণ ধরে নেয় যে ফাইলের শুরুতে এগুলো আছে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Set</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Column</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">Table</span><span class="p">,</span> <span class="n">UniqueConstraint</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">DeclarativeBase</span><span class="p">,</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">mapped_column</span><span class="p">,</span> <span class="n">relationship</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span>
+    <span class="k">pass</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>from __future__ import annotations</code> থাকলে টাইপ হিন্টগুলো রানটাইমে স্ট্রিং হিসেবে থাকে, তাই কোনো ক্লাস ফাইলের নিচে ঘোষিত হলেও উপরে তার নাম কোট ছাড়াই লেখা যায়।</li>
+<li><code>Mapped[...]</code> বলে দেয় অ্যাট্রিবিউটটি ORM-এর আওতায়; ভেতরের টাইপ (<code>int</code>, <code>List["Book"]</code> ইত্যাদি) থেকে SQLAlchemy কলামের ধরন, nullable কি না, আর relationship একটি অবজেক্ট নাকি কালেকশন, সেটা বুঝে নেয়।</li>
+<li><code>relationship()</code> হলো দুই মডেল ক্লাসের মধ্যে Python লেভেলের সংযোগ; ডেটাবেসের আসল সংযোগ থাকে <code>ForeignKey</code>-এ।</li>
+</ul>
+</div>
+
+<h2 id="declarative-vs-imperative">১. Declarative বনাম Imperative: একই relationship তিনভাবে</h2>
+<p>SQLAlchemy-তে একটি ক্লাসকে টেবিলের সাথে ম্যাপ করার কয়েকটি স্টাইল আছে। relationship লেখার ধরনও স্টাইল অনুযায়ী একটু বদলায়, কিন্তু ফলাফল একই।</p>
+<h3 id="annotated-form">১.১ Annotated Declarative (আধুনিক, প্রস্তাবিত)</h3>
+<p>টার্গেট ক্লাস আর "একটি না অনেক", দুটোই <code>Mapped[...]</code> টাইপ থেকে আসে, তাই <code>relationship()</code>-এ ক্লাসের নাম দিতে হয় না:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"author"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">title</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">200</span><span class="p">))</span>
+    <span class="n">author_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"author.id"</span><span class="p">))</span>
+    <span class="n">author</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Author"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="non-annotated-form">১.২ Non-annotated Declarative (পুরোনো ধাঁচ)</h3>
+<p><code>Mapped</code> annotation না থাকলে টার্গেট ক্লাসটি <code>relationship()</code>-এর প্রথম আর্গুমেন্ট হিসেবে দিতে হয়: ক্লাস নিজে, বা তার নাম স্ট্রিংয়ে:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="s2">"Book"</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"author"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">author_id</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"author.id"</span><span class="p">))</span>
+    <span class="n">author</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="s2">"Author"</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="imperative-form">১.৩ Imperative mapping (<code>registry.map_imperatively()</code>)</h3>
+<p>এখানে টেবিল আলাদা Core <code>Table</code> হিসেবে থাকে আর ক্লাসগুলো সাধারণ Python ক্লাস। relationship যায় <code>properties</code> ডিকশনারিতে, টার্গেট সাধারণত স্ট্রিং নামে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">MetaData</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">registry</span>
+
+<span class="n">mapper_registry</span> <span class="o">=</span> <span class="n">registry</span><span class="p">()</span>
+<span class="n">metadata</span> <span class="o">=</span> <span class="n">mapper_registry</span><span class="o">.</span><span class="n">metadata</span>
+
+<span class="n">author_table</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span>
+    <span class="s2">"author"</span><span class="p">,</span> <span class="n">metadata</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">)),</span>
+<span class="p">)</span>
+<span class="n">book_table</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span>
+    <span class="s2">"book"</span><span class="p">,</span> <span class="n">metadata</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"author_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"author.id"</span><span class="p">)),</span>
+<span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">:</span>
+    <span class="k">pass</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">:</span>
+    <span class="k">pass</span>
+
+
+<span class="n">mapper_registry</span><span class="o">.</span><span class="n">map_imperatively</span><span class="p">(</span>
+    <span class="n">Author</span><span class="p">,</span> <span class="n">author_table</span><span class="p">,</span>
+    <span class="n">properties</span><span class="o">=</span><span class="p">{</span><span class="s2">"books"</span><span class="p">:</span> <span class="n">relationship</span><span class="p">(</span><span class="s2">"Book"</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"author"</span><span class="p">)},</span>
+<span class="p">)</span>
+<span class="n">mapper_registry</span><span class="o">.</span><span class="n">map_imperatively</span><span class="p">(</span>
+    <span class="n">Book</span><span class="p">,</span> <span class="n">book_table</span><span class="p">,</span>
+    <span class="n">properties</span><span class="o">=</span><span class="p">{</span><span class="s2">"author"</span><span class="p">:</span> <span class="n">relationship</span><span class="p">(</span><span class="s2">"Author"</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)},</span>
+<span class="p">)</span>
+</code></pre></div>
+<h3 id="default-collection">১.৪ ডিফল্ট কালেকশন আর <code>collection_class</code></h3>
+<ul>
+<li>Annotated স্টাইলে কালেকশনের ধরন আসে annotation থেকে: <code>Mapped[List[...]]</code> হলে list, <code>Mapped[Set[...]]</code> হলে set।</li>
+<li>Non-annotated ও imperative স্টাইলে ডিফল্ট কালেকশন <strong>list</strong>। অন্য কিছু চাইলে <code>relationship("Book", collection_class=set)</code> লিখুন।</li>
+<li>ডিকশনারি-আকারের কালেকশন (যেমন ISBN দিয়ে বই খোঁজা) বানাতে <code>attribute_keyed_dict()</code> ইত্যাদি ব্যবহার হয়; বিস্তারিত <a href="/blog/sqlalchemy/api/collections">কালেকশন API</a> পোস্টে।</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>তিনটি স্টাইল যেন একই বাড়ির তিন রকম নকশা: কোনোটায় সব মাপ ছবির গায়েই লেখা (annotated), কোনোটায় আলাদা কাগজে (non-annotated), আর কোনোটায় আগে জমির মাপ (Table) তারপর বাড়ি বসানো (imperative)। বাড়ি কিন্তু একটাই।</p>
+</div>
+
+<h2 id="one-to-many">২. One-to-Many (এক-থেকে-অনেক)</h2>
+<p>একজন লেখকের অনেক বই। ডেটাবেসে foreign key থাকে <strong>"অনেক" দিকের টেবিলে</strong> (child: <code>book.author_id</code>), যেটা "এক" দিকের (parent: <code>author.id</code>) দিকে নির্দেশ করে। আর <code>relationship()</code> থাকে parent-এ, যেটা child-দের একটি <strong>কালেকশন</strong> ফেরত দেয়।</p>
+<h3 id="one-to-many-unidirectional">২.১ একমুখী (unidirectional)</h3>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">author_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"author.id"</span><span class="p">))</span>
+</code></pre></div>
+<p>এখানে <code>author.books</code> দিয়ে বই পাওয়া যায়, কিন্তু <code>book</code> থেকে লেখকে যাওয়ার কোনো অ্যাট্রিবিউট নেই।</p>
+<h3 id="one-to-many-bidirectional">২.২ দ্বিমুখী (bidirectional) — <code>back_populates</code></h3>
+<p>দুই দিকেই <code>relationship()</code> রাখুন, আর প্রত্যেকটির <code>back_populates</code>-এ অন্য দিকের <strong>অ্যাট্রিবিউটের নাম</strong> লিখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"author"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">author_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"author.id"</span><span class="p">))</span>
+    <span class="n">author</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Author"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>Book.author</code> নিজে থেকেই একটি <strong>many-to-one</strong> সম্পর্ক: অনেক বই, একজন লেখক।</li>
+<li><code>back_populates</code> দুই দিককে মেমোরিতে সিঙ্ক রাখে: <code>author.books.append(book)</code> করলে সাথে সাথে <code>book.author</code>-ও সেট হয়ে যায়, flush-এর আগেই।</li>
+</ul>
+</div>
+<h3 id="one-to-many-collections">২.৩ List-এর বদলে Set বা অন্য কালেকশন</h3>
+<p>Annotation-এ কন্টেইনার বদলালেই কালেকশন বদলে যায়। Set-এ একই বই দুবার যোগ হয় না:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Set</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"author"</span><span class="p">)</span>
+</code></pre></div>
+<p>Annotation ছাড়া লিখলে একই কাজ হয় <code>relationship("Book", collection_class=set, back_populates="author")</code> দিয়ে।</p>
+<h3 id="one-to-many-delete">২.৪ Parent মুছলে child-দের কী হবে</h3>
+<p>ডিফল্টে parent মুছলে child-রা মোছে না; SQLAlchemy তাদের foreign key <code>NULL</code> করে দেয় (কলাম NOT NULL হলে এরর)। আচরণ বদলাতে cascade লাগে:</p>
+<ul>
+<li><code>cascade="all, delete"</code>: লেখক মুছলে তাঁর সব বইও মুছবে (<strong>delete</strong> cascade)।</li>
+<li><code>cascade="all, delete-orphan"</code>: উপরেরটা তো বটেই, আর কোনো বইকে লেখকের কালেকশন থেকে সরিয়ে দিলেই (de-associate) সেই বই "এতিম" হয়ে মুছে যাবে (<strong>delete-orphan</strong>)।</li>
+<li>ডেটাবেসে <code>ForeignKey("author.id", ondelete="CASCADE")</code> থাকলে <code>passive_deletes=True</code> দিন: তখন SQLAlchemy মোছার আগে child-দের লোড না করে কাজটা ডেটাবেসের হাতে ছেড়ে দেয়, যা অনেক দ্রুত।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">back_populates</span><span class="o">=</span><span class="s2">"author"</span><span class="p">,</span>
+        <span class="n">cascade</span><span class="o">=</span><span class="s2">"all, delete-orphan"</span><span class="p">,</span>
+        <span class="n">passive_deletes</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">author_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"author.id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">))</span>
+    <span class="n">author</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Author"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span>
+</code></pre></div>
+<p>cascade-এর প্রতিটি বিকল্পের বিস্তারিত: <a href="/blog/sqlalchemy/relationships#s15-2">ORM cascade</a> আর <a href="/blog/sqlalchemy/relationships#s15-3">ORM cascade বনাম ডেটাবেস cascade</a>।</p>
+
+<h2 id="many-to-one">৩. Many-to-One (অনেক-থেকে-এক)</h2>
+<p>অনেক বই একটি প্রকাশনীর। এবার foreign key থাকে <strong>যে ক্লাসে relationship ঘোষণা করছি তার নিজের টেবিলে</strong> (<code>book.publisher_id</code>), আর অ্যাট্রিবিউটটি একটি <strong>একক অবজেক্ট</strong> (scalar), কালেকশন নয়।</p>
+<h3 id="many-to-one-unidirectional">৩.১ একমুখী</h3>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">publisher_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"publisher.id"</span><span class="p">))</span>
+    <span class="n">publisher</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Publisher"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Publisher</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"publisher"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="many-to-one-bidirectional">৩.২ দ্বিমুখী</h3>
+<p>অন্য দিকে একটি কালেকশন যোগ করে দুটোকে <code>back_populates</code> দিয়ে জুড়ে দিন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">publisher_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"publisher.id"</span><span class="p">))</span>
+    <span class="n">publisher</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Publisher"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Publisher</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"publisher"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"publisher"</span><span class="p">)</span>
+</code></pre></div>
+<p>লক্ষ্য করুন: <code>publisher_id: Mapped[int]</code> মানে কলামটি <strong>NOT NULL</strong>; প্রতিটি বইয়ের অবশ্যই একটি প্রকাশনী থাকতে হবে।</p>
+<h3 id="nullable-many-to-one">৩.৩ Nullable many-to-one (প্রকাশনী না-ও থাকতে পারে)</h3>
+<p>কোনো বই যদি স্বপ্রকাশিত হয় আর প্রকাশনী না থাকে, তাহলে কলাম আর relationship দুটোকেই ঐচ্ছিক করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">publisher_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"publisher.id"</span><span class="p">))</span>
+    <span class="n">publisher</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="s2">"Publisher"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Publisher</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"publisher"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"publisher"</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>mapped_column()</code>-এ <code>Mapped[Optional[int]]</code> = <code>nullable=True</code>, আর <code>Mapped[int]</code> = <code>nullable=False</code>। এভাবে টাইপ হিন্ট থেকেই কলামের NULL নিয়ম ঠিক হয়।</li>
+<li><code>Mapped[Optional["Publisher"]]</code> টাইপ-চেকারকে জানায় যে <code>book.publisher</code> <code>None</code> হতে পারে।</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ: Python 3.10+ এর নতুন লেখা</p>
+<p><code>from __future__ import annotations</code> থাকলে (PEP 563) আর Python 3.10+ এ (PEP 604) <code>Optional[...]</code>-এর বদলে <code>|</code> লেখা যায়, কোট ছাড়াই:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">publisher_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"publisher.id"</span><span class="p">))</span>
+    <span class="n">publisher</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Publisher</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"books"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Publisher</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"publisher"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Book</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"publisher"</span><span class="p">)</span>
+</code></pre></div>
+</div>
+
+<h2 id="one-to-one">৪. One-to-One (এক-থেকে-এক)</h2>
+<p>একজন ইউজারের একটি প্রোফাইল। ডেটাবেসের দিক থেকে এটা আসলে one-to-many-ই (foreign key <code>profile.user_id</code>-এ), শুধু নিয়ম করে প্রতিটি parent-এর জন্য একটির বেশি child রাখা হয় না। ORM-কে সেটা জানাতে <strong>দুই দিকেই কালেকশন-নয় এমন</strong> annotation দিন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"user_account"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">profile</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Profile"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"user"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Profile</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"profile"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">user_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"user_account.id"</span><span class="p">))</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"User"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"profile"</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>user.profile</code> একটি অবজেক্ট ফেরত দেয়, লিস্ট নয়। 2.0 থেকে <code>relationship()</code> annotation দেখে নিজেই কার্যকর <code>uselist</code> ঠিক করে।</li>
+<li><code>user.profile = Profile(...)</code> দিয়ে নতুন প্রোফাইল বসালে, ডিফল্টে পুরোনো প্রোফাইলের <code>user_id</code> unit of work <strong>NULL</strong> করে দেয়। পুরোনোটা মুছে ফেলতে চাইলে <code>cascade="all, delete-orphan"</code> দিন।</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">One-to-one শুধু একটি "চুক্তি"</p>
+<ul>
+<li>লোড করার সময় যদি একই ইউজারের জন্য একাধিক প্রোফাইল রো পাওয়া যায়, ORM একটি <strong>সতর্কবার্তা (warning)</strong> দেয়, এরর নয়।</li>
+<li><code>Profile.user</code> দিকটা আসলে many-to-one; একই ইউজারকে দুটি প্রোফাইলে বসালে সে টের পায় না, যদি না <code>relationship(back_populates="profile", single_parent=True)</code> দেওয়া থাকে।</li>
+<li>One-to-many দিক থেকেও একসাথে একাধিক pending child নির্ভরযোগ্যভাবে ধরা যায় না। তাই আসল নিশ্চয়তার জন্য ডেটাবেসে <strong>unique constraint</strong> দিন:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Profile</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"profile"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">user_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"user_account.id"</span><span class="p">))</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"User"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"profile"</span><span class="p">)</span>
+
+    <span class="n">__table_args__</span> <span class="o">=</span> <span class="p">(</span><span class="n">UniqueConstraint</span><span class="p">(</span><span class="s2">"user_id"</span><span class="p">),)</span>
+</code></pre></div>
+<p>(একটি কলামের জন্য <code>mapped_column(ForeignKey(...), unique=True)</code> লিখলেও একই কাজ হয়।)</p>
+</div>
+<h3 id="uselist-false">৪.১ Annotation ছাড়া: <code>uselist=False</code></h3>
+<p>Non-annotated স্টাইলে ORM জানে না যে "অনেক" দিকটা আসলে একটি; তাই সেখানে <code>uselist=False</code> দিতে হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"user_account"</span>
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">profile</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="s2">"Profile"</span><span class="p">,</span> <span class="n">uselist</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"user"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Profile</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"profile"</span>
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">user_id</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"user_account.id"</span><span class="p">))</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="s2">"User"</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"profile"</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="many-to-many">৫. Many-to-Many (অনেক-থেকে-অনেক)</h2>
+<p>একজন ছাত্র অনেক কোর্সে, একটি কোর্সে অনেক ছাত্র। দুই টেবিলের মাঝে একটি <strong>association table</strong> (junction table) লাগে, যেখানে শুধু দুই দিকের foreign key থাকে। এই টেবিলটি সাধারণত ক্লাস নয়, একটি Core <code>Table</code>, আর সেটা <code>relationship()</code>-এর <code>secondary</code> আর্গুমেন্টে যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="n">enrollment_table</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span>
+    <span class="s2">"enrollment"</span><span class="p">,</span>
+    <span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"student_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"student.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"course_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"course.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+<span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Student</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"student"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">courses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Course"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">secondary</span><span class="o">=</span><span class="n">enrollment_table</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Course</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"course"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>Base.metadata</code> ব্যবহার করা হয়েছে যাতে <code>ForeignKey("student.id")</code> একই MetaData-তে <code>student</code> টেবিল খুঁজে পায়।</li>
+<li>এখানে <code>mapped_column</code> নয়, Core-এর <code>Column</code>, কারণ এটা কোনো ম্যাপড ক্লাস নয়, শুধু টেবিল।</li>
+<li>কলামের টাইপ লেখা হয়নি: <code>ForeignKey</code> যে কলামকে নির্দেশ করে, তার টাইপ থেকেই টাইপ নেওয়া হয়।</li>
+<li>দুই কলাম মিলে primary key: একই ছাত্র-কোর্স জোড়া দুবার ঢুকবে না। এটা বাধ্যতামূলক নয়, কিন্তু জোরালোভাবে প্রস্তাবিত (অন্তত একটি unique constraint)।</li>
+</ul>
+</div>
+<h3 id="many-to-many-bidirectional">৫.১ দ্বিমুখী many-to-many</h3>
+<p>দুই দিকেই একই <code>secondary</code> দিন আর <code>back_populates</code> দিয়ে জুড়ুন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Student</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"student"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">courses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Course"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">secondary</span><span class="o">=</span><span class="n">enrollment_table</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"students"</span>
+    <span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Course</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"course"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">students</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Student"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">secondary</span><span class="o">=</span><span class="n">enrollment_table</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"courses"</span>
+    <span class="p">)</span>
+</code></pre></div>
+<h3 id="many-to-many-late-secondary">৫.২ <code>secondary</code> পরে-মূল্যায়িত (late-evaluated) রূপে</h3>
+<p>Association table যদি ক্লাসগুলোর পরে ঘোষিত হয়, <code>secondary</code>-এ স্ট্রিং বা lambda দেওয়া যায়। বিস্তারিত নিচে <a href="#late-secondary">৭.২</a> অংশে।</p>
+<h3 id="many-to-many-collections">৫.৩ Many-to-many-তে Set বা অন্য কালেকশন</h3>
+<p>One-to-many-এর নিয়মই খাটে: <code>courses: Mapped[Set["Course"]] = relationship(secondary=enrollment_table)</code>, অথবা annotation ছাড়া <code>collection_class=set</code>।</p>
+<h3 id="many-to-many-delete">৫.৪ Association table থেকে রো মোছা</h3>
+<p><code>secondary</code>-এর একটি বিশেষ সুবিধা: কালেকশনে অবজেক্ট যোগ বা বাদ দিলে association table-এ INSERT আর DELETE <strong>নিজে থেকেই</strong> হয়। হাতে মুছতে হয় না।</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># flush-এর সময় enrollment থেকে (student_id, course_id) রো-টি মুছে যাবে</span>
+<span class="n">student</span><span class="o">.</span><span class="n">courses</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">physics</span><span class="p">)</span>
+</code></pre></div>
+<p>কিন্তু যদি সরাসরি <code>session.delete(physics)</code> করেন, মানে কোর্সটিই মুছে ফেলেন, তখন association রো-গুলোর কী হবে? তিনটি অবস্থা:</p>
+<ol>
+<li>শুধু <code>Student → Course</code> relationship আছে, কোর্স থেকে ছাত্রদের দিকে কোনো relationship নেই: SQLAlchemy জানেই না কোন ছাত্ররা এই কোর্সে, তাই association রো মোছে না। ডেটাবেসে FK constraint থাকলে এরর হবে।</li>
+<li><code>Course.students</code>-এর মতো কোনো relationship আছে (দ্বিমুখী হওয়া জরুরি নয়; মোছা অবজেক্টের ক্লাসে থাকা যেকোনো relationship SQLAlchemy দেখে): ডিফল্টে SQLAlchemy সেই কালেকশন লোড করে, তারপর প্রতিটি association রো মুছে দেয়।</li>
+<li>দ্রুততম উপায়: association table-এর foreign key-তে <code>ON DELETE CASCADE</code> দিন, আর relationship-এ <code>passive_deletes=True</code>। তখন SQLAlchemy কালেকশন লোড না করে ডেটাবেসকেই মুছতে দেয়।</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span class="n">enrollment_table</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span>
+    <span class="s2">"enrollment"</span><span class="p">,</span>
+    <span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"student_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"student.id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"course_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"course.id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+<span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Course</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"course"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">students</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Student"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">secondary</span><span class="o">=</span><span class="n">enrollment_table</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"courses"</span><span class="p">,</span> <span class="n">passive_deletes</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">মনে রাখুন</p>
+<p>এই স্বয়ংক্রিয় মোছা <strong>শুধু <code>secondary</code></strong> দিয়ে দেওয়া টেবিলের জন্য। Association table যদি নিজেই একটি ম্যাপড ক্লাস হয় (নিচের Association Object), তখন অন্য সাধারণ টেবিলের মতো cascade নিয়ম (<code>cascade="all, delete-orphan"</code> ইত্যাদি) দিয়ে আচরণ ঠিক করতে হয়।</p>
+</div>
+
+<h2 id="association-object">৬. Association Object (অতিরিক্ত কলামওয়ালা সংযোগ)</h2>
+<p>যদি সংযোগ টেবিলে দুই foreign key ছাড়াও তথ্য রাখতে হয়, যেমন ছাত্র কোন তারিখে ভর্তি হলো বা কত নম্বর পেল, তখন সেই টেবিলকে একটি <strong>ক্লাসে ম্যাপ</strong> করতে হয়, আর <code>secondary</code> ব্যবহার হয় না। গঠনটা দাঁড়ায়:</p>
+<ul>
+<li>Parent → Association: one-to-many</li>
+<li>Association → Child: many-to-one</li>
+</ul>
+<h3 id="association-object-unidirectional">৬.১ একমুখী উদাহরণ</h3>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Enrollment</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"enrollment"</span>
+    <span class="n">student_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"student.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">course_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"course.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">grade</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>
+    <span class="n">course</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Course"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Student</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"student"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">enrollments</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Enrollment"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Course</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"course"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p>ব্যবহার: আগে association অবজেক্ট বানান, তাতে child বসান, তারপর parent-এর কালেকশনে যোগ করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="n">rahim</span> <span class="o">=</span> <span class="n">Student</span><span class="p">()</span>
+<span class="n">e</span> <span class="o">=</span> <span class="n">Enrollment</span><span class="p">(</span><span class="n">grade</span><span class="o">=</span><span class="s2">"A"</span><span class="p">)</span>
+<span class="n">e</span><span class="o">.</span><span class="n">course</span> <span class="o">=</span> <span class="n">Course</span><span class="p">()</span>
+<span class="n">rahim</span><span class="o">.</span><span class="n">enrollments</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="n">enrollment</span> <span class="ow">in</span> <span class="n">rahim</span><span class="o">.</span><span class="n">enrollments</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">enrollment</span><span class="o">.</span><span class="n">grade</span><span class="p">)</span>   <span class="c1"># অতিরিক্ত তথ্য</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">enrollment</span><span class="o">.</span><span class="n">course</span><span class="p">)</span>  <span class="c1"># সংযুক্ত কোর্স</span>
+</code></pre></div>
+<h3 id="association-object-bidirectional">৬.২ দ্বিমুখী: চারটি relationship</h3>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Enrollment</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"enrollment"</span>
+    <span class="n">student_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"student.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">course_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"course.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">grade</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>
+    <span class="n">course</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Course"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"enrollments"</span><span class="p">)</span>
+    <span class="n">student</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Student"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"enrollments"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Student</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"student"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">enrollments</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Enrollment"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"student"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Course</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"course"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">enrollments</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Enrollment"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"course"</span><span class="p">)</span>
+</code></pre></div>
+<p>প্রতিবার <code>enrollment.course</code> পেরিয়ে কোর্সে যেতে হয়। এক ধাপে <code>student.courses</code> চাইলে <a href="/blog/sqlalchemy/api/association-proxy">Association Proxy</a> এক্সটেনশন ব্যবহার করুন; উদাহরণ আছে <a href="/blog/sqlalchemy/advanced-mapping#s45-3">অ্যাডভান্সড ম্যাপিং</a> পোস্টে।</p>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>একই টেবিলে Association Object আর সরাসরি many-to-many (<code>secondary</code>), দুটো একসাথে লেখার কাজে ব্যবহার করবেন না। এতে ডেটা অসঙ্গতভাবে পড়া ও লেখা হতে পারে। সংক্ষিপ্ত অ্যাক্সেস দরকার হলে Association Proxy-ই ঠিক পথ।</p>
+</div>
+<h3 id="association-object-combined">৬.৩ তবুও দুটো মেশালে কী হয়, আর <code>viewonly=True</code></h3>
+<p>ধরুন একই <code>enrollment</code> টেবিলের উপর দুটো পথই রাখা হলো:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Enrollment</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"enrollment"</span>
+    <span class="n">student_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"student.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">course_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"course.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">grade</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>
+    <span class="n">course</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Course"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"student_enrollments"</span><span class="p">)</span>
+    <span class="n">student</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Student"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"course_enrollments"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Student</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"student"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="c1"># সরাসরি many-to-many পথ</span>
+    <span class="n">courses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Course"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">secondary</span><span class="o">=</span><span class="s2">"enrollment"</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"students"</span>
+    <span class="p">)</span>
+    <span class="c1"># association object পথ</span>
+    <span class="n">course_enrollments</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Enrollment"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"student"</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Course</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"course"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">students</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Student"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">secondary</span><span class="o">=</span><span class="s2">"enrollment"</span><span class="p">,</span> <span class="n">back_populates</span><span class="o">=</span><span class="s2">"courses"</span>
+    <span class="p">)</span>
+    <span class="n">student_enrollments</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Enrollment"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"course"</span><span class="p">)</span>
+</code></pre></div>
+<p>সমস্যাগুলো:</p>
+<ul>
+<li><code>student.courses</code>-এ করা পরিবর্তন Python-এ <code>course_enrollments</code>-এ দেখা যায় না (বা উল্টোটা), যতক্ষণ না Session অবজেক্টগুলো expire করে, সাধারণত <code>Session.commit()</code>-এর পরে।</li>
+<li>দুই পথে একই জোড়া যোগ করলে, যেমন <code>s.courses.append(c)</code> আর <code>s.course_enrollments.append(Enrollment(course=c))</code>, flush-এ একই রো দুবার INSERT হওয়ার চেষ্টা হবে → integrity error।</li>
+<li><code>student.courses.append(...)</code> দিয়ে যোগ করলে <code>grade</code>-এর মতো অতিরিক্ত কলামে <code>NULL</code> বসে।</li>
+</ul>
+<p>তবু কখনো এটা কাজে লাগে: যদি association object কম ব্যবহার হয়, সরাসরি many-to-many লোড করা সহজ, আর <code>secondary</code>-ভিত্তিক কুয়েরিতে SQL একটু বেশি অপ্টিমাইজড হয়। সেক্ষেত্রে নিরাপদ উপায় হলো many-to-many দিকগুলোকে শুধু-পড়ার করা:</p>
+<div class="highlight"><pre><span></span><code><span class="n">courses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Course"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">secondary</span><span class="o">=</span><span class="s2">"enrollment"</span><span class="p">,</span> <span class="n">viewonly</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">students</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Student"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">secondary</span><span class="o">=</span><span class="s2">"enrollment"</span><span class="p">,</span> <span class="n">viewonly</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><code>viewonly=True</code> দিলে ওই কালেকশন দিয়ে আর লেখা যায় না, তাই দ্বৈত INSERT বা NULL-এর ঝুঁকি থাকে না। খরচ: একই ট্রানজ্যাকশনে association দিক দিয়ে কিছু বদলালে viewonly কালেকশন পুরোনো তথ্য দেখাতে পারে; দরকার হলে <code>session.expire(student, ["courses"])</code> দিয়ে রিফ্রেশ করুন। সবচেয়ে পরিষ্কার সমাধান এখনো Association Proxy।</p>
+
+<h2 id="late-evaluation">৭. Relationship আর্গুমেন্টের Late Evaluation</h2>
+<p><code>Mapped["Book"]</code> বা <code>relationship("Book")</code> লিখলে "Book" তখন শুধু একটি স্ট্রিং; ক্লাসটি হয়তো তখনো ঘোষিতই হয়নি। SQLAlchemy-র <code>registry</code> সব ম্যাপিং ঘোষণা শেষ হওয়ার পরে, সাধারণত প্রথমবার মডেল ব্যবহারের সময় (বা <code>configure_mappers()</code> ডাকলে), এই নামগুলো আসল ক্লাসে রূপান্তর করে। একে বলে <strong>mapper configuration / resolution</strong> ধাপ।</p>
+<p>মূল টার্গেট ছাড়াও এই আর্গুমেন্টগুলো স্ট্রিং বা Python ফাংশন/lambda নিতে পারে:</p>
+<table>
+<thead><tr><th>আর্গুমেন্ট</th><th>কী বোঝায়</th></tr></thead>
+<tbody>
+<tr><td><code>order_by</code></td><td>কালেকশন কোন ক্রমে লোড হবে</td></tr>
+<tr><td><code>primaryjoin</code></td><td>parent আর child (বা association table) কোন শর্তে জোড়া লাগবে</td></tr>
+<tr><td><code>secondaryjoin</code></td><td>many-to-many-তে association table আর child-এর join শর্ত</td></tr>
+<tr><td><code>secondary</code></td><td>many-to-many-র association table</td></tr>
+<tr><td><code>remote_side</code></td><td>self-referential সম্পর্কে কোন দিকটা "দূরের"</td></tr>
+<tr><td><code>foreign_keys</code></td><td>join-এ কোন কলামগুলোকে foreign key ধরা হবে</td></tr>
+<tr><td><code>_user_defined_foreign_keys</code></td><td><code>foreign_keys</code>-এর অভ্যন্তরীণ রূপ</td></tr>
+</tbody>
+</table>
+<p>স্ট্রিংগুলো Python-এর <code>eval()</code> দিয়ে মূল্যায়ন হয়। সেই নেমস্পেসে থাকে: ওই declarative base/registry-তে ম্যাপ করা সব ক্লাস, আর <code>sqlalchemy</code> প্যাকেজের জিনিস, যেমন <code>desc()</code> আর <code>func</code>।</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">order_by</span><span class="o">=</span><span class="s2">"desc(Book.published_on)"</span><span class="p">,</span>
+        <span class="n">primaryjoin</span><span class="o">=</span><span class="s2">"Author.id == Book.author_id"</span><span class="p">,</span>
+    <span class="p">)</span>
+</code></pre></div>
+<h3 id="module-qualified">৭.১ একই নামের ক্লাস কয়েকটি মডিউলে থাকলে</h3>
+<p>একাধিক মডিউলে <code>Book</code> নামের ক্লাস থাকলে নাম অস্পষ্ট হয়। তখন পুরো মডিউল-পথ দিন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"library.models.Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">order_by</span><span class="o">=</span><span class="s2">"desc(library.models.Book.published_on)"</span><span class="p">,</span>
+        <span class="n">primaryjoin</span><span class="o">=</span><span class="s2">"library.models.Author.id == library.models.Book.author_id"</span><span class="p">,</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>টাইপ-চেকারের জন্য ছোট নাম রাখতে চাইলে ক্লাসটি শুধু টাইপ-চেকিংয়ের সময় import করুন, আর রানটাইমের জন্য পুরো পথ <code>relationship()</code>-এর প্রথম আর্গুমেন্টে (<code>argument</code>) দিন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">typing</span>
+
+<span class="k">if</span> <span class="n">typing</span><span class="o">.</span><span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">library.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Book</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="s2">"library.models.Book"</span><span class="p">,</span>
+        <span class="n">order_by</span><span class="o">=</span><span class="s2">"desc(library.models.Book.published_on)"</span><span class="p">,</span>
+        <span class="n">primaryjoin</span><span class="o">=</span><span class="s2">"Author.id == library.models.Book.author_id"</span><span class="p">,</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>পুরো পথ না দিয়ে যতটুকু দিলে অস্পষ্টতা দূর হয়, ততটুকুই যথেষ্ট, যেমন <code>"models.Book"</code>; শর্ত হলো <code>relationship()</code>, <code>order_by</code> আর <code>primaryjoin</code>, সব জায়গায় একই আংশিক পথ লিখতে হবে।</p>
+<h3 id="callable-resolver">৭.২ স্ট্রিংয়ের বদলে ফাংশন/lambda</h3>
+<p>স্ট্রিং eval এড়াতে, টার্গেট ক্লাস ফেরত দেয় এমন একটি ফাংশন দিন; অন্য আর্গুমেন্টে lambda:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">typing</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">desc</span>
+
+<span class="k">if</span> <span class="n">typing</span><span class="o">.</span><span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">library.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Book</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_book_cls</span><span class="p">():</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">library.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Book</span>  <span class="c1"># দেরিতে import, circular import এড়াতে</span>
+    <span class="k">return</span> <span class="n">Book</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">books</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Book"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">_book_cls</span><span class="p">,</span>
+        <span class="n">order_by</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">desc</span><span class="p">(</span><span class="n">_book_cls</span><span class="p">()</span><span class="o">.</span><span class="n">published_on</span><span class="p">),</span>
+        <span class="n">primaryjoin</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">Author</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">_book_cls</span><span class="p">()</span><span class="o">.</span><span class="n">author_id</span><span class="p">,</span>
+    <span class="p">)</span>
+</code></pre></div>
+<div class="admonition danger">
+<p class="admonition-title">নিরাপত্তা: অবিশ্বস্ত ইনপুট কখনো নয়</p>
+<p>এই স্ট্রিংগুলো <code>eval()</code> দিয়ে চলে, যা অবিশ্বস্ত ইউজার ইনপুটের বিরুদ্ধে নিরাপদ নয়। ইউজারের কাছ থেকে আসা কোনো লেখা (যেমন সর্টিংয়ের কলামের নাম) কখনোই <code>order_by</code>, <code>primaryjoin</code>, <code>secondary</code> ইত্যাদিতে স্ট্রিং হিসেবে বসাবেন না।</p>
+</div>
+<h3 id="add-after-declaration">৭.৩ ক্লাস ঘোষণার পরে relationship যোগ করা</h3>
+<p>Declarative base-এর ক্লাসে যেকোনো সময় নতুন <code>MapperProperty</code> (কলাম বা relationship) অ্যাট্রিবিউট হিসেবে বসিয়ে দেওয়া যায়; base-এর metaclass সেই অ্যাসাইনমেন্ট ধরে ফেলে ম্যাপিংয়ে যোগ করে। এতে দুই মডিউল একে অপরকে না জেনেও কাজ করতে পারে:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># authors.py — Book সম্পর্কে কিছুই জানে না</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"author"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+
+<span class="c1"># books.py — authors.py-এর পরে import হয়</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">authors</span><span class="w"> </span><span class="kn">import</span> <span class="n">Author</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"book"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">author_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"author.id"</span><span class="p">))</span>
+
+
+<span class="n">Author</span><span class="o">.</span><span class="n">books</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">Book</span><span class="p">,</span> <span class="n">primaryjoin</span><span class="o">=</span><span class="n">Book</span><span class="o">.</span><span class="n">author_id</span> <span class="o">==</span> <span class="n">Author</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li>এই ভাবে লিখলে annotation (<code>Mapped[...]</code>) কাজে লাগে না; টার্গেট সরাসরি দিতে হয়: ক্লাস, স্ট্রিং নাম, বা ক্লাস ফেরত দেওয়া কলেবল।</li>
+<li>শুধু declarative base দিয়ে ম্যাপ করা ক্লাসে চলে: <code>DeclarativeBase</code>-এর সাবক্লাস, <code>declarative_base()</code> বা <code>registry.generate_base()</code>; কারণ এদের metaclass <code>__setattr__()</code> সামলায়।</li>
+<li><code>@registry.mapped</code> ডেকোরেটর বা <code>registry.map_imperatively()</code> দিয়ে ম্যাপ করা ক্লাসে এভাবে পরে যোগ করা যায় না।</li>
+</ul>
+<h3 id="late-secondary">৭.৪ Many-to-many-র <code>secondary</code> পরে-মূল্যায়িত রূপে</h3>
+<p>Association table মডিউলের নিচে ঘোষিত হলে lambda দিন। এটাই সবচেয়ে প্রচলিত ও স্পষ্ট উপায়:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Student</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"student"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">courses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="s2">"Course"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="s2">"Course"</span><span class="p">,</span> <span class="n">secondary</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">enrollment_table</span>
+    <span class="p">)</span>
+
+
+<span class="c1"># ... পরে একই মডিউলে</span>
+<span class="n">enrollment_table</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span>
+    <span class="s2">"enrollment"</span><span class="p">,</span>
+    <span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"student_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"student.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"course_id"</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"course.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>সংক্ষেপে টেবিলের নাম স্ট্রিংয়েও দেওয়া যায়: <code>relationship(secondary="enrollment")</code>। সাধারণ নাম হলে registry-র <code>MetaData</code>-তে ওই নামের <code>Table</code> খুঁজে নেয়।</p>
+<div class="admonition warning">
+<p class="admonition-title">স্ট্রিং নামের নিয়ম</p>
+<ul>
+<li>নামটি বৈধ Python identifier হতে হবে: অক্ষর দিয়ে শুরু, শুধু অক্ষর-সংখ্যা আর আন্ডারস্কোর। <code>"student-course"</code> লিখলে ড্যাশটা বিয়োগ চিহ্ন হিসেবে পড়া হবে। তাই স্পষ্টতার জন্য lambda-ই ভালো।</li>
+<li>এই স্ট্রিংও <code>eval()</code> হয়; অবিশ্বস্ত ইনপুট দেবেন না।</li>
+</ul>
+</div>
+
+<h2 id="decision-table">৮. এক নজরে: কোন প্যাটার্নে কী লিখবেন</h2>
+<table>
+<thead><tr><th>প্যাটার্ন</th><th>Foreign key কোথায়</th><th>এই দিকে annotation</th><th>ওই দিকে annotation</th><th>জরুরি আর্গুমেন্ট</th></tr></thead>
+<tbody>
+<tr><td>One-to-Many</td><td>child টেবিলে</td><td><code>Mapped[List[Child]]</code></td><td><code>Mapped[Parent]</code></td><td><code>back_populates</code>, দরকারে <code>cascade</code>, <code>passive_deletes</code></td></tr>
+<tr><td>Many-to-One</td><td>নিজের টেবিলে</td><td><code>Mapped[Target]</code> / <code>Mapped[Optional[Target]]</code></td><td><code>Mapped[List[Self]]</code></td><td><code>back_populates</code></td></tr>
+<tr><td>One-to-One</td><td>child টেবিলে (unique)</td><td><code>Mapped[Child]</code></td><td><code>Mapped[Parent]</code></td><td><code>UniqueConstraint</code>, দরকারে <code>single_parent</code>; annotation ছাড়া <code>uselist=False</code></td></tr>
+<tr><td>Many-to-Many</td><td>association <code>Table</code>-এ</td><td><code>Mapped[List[Other]]</code></td><td><code>Mapped[List[Self]]</code></td><td><code>secondary</code>, <code>back_populates</code>, দরকারে <code>passive_deletes</code></td></tr>
+<tr><td>Association Object</td><td>association ক্লাসে</td><td><code>Mapped[List[Assoc]]</code></td><td><code>Mapped[Parent]</code> / <code>Mapped[Child]</code></td><td>চারটি <code>relationship()</code>; সংক্ষেপে association proxy</td></tr>
+</tbody>
+</table>
+
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<ul>
+<li><code>back_populates</code>-এ ক্লাসের নাম লেখা: এখানে লাগবে <strong>অন্য দিকের অ্যাট্রিবিউটের নাম</strong> (<code>"books"</code>), ক্লাসের নাম (<code>"Book"</code>) নয়।</li>
+<li>One-to-one-এ শুধু ORM-এর উপর ভরসা করা, ডেটাবেসে unique constraint না দেওয়া।</li>
+<li>Association table থেকে হাতে রো মোছা, যখন <code>secondary</code> সেটা নিজেই করছে; অথবা উল্টো, মোছা অবজেক্টের দিকে কোনো relationship না রেখে আশা করা যে association রো মুছে যাবে।</li>
+<li>একই টেবিলে <code>secondary</code> আর association object দুটো দিয়েই লেখা।</li>
+<li>ইউজারের ইনপুট থেকে <code>order_by="..."</code> স্ট্রিং বানানো।</li>
+</ul>
+</div>
+
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>Foreign key ডেটাবেসের সংযোগ; <code>relationship()</code> সেই সংযোগকে Python অবজেক্টে রূপ দেয়।</li>
+<li>Annotation থেকে টার্গেট ক্লাস, list/set আর scalar/collection (<code>uselist</code>) ঠিক হয়; annotation ছাড়া এগুলো আর্গুমেন্টে দিতে হয়।</li>
+<li><code>Mapped[Optional[int]]</code> মানে nullable কলাম, <code>Mapped[int]</code> মানে NOT NULL।</li>
+<li>Many-to-many-তে <code>secondary</code> association রো নিজেই যোগ-বাদ করে; দ্রুত মোছার জন্য <code>ON DELETE CASCADE</code> + <code>passive_deletes=True</code>।</li>
+<li>অতিরিক্ত কলাম লাগলে Association Object; সংক্ষিপ্ত অ্যাক্সেসের জন্য Association Proxy; দুটো পথ মেশাতে হলে many-to-many দিক <code>viewonly=True</code>।</li>
+<li>স্ট্রিং আর্গুমেন্ট <code>eval()</code> হয়: সুবিধাজনক, কিন্তু অবিশ্বস্ত ইনপুটের জন্য নয়।</li>
+</ul>
+</div>
+<p>পরের ধাপ: সম্পর্কিত টেবিলে তৈরি-আপডেট-মোছার বাস্তব কোড দেখুন <a href="/blog/sqlalchemy/related-crud">সম্পর্কিত টেবিলে CRUD</a> পোস্টে, আর self-referential ও একাধিক foreign key-র কেস <a href="/blog/sqlalchemy/relationships#s14">Relationship পোস্টের ১৪ নম্বর অংশে</a>।</p>

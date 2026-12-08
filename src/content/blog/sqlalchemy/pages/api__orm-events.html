@@ -1,0 +1,1307 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p>ORM-এর <strong>সব</strong> event hook, প্রতিটির listener-সিগনেচার আর চালিয়ে দেখা উদাহরণ:</p>
+<ul>
+<li><code>SessionEvents</code> (২৫টি): flush, commit, rollback, অবজেক্টের অবস্থা-পরিবর্তন, আর সবচেয়ে শক্তিশালী <code>do_orm_execute</code>।</li>
+<li><code>MapperEvents</code> (১২টি): INSERT/UPDATE/DELETE-এর আগে-পরে, mapper configure।</li>
+<li><code>InstanceEvents</code> (৮টি): অবজেক্ট তৈরি, লোড, refresh, expire, pickle।</li>
+<li><code>AttributeEvents</code> (৯টি): অ্যাট্রিবিউট সেট, কালেকশনে যোগ/বাদ।</li>
+<li><code>InstrumentationEvents</code> (৩টি), ২.১-এর নতুন <code>RegistryEvents</code> (৩টি) আর পুরোনো <code>QueryEvents</code> (৩টি)।</li>
+</ul>
+</div>
+<p>event নিবন্ধনের নিয়ম (<code>event.listen()</code>, <code>@event.listens_for</code>) আর Core event আছে <a href="/blog/sqlalchemy/api/events">Core Event পেজে</a>।</p>
+<div class="admonition tip">
+<p class="admonition-title">কোন কাজে কোন event</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কাজ</th>
+<th style="text-align: left;">event</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">সব কুয়েরিতে soft-delete / tenant ফিল্টার</td>
+<td style="text-align: left;"><code>SessionEvents.do_orm_execute</code> + <code>with_loader_criteria</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">সেভের আগে অবজেক্ট যাচাই বা হিসাব (slug, total)</td>
+<td style="text-align: left;"><code>SessionEvents.before_flush</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">অডিট লগ: কোন অবজেক্ট বদলেছে</td>
+<td style="text-align: left;"><code>before_flush</code> (<code>session.dirty</code>) বা <code>after_flush</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">commit সফল হলে ইমেইল/ক্যাশ ক্লিয়ার</td>
+<td style="text-align: left;"><code>SessionEvents.after_commit</code> (DB-তে কিছু লিখবেন না)</td>
+</tr>
+<tr>
+<td style="text-align: left;">একটি মডেলের প্রতি INSERT-এ কিছু বসানো</td>
+<td style="text-align: left;"><code>MapperEvents.before_insert</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">অ্যাট্রিবিউট বদলালে প্রতিক্রিয়া (normalize)</td>
+<td style="text-align: left;"><code>AttributeEvents.set</code> (<code>retval=True</code>)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<ul>
+<li><code>before_insert</code> / <code>after_update</code> ইত্যাদি mapper event-এর ভেতরে <code>session.add()</code> বা অন্য অবজেক্ট বদলানো কাজ করে না (flush ততক্ষণে পরিকল্পিত)। সেসব কাজ <code>before_flush</code>-এ করুন; mapper event-এ শুধু নিজের অবজেক্টের কলাম বা <code>connection.execute()</code>।</li>
+<li>async (<code>AsyncSession</code>)-এ listener বসান <code>AsyncSession.sync_session_class</code>-এ বা <code>Session</code> ক্লাসে; listener নিজে sync ফাংশন।</li>
+</ul>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">slug</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="n">updated_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">onupdate</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+    <span class="n">addresses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"Address"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"user"</span><span class="p">,</span> <span class="n">cascade</span><span class="o">=</span><span class="s2">"all, delete-orphan"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Address</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>          <span class="c1"># id, city, user_id, user</span>
+    <span class="o">...</span>
+</code></pre></div>
+<p>ডেটাবেসে একজন ইউজার: রহিম (id ১, একটি ঠিকানা: ঢাকা)। <code>calls</code> একটি খালি তালিকা যেখানে listener-গুলো কী ঘটল লিখে রাখে। PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="sessionevents"><code>SessionEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">SessionEvents</span>
+</code></pre></div>
+<p><code>Session</code>-এর event। টার্গেট: একটি <code>Session</code> অবজেক্ট, একটি <code>sessionmaker</code>, বা <code>Session</code> ক্লাস (সব session-এ)। উদাহরণে নিচের <code>on()</code> হেল্পার শুধু <code>event.listen()</code>, যা উদাহরণ শেষে listener সরিয়ে দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"before_flush"</span><span class="p">,</span> <span class="s2">"after_flush"</span><span class="p">,</span> <span class="s2">"before_commit"</span><span class="p">,</span> <span class="s2">"after_commit"</span><span class="p">]:</span>
+    <span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="k">lambda</span> <span class="o">*</span><span class="n">a</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="n">name</span><span class="p">,</span> <span class="o">**</span><span class="n">k</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">n</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"করিম"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['before_commit', 'before_flush', 'after_flush', 'after_commit']  (commit শুরু → নিজে থেকে flush → commit শেষ)</span>
+</code></pre></div>
+<h3 id="sessionevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-attach"><code>after_attach()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্ট session-এ যুক্ত হওয়ার পরে (<code>add()</code>, cascade, <code>merge()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-begin"><code>after_begin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">session একটি কানেকশনে ট্রানজ্যাকশন শুরু করার পরে (প্রতি কানেকশনে একবার)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-bulk-delete"><code>after_bulk_delete()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">পুরোনো <code>Query.delete()</code>-এর পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-bulk-update"><code>after_bulk_update()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">পুরোনো <code>Query.update()</code>-এর পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-commit"><code>after_commit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">commit সফল হওয়ার পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-flush"><code>after_flush()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">flush শেষ হলে, কিন্তু session-এর অবস্থা (<code>new</code>, <code>dirty</code>, <code>deleted</code>) তখনো আগের মতো; কী কী সেভ হলো দেখার জায়গা (অডিট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-flush-postexec"><code>after_flush_postexec()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">flush-এর পরে session-এর অবস্থা হালনাগাদ হয়ে যাওয়ার পর (তখন <code>session.new</code> খালি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-rollback"><code>after_rollback()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">আসল ডেটাবেস rollback হওয়ার পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-soft-rollback"><code>after_soft_rollback()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">যেকোনো rollback-এর পরে (nested বা "soft" rollback-সহ, যেখানে ডেটাবেসে কিছু নাও যেতে পারে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-transaction-create"><code>after_transaction_create()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি নতুন <code>SessionTransaction</code> (মূল বা nested) তৈরি হলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-after-transaction-end"><code>after_transaction_end()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি <code>SessionTransaction</code> শেষ হলে (commit/rollback/close)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-before-attach"><code>before_attach()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্ট session-এ যুক্ত হওয়ার আগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-before-commit"><code>before_commit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">commit-এর আগে (flush তখনো বাকি থাকতে পারে); শেষ মুহূর্তের যাচাই।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-before-flush"><code>before_flush()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">flush শুরুর আগে: <strong>অবজেক্ট বদলানো, নতুন অবজেক্ট যোগ, যাচাই করার সঠিক জায়গা</strong> (<code>session.new</code>, <code>session.dirty</code>, <code>session.deleted</code> দেখে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-deleted-to-detached"><code>deleted_to_detached()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">মোছা অবজেক্ট commit-এর পরে session থেকে বিচ্ছিন্ন হলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-deleted-to-persistent"><code>deleted_to_persistent()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">মোছা (flush হওয়া) অবজেক্ট rollback-এ আবার persistent হলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-detached-to-persistent"><code>detached_to_persistent()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">detached অবজেক্ট আবার session-এ যুক্ত হলে (<code>add()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-do-orm-execute"><code>do_orm_execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">session-এর প্রতিটি ORM স্টেটমেন্ট চালানোর আগে (<code>execute()</code>, <code>scalars()</code>, lazy load, <code>get()</code> …)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-loaded-as-persistent"><code>loaded_as_persistent()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেটাবেস থেকে লোড হয়ে একটি অবজেক্ট persistent হলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-pending-to-persistent"><code>pending_to_persistent()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নতুন (pending) অবজেক্ট flush হয়ে persistent হলে (এখন primary key আছে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-pending-to-transient"><code>pending_to_transient()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">pending অবজেক্ট rollback বা <code>expunge()</code>-এ আবার transient হলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-persistent-to-deleted"><code>persistent_to_deleted()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">persistent অবজেক্টের DELETE flush হলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-persistent-to-detached"><code>persistent_to_detached()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">persistent অবজেক্ট session থেকে বিচ্ছিন্ন হলে (<code>expunge()</code>, <code>close()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-persistent-to-transient"><code>persistent_to_transient()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">persistent অবজেক্ট transient হলে (যেমন INSERT-এর পরে rollback, বা <code>make_transient()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionevents-transient-to-pending"><code>transient_to_pending()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নতুন অবজেক্ট <code>add()</code> হয়ে pending হলে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sessionevents-after-attach"><code>SessionEvents.after_attach()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_attach</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্ট session-এ যুক্ত হওয়ার পরে (<code>add()</code>, cascade, <code>merge()</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_attach"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">,</span> <span class="n">addresses</span><span class="o">=</span><span class="p">[</span><span class="n">Address</span><span class="p">(</span><span class="n">city</span><span class="o">=</span><span class="s2">"খুলনা"</span><span class="p">)]))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['User', 'Address']  (cascade-এ ঠিকানাও)</span>
+</code></pre></div>
+<h3 id="sessionevents-after-begin"><code>SessionEvents.after_begin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_begin</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">transaction</span><span class="p">,</span> <span class="n">connection</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>session একটি কানেকশনে ট্রানজ্যাকশন শুরু করার পরে (প্রতি কানেকশনে একবার)। কানেকশন-স্তরে কিছু সেট করতে (যেমন <code>SET LOCAL</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_begin"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">set_local</span><span class="p">(</span><span class="n">sess</span><span class="p">,</span> <span class="n">transaction</span><span class="p">,</span> <span class="n">connection</span><span class="p">):</span>
+    <span class="n">connection</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SET LOCAL statement_timeout = '5s'"</span><span class="p">)</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"BEGIN"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SHOW statement_timeout"</span><span class="p">)),</span> <span class="n">calls</span><span class="p">)</span>   <span class="c1"># 5s ['BEGIN']</span>
+</code></pre></div>
+<h3 id="sessionevents-after-bulk-delete"><code>SessionEvents.after_bulk_delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_bulk_delete</span><span class="p">(</span><span class="n">delete_context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>পুরোনো <code>Query.delete()</code>-এর পরে। ২.০-স্টাইলে <code>session.execute(delete(...))</code>-এর জন্য <code>do_orm_execute</code> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_bulk_delete"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ctx</span><span class="o">.</span><span class="n">result</span><span class="o">.</span><span class="n">rowcount</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span> <span class="o">==</span> <span class="s2">"ঢাকা"</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1]</span>
+</code></pre></div>
+<h3 id="sessionevents-after-bulk-update"><code>SessionEvents.after_bulk_update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_bulk_update</span><span class="p">(</span><span class="n">update_context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>পুরোনো <code>Query.update()</code>-এর পরে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_bulk_update"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ctx</span><span class="o">.</span><span class="n">result</span><span class="o">.</span><span class="n">rowcount</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"রহিম উদ্দিন"</span><span class="p">})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1]</span>
+</code></pre></div>
+<h3 id="sessionevents-after-commit"><code>SessionEvents.after_commit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_commit</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>commit সফল হওয়ার পরে। এখানে ডেটাবেসে কিছু লেখা যাবে না (ট্রানজ্যাকশন শেষ); বাইরের কাজের জন্য (ইমেইল পাঠানো, ক্যাশ মোছা, মেসেজ-কিউ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_commit"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"ইমেইল পাঠাও"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"নতুন"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ইমেইল পাঠাও']</span>
+</code></pre></div>
+<h3 id="sessionevents-after-flush"><code>SessionEvents.after_flush()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_flush</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">flush_context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>flush শেষ হলে, কিন্তু session-এর অবস্থা (<code>new</code>, <code>dirty</code>, <code>deleted</code>) তখনো আগের মতো; কী কী সেভ হলো দেখার জায়গা (অডিট)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_flush"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">audit</span><span class="p">(</span><span class="n">sess</span><span class="p">,</span> <span class="n">ctx</span><span class="p">):</span>
+    <span class="n">calls</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="sa">f</span><span class="s2">"নতুন </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">o</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">o</span> <span class="ow">in</span> <span class="n">sess</span><span class="o">.</span><span class="n">new</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['নতুন User']</span>
+</code></pre></div>
+<h3 id="sessionevents-after-flush-postexec"><code>SessionEvents.after_flush_postexec()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_flush_postexec</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">flush_context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>flush-এর পরে session-এর অবস্থা হালনাগাদ হয়ে যাওয়ার পর (তখন <code>session.new</code> খালি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_flush_postexec"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">new</span><span class="p">)))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [0]</span>
+</code></pre></div>
+<h3 id="sessionevents-after-rollback"><code>SessionEvents.after_rollback()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_rollback</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>আসল ডেটাবেস rollback হওয়ার পরে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_rollback"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"rollback"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">();</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['rollback']</span>
+</code></pre></div>
+<h3 id="sessionevents-after-soft-rollback"><code>SessionEvents.after_soft_rollback()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_soft_rollback</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">previous_transaction</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>যেকোনো rollback-এর পরে (nested বা "soft" rollback-সহ, যেখানে ডেটাবেসে কিছু নাও যেতে পারে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_soft_rollback"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">prev</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">prev</span><span class="o">.</span><span class="n">nested</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">();</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [True, False]  (session.rollback() ভেতরের SAVEPOINT থেকে মূল পর্যন্ত সব rollback করে)</span>
+</code></pre></div>
+<h3 id="sessionevents-after-transaction-create"><code>SessionEvents.after_transaction_create()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_transaction_create</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">transaction</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি নতুন <code>SessionTransaction</code> (মূল বা nested) তৈরি হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_transaction_create"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">tx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"nested"</span> <span class="k">if</span> <span class="n">tx</span><span class="o">.</span><span class="n">nested</span> <span class="k">else</span> <span class="s2">"root"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">1</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['root', 'nested']</span>
+</code></pre></div>
+<h3 id="sessionevents-after-transaction-end"><code>SessionEvents.after_transaction_end()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">after_transaction_end</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">transaction</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি <code>SessionTransaction</code> শেষ হলে (commit/rollback/close)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"after_transaction_end"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">tx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"শেষ"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">1</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['শেষ']</span>
+</code></pre></div>
+<h3 id="sessionevents-before-attach"><code>SessionEvents.before_attach()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">before_attach</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্ট session-এ যুক্ত হওয়ার আগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"before_attach"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obj</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"সুমি"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['সুমি']</span>
+</code></pre></div>
+<h3 id="sessionevents-before-commit"><code>SessionEvents.before_commit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">before_commit</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>commit-এর আগে (flush তখনো বাকি থাকতে পারে); শেষ মুহূর্তের যাচাই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"before_commit"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">new</span><span class="p">)))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1]  (এখনো flush হয়নি)</span>
+</code></pre></div>
+<h3 id="sessionevents-before-flush"><code>SessionEvents.before_flush()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">before_flush</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">flush_context</span><span class="p">,</span> <span class="n">instances</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>flush শুরুর আগে: <strong>অবজেক্ট বদলানো, নতুন অবজেক্ট যোগ, যাচাই করার সঠিক জায়গা</strong> (<code>session.new</code>, <code>session.dirty</code>, <code>session.deleted</code> দেখে)। এখানে যা বদলাবেন তা একই flush-এ সেভ হবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"before_flush"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">make_slug</span><span class="p">(</span><span class="n">sess</span><span class="p">,</span> <span class="n">ctx</span><span class="p">,</span> <span class="n">instances</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">obj</span> <span class="ow">in</span> <span class="n">sess</span><span class="o">.</span><span class="n">new</span> <span class="o">|</span> <span class="n">sess</span><span class="o">.</span><span class="n">dirty</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="n">User</span><span class="p">):</span>
+            <span class="n">obj</span><span class="o">.</span><span class="n">slug</span> <span class="o">=</span> <span class="n">obj</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">)</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Abdul Karim"</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">u</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">slug</span><span class="p">)</span>   <span class="c1"># abdul-karim</span>
+</code></pre></div>
+<h3 id="sessionevents-deleted-to-detached"><code>SessionEvents.deleted_to_detached()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">deleted_to_detached</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>মোছা অবজেক্ট commit-এর পরে session থেকে বিচ্ছিন্ন হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"deleted_to_detached"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">))</span>
+<span class="n">a</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Address</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>          <span class="c1"># রেফারেন্স রাখুন; নইলে অবজেক্ট garbage-collect হয়ে event আসে না</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">a</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['Address']</span>
+</code></pre></div>
+<h3 id="sessionevents-deleted-to-persistent"><code>SessionEvents.deleted_to_persistent()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">deleted_to_persistent</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>মোছা (flush হওয়া) অবজেক্ট rollback-এ আবার persistent হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"deleted_to_persistent"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obj</span><span class="o">.</span><span class="n">city</span><span class="p">))</span>
+<span class="n">a</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Address</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">a</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">();</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ঢাকা']</span>
+</code></pre></div>
+<h3 id="sessionevents-detached-to-persistent"><code>SessionEvents.detached_to_persistent()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">detached_to_persistent</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>detached অবজেক্ট আবার session-এ যুক্ত হলে (<code>add()</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span> <span class="k">as</span> <span class="n">s1</span><span class="p">:</span>
+    <span class="n">u</span> <span class="o">=</span> <span class="n">s1</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"detached_to_persistent"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obj</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">u</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1]</span>
+</code></pre></div>
+<h3 id="sessionevents-do-orm-execute"><code>SessionEvents.do_orm_execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">do_orm_execute</span><span class="p">(</span><span class="n">orm_execute_state</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>session-এর প্রতিটি ORM স্টেটমেন্ট চালানোর আগে (<code>execute()</code>, <code>scalars()</code>, lazy load, <code>get()</code> …)। <code>ORMExecuteState</code> দিয়ে স্টেটমেন্ট দেখা/বদলানো যায় (<code>is_select</code>, <code>statement</code>, <code>update_execution_options()</code>)। <strong>সব কুয়েরিতে soft-delete/tenant ফিল্টার বসানোর সেরা জায়গা</strong>; নিজে ফল ফেরত দিয়ে ক্যাশিংও করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"do_orm_execute"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">hide_khulna</span><span class="p">(</span><span class="n">state</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">state</span><span class="o">.</span><span class="n">is_select</span><span class="p">:</span>
+        <span class="n">state</span><span class="o">.</span><span class="n">statement</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">statement</span><span class="o">.</span><span class="n">options</span><span class="p">(</span>
+            <span class="n">with_loader_criteria</span><span class="p">(</span><span class="n">Address</span><span class="p">,</span> <span class="n">Address</span><span class="o">.</span><span class="n">city</span> <span class="o">!=</span> <span class="s2">"খুলনা"</span><span class="p">,</span> <span class="n">include_aliases</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">Address</span><span class="p">(</span><span class="n">city</span><span class="o">=</span><span class="s2">"খুলনা"</span><span class="p">,</span> <span class="n">user_id</span><span class="o">=</span><span class="mi">1</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['ঢাকা']</span>
+</code></pre></div>
+<h3 id="sessionevents-loaded-as-persistent"><code>SessionEvents.loaded_as_persistent()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">loaded_as_persistent</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেটাবেস থেকে লোড হয়ে একটি অবজেক্ট persistent হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"loaded_as_persistent"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['User']</span>
+</code></pre></div>
+<h3 id="sessionevents-pending-to-persistent"><code>SessionEvents.pending_to_persistent()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">pending_to_persistent</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নতুন (pending) অবজেক্ট flush হয়ে persistent হলে (এখন primary key আছে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"pending_to_persistent"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obj</span><span class="o">.</span><span class="n">id</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [True]</span>
+</code></pre></div>
+<h3 id="sessionevents-pending-to-transient"><code>SessionEvents.pending_to_transient()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">pending_to_transient</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>pending অবজেক্ট rollback বা <code>expunge()</code>-এ আবার transient হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"pending_to_transient"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obj</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">u</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">expunge</span><span class="p">(</span><span class="n">u</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ক']</span>
+</code></pre></div>
+<h3 id="sessionevents-persistent-to-deleted"><code>SessionEvents.persistent_to_deleted()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">persistent_to_deleted</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>persistent অবজেক্টের DELETE flush হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"persistent_to_deleted"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obj</span><span class="o">.</span><span class="n">city</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Address</span><span class="p">,</span> <span class="mi">1</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ঢাকা']</span>
+</code></pre></div>
+<h3 id="sessionevents-persistent-to-detached"><code>SessionEvents.persistent_to_detached()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">persistent_to_detached</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>persistent অবজেক্ট session থেকে বিচ্ছিন্ন হলে (<code>expunge()</code>, <code>close()</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"persistent_to_detached"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>              <span class="c1"># শক্ত রেফারেন্স ছাড়া (weak identity map) event আসে না</span>
+<span class="n">session</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['User']</span>
+</code></pre></div>
+<h3 id="sessionevents-persistent-to-transient"><code>SessionEvents.persistent_to_transient()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">persistent_to_transient</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>persistent অবজেক্ট transient হলে (যেমন INSERT-এর পরে rollback, বা <code>make_transient()</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"persistent_to_transient"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obj</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">u</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">();</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ক']</span>
+</code></pre></div>
+<h3 id="sessionevents-transient-to-pending"><code>SessionEvents.transient_to_pending()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionEvents</span><span class="o">.</span><span class="n">transient_to_pending</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নতুন অবজেক্ট <code>add()</code> হয়ে pending হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="s2">"transient_to_pending"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">s</span><span class="p">,</span> <span class="n">obj</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obj</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"খ"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['খ']</span>
+</code></pre></div>
+<h2 id="mapperevents"><code>MapperEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">MapperEvents</span>
+</code></pre></div>
+<p>একটি মডেল-ক্লাসের (mapper-এর) event: প্রতিটি অবজেক্টের INSERT/UPDATE/DELETE-এর আগে-পরে, আর mapper configure হওয়ার ধাপগুলো। টার্গেট: মডেল ক্লাস (<code>User</code>), <code>Mapper</code>, বা বেস ক্লাস (<code>propagate=True</code> দিলে সব সাবক্লাসে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"before_insert"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">default_slug</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
+    <span class="n">target</span><span class="o">.</span><span class="n">slug</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">slug</span> <span class="ow">or</span> <span class="n">target</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Sumi"</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">u</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">slug</span><span class="p">)</span>   <span class="c1"># sumi</span>
+</code></pre></div>
+<h3 id="mapperevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-after-configured"><code>after_configured()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>configure_mappers()</code> শেষে একবার (সব mapper তৈরি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-after-delete"><code>after_delete()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্টের DELETE চলার পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-after-insert"><code>after_insert()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">INSERT-এর পরে (primary key তখন জানা)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-after-mapper-constructed"><code>after_mapper_constructed()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.০.২) একটি mapper তৈরি হওয়ার পরপরই (configure-এর আগে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-after-update"><code>after_update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">UPDATE-এর পরে (শুধু যেসব অবজেক্টে কলাম আসলেই বদলেছে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-before-configured"><code>before_configured()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>configure_mappers()</code> শুরুর আগে একবার (<code>after_configured</code>-এর মতোই: <code>Mapper</code>-এ আর্গুমেন্ট নেই, Base-এ ২.১-এ <code>registry</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-before-delete"><code>before_delete()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">DELETE-এর আগে (যেমন মোছা নিষেধ করতে exception raise)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-before-insert"><code>before_insert()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">INSERT-এর আগে: নিজের অবজেক্টের কলামে মান বসানো যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-before-mapper-configured"><code>before_mapper_configured()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি নির্দিষ্ট mapper configure হওয়ার ঠিক আগে (<code>EXT_SKIP</code> ফেরত দিলে সেটি বাদ যায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-before-update"><code>before_update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">UPDATE-এর আগে: যেমন <code>updated_by</code> বসানো, বা যাচাই।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-instrument-class"><code>instrument_class()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ক্লাসটির mapper প্রথম তৈরি হওয়ার মুহূর্তে, অ্যাট্রিবিউট instrument হওয়ার আগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#mapperevents-mapper-configured"><code>mapper_configured()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি mapper-এর configure শেষ হলে (রিলেশনশিপ এখন প্রস্তুত); ক্লাস-ভিত্তিক সেটআপের জায়গা।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="mapperevents-after-configured"><code>MapperEvents.after_configured()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">after_configured</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>configure_mappers()</code> শেষে একবার (সব mapper তৈরি)। টার্গেট <code>Mapper</code> ক্লাস (listener-এ কোনো আর্গুমেন্ট নেই) বা declarative Base / <code>registry</code> (<strong>২.১-এ</strong> listener একটি আর্গুমেন্ট পায়: সেই <code>registry</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B2</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B2</span><span class="p">,</span> <span class="s2">"after_configured"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">reg</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">reg</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T</span><span class="p">(</span><span class="n">B2</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t_cfg"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">configure_mappers</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['registry']</span>
+</code></pre></div>
+<h3 id="mapperevents-after-delete"><code>MapperEvents.after_delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">after_delete</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্টের DELETE চলার পরে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">Address</span><span class="p">,</span> <span class="s2">"after_delete"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="n">t</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Address</span><span class="p">,</span> <span class="mi">1</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1]</span>
+</code></pre></div>
+<h3 id="mapperevents-after-insert"><code>MapperEvents.after_insert()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">after_insert</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>INSERT-এর পরে (primary key তখন জানা)। একই কানেকশনে অন্য টেবিলে লেখা যায় (<code>connection.execute(...)</code>), যেমন অডিট টেবিলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"after_insert"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="n">t</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [50]</span>
+</code></pre></div>
+<h3 id="mapperevents-after-mapper-constructed"><code>MapperEvents.after_mapper_constructed()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">after_mapper_constructed</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">class_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.০.২) একটি mapper তৈরি হওয়ার পরপরই (configure-এর আগে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B3</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B3</span><span class="p">,</span> <span class="s2">"after_mapper_constructed"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="bp">cls</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="p">),</span> <span class="n">propagate</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">B3</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"items_mc"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['Item']</span>
+</code></pre></div>
+<h3 id="mapperevents-after-update"><code>MapperEvents.after_update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">after_update</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>UPDATE-এর পরে (শুধু যেসব অবজেক্টে কলাম আসলেই বদলেছে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"after_update"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="n">t</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">t</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"রহিম ভাই"</span><span class="p">;</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['রহিম ভাই']</span>
+</code></pre></div>
+<h3 id="mapperevents-before-configured"><code>MapperEvents.before_configured()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">before_configured</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>configure_mappers()</code> শুরুর আগে একবার (<code>after_configured</code>-এর মতোই: <code>Mapper</code>-এ আর্গুমেন্ট নেই, Base-এ ২.১-এ <code>registry</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B4</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B4</span><span class="p">,</span> <span class="s2">"before_configured"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">reg</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"শুরু"</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T4</span><span class="p">(</span><span class="n">B4</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t4"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">configure_mappers</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['শুরু']</span>
+</code></pre></div>
+<h3 id="mapperevents-before-delete"><code>MapperEvents.before_delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">before_delete</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>DELETE-এর আগে (যেমন মোছা নিষেধ করতে exception raise)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"before_delete"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">protect</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"এই ইউজার মোছা যাবে না"</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>   <span class="c1"># এই ইউজার মোছা যাবে না</span>
+</code></pre></div>
+<h3 id="mapperevents-before-insert"><code>MapperEvents.before_insert()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">before_insert</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>INSERT-এর আগে: নিজের অবজেক্টের কলামে মান বসানো যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"before_insert"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="n">t</span><span class="p">:</span> <span class="nb">setattr</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">strip</span><span class="p">()))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"  ফাঁকা  "</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">u</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>   <span class="c1"># 'ফাঁকা'</span>
+</code></pre></div>
+<h3 id="mapperevents-before-mapper-configured"><code>MapperEvents.before_mapper_configured()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">before_mapper_configured</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">class_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি নির্দিষ্ট mapper configure হওয়ার ঠিক আগে (<code>EXT_SKIP</code> ফেরত দিলে সেটি বাদ যায়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B5</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B5</span><span class="p">,</span> <span class="s2">"before_mapper_configured"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="bp">cls</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="p">),</span> <span class="n">propagate</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T5</span><span class="p">(</span><span class="n">B5</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t5"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">configure_mappers</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['T5']</span>
+</code></pre></div>
+<h3 id="mapperevents-before-update"><code>MapperEvents.before_update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">before_update</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">connection</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>UPDATE-এর আগে: যেমন <code>updated_by</code> বসানো, বা যাচাই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"before_update"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="n">t</span><span class="p">:</span> <span class="nb">setattr</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"slug"</span><span class="p">,</span> <span class="s2">"updated"</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"নতুন"</span><span class="p">;</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">slug</span><span class="p">)</span>   <span class="c1"># updated</span>
+</code></pre></div>
+<h3 id="mapperevents-instrument-class"><code>MapperEvents.instrument_class()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">instrument_class</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">class_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ক্লাসটির mapper প্রথম তৈরি হওয়ার মুহূর্তে, অ্যাট্রিবিউট instrument হওয়ার আগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B6</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B6</span><span class="p">,</span> <span class="s2">"instrument_class"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="bp">cls</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="p">),</span> <span class="n">propagate</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T6</span><span class="p">(</span><span class="n">B6</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t6"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['T6']</span>
+</code></pre></div>
+<h3 id="mapperevents-mapper-configured"><code>MapperEvents.mapper_configured()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">MapperEvents</span><span class="o">.</span><span class="n">mapper_configured</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">class_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি mapper-এর configure শেষ হলে (রিলেশনশিপ এখন প্রস্তুত); ক্লাস-ভিত্তিক সেটআপের জায়গা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B7</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B7</span><span class="p">,</span> <span class="s2">"mapper_configured"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">m</span><span class="p">,</span> <span class="bp">cls</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">relationships</span><span class="o">.</span><span class="n">keys</span><span class="p">())),</span> <span class="n">propagate</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">P</span><span class="p">(</span><span class="n">B7</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"p7"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">kids</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"K"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">K</span><span class="p">(</span><span class="n">B7</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"k7"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">p_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"p7.id"</span><span class="p">))</span>
+<span class="n">configure_mappers</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">calls</span><span class="p">)))</span>   <span class="c1"># ["['kids']", '[]']</span>
+</code></pre></div>
+<h2 id="instanceevents"><code>InstanceEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">InstanceEvents</span>
+</code></pre></div>
+<p>একটি মডেলের <strong>অবজেক্টের</strong> জীবনচক্রের event: তৈরি (<code>__init__</code>), ডেটাবেস থেকে লোড, refresh, expire, pickle। টার্গেট: মডেল ক্লাস (বা বেস + <code>propagate=True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"load"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"লোড: </span><span class="si">{</span><span class="n">target</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['লোড: রহিম']</span>
+</code></pre></div>
+<h3 id="instanceevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#instanceevents-expire"><code>expire()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্টের (বা কিছু) অ্যাট্রিবিউট expire হলে (<code>commit()</code>, <code>expire()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instanceevents-init"><code>init()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্টের কনস্ট্রাক্টর ডাকা হলে (<code>User(...)</code>), আসল <code>__init__</code>-এর আগে; kwargs দেখা/বদলানো যায় (ডিফল্ট বসানো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instanceevents-init-failure"><code>init_failure()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কনস্ট্রাক্টর exception দিলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instanceevents-load"><code>load()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেটাবেস থেকে অবজেক্ট তৈরি হয়ে প্রাথমিক অ্যাট্রিবিউট ভরার পর (<code>__init__</code> ডাকা হয় না, তাই "লোডের পর সেটআপ"-এর জায়গা; <code>@reconstructor</code>-এর মতো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instanceevents-pickle"><code>pickle()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্ট pickle হওয়ার সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instanceevents-refresh"><code>refresh()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কুয়েরির মাধ্যমে অবজেক্টের অ্যাট্রিবিউট আবার লোড (refresh) হলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instanceevents-refresh-flush"><code>refresh_flush()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">flush-এর সময় ডেটাবেস-তৈরি মান (server default, <code>onupdate</code>, RETURNING) অবজেক্টে বসলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instanceevents-unpickle"><code>unpickle()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্ট unpickle হওয়ার পরে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="instanceevents-expire"><code>InstanceEvents.expire()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstanceEvents</span><span class="o">.</span><span class="n">expire</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">attrs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্টের (বা কিছু) অ্যাট্রিবিউট expire হলে (<code>commit()</code>, <code>expire()</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"expire"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">attrs</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">attrs</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">expire</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [['name']]</span>
+</code></pre></div>
+<h3 id="instanceevents-init"><code>InstanceEvents.init()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstanceEvents</span><span class="o">.</span><span class="n">init</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্টের কনস্ট্রাক্টর ডাকা হলে (<code>User(...)</code>), আসল <code>__init__</code>-এর আগে; kwargs দেখা/বদলানো যায় (ডিফল্ট বসানো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"init"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">defaults</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">):</span>
+    <span class="n">kwargs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"slug"</span><span class="p">,</span> <span class="s2">"auto"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">)</span><span class="o">.</span><span class="n">slug</span><span class="p">)</span>   <span class="c1"># auto</span>
+</code></pre></div>
+<h3 id="instanceevents-init-failure"><code>InstanceEvents.init_failure()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstanceEvents</span><span class="o">.</span><span class="n">init_failure</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কনস্ট্রাক্টর exception দিলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"init_failure"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"ব্যর্থ"</span><span class="p">))</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">User</span><span class="p">(</span><span class="n">nonexistent</span><span class="o">=</span><span class="s2">"x"</span><span class="p">)</span>
+<span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ব্যর্থ']</span>
+</code></pre></div>
+<h3 id="instanceevents-load"><code>InstanceEvents.load()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstanceEvents</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেটাবেস থেকে অবজেক্ট তৈরি হয়ে প্রাথমিক অ্যাট্রিবিউট ভরার পর (<code>__init__</code> ডাকা হয় না, তাই "লোডের পর সেটআপ"-এর জায়গা; <code>@reconstructor</code>-এর মতো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"load"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="nb">setattr</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="s2">"_cache"</span><span class="p">,</span> <span class="p">{}))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">hasattr</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">"_cache"</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="instanceevents-pickle"><code>InstanceEvents.pickle()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstanceEvents</span><span class="o">.</span><span class="n">pickle</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">state_dict</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্ট pickle হওয়ার সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"pickle"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"pickle"</span><span class="p">))</span>
+<span class="n">pickle</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['pickle']</span>
+</code></pre></div>
+<h3 id="instanceevents-refresh"><code>InstanceEvents.refresh()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstanceEvents</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">attrs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কুয়েরির মাধ্যমে অবজেক্টের অ্যাট্রিবিউট আবার লোড (refresh) হলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"refresh"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">ctx</span><span class="p">,</span> <span class="n">attrs</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">attrs</span><span class="p">)</span> <span class="k">if</span> <span class="n">attrs</span> <span class="k">else</span> <span class="s2">"সব"</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [['name']]</span>
+</code></pre></div>
+<h3 id="instanceevents-refresh-flush"><code>InstanceEvents.refresh_flush()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstanceEvents</span><span class="o">.</span><span class="n">refresh_flush</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">flush_context</span><span class="p">,</span> <span class="n">attrs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>flush-এর সময় ডেটাবেস-তৈরি মান (server default, <code>onupdate</code>, RETURNING) অবজেক্টে বসলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B12</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Doc</span><span class="p">(</span><span class="n">B12</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"docs_rf"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">created</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+<span class="n">B12</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">on</span><span class="p">(</span><span class="n">Doc</span><span class="p">,</span> <span class="s2">"refresh_flush"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">ctx</span><span class="p">,</span> <span class="n">attrs</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">attrs</span><span class="p">)))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">Doc</span><span class="p">());</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [['created']]  (INSERT ... RETURNING দিয়ে server default ফেরত এল)</span>
+</code></pre></div>
+<h3 id="instanceevents-unpickle"><code>InstanceEvents.unpickle()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstanceEvents</span><span class="o">.</span><span class="n">unpickle</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">state_dict</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্ট unpickle হওয়ার পরে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="s2">"unpickle"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"unpickle"</span><span class="p">))</span>
+<span class="n">pickle</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">pickle</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['unpickle']</span>
+</code></pre></div>
+<h2 id="attributeevents"><code>AttributeEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">AttributeEvents</span>
+</code></pre></div>
+<p>একটি নির্দিষ্ট অ্যাট্রিবিউটের event: মান সেট, কালেকশনে যোগ/বাদ। টার্গেট: অ্যাট্রিবিউট (<code>User.name</code>, <code>User.addresses</code>)। <code>retval=True</code> দিয়ে বসালে <code>set</code>/<code>append</code>-এর ফেরত মানটিই আসলে বসে (normalize করতে)। <code>active_history=True</code> দিলে পুরোনো মান লোড করে দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">"set"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">old</span><span class="p">,</span> <span class="n">initiator</span><span class="p">:</span> <span class="n">value</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">title</span><span class="p">(),</span> <span class="n">retval</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"  karim  "</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># Karim</span>
+</code></pre></div>
+<h3 id="attributeevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-append"><code>append()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কালেকশনে একটি উপাদান যোগ হলে (<code>user.addresses.append(a)</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-append-wo-mutation"><code>append_wo_mutation()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(১.৪.১৫) যোগ করার চেষ্টা হলো কিন্তু উপাদানটি আগে থেকেই ছিল, তাই কালেকশন আসলে বদলায়নি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-bulk-replace"><code>bulk_replace()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুরো কালেকশন একসাথে বদলালে (<code>user.addresses = [...]</code>), আলাদা append/remove event-এর আগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-dispose-collection"><code>dispose_collection()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি কালেকশন অবজেক্ট বাতিল হলে (পুরো কালেকশন বদলে দেওয়ায় পুরোনোটি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-init-collection"><code>init_collection()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি খালি কালেকশন প্রথম তৈরি হলে (নতুন অবজেক্টে প্রথমবার <code>user.addresses</code> পড়লে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-init-scalar"><code>init_scalar()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">মান না থাকা (নতুন অবজেক্টের) স্কেলার অ্যাট্রিবিউট প্রথমবার পড়ার সময়: ডিফল্ট মান দেখানোর কৌশল (<code>dict_</code>-এ বসালে সেটিই থাকে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-modified"><code>modified()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>attributes.flag_modified()</code> দিয়ে অ্যাট্রিবিউট "বদলেছে" চিহ্নিত করা হলে (যেমন JSON-এর ভেতরে বদলের পর)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-remove"><code>remove()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কালেকশন থেকে উপাদান বাদ গেলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#attributeevents-set"><code>set()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্কেলার অ্যাট্রিবিউটে মান বসলে (<code>user.name = ...</code>), নতুন ও পুরোনো মানসহ।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="attributeevents-append"><code>AttributeEvents.append()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">initiator</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">key</span><span class="o">=&lt;</span><span class="n">EventConstants</span><span class="o">.</span><span class="n">NO_KEY</span><span class="p">:</span> <span class="mi">4</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কালেকশনে একটি উপাদান যোগ হলে (<code>user.addresses.append(a)</code>)। <code>retval=True</code> দিয়ে উপাদান বদলানো যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">,</span> <span class="s2">"append"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">initiator</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">city</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">Address</span><span class="p">(</span><span class="n">city</span><span class="o">=</span><span class="s2">"রাজশাহী"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['রাজশাহী']</span>
+</code></pre></div>
+<h3 id="attributeevents-append-wo-mutation"><code>AttributeEvents.append_wo_mutation()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">append_wo_mutation</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">initiator</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">key</span><span class="o">=&lt;</span><span class="n">EventConstants</span><span class="o">.</span><span class="n">NO_KEY</span><span class="p">:</span> <span class="mi">4</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(১.৪.১৫) যোগ করার চেষ্টা হলো কিন্তু উপাদানটি আগে থেকেই ছিল, তাই কালেকশন আসলে বদলায়নি। শুধু ডুপ্লিকেট-বাদ-দেওয়া কালেকশনে (<code>set</code>, dict) আসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B13</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Post</span><span class="p">(</span><span class="n">B13</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"posts_awm"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">tags</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">set</span><span class="p">[</span><span class="s2">"Tag"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Tag</span><span class="p">(</span><span class="n">B13</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"tags_awm"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">post_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"posts_awm.id"</span><span class="p">))</span>
+<span class="n">on</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">tags</span><span class="p">,</span> <span class="s2">"append_wo_mutation"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">initiator</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"আগেই ছিল"</span><span class="p">))</span>
+<span class="n">p</span><span class="p">,</span> <span class="n">t</span> <span class="o">=</span> <span class="n">Post</span><span class="p">(),</span> <span class="n">Tag</span><span class="p">()</span>
+<span class="n">p</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">t</span><span class="p">);</span> <span class="n">p</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">t</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['আগেই ছিল']</span>
+</code></pre></div>
+<h3 id="attributeevents-bulk-replace"><code>AttributeEvents.bulk_replace()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">bulk_replace</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">initiator</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">keys</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুরো কালেকশন একসাথে বদলালে (<code>user.addresses = [...]</code>), আলাদা append/remove event-এর আগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">,</span> <span class="s2">"bulk_replace"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">initiator</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">values</span><span class="p">)))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">u</span><span class="o">.</span><span class="n">addresses</span> <span class="o">=</span> <span class="p">[</span><span class="n">Address</span><span class="p">(</span><span class="n">city</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">),</span> <span class="n">Address</span><span class="p">(</span><span class="n">city</span><span class="o">=</span><span class="s2">"খ"</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [2]</span>
+</code></pre></div>
+<h3 id="attributeevents-dispose-collection"><code>AttributeEvents.dispose_collection()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">dispose_collection</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">collection</span><span class="p">,</span> <span class="n">collection_adapter</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি কালেকশন অবজেক্ট বাতিল হলে (পুরো কালেকশন বদলে দেওয়ায় পুরোনোটি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">,</span> <span class="s2">"dispose_collection"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">coll</span><span class="p">,</span> <span class="n">adapter</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">coll</span><span class="p">)))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">u</span><span class="o">.</span><span class="n">addresses</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1]</span>
+</code></pre></div>
+<h3 id="attributeevents-init-collection"><code>AttributeEvents.init_collection()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">init_collection</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">collection</span><span class="p">,</span> <span class="n">collection_adapter</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি খালি কালেকশন প্রথম তৈরি হলে (নতুন অবজেক্টে প্রথমবার <code>user.addresses</code> পড়লে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">,</span> <span class="s2">"init_collection"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">coll</span><span class="p">,</span> <span class="n">adapter</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">coll</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">))</span>
+<span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">)</span><span class="o">.</span><span class="n">addresses</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['InstrumentedList']</span>
+</code></pre></div>
+<h3 id="attributeevents-init-scalar"><code>AttributeEvents.init_scalar()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">init_scalar</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dict_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>মান না থাকা (নতুন অবজেক্টের) স্কেলার অ্যাট্রিবিউট প্রথমবার পড়ার সময়: ডিফল্ট মান দেখানোর কৌশল (<code>dict_</code>-এ বসালে সেটিই থাকে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nd">@on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">slug</span><span class="p">,</span> <span class="s2">"init_scalar"</span><span class="p">,</span> <span class="n">retval</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">default_slug</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dict_</span><span class="p">):</span>
+    <span class="n">dict_</span><span class="p">[</span><span class="s2">"slug"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"নতুন"</span>
+    <span class="k">return</span> <span class="s2">"নতুন"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">)</span><span class="o">.</span><span class="n">slug</span><span class="p">)</span>   <span class="c1"># নতুন</span>
+</code></pre></div>
+<h3 id="attributeevents-modified"><code>AttributeEvents.modified()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">modified</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">initiator</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>attributes.flag_modified()</code> দিয়ে অ্যাট্রিবিউট "বদলেছে" চিহ্নিত করা হলে (যেমন JSON-এর ভেতরে বদলের পর)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">"modified"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">initiator</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"modified"</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">attributes</span><span class="o">.</span><span class="n">flag_modified</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['modified']</span>
+</code></pre></div>
+<h3 id="attributeevents-remove"><code>AttributeEvents.remove()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">initiator</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">key</span><span class="o">=&lt;</span><span class="n">EventConstants</span><span class="o">.</span><span class="n">NO_KEY</span><span class="p">:</span> <span class="mi">4</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কালেকশন থেকে উপাদান বাদ গেলে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">,</span> <span class="s2">"remove"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">initiator</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">city</span><span class="p">))</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">addresses</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['ঢাকা']</span>
+</code></pre></div>
+<h3 id="attributeevents-set"><code>AttributeEvents.set()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AttributeEvents</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">oldvalue</span><span class="p">,</span> <span class="n">initiator</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্কেলার অ্যাট্রিবিউটে মান বসলে (<code>user.name = ...</code>), নতুন ও পুরোনো মানসহ। <code>retval=True</code> দিয়ে মান বদলানো যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">on</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">"set"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">target</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">old</span><span class="p">,</span> <span class="n">initiator</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">old</span><span class="p">,</span> <span class="n">value</span><span class="p">)),</span> <span class="n">active_history</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">u</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"নতুন নাম"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [('রহিম', 'নতুন নাম')]</span>
+</code></pre></div>
+<h2 id="instrumentationevents"><code>InstrumentationEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">InstrumentationEvents</span>
+</code></pre></div>
+<p>ক্লাস "instrument" (ORM-এর অ্যাট্রিবিউট-পর্যবেক্ষণ ব্যবস্থা বসানো) হওয়ার নিচু-স্তরের event। টার্গেট: একটি বেস ক্লাস; তার সাবক্লাসে প্রযোজ্য। extension লেখকদের জন্য; অ্যাপে প্রায় দরকার হয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B8</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B8</span><span class="p">,</span> <span class="s2">"class_instrument"</span><span class="p">,</span> <span class="k">lambda</span> <span class="bp">cls</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T8</span><span class="p">(</span><span class="n">B8</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t8"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['T8']</span>
+</code></pre></div>
+<h3 id="instrumentationevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#instrumentationevents-attribute-instrument"><code>attribute_instrument()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ক্লাসের একটি অ্যাট্রিবিউট পুরোপুরি instrument হলে (mapper configure হওয়ার সময়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instrumentationevents-class-instrument"><code>class_instrument()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি ক্লাস instrument হওয়ার পরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#instrumentationevents-class-uninstrument"><code>class_uninstrument()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ক্লাস থেকে instrumentation সরানোর আগে (<code>clear_mappers()</code> / <code>registry.dispose()</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="instrumentationevents-attribute-instrument"><code>InstrumentationEvents.attribute_instrument()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstrumentationEvents</span><span class="o">.</span><span class="n">attribute_instrument</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">inst</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ক্লাসের একটি অ্যাট্রিবিউট পুরোপুরি instrument হলে (mapper configure হওয়ার সময়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B9</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B9</span><span class="p">,</span> <span class="s2">"attribute_instrument"</span><span class="p">,</span> <span class="k">lambda</span> <span class="bp">cls</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">inst</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">key</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T9</span><span class="p">(</span><span class="n">B9</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t9"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">configure_mappers</span><span class="p">()</span>                      <span class="c1"># অ্যাট্রিবিউটগুলো configure হওয়ার সময় event আসে</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['id']</span>
+</code></pre></div>
+<h3 id="instrumentationevents-class-instrument"><code>InstrumentationEvents.class_instrument()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstrumentationEvents</span><span class="o">.</span><span class="n">class_instrument</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি ক্লাস instrument হওয়ার পরে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B10</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B10</span><span class="p">,</span> <span class="s2">"class_instrument"</span><span class="p">,</span> <span class="k">lambda</span> <span class="bp">cls</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"instrumented"</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T10</span><span class="p">(</span><span class="n">B10</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t10"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['instrumented']</span>
+</code></pre></div>
+<h3 id="instrumentationevents-class-uninstrument"><code>InstrumentationEvents.class_uninstrument()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">InstrumentationEvents</span><span class="o">.</span><span class="n">class_uninstrument</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ক্লাস থেকে instrumentation সরানোর আগে (<code>clear_mappers()</code> / <code>registry.dispose()</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">registry</span>
+<span class="n">reg</span> <span class="o">=</span> <span class="n">registry</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">B11</span><span class="p">:</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B11</span><span class="p">,</span> <span class="s2">"class_uninstrument"</span><span class="p">,</span> <span class="k">lambda</span> <span class="bp">cls</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"uninstrument"</span><span class="p">))</span>
+<span class="nd">@reg</span><span class="o">.</span><span class="n">mapped</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T11</span><span class="p">(</span><span class="n">B11</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t11"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">reg</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['uninstrument']</span>
+</code></pre></div>
+<h2 id="registryevents"><code>RegistryEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">RegistryEvents</span>
+</code></pre></div>
+<p>(২.১-এ নতুন) একটি <code>registry</code>-র (বা সরাসরি declarative <code>Base</code> ক্লাসের) event: annotation থেকে SQL টাইপ ঠিক করার সময় (<code>resolve_type_annotation</code>), আর সেই registry-র mapper configure হওয়ার আগে-পরে। টার্গেট <code>Base</code> দিলে তার registry নিজে খুঁজে নেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B12</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B12</span><span class="p">,</span> <span class="s2">"before_configured"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">reg</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="s2">"before"</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">reg</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)))</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B12</span><span class="p">,</span> <span class="s2">"after_configured"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">reg</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="s2">"after"</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">reg</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T12</span><span class="p">(</span><span class="n">B12</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t12"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">configure_mappers</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [('before', 'registry'), ('after', 'registry')]</span>
+</code></pre></div>
+<h3 id="registryevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#registryevents-after-configured"><code>after_configured()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই registry-র mapper-গুলো configure হওয়ার <strong>পরে</strong> (একবার প্রতি configure ধাপে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#registryevents-before-configured"><code>before_configured()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই registry-র mapper-গুলো configure হওয়ার <strong>আগে</strong>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#registryevents-resolve-type-annotation"><code>resolve_type_annotation()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>Mapped[X]</code>-এর Python টাইপ <code>X</code> থেকে SQL টাইপ ঠিক করার সময় ডাকে, একটি <a href="/blog/sqlalchemy/api/orm-extras#typeresolve"><code>TypeResolve</code></a> অবজেক্ট দিয়ে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="registryevents-after-configured"><code>RegistryEvents.after_configured()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">RegistryEvents</span><span class="o">.</span><span class="n">after_configured</span><span class="p">(</span><span class="n">registry</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই registry-র mapper-গুলো configure হওয়ার <strong>পরে</strong> (একবার প্রতি configure ধাপে)। <code>MapperEvents.after_configured</code>-এর মতো, কিন্তু শুধু এই registry-র জন্য, আর listener <code>registry</code> আর্গুমেন্ট পায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B13</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B13</span><span class="p">,</span> <span class="s2">"after_configured"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">reg</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">reg</span> <span class="ow">is</span> <span class="n">B13</span><span class="o">.</span><span class="n">registry</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T13</span><span class="p">(</span><span class="n">B13</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t13"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">configure_mappers</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [True]</span>
+</code></pre></div>
+<h3 id="registryevents-before-configured"><code>RegistryEvents.before_configured()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">RegistryEvents</span><span class="o">.</span><span class="n">before_configured</span><span class="p">(</span><span class="n">registry</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই registry-র mapper-গুলো configure হওয়ার <strong>আগে</strong>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">B14</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="n">on</span><span class="p">(</span><span class="n">B14</span><span class="p">,</span> <span class="s2">"before_configured"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">reg</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">reg</span><span class="o">.</span><span class="n">mappers</span><span class="p">))))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">T14</span><span class="p">(</span><span class="n">B14</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"t14"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">configure_mappers</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># [1]</span>
+</code></pre></div>
+<h3 id="registryevents-resolve-type-annotation"><code>RegistryEvents.resolve_type_annotation()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">RegistryEvents</span><span class="o">.</span><span class="n">resolve_type_annotation</span><span class="p">(</span><span class="n">resolve_type</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>Mapped[X]</code>-এর Python টাইপ <code>X</code> থেকে SQL টাইপ ঠিক করার সময় ডাকে, একটি <a href="/blog/sqlalchemy/api/orm-extras#typeresolve"><code>TypeResolve</code></a> অবজেক্ট দিয়ে। একটি SQL টাইপ ফেরত দিলে সেটাই ব্যবহার হয়; <code>None</code> দিলে সাধারণ নিয়ম (<code>type_annotation_map</code>) চলে। <code>type_annotation_map</code>-এ লেখা যায় না এমন টাইপের জন্য (যেমন <code>NewType</code>, PEP 695 type alias, নিজের নিয়ম)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">typing</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">String</span>
+<span class="n">Email</span> <span class="o">=</span> <span class="n">typing</span><span class="o">.</span><span class="n">NewType</span><span class="p">(</span><span class="s2">"Email"</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">B15</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span> <span class="k">pass</span>
+<span class="nd">@on</span><span class="p">(</span><span class="n">B15</span><span class="p">,</span> <span class="s2">"resolve_type_annotation"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">resolve</span><span class="p">(</span><span class="n">rt</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">String</span><span class="p">(</span><span class="mi">320</span><span class="p">)</span> <span class="k">if</span> <span class="n">rt</span><span class="o">.</span><span class="n">resolved_type</span> <span class="ow">is</span> <span class="n">Email</span> <span class="k">else</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Contact</span><span class="p">(</span><span class="n">B15</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"contacts"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Email</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Contact</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">email</span><span class="o">.</span><span class="n">type</span><span class="p">)</span>   <span class="c1"># VARCHAR(320)</span>
+</code></pre></div>
+<h2 id="queryevents"><code>QueryEvents</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">QueryEvents</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>পুরোনো <code>Query</code> API-র event (<code>session.query(...)</code>)। ২.০-স্টাইলে (<code>select()</code> + <code>session.execute()</code>) এগুলো চলে না; তার বদলে <code>SessionEvents.do_orm_execute</code> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span>
+<span class="nd">@on</span><span class="p">(</span><span class="n">Query</span><span class="p">,</span> <span class="s2">"before_compile"</span><span class="p">,</span> <span class="n">retval</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">only_rahim</span><span class="p">(</span><span class="n">query</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">desc</span> <span class="ow">in</span> <span class="n">query</span><span class="o">.</span><span class="n">column_descriptions</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">desc</span><span class="p">[</span><span class="s2">"type"</span><span class="p">]</span> <span class="ow">is</span> <span class="n">User</span><span class="p">:</span>
+            <span class="n">query</span> <span class="o">=</span> <span class="n">query</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">query</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"করিম"</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)])</span>   <span class="c1"># ['রহিম']</span>
+</code></pre></div>
+<h3 id="queryevents-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#queryevents-before-compile"><code>before_compile()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>Query</code> থেকে SELECT বানানোর আগে; <code>retval=True</code> দিয়ে বদলানো Query ফেরত দেওয়া যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryevents-before-compile-delete"><code>before_compile_delete()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>Query.delete()</code>-এর আগে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queryevents-before-compile-update"><code>before_compile_update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>Query.update()</code>-এর আগে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="queryevents-before-compile"><code>QueryEvents.before_compile()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryEvents</span><span class="o">.</span><span class="n">before_compile</span><span class="p">(</span><span class="n">query</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>Query</code> থেকে SELECT বানানোর আগে; <code>retval=True</code> দিয়ে বদলানো Query ফেরত দেওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span>
+<span class="n">on</span><span class="p">(</span><span class="n">Query</span><span class="p">,</span> <span class="s2">"before_compile"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">q</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"compile"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['compile']</span>
+</code></pre></div>
+<h3 id="queryevents-before-compile-delete"><code>QueryEvents.before_compile_delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryEvents</span><span class="o">.</span><span class="n">before_compile_delete</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">delete_context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>Query.delete()</code>-এর আগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span>
+<span class="n">on</span><span class="p">(</span><span class="n">Query</span><span class="p">,</span> <span class="s2">"before_compile_delete"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">q</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"delete"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['delete']</span>
+</code></pre></div>
+<h3 id="queryevents-before-compile-update"><code>QueryEvents.before_compile_update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueryEvents</span><span class="o">.</span><span class="n">before_compile_update</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">update_context</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>Query.update()</code>-এর আগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span>
+<span class="n">on</span><span class="p">(</span><span class="n">Query</span><span class="p">,</span> <span class="s2">"before_compile_update"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">q</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">calls</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"update"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="s2">"slug"</span><span class="p">:</span> <span class="s2">"x"</span><span class="p">})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>   <span class="c1"># ['update']</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>সেভের আগে সব যাচাই/হিসাব: <code>before_flush</code> (<code>session.new</code>, <code>session.dirty</code>, <code>session.deleted</code>)।</li>
+<li>সব কুয়েরিতে ফিল্টার: <code>do_orm_execute</code> + <code>with_loader_criteria(..., include_aliases=True)</code>।</li>
+<li>commit-এর পরে বাইরের কাজ: <code>after_commit</code> (ডেটাবেসে লেখা নয়)।</li>
+<li>একটি মডেলের INSERT/UPDATE-এ নিজের কলাম বসানো: <code>before_insert</code> / <code>before_update</code>।</li>
+<li>মান normalize: <code>@event.listens_for(User.email, "set", retval=True)</code>।</li>
+<li>লোডের পর সেটআপ (<code>__init__</code> চলে না): <code>InstanceEvents.load</code> বা <code>@reconstructor</code>।</li>
+</ul>
+</div>

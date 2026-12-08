@@ -1,0 +1,437 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>SSE কী, আর JSON Lines থেকে এর পার্থক্য।</li>
+<li><code>EventSourceResponse</code> আর <code>yield</code> দিয়ে SSE স্ট্রিম করা।</li>
+<li><code>ServerSentEvent</code> দিয়ে <code>event</code>, <code>id</code>, <code>retry</code> ইত্যাদি সেট করা।</li>
+<li>সংযোগ বিচ্ছিন্ন হলে যেখানে থেমেছিল সেখান থেকে আবার শুরু করা (<code>Last-Event-ID</code>)।</li>
+</ul>
+</div>
+<p><strong>Server-Sent Events</strong> (SSE) ব্যবহার করে ক্লায়েন্টের কাছে ডেটা স্ট্রিম করতে পারেন।</p>
+<p>এটি <a href="/blog/fastapi/tutorial/stream-json-lines">JSON Lines স্ট্রিম করা</a>-এর মতোই, কিন্তু <code>text/event-stream</code> ফরম্যাট ব্যবহার করে, যা ব্রাউজার <a href="https://developer.mozilla.org/en-US/docs/Web/API/EventSource" rel="noopener noreferrer" target="_blank"><code>EventSource</code> API</a> দিয়ে নিজে থেকেই সাপোর্ট করে। অর্থাৎ ব্রাউজারের JavaScript খুব সহজে এটি পড়তে পারে, কোনো বাড়তি লাইব্রেরি ছাড়াই।</p>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>FastAPI 0.135.0-এ যোগ হয়েছে।</p>
+</div>
+<h2 id="what-are-server-sent-events">Server-Sent Events কী?</h2>
+<p>SSE হলো HTTP-এর মাধ্যমে সার্ভার থেকে ক্লায়েন্টে ডেটা স্ট্রিম করার একটি স্ট্যান্ডার্ড।</p>
+<p>প্রতিটি ইভেন্ট হলো <code>data</code>, <code>event</code>, <code>id</code> আর <code>retry</code>-এর মতো "ফিল্ড"-সহ একটি ছোট টেক্সট ব্লক, যেগুলো ফাঁকা লাইন দিয়ে আলাদা।</p>
+<p>এটি দেখতে এমন:</p>
+<div class="highlight"><pre><span></span><code>data: {"name": "Portal Gun", "price": 999.99}
+data: {"name": "Plumbus", "price": 32.99}
+</code></pre></div>
+<p>SSE সাধারণত ব্যবহার হয় AI চ্যাট স্ট্রিমিং, লাইভ নোটিফিকেশন, লগ ও পর্যবেক্ষণ, আর অন্যান্য এমন ক্ষেত্রে যেখানে সার্ভার ক্লায়েন্টের কাছে আপডেট পাঠিয়ে দেয়। যেমন খেলার লাইভ স্কোর বা ডেলিভারির অবস্থার আপডেট।</p>
+<div class="admonition tip">
+<p class="admonition-title">SSE নাকি WebSocket?</p>
+<ul>
+<li><strong>SSE</strong>: শুধু সার্ভার থেকে ক্লায়েন্টে, একমুখী। সহজ, সাধারণ HTTP-এর ওপর চলে, সংযোগ ভাঙলে ব্রাউজার নিজে আবার যুক্ত হয়।</li>
+<li><strong>WebSocket</strong>: দুই দিকেই বার্তা যায়। চ্যাট অ্যাপের মতো ক্ষেত্রে, যেখানে ক্লায়েন্টও বারবার বার্তা পাঠায়।</li>
+</ul>
+<p>শুধু আপডেট পাঠাতে হলে SSE-ই সাধারণত সহজ পছন্দ।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>আপনি যদি বাইনারি ডেটা স্ট্রিম করতে চান, যেমন ভিডিও বা অডিও, তাহলে অ্যাডভান্সড গাইড দেখুন: <a href="/blog/fastapi/advanced/stream-data">ডেটা স্ট্রিম করা</a>।</p>
+</div>
+<h2 id="stream-sse-with-fastapi">FastAPI দিয়ে SSE স্ট্রিম করুন</h2>
+<p>FastAPI দিয়ে SSE স্ট্রিম করতে আপনার <em>পাথ অপারেশন ফাংশনে</em> <code>yield</code> ব্যবহার করুন আর <code>response_class=EventSourceResponse</code> সেট করুন।</p>
+<p><code>fastapi.sse</code> থেকে <code>EventSourceResponse</code> ইমপোর্ট করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span><span class="p">,</span> <span class="n">Iterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span>
+</span><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Plumbus"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A multi-purpose household device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Portal Gun"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A portal opening device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Meeseeks Box"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A box that summons a Meeseeks."</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+</span><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="c1"># Code below omitted 👇</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>👀 Full file preview</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span><span class="p">,</span> <span class="n">Iterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span>
+</span><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Plumbus"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A multi-purpose household device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Portal Gun"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A portal opening device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Meeseeks Box"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A box that summons a Meeseeks."</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+</span><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_annotation</span><span class="p">():</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async_no_annotation</span><span class="p">():</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<p><code>yield</code> করা প্রতিটি জিনিস JSON হিসেবে এনকোড হয়ে একটি SSE ইভেন্টের <code>data:</code> ফিল্ডে পাঠানো হয়।</p>
+<p>রিটার্ন টাইপ <code>AsyncIterable[Item]</code> হিসেবে ঘোষণা করলে FastAPI এটি ব্যবহার করে Pydantic দিয়ে ডেটা <strong>যাচাই</strong>, <strong>ডকুমেন্ট</strong> আর <strong>সিরিয়ালাইজ</strong> করবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span><span class="p">,</span> <span class="n">Iterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span class="hll">    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</span><span class="hll">    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Plumbus"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A multi-purpose household device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Portal Gun"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A portal opening device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Meeseeks Box"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A box that summons a Meeseeks."</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+</span>    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="c1"># Code below omitted 👇</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>👀 Full file preview</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:1"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span><span class="p">,</span> <span class="n">Iterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+</span><span class="hll">    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+</span><span class="hll">    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Plumbus"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A multi-purpose household device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Portal Gun"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A portal opening device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Meeseeks Box"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A box that summons a Meeseeks."</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+</span>    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_annotation</span><span class="p">():</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async_no_annotation</span><span class="p">():</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>যেহেতু Pydantic এটি <strong>Rust</strong>-এর দিকে সিরিয়ালাইজ করবে, তাই রিটার্ন টাইপ ঘোষণা না করার চেয়ে অনেক বেশি <strong>পারফরম্যান্স</strong> পাবেন।</p>
+</div>
+<h3 id="non-async-path-operation-functions">Non-async <em>পাথ অপারেশন ফাংশন</em></h3>
+<p>সাধারণ <code>def</code> ফাংশনও (<code>async</code> ছাড়া) ব্যবহার করতে পারেন, আর একইভাবে <code>yield</code> ব্যবহার করতে পারেন।</p>
+<p>FastAPI নিশ্চিত করবে যে এটি সঠিকভাবে চলছে, যাতে ইভেন্ট লুপ আটকে না যায়।</p>
+<p>যেহেতু এই ক্ষেত্রে ফাংশনটি async নয়, তাই সঠিক রিটার্ন টাইপ হবে <code>Iterable[Item]</code>:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="5:1"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio"/><div class="tabbed-labels"><label for="__tabbed_5_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="c1"># Code above omitted 👆</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="hll"><span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+</span>    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="c1"># Code below omitted 👇</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>👀 Full file preview</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="6:1"><input checked="checked" id="__tabbed_6_1" name="__tabbed_6" type="radio"/><div class="tabbed-labels"><label for="__tabbed_6_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span><span class="p">,</span> <span class="n">Iterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Plumbus"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A multi-purpose household device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Portal Gun"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A portal opening device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Meeseeks Box"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A box that summons a Meeseeks."</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="hll"><span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+</span>    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_annotation</span><span class="p">():</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async_no_annotation</span><span class="p">():</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<h3 id="no-return-type">রিটার্ন টাইপ ছাড়া</h3>
+<p>রিটার্ন টাইপ বাদও দিতে পারেন। FastAPI ডেটা রূপান্তর করে পাঠাতে <a href="/blog/fastapi/tutorial/encoder"><code>jsonable_encoder</code></a> ব্যবহার করবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="7:1"><input checked="checked" id="__tabbed_7_1" name="__tabbed_7" type="radio"/><div class="tabbed-labels"><label for="__tabbed_7_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="c1"># Code above omitted 👆</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_annotation</span><span class="p">():</span>
+</span>    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="c1"># Code below omitted 👇</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>👀 Full file preview</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="8:1"><input checked="checked" id="__tabbed_8_1" name="__tabbed_8" type="radio"/><div class="tabbed-labels"><label for="__tabbed_8_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span><span class="p">,</span> <span class="n">Iterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Plumbus"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A multi-purpose household device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Portal Gun"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A portal opening device."</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Meeseeks Box"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"A box that summons a Meeseeks."</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Item</span><span class="p">]:</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_annotation</span><span class="p">():</span>
+</span>    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream-no-async-no-annotation"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">sse_items_no_async_no_annotation</span><span class="p">():</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">item</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<h2 id="serversentevent"><code>ServerSentEvent</code></h2>
+<p>আপনার যদি <code>event</code>, <code>id</code>, <code>retry</code> বা <code>comment</code>-এর মতো SSE ফিল্ড সেট করতে হয়, তাহলে সাধারণ ডেটার বদলে <code>ServerSentEvent</code> অবজেক্ট <code>yield</code> করতে পারেন।</p>
+<p><code>fastapi.sse</code> থেকে <code>ServerSentEvent</code> ইমপোর্ট করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="9:1"><input checked="checked" id="__tabbed_9_1" name="__tabbed_9" type="radio"/><div class="tabbed-labels"><label for="__tabbed_9_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span><span class="p">,</span> <span class="n">ServerSentEvent</span>
+</span><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">price</span><span class="p">:</span> <span class="nb">float</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Plumbus"</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="mf">32.99</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Portal Gun"</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="mf">999.99</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Meeseeks Box"</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="mf">49.99</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stream_items</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">ServerSentEvent</span><span class="p">]:</span>
+    <span class="k">yield</span> <span class="n">ServerSentEvent</span><span class="p">(</span><span class="n">comment</span><span class="o">=</span><span class="s2">"stream of item updates"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">item</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">items</span><span class="p">):</span>
+<span class="hll">        <span class="k">yield</span> <span class="n">ServerSentEvent</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">item</span><span class="p">,</span> <span class="n">event</span><span class="o">=</span><span class="s2">"item_update"</span><span class="p">,</span> <span class="nb">id</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span> <span class="n">retry</span><span class="o">=</span><span class="mi">5000</span><span class="p">)</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ২৪: <code>comment="..."</code>: একটি মন্তব্য পাঠানো, যা ক্লায়েন্ট দেখায় না।</li>
+<li>লাইন ২৬: প্রতিটি আইটেমের জন্য একটি ইভেন্ট:<ul>
+<li><code>data=item</code>: আসল ডেটা (JSON হয়ে যাবে)।</li>
+<li><code>event="item_update"</code>: ইভেন্টের নাম, ব্রাউজারে এই নাম দিয়ে আলাদাভাবে শোনা যায়।</li>
+<li><code>id=str(i + 1)</code>: ইভেন্টের নম্বর, সংযোগ ভাঙলে আবার শুরু করতে কাজে লাগে।</li>
+<li><code>retry=5000</code>: সংযোগ ভাঙলে ৫০০০ মিলিসেকেন্ড (৫ সেকেন্ড) পরে আবার চেষ্টা করতে বলা।</li>
+</ul>
+</li>
+</ul>
+</div>
+<p><code>data</code> ফিল্ড সবসময় JSON হিসেবে এনকোড হয়। JSON হিসেবে সিরিয়ালাইজ করা যায় এমন যেকোনো মান দিতে পারেন, Pydantic মডেলসহ।</p>
+<h2 id="raw-data">কাঁচা ডেটা</h2>
+<p>আপনার যদি JSON এনকোডিং <strong>ছাড়া</strong> ডেটা পাঠাতে হয়, তাহলে <code>data</code>-এর বদলে <code>raw_data</code> ব্যবহার করুন।</p>
+<p>আগে থেকে ফরম্যাট করা টেক্সট, লগের লাইন, বা <code>[DONE]</code>-এর মতো বিশেষ <dfn title="একটি বিশেষ অবস্থা বা পরিস্থিতি বোঝাতে ব্যবহৃত একটি মান">"সংকেত"</dfn> মান পাঠাতে এটি কাজে লাগে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="10:1"><input checked="checked" id="__tabbed_10_1" name="__tabbed_10" type="radio"/><div class="tabbed-labels"><label for="__tabbed_10_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span><span class="p">,</span> <span class="n">ServerSentEvent</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/logs/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stream_logs</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">ServerSentEvent</span><span class="p">]:</span>
+    <span class="n">logs</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="s2">"2025-01-01 INFO  Application started"</span><span class="p">,</span>
+        <span class="s2">"2025-01-01 DEBUG Connected to database"</span><span class="p">,</span>
+        <span class="s2">"2025-01-01 WARN  High memory usage detected"</span><span class="p">,</span>
+    <span class="p">]</span>
+    <span class="k">for</span> <span class="n">log_line</span> <span class="ow">in</span> <span class="n">logs</span><span class="p">:</span>
+<span class="hll">        <span class="k">yield</span> <span class="n">ServerSentEvent</span><span class="p">(</span><span class="n">raw_data</span><span class="o">=</span><span class="n">log_line</span><span class="p">)</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p><code>data</code> আর <code>raw_data</code> একসাথে ব্যবহার করা যায় না। প্রতিটি <code>ServerSentEvent</code>-এ এদের কেবল একটিই সেট করতে পারবেন।</p>
+</div>
+<h2 id="resuming-with-last-event-id"><code>Last-Event-ID</code> দিয়ে আবার শুরু</h2>
+<p>সংযোগ বিচ্ছিন্ন হওয়ার পরে একটি ব্রাউজার আবার যুক্ত হলে, এটি সবশেষে পাওয়া <code>id</code>-টি <code>Last-Event-ID</code> হেডারে পাঠায়।</p>
+<p>আপনি এটি একটি হেডার প্যারামিটার হিসেবে পড়ে, ক্লায়েন্ট যেখানে থেমেছিল সেখান থেকে স্ট্রিম আবার শুরু করতে পারেন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="11:1"><input checked="checked" id="__tabbed_11_1" name="__tabbed_11" type="radio"/><div class="tabbed-labels"><label for="__tabbed_11_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Header</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span><span class="p">,</span> <span class="n">ServerSentEvent</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">price</span><span class="p">:</span> <span class="nb">float</span>
+<span class="n">items</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Plumbus"</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="mf">32.99</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Portal Gun"</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="mf">999.99</span><span class="p">),</span>
+    <span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"Meeseeks Box"</span><span class="p">,</span> <span class="n">price</span><span class="o">=</span><span class="mf">49.99</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/items/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stream_items</span><span class="p">(</span>
+<span class="hll">    <span class="n">last_event_id</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Header</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">ServerSentEvent</span><span class="p">]:</span>
+<span class="hll">    <span class="n">start</span> <span class="o">=</span> <span class="n">last_event_id</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">last_event_id</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mi">0</span>
+</span>    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">item</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">items</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">i</span> <span class="o">&lt;</span> <span class="n">start</span><span class="p">:</span>
+            <span class="k">continue</span>
+<span class="hll">        <span class="k">yield</span> <span class="n">ServerSentEvent</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">item</span><span class="p">,</span> <span class="nb">id</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">i</span><span class="p">))</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ২৫: <code>last_event_id</code> হেডার থেকে পড়া (<code>Last-Event-ID</code>)। প্রথমবার এটি থাকে না, তাই <code>None</code>।</li>
+<li>লাইন ২৭: আগে কোনো id পেয়ে থাকলে তার পরেরটি থেকে, নইলে শুরু থেকে।</li>
+<li>লাইন ২৯-৩০: আগে পাঠানো আইটেমগুলো বাদ।</li>
+<li>লাইন ৩১: প্রতিটি আইটেম তার <code>id</code>-সহ পাঠানো।</li>
+</ul>
+<p>এতে ইন্টারনেট এক মুহূর্তের জন্য চলে গেলেও ক্লায়েন্ট কোনো ডেটা হারায় না, আবার একই ডেটা দুবারও পায় না।</p>
+</div>
+<h2 id="sse-with-post">POST-সহ SSE</h2>
+<p>SSE <strong>যেকোনো HTTP মেথডের</strong> সাথে কাজ করে, শুধু <code>GET</code> নয়।</p>
+<p>এটি <a href="https://modelcontextprotocol.io" rel="noopener noreferrer" target="_blank">MCP</a>-এর মতো প্রোটোকলের জন্য কাজের, যেগুলো <code>POST</code>-এর মাধ্যমে SSE স্ট্রিম করে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="12:1"><input checked="checked" id="__tabbed_12_1" name="__tabbed_12" type="radio"/><div class="tabbed-labels"><label for="__tabbed_12_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.sse</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventSourceResponse</span><span class="p">,</span> <span class="n">ServerSentEvent</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Prompt</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/chat/stream"</span><span class="p">,</span> <span class="n">response_class</span><span class="o">=</span><span class="n">EventSourceResponse</span><span class="p">)</span>
+</span><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">stream_chat</span><span class="p">(</span><span class="n">prompt</span><span class="p">:</span> <span class="n">Prompt</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncIterable</span><span class="p">[</span><span class="n">ServerSentEvent</span><span class="p">]:</span>
+    <span class="n">words</span> <span class="o">=</span> <span class="n">prompt</span><span class="o">.</span><span class="n">text</span><span class="o">.</span><span class="n">split</span><span class="p">()</span>
+    <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">words</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">ServerSentEvent</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">word</span><span class="p">,</span> <span class="n">event</span><span class="o">=</span><span class="s2">"token"</span><span class="p">)</span>
+    <span class="k">yield</span> <span class="n">ServerSentEvent</span><span class="p">(</span><span class="n">raw_data</span><span class="o">=</span><span class="s2">"[DONE]"</span><span class="p">,</span> <span class="n">event</span><span class="o">=</span><span class="s2">"done"</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>এখানে ক্লায়েন্ট একটি প্রম্পট পাঠায়, আর সার্ভার শব্দে শব্দে (<code>token</code> ইভেন্ট) উত্তর পাঠায়, শেষে <code>[DONE]</code> দিয়ে জানায় যে শেষ হয়েছে, ঠিক AI চ্যাটের মতো।</p>
+<h2 id="technical-details">কারিগরি বিবরণ</h2>
+<p>FastAPI নিজে থেকেই SSE-এর কিছু ভালো অভ্যাস প্রয়োগ করে।</p>
+<ul>
+<li>কোনো বার্তা না থাকলে প্রতি ১৫ সেকেন্ডে একটি <strong>"keep alive" <code>ping</code> মন্তব্য</strong> পাঠায়, যাতে কিছু প্রক্সি সংযোগ বন্ধ করে না দেয়, যেমনটা <a href="https://html.spec.whatwg.org/multipage/server-sent-events.html#authoring-notes" rel="noopener noreferrer" target="_blank">HTML স্পেসিফিকেশন: Server-Sent Events</a>-এ সুপারিশ করা হয়েছে।</li>
+<li>স্ট্রিম <strong>ক্যাশ হওয়া আটকাতে</strong> <code>Cache-Control: no-cache</code> হেডার সেট করে।</li>
+<li>Nginx-এর মতো কিছু প্রক্সিতে <strong>বাফারিং আটকাতে</strong> একটি বিশেষ হেডার <code>X-Accel-Buffering: no</code> সেট করে। (বাফারিং মানে প্রক্সি ডেটা জমিয়ে একসাথে পাঠানো, যা স্ট্রিমিংয়ের উদ্দেশ্যই নষ্ট করে।)</li>
+</ul>
+<p>এ নিয়ে আপনাকে কিছুই করতে হবে না, এটি নিজে থেকেই কাজ করে। 🤓</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>SSE = সার্ভার থেকে ব্রাউজারে একমুখী লাইভ আপডেট, <code>text/event-stream</code> ফরম্যাটে।</li>
+<li><code>@app.get(..., response_class=EventSourceResponse)</code> আর ফাংশনে <code>yield</code>।</li>
+<li>বাড়তি ফিল্ডের জন্য <code>ServerSentEvent(data=..., event=..., id=..., retry=...)</code>, JSON ছাড়া পাঠাতে <code>raw_data</code>।</li>
+<li><code>Last-Event-ID</code> হেডার পড়ে থামা জায়গা থেকে আবার শুরু করা যায়।</li>
+</ul>
+</div>

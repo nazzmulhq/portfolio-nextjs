@@ -1,0 +1,57 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><code>401 Unauthorized</code> আর <code>403 Forbidden</code>-এর পার্থক্য।</li>
+<li>কেন FastAPI 0.122.0 থেকে 401 ফেরত দেয়।</li>
+<li>দরকার হলে পুরনো 403 আচরণে ফিরে যাওয়া।</li>
+</ul>
+</div>
+<p>FastAPI সংস্করণ <code>0.122.0</code>-এর আগে, ব্যর্থ অথেনটিকেশনের পরে যখন সমন্বিত নিরাপত্তা টুলগুলো ক্লায়েন্টকে একটি এরর ফেরত দিত, তখন সেগুলো HTTP স্ট্যাটাস কোড <code>403 Forbidden</code> ব্যবহার করত।</p>
+<p>FastAPI সংস্করণ <code>0.122.0</code> থেকে, সেগুলো আরও উপযুক্ত HTTP স্ট্যাটাস কোড <code>401 Unauthorized</code> ব্যবহার করে, আর HTTP স্পেসিফিকেশন, <a href="https://datatracker.ietf.org/doc/html/rfc7235#section-3.1" rel="noopener noreferrer" target="_blank">RFC 7235</a>, <a href="https://datatracker.ietf.org/doc/html/rfc9110#name-401-unauthorized" rel="noopener noreferrer" target="_blank">RFC 9110</a> অনুসরণ করে রেসপন্সে একটি যুক্তিসঙ্গত <code>WWW-Authenticate</code> হেডার ফেরত দেয়।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি অফিস ভবনের কথা ভাবুন। <strong>401</strong> মানে "আপনি কে তা জানি না, আগে পরিচয়পত্র দেখান" (লগইন করা হয়নি বা টোকেন নেই)। <strong>403</strong> মানে "আপনি কে তা জানি, কিন্তু এই ঘরে ঢোকার অনুমতি আপনার নেই" (লগইন আছে কিন্তু পারমিশন নেই)। টোকেন না দিলে 401-ই সঠিক উত্তর, তাই FastAPI এখন সেটাই দেয়।</p>
+</div>
+<p>কিন্তু যদি কোনো কারণে আপনার ক্লায়েন্টরা পুরনো আচরণের ওপর নির্ভর করে, তাহলে আপনার সিকিউরিটি ক্লাসে <code>make_not_authenticated_error</code> মেথডটি ওভাররাইড করে আগের আচরণে ফিরে যেতে পারেন।</p>
+<p>যেমন, <code>HTTPBearer</code>-এর একটি সাব-ক্লাস তৈরি করতে পারেন যা ডিফল্ট <code>401 Unauthorized</code> এররের বদলে একটি <code>403 Forbidden</code> এরর ফেরত দেয়:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">status</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPAuthorizationCredentials</span><span class="p">,</span> <span class="n">HTTPBearer</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="k">class</span><span class="w"> </span><span class="nc">HTTPBearer403</span><span class="p">(</span><span class="n">HTTPBearer</span><span class="p">):</span>
+</span><span class="hll">    <span class="k">def</span><span class="w"> </span><span class="nf">make_not_authenticated_error</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">HTTPException</span><span class="p">:</span>
+</span><span class="hll">        <span class="k">return</span> <span class="n">HTTPException</span><span class="p">(</span>
+</span><span class="hll">            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Not authenticated"</span>
+</span><span class="hll">        <span class="p">)</span>
+</span>
+<span class="n">CredentialsDep</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">HTTPAuthorizationCredentials</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">HTTPBearer403</span><span class="p">())]</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/me"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">read_me</span><span class="p">(</span><span class="n">credentials</span><span class="p">:</span> <span class="n">CredentialsDep</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"You are authenticated"</span><span class="p">,</span> <span class="s2">"token"</span><span class="p">:</span> <span class="n">credentials</span><span class="o">.</span><span class="n">credentials</span><span class="p">}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৯: <code>HTTPBearer403</code> হলো সাধারণ <code>HTTPBearer</code>-এর একটি সাব-ক্লাস।</li>
+<li>লাইন ১০–১৩: <code>make_not_authenticated_error</code> মেথডটি এখন 403 স্ট্যাটাসসহ একটি <code>HTTPException</code> ফেরত দেয়।</li>
+<li>লাইন ১৬: ডিপেন্ডেন্সিতে সাধারণ <code>HTTPBearer()</code>-এর বদলে <code>HTTPBearer403()</code> ব্যবহার করা হয়েছে।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>লক্ষ্য করুন, ফাংশনটি এক্সেপশন ইনস্ট্যান্সটি ফেরত দেয় (return), এটি raise করে না। raise করার কাজটি ভেতরের বাকি কোডে হয়।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>নতুন FastAPI লগইন না থাকলে 401 দেয় (সঠিক নিয়ম), পুরনোটা দিত 403।</li>
+<li>পুরনো ক্লায়েন্টের জন্য 403 দরকার হলে সিকিউরিটি ক্লাসের সাব-ক্লাস বানিয়ে <code>make_not_authenticated_error</code> ওভাররাইড করুন।</li>
+<li>এক্সেপশন <code>return</code> করুন, <code>raise</code> নয়।</li>
+</ul>
+</div>

@@ -1,0 +1,511 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>Union (যেমন <code>int | str</code>) কী, আর কেন এর যাচাই একটু জটিল।</li>
+<li>তিনটি পদ্ধতি: left to right মোড, smart মোড (ডিফল্ট) আর discriminated union।</li>
+<li><code>discriminator</code> আর <code>Discriminator</code> দিয়ে দ্রুত আর স্পষ্ট যাচাই।</li>
+<li>union-এর লম্বা এরর বার্তা ছোট আর বোধগম্য করা।</li>
+</ul>
+</div>
+<p>Pydantic যত টাইপ যাচাই করে, union সেগুলো থেকে মৌলিকভাবে আলাদা - সব ফিল্ড/আইটেম/মান বৈধ হওয়ার বদলে, union-এ শুধু একটি সদস্য বৈধ হলেই চলে।</p>
+<p>(Union মানে "এটা অথবা ওটা", যেমন <code>id: int | str</code> মানে <code>id</code> একটি সংখ্যা অথবা একটি স্ট্রিং হতে পারে।)</p>
+<p>এতে union যাচাই নিয়ে কিছু সূক্ষ্মতা দেখা দেয়:</p>
+<ul>
+<li>union-এর কোন সদস্য(দের) বিপরীতে ডেটা যাচাই করবেন, আর কোন ক্রমে?</li>
+<li>যাচাই ব্যর্থ হলে কোন এরর দেখাবেন?</li>
+</ul>
+<p>union যাচাই করা যেন যাচাইয়ের প্রক্রিয়ায় আরেকটি স্বাধীন মাত্রা যোগ করার মতো।</p>
+<p>এই সমস্যাগুলো সমাধানে, Pydantic union যাচাইয়ের তিনটি মৌলিক পদ্ধতি সমর্থন করে:</p>
+<ol>
+<li><a href="#left-to-right-mode">left to right মোড</a> - সবচেয়ে সহজ পদ্ধতি, union-এর প্রতিটি সদস্য ক্রমানুসারে চেষ্টা করা হয় আর প্রথম মিলটি ফেরত দেওয়া হয়</li>
+<li><a href="#smart-mode">smart মোড</a> - "left to right মোড"-এর মতোই সদস্যগুলো ক্রমানুসারে চেষ্টা করা হয়; তবে প্রথম মিল পাওয়ার পরও আরও ভালো মিল খুঁজতে যাচাই চলতে থাকে, বেশিরভাগ union যাচাইয়ের জন্য এটিই ডিফল্ট মোড</li>
+<li><a href="#discriminated-unions">discriminated union</a> - একটি discriminator-এর ভিত্তিতে union-এর শুধু একটি সদস্য চেষ্টা করা হয়</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সাধারণভাবে, আমরা <a href="#discriminated-unions">discriminated union</a> ব্যবহারের পরামর্শ দিই। এগুলো untagged (লেবেলহীন) union-এর চেয়ে দ্রুত আর বেশি অনুমানযোগ্য, কারণ union-এর কোন সদস্যের বিপরীতে যাচাই হবে তা আপনি নিয়ন্ত্রণ করতে পারেন।</p>
+<p>জটিল ক্ষেত্রে, যদি untagged union ব্যবহার করেন আর union-এর সদস্যদের বিপরীতে যাচাইয়ের চেষ্টার ক্রম নিয়ে নিশ্চয়তা দরকার হয়, তাহলে <code>union_mode='left_to_right'</code> ব্যবহারের পরামর্শ দেওয়া হয়।</p>
+<p>যদি খুবই বিশেষ ধরনের আচরণ চান, তাহলে একটি <a href="/blog/pydantic/concepts/validators#field-validators">কাস্টম validator</a> ব্যবহার করতে পারেন।</p>
+</div>
+<h2 id="union-modes">Union মোড</h2>
+<h3 id="left-to-right-mode">Left to Right মোড</h3>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>যেহেতু এই মোড প্রায়ই অপ্রত্যাশিত যাচাইয়ের ফলাফল দেয়, তাই Pydantic &gt;=2-এ এটি ডিফল্ট নয়, বরং <code>union_mode='smart'</code> ডিফল্ট।</p>
+</div>
+<p>এই পদ্ধতিতে, union-এর প্রতিটি সদস্য যে ক্রমে সংজ্ঞায়িত সেই ক্রমে তার বিপরীতে যাচাইয়ের চেষ্টা করা হয়, আর প্রথম সফল যাচাইটি ইনপুট হিসেবে গৃহীত হয়।</p>
+<p>সব সদস্যে যাচাই ব্যর্থ হলে, যাচাইয়ের এররে union-এর সব সদস্যের এরর থাকে।</p>
+<p>যে union ফিল্ডে এটি ব্যবহার করতে চান, সেখানে <code>union_mode='left_to_right'</code> একটি <a href="/blog/pydantic/concepts/fields"><code>Field</code></a> প্যারামিটার হিসেবে সেট করতে হবে।</p>
+<div class="highlight"><span class="filename">Union with left to right mode</span><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">union_mode</span><span class="o">=</span><span class="s1">'left_to_right'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">123</span><span class="p">))</span>
+<span class="c1">#&gt; id=123</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'hello'</span><span class="p">))</span>
+<span class="c1">#&gt; id='hello'</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="p">[])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    2 validation errors for User</span>
+<span class="sd">    id.str</span>
+<span class="sd">      Input should be a valid string [type=string_type, input_value=[], input_type=list]</span>
+<span class="sd">    id.int</span>
+<span class="sd">      Input should be a valid integer [type=int_type, input_value=[], input_type=list]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>এই ক্ষেত্রে সদস্যদের ক্রম খুবই গুরুত্বপূর্ণ, যা ওপরের উদাহরণটি একটু বদলে দেখানো হলো:</p>
+<div class="highlight"><span class="filename">Union with left to right - unexpected results</span><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">union_mode</span><span class="o">=</span><span class="s1">'left_to_right'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">123</span><span class="p">))</span>  <span class="c1"># (1)</span>
+<span class="c1">#&gt; id=123</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'456'</span><span class="p">))</span>  <span class="c1"># (2)</span>
+<span class="c1">#&gt; id=456</span>
+</code></pre></div>
+<ol>
+<li>প্রত্যাশামতোই ইনপুটটি <code>int</code> সদস্যের বিপরীতে যাচাই হয় আর ফলাফল প্রত্যাশিত।</li>
+<li>আমরা lax মোডে আছি, আর সংখ্যাসূচক স্ট্রিং <code>'123'</code> union-এর প্রথম সদস্য <code>int</code>-এর জন্য বৈধ ইনপুট।
+   যেহেতু সেটি প্রথমে চেষ্টা করা হয়, তাই আমরা অবাক করা ফলাফল পাই: <code>id</code> একটি <code>str</code>-এর বদলে একটি <code>int</code>।</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>left to right মোড হলো সারিতে দাঁড়ানো কর্মীদের মধ্যে প্রথম যে কাজটা "মোটামুটি পারে" তাকেই দিয়ে দেওয়া। <code>'456'</code> স্ট্রিংটি <code>int</code> কর্মী রূপান্তর করে নিতে পারে, তাই সে-ই কাজটা পেয়ে যায়, যদিও <code>str</code> কর্মী হুবহু মেলে। smart মোড আগে সবাইকে জিজ্ঞেস করে দেখে কে সবচেয়ে ভালো মেলে।</p>
+</div>
+<h3 id="smart-mode">Smart মোড</h3>
+<p><code>union_mode='left_to_right'</code>-এর সম্ভাব্য অবাক করা ফলাফলের কারণে, Pydantic &gt;=2-এ union যাচাইয়ের ডিফল্ট মোড হলো <code>union_mode='smart'</code>।</p>
+<p>এই মোডে, pydantic union-এর সদস্যদের মধ্যে ইনপুটের জন্য সবচেয়ে ভালো মিলটি বেছে নেওয়ার চেষ্টা করে। পারফরম্যান্স আর নির্ভুলতা দুটোতেই উন্নতির জন্য সঠিক অ্যালগরিদম Pydantic-এর minor রিলিজের মধ্যে বদলাতে পারে।</p>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>ভবিষ্যৎ Pydantic সংস্করণে অভ্যন্তরীণ <code>smart</code> মিলানোর অ্যালগরিদম বদলানোর অধিকার আমরা রাখি। যদি খুবই নির্দিষ্ট
+মিলানোর আচরণের ওপর নির্ভর করেন, তাহলে <code>union_mode='left_to_right'</code> বা <a href="#discriminated-unions">discriminated union</a> ব্যবহারের পরামর্শ দেওয়া হয়।</p>
+</div>
+<details class="info">
+<summary>Smart মোডের অ্যালগরিদম</summary>
+<p>ইনপুটের জন্য সবচেয়ে ভালো মিল নির্ধারণে smart মোডের অ্যালগরিদম দুটি মাপকাঠি ব্যবহার করে:</p>
+<ol>
+<li>সেট হওয়া বৈধ ফিল্ডের সংখ্যা (মডেল, dataclass আর typed dict-এর জন্য প্রাসঙ্গিক)</li>
+<li>মিলের হুবহুতা (exactness) (সব টাইপের জন্য প্রাসঙ্গিক)</li>
+</ol>
+<h4 id="number-of-valid-fields-set">সেট হওয়া বৈধ ফিল্ডের সংখ্যা</h4>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>এই মাপকাঠি Pydantic v2.8.0-এ আনা হয়েছে। এই সংস্করণের আগে, সবচেয়ে ভালো মিল নির্ধারণে শুধু হুবহুতা ব্যবহার হতো।</p>
+</div>
+<p>এই মাপকাঠি বর্তমানে শুধু মডেল, dataclass আর typed dict-এর জন্য প্রাসঙ্গিক।</p>
+<p>যত বেশি বৈধ ফিল্ড সেট হয়, মিল তত ভালো। নেস্টেড মডেলে সেট হওয়া ফিল্ডের সংখ্যাও হিসাবে নেওয়া হয়।
+এই সংখ্যাগুলো শীর্ষ-স্তরের union পর্যন্ত উঠে আসে, যেখানে সবচেয়ে বেশি সংখ্যাওয়ালা union সদস্যকে সবচেয়ে ভালো মিল হিসেবে ধরা হয়।</p>
+<p>যেসব ডেটা টাইপের জন্য এই মাপকাঠি প্রাসঙ্গিক, সেখানে আমরা হুবহুতার চেয়ে এই সংখ্যাকে অগ্রাধিকার দিই। অন্য সব টাইপের জন্য, শুধু হুবহুতা ব্যবহার করি।</p>
+<h4 id="exactness">হুবহুতা (Exactness)</h4>
+<p><code>exactness</code>-এর জন্য, Pydantic একটি union সদস্যের মিলকে নিচের তিনটি দলের একটিতে নম্বর দেয় (সবচেয়ে বেশি নম্বর থেকে সবচেয়ে কম):</p>
+<ul>
+<li>হুবহু টাইপের মিল, যেমন একটি <code>float | int</code> union যাচাইয়ে একটি <code>int</code> ইনপুট <code>int</code> সদস্যের সাথে হুবহু টাইপের মিল</li>
+<li><a href="/blog/pydantic/concepts/strict_mode"><code>strict</code> মোডে</a> যাচাই সফল হতো</li>
+<li>lax মোডে যাচাই সফল হতো</li>
+</ul>
+<p>যে union মিল সবচেয়ে বেশি হুবহুতার নম্বর পেয়েছে, সেটিকে সবচেয়ে ভালো মিল হিসেবে ধরা হবে।</p>
+<p>smart মোডে, ইনপুটের জন্য সবচেয়ে ভালো মিল বেছে নিতে নিচের ধাপগুলো নেওয়া হয়:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><input id="__tabbed_1_2" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1"><code>BaseModel</code>, <code>dataclass</code>, আর <code>TypedDict</code></label><label for="__tabbed_1_2">অন্য সব ডেটা টাইপ</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<ol>
+<li>union-এর সদস্যদের বাঁ থেকে ডানে চেষ্টা করা হয়, যেকোনো সফল মিলকে ওপরে বর্ণিত তিনটি হুবহুতার শ্রেণির একটিতে নম্বর দেওয়া হয়,
+সাথে সেট হওয়া বৈধ ফিল্ডের সংখ্যাও গোনা হয়।</li>
+<li>সব সদস্য মূল্যায়নের পরে, সবচেয়ে বেশি "সেট হওয়া বৈধ ফিল্ড" সংখ্যাওয়ালা সদস্য ফেরত দেওয়া হয়।</li>
+<li>যদি সবচেয়ে বেশি "সেট হওয়া বৈধ ফিল্ড" সংখ্যায় সমতা হয়, তাহলে সমতা ভাঙতে হুবহুতার নম্বর ব্যবহার হয়, আর সবচেয়ে বেশি হুবহুতার নম্বরওয়ালা সদস্য ফেরত দেওয়া হয়।</li>
+<li>সব সদস্যে যাচাই ব্যর্থ হলে, সব এরর ফেরত দেওয়া হয়।</li>
+</ol>
+</div>
+<div class="tabbed-block">
+<ol>
+<li>union-এর সদস্যদের বাঁ থেকে ডানে চেষ্টা করা হয়, যেকোনো সফল মিলকে ওপরে বর্ণিত তিনটি হুবহুতার শ্রেণির একটিতে নম্বর দেওয়া হয়।<ul>
+<li>যদি হুবহু টাইপের মিলে যাচাই সফল হয়, তাহলে সেই সদস্য সঙ্গে সঙ্গে ফেরত দেওয়া হয় আর পরের সদস্যগুলো আর চেষ্টা করা হয় না।</li>
+</ul>
+</li>
+<li>যদি অন্তত একটি সদস্যে "strict" মিল হিসেবে যাচাই সফল হয়, তাহলে সেই "strict" মিলগুলোর মধ্যে সবচেয়ে বাঁয়েরটি ফেরত দেওয়া হয়।</li>
+<li>যদি অন্তত একটি সদস্যে "lax" মোডে যাচাই সফল হয়, তাহলে সবচেয়ে বাঁয়ের মিলটি ফেরত দেওয়া হয়।</li>
+<li>সব সদস্যে যাচাই ব্যর্থ হলে, সব এরর ফেরত দেওয়া হয়।</li>
+</ol>
+</div>
+</div>
+</div>
+</details>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">UUID</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="n">user_01</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">123</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'John Doe'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user_01</span><span class="p">)</span>
+<span class="c1">#&gt; id=123 name='John Doe'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user_01</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="c1">#&gt; 123</span>
+<span class="n">user_02</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'1234'</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'John Doe'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user_02</span><span class="p">)</span>
+<span class="c1">#&gt; id='1234' name='John Doe'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user_02</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="c1">#&gt; 1234</span>
+<span class="n">user_03_uuid</span> <span class="o">=</span> <span class="n">UUID</span><span class="p">(</span><span class="s1">'cf57432e-809e-4353-adbd-9d5c0d733868'</span><span class="p">)</span>
+<span class="n">user_03</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">user_03_uuid</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s1">'John Doe'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user_03</span><span class="p">)</span>
+<span class="c1">#&gt; id=UUID('cf57432e-809e-4353-adbd-9d5c0d733868') name='John Doe'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user_03</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>
+<span class="c1">#&gt; cf57432e-809e-4353-adbd-9d5c0d733868</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user_03_uuid</span><span class="o">.</span><span class="n">int</span><span class="p">)</span>
+<span class="c1">#&gt; 275603287559914445491632874575877060712</span>
+</code></pre></div>
+<p>(smart মোডে <code>123</code> হুবহু <code>int</code>, তাই <code>int</code> থাকে; <code>'1234'</code> হুবহু <code>str</code>, তাই স্ট্রিং থাকে, সংখ্যায় রূপান্তর হয় না; আর <code>UUID</code> অবজেক্ট হুবহু <code>UUID</code>, তাই সেটিই থাকে। প্রতিটি ইনপুট তার নিজের টাইপেই রয়ে গেছে।)</p>
+<h2 id="discriminated-unions">Discriminated union</h2>
+<p><strong>Discriminated union-কে কখনো কখনো "Tagged union" (লেবেলযুক্ত union) বলা হয়।</strong></p>
+<p>একটি discriminator ব্যবহার করে, union-এর কোন সদস্যের বিপরীতে যাচাই হবে তা নির্দিষ্টভাবে বেছে নিয়ে union আরও দক্ষভাবে যাচাই করা যায়।
+এতে যাচাই আরও দক্ষ হয়, আর যাচাই ব্যর্থ হলে এররের বন্যাও এড়ানো যায়।</p>
+<p>union-এ discriminator যোগ করার মানে আরও হলো, তৈরি হওয়া JSON schema
+<a href="https://swagger.io/specification/#discriminator-object" rel="noopener noreferrer" target="_blank">OpenAPI স্পেসিফিকেশনের</a> <code>discriminator</code> অ্যাট্রিবিউট বাস্তবায়ন করে।</p>
+<p><a href="" id="discriminated-unions-with-str-discriminators"></a></p>
+<h3 id="discriminated-unions-with-string-discriminators">স্ট্রিং discriminator-সহ discriminated union</h3>
+<p>প্রায়ই, একাধিক মডেলসহ একটি union-এর ক্ষেত্রে, union-এর সব সদস্যের একটি সাধারণ ফিল্ড থাকে,
+যা দিয়ে আলাদা করা যায় ডেটা কোন union ক্ষেত্রের বিপরীতে যাচাই হবে।</p>
+<p>সেই তথ্যের ভিত্তিতে মডেল যাচাই করতে, union-এর প্রতিটি মডেলে একটি সাধারণ ফিল্ড সেট করতে পারেন (নিচের উদাহরণে <code>pet_type</code>),
+যার টাইপ এক বা একাধিক literal মান গ্রহণ করে। discriminated union টাইপ সংজ্ঞায়িত করার সময়,
+<a href="/blog/pydantic/concepts/fields"><code>Field()</code> ফাংশনের</a> <code>discriminator</code> প্যারামিটার নির্দিষ্ট করতে হবে (<a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.Discriminator"><code>Discriminator</code></a> টাইপও ব্যবহার করা যায়)।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span>
+    <span class="n">meows</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+    <span class="n">barks</span><span class="p">:</span> <span class="nb">float</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Lizard</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'reptile'</span><span class="p">,</span> <span class="s1">'lizard'</span><span class="p">]</span>
+    <span class="n">scales</span><span class="p">:</span> <span class="nb">bool</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet</span><span class="p">:</span> <span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span> <span class="o">|</span> <span class="n">Lizard</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'pet_type'</span><span class="p">)</span>
+    <span class="n">n</span><span class="p">:</span> <span class="nb">int</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">pet</span><span class="o">=</span><span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'dog'</span><span class="p">,</span> <span class="s1">'barks'</span><span class="p">:</span> <span class="mf">3.14</span><span class="p">},</span> <span class="n">n</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+<span class="c1">#&gt; pet=Dog(pet_type='dog', barks=3.14) n=1</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">pet</span><span class="o">=</span><span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'dog'</span><span class="p">},</span> <span class="n">n</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    pet.dog.barks</span>
+<span class="sd">      Field required [type=missing, input_value={'pet_type': 'dog'}, input_type=dict]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>pet_type</code>-এর মান দেখে Pydantic সরাসরি সঠিক মডেল বেছে নেয়: <code>'dog'</code> → <code>Dog</code>। দ্বিতীয় উদাহরণে <code>barks</code> নেই, তাই এরর এসেছে শুধু <code>Dog</code>-এর জন্য (<code>pet.dog.barks</code>), <code>Cat</code> বা <code>Lizard</code>-এর কোনো অপ্রাসঙ্গিক এরর নেই। একটি মডেল একাধিক লেবেলও নিতে পারে, যেমন <code>Lizard</code>-এর <code>'reptile'</code> বা <code>'lizard'</code>।</p>
+</div>
+<div class="admonition info">
+<p class="admonition-title">v2.13-এ যোগ হয়েছে</p>
+<p>একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank"><code>Literal</code></a> root টাইপসহ <a href="/blog/pydantic/concepts/models#rootmodel-and-custom-root-types">root মডেল</a> <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank"><code>Literal</code></a> টাইপের জায়গায় ব্যবহার করা যায়।</p>
+</div>
+<h3 id="discriminated-unions-with-callable-discriminator">callable <code>Discriminator</code>-সহ discriminated union</h3>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.Discriminator"><code>pydantic.types.Discriminator</code></a><br/></p>
+</details>
+<p>একাধিক মডেলসহ একটি union-এর ক্ষেত্রে, কখনো কখনো সব মডেলে এমন একটি অভিন্ন ফিল্ড থাকে না
+যা discriminator হিসেবে ব্যবহার করা যায়।
+এটি একটি callable (ফাংশন) <code>Discriminator</code>-এর জন্য আদর্শ ক্ষেত্র।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>callable discriminator ডিজাইন করার সময় মনে রাখবেন, আপনাকে হয়তো <code>dict</code> আর মডেল টাইপ দুই ধরনের ইনপুটই
+বিবেচনা করতে হবে। এই প্যাটার্ন <code>mode='before'</code> validator-এর মতো,
+যেখানে বিভিন্ন রূপের ইনপুট আশা করতে হয়।</p>
+<p>কিন্তু দাঁড়ান! আপনি জিজ্ঞেস করবেন, আমি তো শুধু <code>dict</code> টাইপ দেওয়ার আশা করি, মডেলের কথা কেন ভাবতে হবে?
+Pydantic সিরিয়ালাইজেশনের জন্যও callable discriminator ব্যবহার করে, আর তখন আপনার callable-এর ইনপুট
+খুব সম্ভবত একটি মডেল ইনস্ট্যান্স হবে।</p>
+<p>নিচের উদাহরণগুলোতে দেখবেন, callable discriminator-গুলো <code>dict</code> আর মডেল দুই ইনপুটই সামলানোর জন্য ডিজাইন করা।
+এই অভ্যাস না মানলে, সবচেয়ে ভালো ক্ষেত্রে সিরিয়ালাইজেশনের সময় সতর্কবার্তা পাবেন,
+আর সবচেয়ে খারাপ ক্ষেত্রে যাচাইয়ের সময় চলমান অবস্থায় এরর পাবেন।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Discriminator</span><span class="p">,</span> <span class="n">Tag</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Pie</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">time_to_cook</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">num_ingredients</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ApplePie</span><span class="p">(</span><span class="n">Pie</span><span class="p">):</span>
+    <span class="n">fruit</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'apple'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'apple'</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">PumpkinPie</span><span class="p">(</span><span class="n">Pie</span><span class="p">):</span>
+    <span class="n">filling</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'pumpkin'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'pumpkin'</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_discriminator_value</span><span class="p">(</span><span class="n">v</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">v</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'fruit'</span><span class="p">,</span> <span class="n">v</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'filling'</span><span class="p">))</span>
+    <span class="k">return</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="s1">'fruit'</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="s1">'filling'</span><span class="p">,</span> <span class="kc">None</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ThanksgivingDinner</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">dessert</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+        <span class="n">Annotated</span><span class="p">[</span><span class="n">ApplePie</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'apple'</span><span class="p">)]</span> <span class="o">|</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">PumpkinPie</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'pumpkin'</span><span class="p">)],</span>
+        <span class="n">Discriminator</span><span class="p">(</span><span class="n">get_discriminator_value</span><span class="p">),</span>
+    <span class="p">]</span>
+<span class="n">apple_variation</span> <span class="o">=</span> <span class="n">ThanksgivingDinner</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span>
+    <span class="p">{</span><span class="s1">'dessert'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'fruit'</span><span class="p">:</span> <span class="s1">'apple'</span><span class="p">,</span> <span class="s1">'time_to_cook'</span><span class="p">:</span> <span class="mi">60</span><span class="p">,</span> <span class="s1">'num_ingredients'</span><span class="p">:</span> <span class="mi">8</span><span class="p">}}</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">apple_variation</span><span class="p">))</span>
+<span class="sd">"""</span>
+<span class="sd">ThanksgivingDinner(dessert=ApplePie(time_to_cook=60, num_ingredients=8, fruit='apple'))</span>
+<span class="sd">"""</span>
+<span class="n">pumpkin_variation</span> <span class="o">=</span> <span class="n">ThanksgivingDinner</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span>
+    <span class="p">{</span>
+        <span class="s1">'dessert'</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s1">'filling'</span><span class="p">:</span> <span class="s1">'pumpkin'</span><span class="p">,</span>
+            <span class="s1">'time_to_cook'</span><span class="p">:</span> <span class="mi">40</span><span class="p">,</span>
+            <span class="s1">'num_ingredients'</span><span class="p">:</span> <span class="mi">6</span><span class="p">,</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">pumpkin_variation</span><span class="p">))</span>
+<span class="sd">"""</span>
+<span class="sd">ThanksgivingDinner(dessert=PumpkinPie(time_to_cook=40, num_ingredients=6, filling='pumpkin'))</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<p>(আপেল পাইয়ের লেবেল ঘর <code>fruit</code>, মিষ্টিকুমড়ার পাইয়ের <code>filling</code>; তাই <code>get_discriminator_value</code> দুটোর যেকোনোটি পড়ে <code>'apple'</code> বা <code>'pumpkin'</code> ফেরত দেয়, আর <code>Tag</code> বলে দেয় কোন লেবেলে কোন মডেল।)</p>
+<p>মডেল আর মৌলিক (primitive) টাইপের সমন্বয়সহ union টাইপ যাচাইয়েও <code>Discriminator</code> ব্যবহার করা যায়।</p>
+<p>যেমন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Discriminator</span><span class="p">,</span> <span class="n">Tag</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">model_x_discriminator</span><span class="p">(</span><span class="n">v</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s1">'int'</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="p">(</span><span class="nb">dict</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="s1">'model'</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="c1"># return None if the discriminator value isn't found</span>
+        <span class="k">return</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">SpecialValue</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DiscriminatedModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">value</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+        <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'int'</span><span class="p">)]</span> <span class="o">|</span> <span class="n">Annotated</span><span class="p">[</span><span class="s1">'SpecialValue'</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'model'</span><span class="p">)],</span>
+        <span class="n">Discriminator</span><span class="p">(</span><span class="n">model_x_discriminator</span><span class="p">),</span>
+    <span class="p">]</span>
+<span class="n">model_data</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'value'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'value'</span><span class="p">:</span> <span class="mi">1</span><span class="p">}}</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">DiscriminatedModel</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">model_data</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; value=SpecialValue(value=1)</span>
+<span class="n">int_data</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'value'</span><span class="p">:</span> <span class="mi">123</span><span class="p">}</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">DiscriminatedModel</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">int_data</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; value=123</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">DiscriminatedModel</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'value'</span><span class="p">:</span> <span class="s1">'not an int or a model'</span><span class="p">})</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for DiscriminatedModel</span>
+<span class="sd">    value</span>
+<span class="sd">      Unable to extract tag using discriminator model_x_discriminator() [type=union_tag_not_found, input_value='not an int or a model', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li>লক্ষ্য করুন, discriminator মান না পাওয়া গেলে callable discriminator ফাংশন <code>None</code> ফেরত দেয়।
+   যখন <code>None</code> ফেরত আসে, তখন এই <code>union_tag_not_found</code> এরর হয়।</li>
+</ol>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>union আর <code>discriminator</code>-এর তথ্য একসাথে রাখতে <a href="/blog/pydantic/concepts/fields#the-annotated-pattern">Annotated প্যাটার্ন</a> ব্যবহার
+সুবিধাজনক হতে পারে। আরও বিস্তারিত জানতে পরের উদাহরণ দেখুন।</p>
+<p>একটি ফিল্ডে discriminator সেট করার কয়েকটি উপায় আছে, যেগুলোর সিনট্যাক্সে সামান্য পার্থক্য।</p>
+<p><code>str</code> discriminator-এর জন্য:</p>
+<div class="highlight"><pre><span></span><code><span class="n">some_field</span><span class="p">:</span> <span class="o">...</span> <span class="o">|</span> <span class="o">...</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'my_discriminator'</span><span class="p">)</span>
+<span class="n">some_field</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="o">...</span> <span class="o">|</span> <span class="o">...</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'my_discriminator'</span><span class="p">)]</span>
+</code></pre></div>
+<p>callable <code>Discriminator</code>-এর জন্য:</p>
+<div class="highlight"><pre><span></span><code><span class="n">some_field</span><span class="p">:</span> <span class="o">...</span> <span class="o">|</span> <span class="o">...</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="n">Discriminator</span><span class="p">(</span><span class="o">...</span><span class="p">))</span>
+<span class="n">some_field</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="o">...</span> <span class="o">|</span> <span class="o">...</span><span class="p">,</span> <span class="n">Discriminator</span><span class="p">(</span><span class="o">...</span><span class="p">)]</span>
+<span class="n">some_field</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="o">...</span> <span class="o">|</span> <span class="o">...</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="n">Discriminator</span><span class="p">(</span><span class="o">...</span><span class="p">))]</span>
+</code></pre></div>
+</div>
+<h3 id="nested-discriminated-unions">নেস্টেড discriminated union</h3>
+<p>একটি ফিল্ডে শুধু একটি discriminator সেট করা যায়, কিন্তু কখনো একাধিক discriminator মেলাতে চান।
+নেস্টেড <code>Annotated</code> টাইপ তৈরি করে এটি করতে পারেন, যেমন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">BlackCat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span>
+    <span class="n">color</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'black'</span><span class="p">]</span>
+    <span class="n">black_name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">WhiteCat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span>
+    <span class="n">color</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'white'</span><span class="p">]</span>
+    <span class="n">white_name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="n">Cat</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">BlackCat</span> <span class="o">|</span> <span class="n">WhiteCat</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'color'</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="n">Pet</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'pet_type'</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet</span><span class="p">:</span> <span class="n">Pet</span>
+    <span class="n">n</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">pet</span><span class="o">=</span><span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'cat'</span><span class="p">,</span> <span class="s1">'color'</span><span class="p">:</span> <span class="s1">'black'</span><span class="p">,</span> <span class="s1">'black_name'</span><span class="p">:</span> <span class="s1">'felix'</span><span class="p">},</span> <span class="n">n</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; pet=BlackCat(pet_type='cat', color='black', black_name='felix') n=1</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">pet</span><span class="o">=</span><span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'cat'</span><span class="p">,</span> <span class="s1">'color'</span><span class="p">:</span> <span class="s1">'red'</span><span class="p">},</span> <span class="n">n</span><span class="o">=</span><span class="s1">'1'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    pet.cat</span>
+<span class="sd">      Input tag 'red' found using 'color' does not match any of the expected tags: 'black', 'white' [type=union_tag_invalid, input_value={'pet_type': 'cat', 'color': 'red'}, input_type=dict]</span>
+<span class="sd">    """</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">pet</span><span class="o">=</span><span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'cat'</span><span class="p">,</span> <span class="s1">'color'</span><span class="p">:</span> <span class="s1">'black'</span><span class="p">},</span> <span class="n">n</span><span class="o">=</span><span class="s1">'1'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    pet.cat.black.black_name</span>
+<span class="sd">      Field required [type=missing, input_value={'pet_type': 'cat', 'color': 'black'}, input_type=dict]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>(প্রথমে <code>pet_type</code> দেখে বিড়াল নাকি কুকুর ঠিক হয়; বিড়াল হলে তারপর <code>color</code> দেখে কালো নাকি সাদা বিড়াল। দুই ধাপের লেবেল।)</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>যদি একটি union-এর বিপরীতে, আর শুধু একটি union-এর বিপরীতে, ডেটা যাচাই করতে চান, তাহলে স্ট্যান্ডার্ড <code>BaseModel</code> থেকে উত্তরাধিকার নেওয়ার বদলে pydantic-এর <a href="/blog/pydantic/concepts/type_adapter"><code>TypeAdapter</code></a> গঠন ব্যবহার করতে পারেন।</p>
+<p>আগের উদাহরণের প্রসঙ্গে, আমাদের আছে:</p>
+<div class="highlight"><pre><span></span><code><span class="n">type_adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Pet</span><span class="p">)</span>
+<span class="n">pet</span> <span class="o">=</span> <span class="n">type_adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span>
+    <span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'cat'</span><span class="p">,</span> <span class="s1">'color'</span><span class="p">:</span> <span class="s1">'black'</span><span class="p">,</span> <span class="s1">'black_name'</span><span class="p">:</span> <span class="s1">'felix'</span><span class="p">}</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">pet</span><span class="p">))</span>
+<span class="c1">#&gt; BlackCat(pet_type='cat', color='black', black_name='felix')</span>
+</code></pre></div>
+</div>
+<h2 id="union-validation-errors">Union যাচাইয়ের এরর</h2>
+<p>union যাচাই ব্যর্থ হলে, এরর বার্তা বেশ লম্বা হতে পারে, কারণ union-এর প্রতিটি ক্ষেত্রের জন্য
+যাচাইয়ের এরর তৈরি হবে।
+পুনরাবৃত্ত মডেলের ক্ষেত্রে এটি বিশেষভাবে লক্ষণীয়, যেখানে পুনরাবৃত্তির প্রতিটি স্তরে কারণ তৈরি হতে পারে।
+এই ক্ষেত্রে discriminated union এরর বার্তা সহজ করতে সাহায্য করে, কারণ যাচাইয়ের এরর শুধু
+মিলে যাওয়া discriminator মানের ক্ষেত্রটির জন্যই তৈরি হয়।</p>
+<p>একটি union ব্যর্থতা বোঝা মানে কোন সদস্যের <em>মেলার কথা ছিল</em> তা বের করা। একটি
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a>-এ প্রতিটি সদস্যের এরর আর প্রত্যাখ্যাত মান থাকে;
+যখন ব্যর্থতা একটি ডিপ্লয় করা সার্ভিসে ঘটে, তখন <a href="/blog/pydantic/errors/troubleshooting">Logfire সেই বিবরণগুলো চারপাশের
+trace-সহ রেখে দেয়</a>, যাতে পরে সেই তুলনা করতে পারেন।</p>
+<p>নিচের উদাহরণের মতো, <code>Discriminator</code> constructor-এ প্যারামিটার হিসেবে দিয়ে একটি <code>Discriminator</code>-এর এররের টাইপ, বার্তা আর প্রসঙ্গও
+নিজের মতো করতে পারেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Discriminator</span><span class="p">,</span> <span class="n">Tag</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="c1"># Errors are quite verbose with a normal union:</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="s1">'str | Model'</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="mi">1</span><span class="p">}}})</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    4 validation errors for Model</span>
+<span class="sd">    x.str</span>
+<span class="sd">      Input should be a valid string [type=string_type, input_value={'x': {'x': 1}}, input_type=dict]</span>
+<span class="sd">    x.Model.x.str</span>
+<span class="sd">      Input should be a valid string [type=string_type, input_value={'x': 1}, input_type=dict]</span>
+<span class="sd">    x.Model.x.Model.x.str</span>
+<span class="sd">      Input should be a valid string [type=string_type, input_value=1, input_type=int]</span>
+<span class="sd">    x.Model.x.Model.x.Model</span>
+<span class="sd">      Input should be a valid dictionary or instance of Model [type=model_type, input_value=1, input_type=int]</span>
+<span class="sd">    """</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{}}}})</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    4 validation errors for Model</span>
+<span class="sd">    x.str</span>
+<span class="sd">      Input should be a valid string [type=string_type, input_value={'x': {'x': {}}}, input_type=dict]</span>
+<span class="sd">    x.Model.x.str</span>
+<span class="sd">      Input should be a valid string [type=string_type, input_value={'x': {}}, input_type=dict]</span>
+<span class="sd">    x.Model.x.Model.x.str</span>
+<span class="sd">      Input should be a valid string [type=string_type, input_value={}, input_type=dict]</span>
+<span class="sd">    x.Model.x.Model.x.Model.x</span>
+<span class="sd">      Field required [type=missing, input_value={}, input_type=dict]</span>
+<span class="sd">    """</span>
+<span class="c1"># Errors are much simpler with a discriminated union:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">model_x_discriminator</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s1">'str'</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="p">(</span><span class="nb">dict</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="s1">'model'</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DiscriminatedModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+        <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'str'</span><span class="p">)]</span> <span class="o">|</span> <span class="n">Annotated</span><span class="p">[</span><span class="s1">'DiscriminatedModel'</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'model'</span><span class="p">)],</span>
+        <span class="n">Discriminator</span><span class="p">(</span>
+            <span class="n">model_x_discriminator</span><span class="p">,</span>
+            <span class="n">custom_error_type</span><span class="o">=</span><span class="s1">'invalid_union_member'</span><span class="p">,</span>  <span class="c1"># (1)!</span>
+            <span class="n">custom_error_message</span><span class="o">=</span><span class="s1">'Invalid union member'</span><span class="p">,</span>  <span class="c1"># (2)!</span>
+            <span class="n">custom_error_context</span><span class="o">=</span><span class="p">{</span><span class="s1">'discriminator'</span><span class="p">:</span> <span class="s1">'str_or_model'</span><span class="p">},</span>  <span class="c1"># (3)!</span>
+        <span class="p">),</span>
+    <span class="p">]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">DiscriminatedModel</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="mi">1</span><span class="p">}}})</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for DiscriminatedModel</span>
+<span class="sd">    x.model.x.model.x</span>
+<span class="sd">      Invalid union member [type=invalid_union_member, input_value=1, input_type=int]</span>
+<span class="sd">    """</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">DiscriminatedModel</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{}}}})</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for DiscriminatedModel</span>
+<span class="sd">    x.model.x.model.x.model.x</span>
+<span class="sd">      Field required [type=missing, input_value={}, input_type=dict]</span>
+<span class="sd">    """</span>
+<span class="c1"># The data is still handled properly when valid:</span>
+<span class="n">data</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="s1">'a'</span><span class="p">}}}</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">DiscriminatedModel</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'x': {'x': {'x': 'a'}}}</span>
+</code></pre></div>
+<ol>
+<li><code>custom_error_type</code> হলো যাচাই ব্যর্থ হলে হওয়া <code>ValidationError</code>-এর <code>type</code> অ্যাট্রিবিউট।</li>
+<li><code>custom_error_message</code> হলো যাচাই ব্যর্থ হলে হওয়া <code>ValidationError</code>-এর <code>msg</code> অ্যাট্রিবিউট।</li>
+<li><code>custom_error_context</code> হলো যাচাই ব্যর্থ হলে হওয়া <code>ValidationError</code>-এর <code>ctx</code> অ্যাট্রিবিউট।</li>
+</ol>
+<p>প্রতিটি ক্ষেত্রকে একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.Tag"><code>Tag</code></a> দিয়ে লেবেল করেও এরর বার্তা সহজ করতে পারেন।
+এটি বিশেষভাবে কাজের যখন এই উদাহরণের মতো জটিল টাইপ থাকে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AfterValidator</span><span class="p">,</span> <span class="n">Tag</span><span class="p">,</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="n">DoubledList</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">AfterValidator</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">2</span><span class="p">)]</span>
+<span class="n">StringsMap</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>
+<span class="c1"># Not using any `Tag`s for each union case, the errors are not so nice to look at</span>
+<span class="n">adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">DoubledList</span> <span class="o">|</span> <span class="n">StringsMap</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="s1">'a'</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc_info</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    2 validation errors for union[function-after[&lt;lambda&gt;(), list[int]],dict[str,str]]</span>
+<span class="sd">    function-after[&lt;lambda&gt;(), list[int]].0</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='a', input_type=str]</span>
+<span class="sd">    dict[str,str]</span>
+<span class="sd">      Input should be a valid dictionary [type=dict_type, input_value=['a'], input_type=list]</span>
+<span class="sd">    """</span>
+<span class="n">tag_adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span>
+    <span class="n">Annotated</span><span class="p">[</span><span class="n">DoubledList</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'DoubledList'</span><span class="p">)]</span> <span class="o">|</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">StringsMap</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'StringsMap'</span><span class="p">)]</span>
+<span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">tag_adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="s1">'a'</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc_info</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    2 validation errors for union[DoubledList,StringsMap]</span>
+<span class="sd">    DoubledList.0</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='a', input_type=str]</span>
+<span class="sd">    StringsMap</span>
+<span class="sd">      Input should be a valid dictionary [type=dict_type, input_value=['a'], input_type=list]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>ডিফল্ট smart মোড প্রতিটি ইনপুটের জন্য সবচেয়ে "হুবহু" মেলা সদস্য বেছে নেয়।</li>
+<li>ক্রমের নিশ্চয়তা চাইলে <code>Field(union_mode='left_to_right')</code>।</li>
+<li>সবচেয়ে ভালো: discriminated union, <code>Field(discriminator='pet_type')</code> বা <code>Discriminator(func)</code> + <code>Tag</code>; দ্রুত, অনুমানযোগ্য আর পরিষ্কার এরর।</li>
+</ul>
+</div>

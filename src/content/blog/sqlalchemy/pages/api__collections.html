@@ -1,0 +1,1129 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<p>one-to-many / many-to-many <code>relationship()</code>-এর "অনেক" দিকটা Python-এ কোন ধরনের জিনিস হবে, তার সব API:</p>
+<ul>
+<li><strong>বড় collection-এর জন্য:</strong> ২.০-এর <code>WriteOnlyCollection</code> (<code>WriteOnlyMapped</code>), আর পুরোনো <code>AppenderQuery</code> (<code>DynamicMapped</code>, <code>lazy="dynamic"</code>)।</li>
+<li><strong>dict collection:</strong> <code>attribute_keyed_dict()</code>, <code>column_keyed_dict()</code>, <code>keyfunc_mapping()</code>, <code>KeyFuncDict</code> (আর তাদের পুরোনো নাম)।</li>
+<li><strong>নিজের collection class:</strong> <code>collection</code> ডেকোরেটর, <code>collection_adapter()</code>, <code>CollectionAdapter</code>, <code>bulk_replace()</code>, আর SQLAlchemy যে <code>InstrumentedList</code> / <code>InstrumentedSet</code> / <code>InstrumentedDict</code> ব্যবহার করে।</li>
+</ul>
+</div>
+<p>ডিফল্টে <code>Mapped[list["Post"]]</code> লিখলে collection একটি সাধারণ <code>list</code>-এর মতো (আসলে <code>InstrumentedList</code>): প্রথমবার পড়লে <strong>সব</strong> রো লোড হয়। কয়েকশো-কয়েক হাজার রো হলে সেটা ধীর; তখন <strong>write-only</strong> collection নিন, যা কখনো নিজে থেকে সব লোড করে না, বরং কুয়েরি বানিয়ে দেয়। সম্পর্কের মূল ধারণা: <a href="/blog/sqlalchemy/relationships">Relationship অধ্যায়</a>।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Author</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"authors"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">posts</span><span class="p">:</span> <span class="n">WriteOnlyMapped</span><span class="p">[</span><span class="s2">"Post"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>        <span class="c1"># write-only</span>
+    <span class="n">notes</span><span class="p">:</span> <span class="n">DynamicMapped</span><span class="p">[</span><span class="s2">"Note"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">()</span>          <span class="c1"># dynamic (legacy)</span>
+    <span class="n">tags</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="s2">"Tag"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">collection_class</span><span class="o">=</span><span class="n">attribute_keyed_dict</span><span class="p">(</span><span class="s2">"word"</span><span class="p">),</span> <span class="n">cascade</span><span class="o">=</span><span class="s2">"all, delete-orphan"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Post</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>   <span class="c1"># id, title, author_id</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Note</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>   <span class="c1"># id, text, author_id</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Tag</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>    <span class="c1"># id, word, author_id</span>
+</code></pre></div>
+<p>ডেটা: লেখক ১ "রহিম", তাঁর পোস্ট "প্রথম" ও "দ্বিতীয়", নোট "n1" ও "n2", ট্যাগ <code>py</code> ও <code>db</code>। <code>a = session.get(Author, 1)</code>। PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="writeonlycollection-group">বড় collection: write-only ও dynamic</h2>
+<h2 id="writeonlycollection"><code>WriteOnlyCollection</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">WriteOnlyCollection</span>
+</code></pre></div>
+<p>(২.০) <code>posts: WriteOnlyMapped["Post"] = relationship()</code> লিখলে <code>author.posts</code> এই অবজেক্ট। নাম যেমন বলে: <strong>লেখা যায়</strong> (<code>add()</code>, <code>remove()</code>), কিন্তু collection নিজে কখনো রো লোড করে না, তাই <code>for p in author.posts</code> বা <code>len()</code> চলে না (<code>TypeError</code>)। পড়তে হলে <code>author.posts.select()</code> দিয়ে একটি <code>Select</code> বানিয়ে নিজে চালান: যত বড়ই হোক, শুধু যতটুকু দরকার (WHERE, LIMIT, pagination) ততটুকু আনা যায়। <strong>async-এ খুব কাজের</strong>, কারণ lazy load-এর <code>MissingGreenlet</code> সমস্যা হয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">titles</span><span class="p">())</span>   <span class="c1"># WriteOnlyCollection ['প্রথম', 'দ্বিতীয়']</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="nb">list</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span>
+<span class="k">except</span> <span class="ne">TypeError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">";"</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># WriteOnly collections don't support iteration in-place</span>
+</code></pre></div>
+<h3 id="writeonlycollection-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-add"><code>add()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্ট collection-এ যোগ করে; পরের flush-এ তার FK বসে (INSERT বা UPDATE)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-add-all"><code>add_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কয়েকটি অবজেক্ট একসাথে যোগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-attr"><code>attr</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের attribute implementation অবজেক্ট (কোন relationship)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-delete"><code>delete()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই লেখকের পোস্টগুলোর জন্য একটি বাল্ক <code>DELETE</code> স্টেটমেন্ট বানায় (<code>WHERE posts.author_id = 1</code> আগে থেকেই বসানো); আরও শর্ত <code>.where()</code> দিয়ে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-insert"><code>insert()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(one-to-many-তে) এই লেখকের জন্য বাল্ক <code>INSERT</code> বানায়: <code>author_id</code> নিজে থেকে বসে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-instance"><code>instance</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে অবজেক্টের collection (এখানে লেখক <code>a</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-remove"><code>remove()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্টটিকে collection থেকে সরায়: পরের flush-এ তার FK <code>NULL</code> হয় (মোছে না; মুছতে relationship-এ <code>cascade="all, delete-orphan"</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-select"><code>select()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই collection-এর রোগুলোর জন্য একটি <code>Select</code> (<code>WHERE :param = posts.author_id</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#writeonlycollection-update"><code>update()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই লেখকের পোস্টগুলোর জন্য বাল্ক <code>UPDATE</code> বানায়।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="writeonlycollection-add"><code>WriteOnlyCollection.add()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">WriteOnlyCollection</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্ট collection-এ যোগ করে; পরের flush-এ তার FK বসে (INSERT বা UPDATE)। আগের রোগুলো লোড হয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">Post</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"তৃতীয়"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">titles</span><span class="p">())</span>   <span class="c1"># ['প্রথম', 'দ্বিতীয়', 'তৃতীয়']</span>
+</code></pre></div>
+<h3 id="writeonlycollection-add-all"><code>WriteOnlyCollection.add_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">WriteOnlyCollection</span><span class="o">.</span><span class="n">add_all</span><span class="p">(</span><span class="n">iterator</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কয়েকটি অবজেক্ট একসাথে যোগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">add_all</span><span class="p">([</span><span class="n">Post</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">),</span> <span class="n">Post</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"খ"</span><span class="p">)])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">titles</span><span class="p">()))</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="writeonlycollection-attr"><code>WriteOnlyCollection.attr</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের attribute implementation অবজেক্ট (কোন relationship)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">attr</span><span class="p">)</span>   <span class="c1"># Author.posts</span>
+</code></pre></div>
+<h3 id="writeonlycollection-delete"><code>WriteOnlyCollection.delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">WriteOnlyCollection</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই লেখকের পোস্টগুলোর জন্য একটি বাল্ক <code>DELETE</code> স্টেটমেন্ট বানায় (<code>WHERE posts.author_id = 1</code> আগে থেকেই বসানো); আরও শর্ত <code>.where()</code> দিয়ে। চালাতে <code>session.execute()</code>। ORM ইভেন্ট/cascade চলে না, সরাসরি SQL।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">title</span> <span class="o">==</span> <span class="s2">"দ্বিতীয়"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">titles</span><span class="p">())</span>   <span class="c1"># ['প্রথম']</span>
+</code></pre></div>
+<h3 id="writeonlycollection-insert"><code>WriteOnlyCollection.insert()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">WriteOnlyCollection</span><span class="o">.</span><span class="n">insert</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(one-to-many-তে) এই লেখকের জন্য বাল্ক <code>INSERT</code> বানায়: <code>author_id</code> নিজে থেকে বসে। হাজার হাজার রো দ্রুত ঢোকাতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">insert</span><span class="p">(),</span> <span class="p">[{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"x"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"y"</span><span class="p">}])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">titles</span><span class="p">())</span>   <span class="c1"># ['প্রথম', 'দ্বিতীয়', 'x', 'y']</span>
+</code></pre></div>
+<h3 id="writeonlycollection-instance"><code>WriteOnlyCollection.instance</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে অবজেক্টের collection (এখানে লেখক <code>a</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">instance</span> <span class="ow">is</span> <span class="n">a</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="writeonlycollection-remove"><code>WriteOnlyCollection.remove()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">WriteOnlyCollection</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্টটিকে collection থেকে সরায়: পরের flush-এ তার FK <code>NULL</code> হয় (মোছে না; মুছতে relationship-এ <code>cascade="all, delete-orphan"</code>)। অবজেক্টটি আগে লোড করা থাকতে হবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">p</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">select</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">title</span> <span class="o">==</span> <span class="s2">"প্রথম"</span><span class="p">))</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">author_id</span><span class="p">,</span> <span class="n">titles</span><span class="p">())</span>   <span class="c1"># None ['দ্বিতীয়']</span>
+</code></pre></div>
+<h3 id="writeonlycollection-select"><code>WriteOnlyCollection.select()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">WriteOnlyCollection</span><span class="o">.</span><span class="n">select</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই collection-এর রোগুলোর জন্য একটি <code>Select</code> (<code>WHERE :param = posts.author_id</code>)। এর সাথে যেকোনো <code>where()</code>, <code>order_by()</code>, <code>limit()</code> জুড়ে <code>session.scalars()</code> দিয়ে চালান। গোনার জন্য <code>select(func.count()).select_from(a.posts.select().subquery())</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">stmt</span> <span class="o">=</span> <span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">select</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">title</span><span class="o">.</span><span class="n">like</span><span class="p">(</span><span class="s2">"দ%"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">p</span><span class="o">.</span><span class="n">title</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)])</span>   <span class="c1"># ['দ্বিতীয়']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">select</span><span class="p">()</span><span class="o">.</span><span class="n">subquery</span><span class="p">())))</span>   <span class="c1"># 2</span>
+</code></pre></div>
+<h3 id="writeonlycollection-update"><code>WriteOnlyCollection.update()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">WriteOnlyCollection</span><span class="o">.</span><span class="n">update</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই লেখকের পোস্টগুলোর জন্য বাল্ক <code>UPDATE</code> বানায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">update</span><span class="p">()</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="n">Post</span><span class="o">.</span><span class="n">title</span> <span class="o">+</span> <span class="s2">"!"</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">title</span> <span class="o">==</span> <span class="s2">"প্রথম"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">titles</span><span class="p">())</span>   <span class="c1"># ['প্রথম!', 'দ্বিতীয়']</span>
+</code></pre></div>
+<h2 id="appenderquery"><code>AppenderQuery</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">AppenderQuery</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p><code>notes: DynamicMapped["Note"] = relationship()</code> (বা <code>lazy="dynamic"</code>) লিখলে <code>author.notes</code> এই অবজেক্ট: একটি legacy <a href="/blog/sqlalchemy/api/query"><code>Query</code></a>, যাতে collection-এর শর্ত আগে থেকে বসানো, আর সাথে <code>append()</code>/<code>remove()</code>। <code>author.notes.filter(...).all()</code>, <code>.count()</code> লেখা যায়। <strong>২.০-তে legacy</strong>: নতুন কোডে <code>WriteOnlyMapped</code> নিন (async-এ dynamic চলে না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># AppenderQuery 2</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">n</span><span class="o">.</span><span class="n">text</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Note</span><span class="o">.</span><span class="n">id</span><span class="p">)],</span> <span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">Note</span><span class="o">.</span><span class="n">text</span> <span class="o">==</span> <span class="s2">"n2"</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">text</span><span class="p">)</span>   <span class="c1"># ['n1', 'n2'] n2</span>
+</code></pre></div>
+<h3 id="appenderquery-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#appenderquery-add"><code>add()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্ট যোগ করে (<code>append()</code>-এর মতো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#appenderquery-add-all"><code>add_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কয়েকটি একসাথে যোগ করে (<code>extend()</code>-এর মতো)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#appenderquery-append"><code>append()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>list.append()</code>-এর মতো নাম; একটি যোগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#appenderquery-extend"><code>extend()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>list.extend()</code>-এর মতো; কয়েকটি যোগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#appenderquery-query-class"><code>query_class</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">কাস্টম <code>Query</code> সাবক্লাস (relationship-এ <code>query_class=</code> দিলে), নইলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#appenderquery-remove"><code>remove()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">collection থেকে সরায় (FK <code>NULL</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#appenderquery-session"><code>session</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">যে সেশনে কুয়েরি চলবে (মালিক অবজেক্টের সেশন)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৯১টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>AppenderQuery</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Query</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/query#query-add-column"><code>add_column()</code></a> · <a href="/blog/sqlalchemy/api/query#query-add-columns"><code>add_columns()</code></a> · <a href="/blog/sqlalchemy/api/query#query-add-entity"><code>add_entity()</code></a> · <a href="/blog/sqlalchemy/api/query#query-all"><code>all()</code></a> · <a href="/blog/sqlalchemy/api/query#query-apply-labels"><code>apply_labels()</code></a> · <a href="/blog/sqlalchemy/api/query#query-as-scalar"><code>as_scalar()</code></a> · <a href="/blog/sqlalchemy/api/query#query-autoflush"><code>autoflush()</code></a> · <a href="/blog/sqlalchemy/api/query#query-column-descriptions"><code>column_descriptions</code></a> · <a href="/blog/sqlalchemy/api/query#query-correlate"><code>correlate()</code></a> · <a href="/blog/sqlalchemy/api/query#query-count"><code>count()</code></a> · <a href="/blog/sqlalchemy/api/query#query-cte"><code>cte()</code></a> · <a href="/blog/sqlalchemy/api/query#query-delete"><code>delete()</code></a> · <a href="/blog/sqlalchemy/api/query#query-distinct"><code>distinct()</code></a> · <a href="/blog/sqlalchemy/api/query#query-enable-assertions"><code>enable_assertions()</code></a> · <a href="/blog/sqlalchemy/api/query#query-enable-eagerloads"><code>enable_eagerloads()</code></a> · <a href="/blog/sqlalchemy/api/query#query-except-"><code>except_()</code></a> · <a href="/blog/sqlalchemy/api/query#query-except-all"><code>except_all()</code></a> · <a href="/blog/sqlalchemy/api/query#query-execution-options"><code>execution_options()</code></a> · <a href="/blog/sqlalchemy/api/query#query-exists"><code>exists()</code></a> · <a href="/blog/sqlalchemy/api/query#query-ext"><code>ext()</code></a> · <a href="/blog/sqlalchemy/api/query#query-filter"><code>filter()</code></a> · <a href="/blog/sqlalchemy/api/query#query-filter-by"><code>filter_by()</code></a> · <a href="/blog/sqlalchemy/api/query#query-first"><code>first()</code></a> · <a href="/blog/sqlalchemy/api/query#query-from-statement"><code>from_statement()</code></a> · <a href="/blog/sqlalchemy/api/query#query-get"><code>get()</code></a> · <a href="/blog/sqlalchemy/api/query#query-get-children"><code>get_children()</code></a> · <a href="/blog/sqlalchemy/api/query#query-get-execution-options"><code>get_execution_options()</code></a> · <a href="/blog/sqlalchemy/api/query#query-get-label-style"><code>get_label_style</code></a> · <a href="/blog/sqlalchemy/api/query#query-group-by"><code>group_by()</code></a> · <a href="/blog/sqlalchemy/api/query#query-having"><code>having()</code></a> · <a href="/blog/sqlalchemy/api/query#query-instances"><code>instances()</code></a> · <a href="/blog/sqlalchemy/api/query#query-intersect"><code>intersect()</code></a> · <a href="/blog/sqlalchemy/api/query#query-intersect-all"><code>intersect_all()</code></a> · <a href="/blog/sqlalchemy/api/query#query-is-single-entity"><code>is_single_entity</code></a> · <a href="/blog/sqlalchemy/api/query#query-join"><code>join()</code></a> · <a href="/blog/sqlalchemy/api/query#query-label"><code>label()</code></a> · <a href="/blog/sqlalchemy/api/query#query-lazy-loaded-from"><code>lazy_loaded_from</code></a> · <a href="/blog/sqlalchemy/api/query#query-limit"><code>limit()</code></a> · <a href="/blog/sqlalchemy/api/query#query-load-options"><code>load_options</code></a> · <a href="/blog/sqlalchemy/api/query#query-logger"><code>logger</code></a> · <a href="/blog/sqlalchemy/api/query#query-logging-name"><code>logging_name</code></a> · <a href="/blog/sqlalchemy/api/query#query-merge-result"><code>merge_result()</code></a> · <a href="/blog/sqlalchemy/api/query#query-offset"><code>offset()</code></a> · <a href="/blog/sqlalchemy/api/query#query-one"><code>one()</code></a> · <a href="/blog/sqlalchemy/api/query#query-one-or-none"><code>one_or_none()</code></a> · <a href="/blog/sqlalchemy/api/query#query-only-return-tuples"><code>only_return_tuples()</code></a> · <a href="/blog/sqlalchemy/api/query#query-options"><code>options()</code></a> · <a href="/blog/sqlalchemy/api/query#query-order-by"><code>order_by()</code></a> · <a href="/blog/sqlalchemy/api/query#query-outerjoin"><code>outerjoin()</code></a> · <a href="/blog/sqlalchemy/api/query#query-params"><code>params()</code></a> · <a href="/blog/sqlalchemy/api/query#query-populate-existing"><code>populate_existing()</code></a> · <a href="/blog/sqlalchemy/api/query#query-prefix-with"><code>prefix_with()</code></a> · <a href="/blog/sqlalchemy/api/query#query-reset-joinpoint"><code>reset_joinpoint()</code></a> · <a href="/blog/sqlalchemy/api/query#query-scalar"><code>scalar()</code></a> · <a href="/blog/sqlalchemy/api/query#query-scalar-subquery"><code>scalar_subquery()</code></a> · <a href="/blog/sqlalchemy/api/query#query-select-from"><code>select_from()</code></a> · <a href="/blog/sqlalchemy/api/query#query-selectable"><code>selectable</code></a> · <a href="/blog/sqlalchemy/api/query#query-set-label-style"><code>set_label_style()</code></a> · <a href="/blog/sqlalchemy/api/query#query-slice"><code>slice()</code></a> · <a href="/blog/sqlalchemy/api/query#query-statement"><code>statement</code></a> · <a href="/blog/sqlalchemy/api/query#query-subquery"><code>subquery()</code></a> · <a href="/blog/sqlalchemy/api/query#query-suffix-with"><code>suffix_with()</code></a> · <a href="/blog/sqlalchemy/api/query#query-tuples"><code>tuples()</code></a> · <a href="/blog/sqlalchemy/api/query#query-union"><code>union()</code></a> · <a href="/blog/sqlalchemy/api/query#query-union-all"><code>union_all()</code></a> · <a href="/blog/sqlalchemy/api/query#query-update"><code>update()</code></a> · <a href="/blog/sqlalchemy/api/query#query-value"><code>value()</code></a> · <a href="/blog/sqlalchemy/api/query#query-values"><code>values()</code></a> · <a href="/blog/sqlalchemy/api/query#query-where"><code>where()</code></a> · <a href="/blog/sqlalchemy/api/query#query-whereclause"><code>whereclause</code></a> · <a href="/blog/sqlalchemy/api/query#query-with-entities"><code>with_entities()</code></a> · <a href="/blog/sqlalchemy/api/query#query-with-for-update"><code>with_for_update()</code></a> · <a href="/blog/sqlalchemy/api/query#query-with-hint"><code>with_hint()</code></a> · <a href="/blog/sqlalchemy/api/query#query-with-labels"><code>with_labels()</code></a> · <a href="/blog/sqlalchemy/api/query#query-with-parent"><code>with_parent()</code></a> · <a href="/blog/sqlalchemy/api/query#query-with-session"><code>with_session()</code></a> · <a href="/blog/sqlalchemy/api/query#query-with-statement-hint"><code>with_statement_hint()</code></a> · <a href="/blog/sqlalchemy/api/query#query-with-transformation"><code>with_transformation()</code></a> · <a href="/blog/sqlalchemy/api/query#query-yield-per"><code>yield_per()</code></a></p>
+<p><strong><code>Select</code> থেকে:</strong> <a href="/blog/sqlalchemy/api/select#select-allows-lambda"><code>allows_lambda</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-delete"><code>is_delete</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-dml"><code>is_dml</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-from-statement"><code>is_from_statement</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-insert"><code>is_insert</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-select"><code>is_select</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-text"><code>is_text</code></a> · <a href="/blog/sqlalchemy/api/select#select-is-update"><code>is_update</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-attribute"><code>memoized_attribute</code></a> · <a href="/blog/sqlalchemy/api/select#select-memoized-instancemethod"><code>memoized_instancemethod()</code></a> · <a href="/blog/sqlalchemy/api/select#select-supports-execution"><code>supports_execution</code></a> · <a href="/blog/sqlalchemy/api/select#select-uses-inspection"><code>uses_inspection</code></a></p>
+</details>
+<h3 id="appenderquery-add"><code>AppenderQuery.add()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AppenderQuery</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্ট যোগ করে (<code>append()</code>-এর মতো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">Note</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">"n3"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 3  (autoflush হয়ে গোনা হলো)</span>
+</code></pre></div>
+<h3 id="appenderquery-add-all"><code>AppenderQuery.add_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AppenderQuery</span><span class="o">.</span><span class="n">add_all</span><span class="p">(</span><span class="n">iterator</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কয়েকটি একসাথে যোগ করে (<code>extend()</code>-এর মতো)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">add_all</span><span class="p">([</span><span class="n">Note</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">"n3"</span><span class="p">),</span> <span class="n">Note</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">"n4"</span><span class="p">)])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="appenderquery-append"><code>AppenderQuery.append()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AppenderQuery</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>list.append()</code>-এর মতো নাম; একটি যোগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">Note</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">"n3"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">n</span><span class="o">.</span><span class="n">text</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Note</span><span class="o">.</span><span class="n">id</span><span class="p">)])</span>   <span class="c1"># ['n1', 'n2', 'n3']</span>
+</code></pre></div>
+<h3 id="appenderquery-extend"><code>AppenderQuery.extend()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AppenderQuery</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">iterator</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>list.extend()</code>-এর মতো; কয়েকটি যোগ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="n">Note</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">"n3"</span><span class="p">)])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="appenderquery-query-class"><code>AppenderQuery.query_class</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>কাস্টম <code>Query</code> সাবক্লাস (relationship-এ <code>query_class=</code> দিলে), নইলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">query_class</span><span class="p">)</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="appenderquery-remove"><code>AppenderQuery.remove()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">AppenderQuery</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>collection থেকে সরায় (FK <code>NULL</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">n1</span> <span class="o">=</span> <span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">filter_by</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">"n1"</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span>
+<span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">n1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">count</span><span class="p">(),</span> <span class="n">n1</span><span class="o">.</span><span class="n">author_id</span><span class="p">)</span>   <span class="c1"># 1 None</span>
+</code></pre></div>
+<h3 id="appenderquery-session"><code>AppenderQuery.session</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>যে সেশনে কুয়েরি চলবে (মালিক অবজেক্টের সেশন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">notes</span><span class="o">.</span><span class="n">session</span> <span class="ow">is</span> <span class="n">session</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="attribute-keyed-dict-group">dict collection</h2>
+<h2 id="attribute-keyed-dict"><code>attribute_keyed_dict()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">attribute_keyed_dict</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">attribute_keyed_dict</span><span class="p">(</span><span class="n">attr_name</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ignore_unpopulated_attribute</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>collection-কে <code>dict</code> বানায়, যার <strong>key হলো সন্তান-অবজেক্টের একটি অ্যাট্রিবিউট</strong>: <code>relationship(collection_class=attribute_keyed_dict("word"))</code> দিলে <code>author.tags["py"]</code>। মডেলে টাইপ লিখুন <code>Mapped[dict[str, "Tag"]]</code>। (২.০-তে নাম বদল; পুরোনো নাম <code>attribute_mapped_collection</code> একই ফাংশন।)</p>
+<p><strong>সাবধান:</strong> অবজেক্ট যোগ করার সময় key-অ্যাট্রিবিউটে মান থাকতে হবে, আর পরে <code>tag.word</code> বদলালে dict-এর key নিজে থেকে বদলায় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">),</span> <span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="s2">"py"</span><span class="p">]</span><span class="o">.</span><span class="n">word</span><span class="p">)</span>   <span class="c1"># ['db', 'py'] py</span>
+<span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="s2">"sql"</span><span class="p">]</span> <span class="o">=</span> <span class="n">Tag</span><span class="p">(</span><span class="n">word</span><span class="o">=</span><span class="s2">"sql"</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Author</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tags</span><span class="p">))</span>   <span class="c1"># ['db', 'py', 'sql']</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">attribute_mapped_collection</span> <span class="ow">is</span> <span class="n">attribute_keyed_dict</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="attribute-keyed-dict-params"><code>attribute_keyed_dict()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>attr_name</code></td>
+<td style="text-align: left;">যে অ্যাট্রিবিউটের মান key হবে (স্ট্রিং নাম)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ignore_unpopulated_attribute</code></td>
+<td style="text-align: left;"><code>True</code> দিলে key-অ্যাট্রিবিউট খালি এমন অবজেক্ট চুপচাপ বাদ; ডিফল্টে (<code>False</code>) এরর।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="column-keyed-dict"><code>column_keyed_dict()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">column_keyed_dict</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">column_keyed_dict</span><span class="p">(</span><span class="n">mapping_spec</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ignore_unpopulated_attribute</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p><code>attribute_keyed_dict()</code>-এর মতো, কিন্তু key ঠিক হয় একটি <strong><code>Column</code></strong> অবজেক্ট (বা কয়েকটি কলামের tuple) দিয়ে। (পুরোনো নাম <code>column_mapped_collection</code>।)</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Writer</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"writers"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">tags</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Tag</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">collection_class</span><span class="o">=</span><span class="n">column_keyed_dict</span><span class="p">(</span><span class="n">Tag</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">word</span><span class="p">),</span>
+                                                <span class="n">primaryjoin</span><span class="o">=</span><span class="s2">"Writer.id == foreign(Tag.author_id)"</span><span class="p">,</span> <span class="n">viewonly</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">Writer</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">Writer</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">));</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Writer</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tags</span><span class="p">))</span>   <span class="c1"># ['db', 'py']</span>
+</code></pre></div>
+<h3 id="column-keyed-dict-params"><code>column_keyed_dict()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>mapping_spec</code></td>
+<td style="text-align: left;">key-এর কলাম, বা কলামের tuple (তখন key-ও tuple)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ignore_unpopulated_attribute</code></td>
+<td style="text-align: left;"><code>attribute_keyed_dict()</code>-এর মতো।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="keyfunc-mapping"><code>keyfunc_mapping()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">keyfunc_mapping</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">keyfunc_mapping</span><span class="p">(</span><span class="n">keyfunc</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">ignore_unpopulated_attribute</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>সবচেয়ে নমনীয়: key বানায় <strong>আপনার ফাংশন</strong>, যেটি সন্তান-অবজেক্ট নিয়ে key দেয়। যেমন শব্দের প্রথম অক্ষর। (পুরোনো নাম <code>mapped_collection</code>।)</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">factory</span> <span class="o">=</span> <span class="n">keyfunc_mapping</span><span class="p">(</span><span class="k">lambda</span> <span class="n">tag</span><span class="p">:</span> <span class="n">tag</span><span class="o">.</span><span class="n">word</span><span class="o">.</span><span class="n">upper</span><span class="p">())</span>
+<span class="n">d</span> <span class="o">=</span> <span class="n">factory</span><span class="p">()</span>
+<span class="n">d</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">Tag</span><span class="p">(</span><span class="n">word</span><span class="o">=</span><span class="s2">"py"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">d</span><span class="p">))</span>   <span class="c1"># ['PY']</span>
+</code></pre></div>
+<h3 id="keyfunc-mapping-params"><code>keyfunc_mapping()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keyfunc</code></td>
+<td style="text-align: left;">অবজেক্ট নিয়ে key ফেরত দেয় এমন ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ignore_unpopulated_attribute</code></td>
+<td style="text-align: left;"><code>True</code> দিলে ফাংশন key দিতে না পারলে (অ্যাট্রিবিউট খালি) বাদ।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="keyfuncdict"><code>KeyFuncDict</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">KeyFuncDict</span>
+</code></pre></div>
+<p>উপরের তিনটি ফাংশন যে dict ক্লাস বানায় তার মূল ক্লাস: একটি সাধারণ <code>dict</code>, সাথে ORM-এর জন্য <code>set()</code> আর <code>remove()</code>। নিজের dict collection বানাতে এটি subclass করুন। (২.০-তে নাম বদল; পুরোনো নাম <code>MappedCollection</code> একই ক্লাস।)</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">,</span> <span class="n">KeyFuncDict</span><span class="p">),</span> <span class="n">MappedCollection</span> <span class="ow">is</span> <span class="n">KeyFuncDict</span><span class="p">)</span>   <span class="c1"># True True</span>
+</code></pre></div>
+<h3 id="keyfuncdict-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">KeyFuncDict</span><span class="p">(</span><span class="n">keyfunc</span><span class="p">,</span> <span class="o">*</span><span class="n">dict_args</span><span class="p">,</span> <span class="n">ignore_unpopulated_attribute</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>keyfunc</code></td>
+<td style="text-align: left;">অবজেক্ট থেকে key বানানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dict_args</code></td>
+<td style="text-align: left;"><code>dict()</code>-এর মতো শুরুর মান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ignore_unpopulated_attribute</code></td>
+<td style="text-align: left;">key দিতে না পারলে বাদ দেবে কি না।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h3 id="keyfuncdict-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#keyfuncdict-remove"><code>remove()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><strong>মান</strong> দিয়ে মোছে: key নিজে বের করে নেয় (<code>del d[key]</code>-এর বিকল্প)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#keyfuncdict-set"><code>set()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><strong>মান</strong> দিয়ে যোগ করে: key নিজে বের করে নেয় (<code>d[key] = v</code>-এর বিকল্প; key আর অ্যাট্রিবিউট অমিল হওয়ার ভয় নেই)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="keyfuncdict-remove"><code>KeyFuncDict.remove()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">KeyFuncDict</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><strong>মান</strong> দিয়ে মোছে: key নিজে বের করে নেয় (<code>del d[key]</code>-এর বিকল্প)। <code>delete-orphan</code> cascade থাকলে flush-এ রোটিও মুছে যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="s2">"db"</span><span class="p">])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Author</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tags</span><span class="p">),</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">Tag</span><span class="p">)))</span>   <span class="c1"># ['py'] 1</span>
+</code></pre></div>
+<h3 id="keyfuncdict-set"><code>KeyFuncDict.set()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">KeyFuncDict</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><strong>মান</strong> দিয়ে যোগ করে: key নিজে বের করে নেয় (<code>d[key] = v</code>-এর বিকল্প; key আর অ্যাট্রিবিউট অমিল হওয়ার ভয় নেই)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">Tag</span><span class="p">(</span><span class="n">word</span><span class="o">=</span><span class="s2">"sql"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">))</span>   <span class="c1"># ['db', 'py', 'sql']</span>
+</code></pre></div>
+<h2 id="collection-group">নিজের collection class</h2>
+<h2 id="collection"><code>collection</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">collection</span>
+</code></pre></div>
+<p>নিজের collection class বানাতে (যেমন <code>list</code>/<code>set</code>-এর বদলে অন্য কিছু, বা অন্য নামের মেথড) এই ডেকোরেটরগুলো দিয়ে SQLAlchemy-কে বলুন কোন মেথড কী কাজ করে, যাতে যোগ-বিয়োগ ধরা পড়ে। <code>list</code>, <code>set</code>, <code>dict</code>-এর subclass হলে সাধারণত কিছুই লাগে না; SQLAlchemy নিজে চেনে।</p>
+<p>মডেলে টাইপ-annotation দিয়ে নয়, <code>relationship(Target, collection_class=MyClass)</code> দিয়ে ঘোষণা করুন; <code>Mapped[MyClass]</code> লিখলে SQLAlchemy <code>MyClass</code>-কে টার্গেট মডেল ভাবে।</p>
+<p>দুই ধরনের ডেকোরেটর: <strong>চিহ্ন</strong> (<code>appender</code>, <code>remover</code>, <code>iterator</code>, <code>internally_instrumented</code>; বন্ধনী ছাড়া) আর <strong>রেসিপি</strong> (<code>adds()</code>, <code>removes()</code>, <code>removes_return()</code>, <code>replaces()</code>; বন্ধনীসহ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Bag</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">items</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">appender</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">put</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">items</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">remover</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">take</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">items</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">iterator</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__iter__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">iter</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">items</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Item</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"items"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">box_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"boxes.id"</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Box</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"boxes"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="c1"># Mapped[Bag] লিখবেন না: তাহলে SQLAlchemy Bag-কেই টার্গেট মডেল ভাবে (UnmappedClassError)</span>
+    <span class="n">items</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">Item</span><span class="p">,</span> <span class="n">collection_class</span><span class="o">=</span><span class="n">Bag</span><span class="p">)</span>
+<span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">b</span> <span class="o">=</span> <span class="n">Box</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">7</span><span class="p">)</span>
+<span class="n">b</span><span class="o">.</span><span class="n">items</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="n">Item</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"কলম"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">b</span><span class="p">);</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Box</span><span class="p">,</span> <span class="mi">7</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="p">[</span><span class="n">i</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Box</span><span class="p">,</span> <span class="mi">7</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">])</span>   <span class="c1"># Bag ['কলম']</span>
+</code></pre></div>
+<h3 id="collection-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#collection-adds"><code>adds()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড</td>
+<td style="text-align: left;">(রেসিপি) মেথডটি একটি অবজেক্ট <strong>যোগ করে</strong>; কোন আর্গুমেন্টটি সেই অবজেক্ট তা অবস্থান (০ থেকে, <code>self</code> বাদে ১ থেকে) বা নাম দিয়ে বলুন: <code>@collection.adds(1)</code> বা <code>@collection.adds("entity")</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collection-appender"><code>appender()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড</td>
+<td style="text-align: left;">(চিহ্ন) collection-এ একটি অবজেক্ট যোগ করার <strong>প্রধান</strong> মেথড।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collection-internally-instrumented"><code>internally_instrumented()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড</td>
+<td style="text-align: left;">(চিহ্ন) মেথডটি নিজেই ইভেন্ট চালায় (ভেতরে অন্য instrumented মেথড ডাকে), তাই SQLAlchemy যেন আবার মুড়ে না দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collection-iterator"><code>iterator()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড</td>
+<td style="text-align: left;">(চিহ্ন) collection-এর সব সদস্য দেয় এমন মেথড।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collection-remover"><code>remover()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড</td>
+<td style="text-align: left;">(চিহ্ন) একটি অবজেক্ট সরানোর <strong>প্রধান</strong> মেথড (একটি আর্গুমেন্ট: অবজেক্টটি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collection-removes"><code>removes()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড</td>
+<td style="text-align: left;">(রেসিপি) মেথডটি একটি <strong>আর্গুমেন্ট হিসেবে দেওয়া</strong> অবজেক্ট সরায়: <code>@collection.removes(1)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collection-removes-return"><code>removes_return()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড</td>
+<td style="text-align: left;">(রেসিপি) মেথডটি যে অবজেক্ট <strong>ফেরত দেয়</strong> সেটি সরানো হয়েছে (যেমন <code>pop()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collection-replaces"><code>replaces()</code></a></td>
+<td style="text-align: left;">স্ট্যাটিক মেথড</td>
+<td style="text-align: left;">(রেসিপি) মেথডটি একটি অবজেক্ট বসায় আর আগেরটি (যা ফেরত দেয়) সরায়, যেমন <code>__setitem__</code>: <code>@collection.replaces(2)</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="collection-adds"><code>collection.adds()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">collection</span><span class="o">.</span><span class="n">adds</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<p>(রেসিপি) মেথডটি একটি অবজেক্ট <strong>যোগ করে</strong>; কোন আর্গুমেন্টটি সেই অবজেক্ট তা অবস্থান (০ থেকে, <code>self</code> বাদে ১ থেকে) বা নাম দিয়ে বলুন: <code>@collection.adds(1)</code> বা <code>@collection.adds("entity")</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">MyList</span><span class="p">(</span><span class="nb">list</span><span class="p">):</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">adds</span><span class="p">(</span><span class="s2">"entity"</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">insert_at</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">entity</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">entity</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">MyList</span><span class="o">.</span><span class="n">insert_at</span><span class="o">.</span><span class="n">_sa_instrument_before</span><span class="p">)</span>   <span class="c1"># ('fire_append_event', 'entity')</span>
+</code></pre></div>
+<h3 id="collection-appender"><code>collection.appender()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">collection</span><span class="o">.</span><span class="n">appender</span><span class="p">(</span><span class="n">fn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<p>(চিহ্ন) collection-এ একটি অবজেক্ট যোগ করার <strong>প্রধান</strong> মেথড। ORM ডেটাবেস থেকে লোড করার সময় এটাই ডাকে। list-এ ডিফল্ট <code>append</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Stack</span><span class="p">(</span><span class="nb">list</span><span class="p">):</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">appender</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">push</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Stack</span><span class="o">.</span><span class="n">push</span><span class="o">.</span><span class="n">_sa_instrument_role</span><span class="p">)</span>   <span class="c1"># appender</span>
+</code></pre></div>
+<h3 id="collection-internally-instrumented"><code>collection.internally_instrumented()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">collection</span><span class="o">.</span><span class="n">internally_instrumented</span><span class="p">(</span><span class="n">fn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<p>(চিহ্ন) মেথডটি নিজেই ইভেন্ট চালায় (ভেতরে অন্য instrumented মেথড ডাকে), তাই SQLAlchemy যেন আবার মুড়ে না দেয়। খুব বিশেষ ক্ষেত্রে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">L</span><span class="p">(</span><span class="nb">list</span><span class="p">):</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">internally_instrumented</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">append_twice</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">L</span><span class="o">.</span><span class="n">append_twice</span><span class="o">.</span><span class="n">_sa_instrumented</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="collection-iterator"><code>collection.iterator()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">collection</span><span class="o">.</span><span class="n">iterator</span><span class="p">(</span><span class="n">fn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<p>(চিহ্ন) collection-এর সব সদস্য দেয় এমন মেথড। ডিফল্ট <code>__iter__</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Bag2</span><span class="p">(</span><span class="nb">list</span><span class="p">):</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">iterator</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">all_items</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">iter</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Bag2</span><span class="o">.</span><span class="n">all_items</span><span class="o">.</span><span class="n">_sa_instrument_role</span><span class="p">)</span>   <span class="c1"># iterator</span>
+</code></pre></div>
+<h3 id="collection-remover"><code>collection.remover()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">collection</span><span class="o">.</span><span class="n">remover</span><span class="p">(</span><span class="n">fn</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<p>(চিহ্ন) একটি অবজেক্ট সরানোর <strong>প্রধান</strong> মেথড (একটি আর্গুমেন্ট: অবজেক্টটি)। list-এ ডিফল্ট <code>remove</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Stack</span><span class="p">(</span><span class="nb">list</span><span class="p">):</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">remover</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">drop</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Stack</span><span class="o">.</span><span class="n">drop</span><span class="o">.</span><span class="n">_sa_instrument_role</span><span class="p">)</span>   <span class="c1"># remover</span>
+</code></pre></div>
+<h3 id="collection-removes"><code>collection.removes()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">collection</span><span class="o">.</span><span class="n">removes</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<p>(রেসিপি) মেথডটি একটি <strong>আর্গুমেন্ট হিসেবে দেওয়া</strong> অবজেক্ট সরায়: <code>@collection.removes(1)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">L</span><span class="p">(</span><span class="nb">list</span><span class="p">):</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">removes</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">zap</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">L</span><span class="o">.</span><span class="n">zap</span><span class="o">.</span><span class="n">_sa_instrument_before</span><span class="p">)</span>   <span class="c1"># ('fire_remove_event', 1)</span>
+</code></pre></div>
+<h3 id="collection-removes-return"><code>collection.removes_return()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">collection</span><span class="o">.</span><span class="n">removes_return</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<p>(রেসিপি) মেথডটি যে অবজেক্ট <strong>ফেরত দেয়</strong> সেটি সরানো হয়েছে (যেমন <code>pop()</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">L</span><span class="p">(</span><span class="nb">list</span><span class="p">):</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">removes_return</span><span class="p">()</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">pop_last</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">L</span><span class="o">.</span><span class="n">pop_last</span><span class="o">.</span><span class="n">_sa_instrument_after</span><span class="p">)</span>   <span class="c1"># fire_remove_event</span>
+</code></pre></div>
+<h3 id="collection-replaces"><code>collection.replaces()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">collection</span><span class="o">.</span><span class="n">replaces</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> স্ট্যাটিক মেথড</p>
+<p>(রেসিপি) মেথডটি একটি অবজেক্ট বসায় আর আগেরটি (যা ফেরত দেয়) সরায়, যেমন <code>__setitem__</code>: <code>@collection.replaces(2)</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">L</span><span class="p">(</span><span class="nb">list</span><span class="p">):</span>
+    <span class="nd">@collection</span><span class="o">.</span><span class="n">replaces</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">put_at</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">item</span><span class="p">):</span>
+        <span class="n">old</span> <span class="o">=</span> <span class="bp">self</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+        <span class="bp">self</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">item</span>
+        <span class="k">return</span> <span class="n">old</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">L</span><span class="o">.</span><span class="n">put_at</span><span class="o">.</span><span class="n">_sa_instrument_after</span><span class="p">)</span>   <span class="c1"># fire_remove_event</span>
+</code></pre></div>
+<h2 id="collection-adapter"><code>collection_adapter(collection)</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">collection_adapter</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি instrumented collection থেকে তার <a href="#collectionadapter"><code>CollectionAdapter</code></a> বের করে (আসলে <code>operator.attrgetter("_sa_adapter")</code>)। নিজের collection class-এর ভেতর থেকে ইভেন্ট চালাতে বা মালিক অবজেক্ট জানতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ad</span> <span class="o">=</span> <span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">ad</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">ad</span><span class="o">.</span><span class="n">owner_state</span><span class="o">.</span><span class="n">obj</span><span class="p">()</span> <span class="ow">is</span> <span class="n">a</span><span class="p">)</span>   <span class="c1"># CollectionAdapter True</span>
+</code></pre></div>
+<h2 id="collectionadapter"><code>CollectionAdapter</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">CollectionAdapter</span>
+</code></pre></div>
+<p>collection আর ORM-এর মাঝের সেতু: যেকোনো ধরনের collection (list, set, dict, নিজের class)-কে ORM একই ভাবে চালায় এর মাধ্যমে, আর যোগ-বিয়োগের ইভেন্ট (backref, cascade, flush-এর হিসাব) এখান থেকেই চলে। সাধারণ অ্যাপে সরাসরি দরকার হয় না; নিজের collection class-এ "ইভেন্টসহ যোগ" করতে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">ad</span> <span class="o">=</span> <span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ad</span><span class="o">.</span><span class="n">attr</span><span class="o">.</span><span class="n">key</span><span class="p">,</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">ad</span><span class="o">.</span><span class="n">data</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">ad</span><span class="p">)))</span>   <span class="c1"># tags ['db', 'py'] 2</span>
+</code></pre></div>
+<h3 id="collectionadapter-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="p">(</span><span class="n">attr</span><span class="p">,</span> <span class="n">owner_state</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>attr</code></td>
+<td style="text-align: left;">collection-এর attribute implementation।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>owner_state</code></td>
+<td style="text-align: left;">মালিক অবজেক্টের <code>InstanceState</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>data</code></td>
+<td style="text-align: left;">আসল collection অবজেক্ট।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="collectionadapter-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-append-multiple-without-event"><code>append_multiple_without_event()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">কয়েকটি অবজেক্ট <strong>ইভেন্ট ছাড়া</strong> যোগ করে (ORM ডেটাবেস থেকে লোড করার সময় এভাবে বসায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-append-with-event"><code>append_with_event()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ইভেন্টসহ যোগ: যেন <code>author.tags[...] = t</code> লেখা হয়েছে (backref বসে, flush-এ লেখা হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-append-without-event"><code>append_without_event()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">ইভেন্ট ছাড়া যোগ: ORM জানে না, তাই flush-এ কিছু লেখা হয় না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-attr"><code>attr</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">collection-এর attribute implementation (<code>attr.key</code> = relationship-এর নাম)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-bulk-appender"><code>bulk_appender()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">collection-এর appender মেথড (bound) ফেরত দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-bulk-remover"><code>bulk_remover()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">collection-এর remover মেথড (bound) ফেরত দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-clear-with-event"><code>clear_with_event()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ইভেন্টসহ সব খালি করে (প্রতিটির জন্য remove ইভেন্ট)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-clear-without-event"><code>clear_without_event()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">ইভেন্ট ছাড়া খালি করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-data"><code>data</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">আসল collection অবজেক্ট (এখানে dict)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-empty"><code>empty</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের ব্যবহার: adapter একটি "খালি" অস্থায়ী collection-এর কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-fire-append-event"><code>fire_append_event()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">"একটি অবজেক্ট যোগ হয়েছে" ইভেন্ট চালায় (instrumented মেথড ভেতরে এটি ডাকে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-fire-append-wo-mutation-event"><code>fire_append_wo_mutation_event()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">"যোগ করার চেষ্টা হয়েছে কিন্তু আগে থেকেই ছিল" ইভেন্ট (set/dict-এ <code>append_wo_mutation</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-fire-pre-remove-event"><code>fire_pre_remove_event()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">সরানোর <strong>আগে</strong> ইভেন্ট (কোন অবজেক্ট এখনো জানা নেই এমন ক্ষেত্রে, যেমন <code>pop()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-fire-remove-event"><code>fire_remove_event()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">"একটি অবজেক্ট সরানো হয়েছে" ইভেন্ট চালায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-invalidated"><code>invalidated</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;"><code>True</code> হলে এই collection পুরোনো হয়ে গেছে: মালিক অবজেক্ট expire হয়েছে (যেমন <code>commit()</code>-এর পর), পরের বার পড়লে নতুন collection লোড হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-owner-state"><code>owner_state</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">মালিক অবজেক্টের <code>InstanceState</code>; <code>owner_state.obj()</code> দিলে অবজেক্টটি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-remove-with-event"><code>remove_with_event()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ইভেন্টসহ সরায় (<code>delete-orphan</code> থাকলে flush-এ রো মুছে যাবে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#collectionadapter-remove-without-event"><code>remove_without_event()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">ইভেন্ট ছাড়া সরায় (ORM জানে না)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="collectionadapter-append-multiple-without-event"><code>CollectionAdapter.append_multiple_without_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">append_multiple_without_event</span><span class="p">(</span><span class="n">items</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>কয়েকটি অবজেক্ট <strong>ইভেন্ট ছাড়া</strong> যোগ করে (ORM ডেটাবেস থেকে লোড করার সময় এভাবে বসায়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">append_multiple_without_event</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="collectionadapter-append-with-event"><code>CollectionAdapter.append_with_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">append_with_event</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ইভেন্টসহ যোগ: যেন <code>author.tags[...] = t</code> লেখা হয়েছে (backref বসে, flush-এ লেখা হয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">Tag</span><span class="p">(</span><span class="n">word</span><span class="o">=</span><span class="s2">"sql"</span><span class="p">)</span>
+<span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">append_with_event</span><span class="p">(</span><span class="n">t</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">),</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">session</span><span class="p">)</span>   <span class="c1"># ['db', 'py', 'sql'] True</span>
+</code></pre></div>
+<h3 id="collectionadapter-append-without-event"><code>CollectionAdapter.append_without_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">append_without_event</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ইভেন্ট ছাড়া যোগ: ORM জানে না, তাই flush-এ কিছু লেখা হয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">t</span> <span class="o">=</span> <span class="n">Tag</span><span class="p">(</span><span class="n">word</span><span class="o">=</span><span class="s2">"tmp"</span><span class="p">)</span>
+<span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">append_without_event</span><span class="p">(</span><span class="n">t</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">),</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">session</span><span class="p">)</span>   <span class="c1"># ['db', 'py', 'tmp'] False  (ইভেন্ট নেই, তাই cascade-ও হয়নি)</span>
+</code></pre></div>
+<h3 id="collectionadapter-attr"><code>CollectionAdapter.attr</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>collection-এর attribute implementation (<code>attr.key</code> = relationship-এর নাম)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">attr</span><span class="o">.</span><span class="n">key</span><span class="p">)</span>   <span class="c1"># tags</span>
+</code></pre></div>
+<h3 id="collectionadapter-bulk-appender"><code>CollectionAdapter.bulk_appender()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">bulk_appender</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>collection-এর appender মেথড (bound) ফেরত দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">bulk_appender</span><span class="p">()</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># set</span>
+</code></pre></div>
+<h3 id="collectionadapter-bulk-remover"><code>CollectionAdapter.bulk_remover()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">bulk_remover</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>collection-এর remover মেথড (bound) ফেরত দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">bulk_remover</span><span class="p">()</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># remove</span>
+</code></pre></div>
+<h3 id="collectionadapter-clear-with-event"><code>CollectionAdapter.clear_with_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">clear_with_event</span><span class="p">(</span><span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ইভেন্টসহ সব খালি করে (প্রতিটির জন্য remove ইভেন্ট)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">clear_with_event</span><span class="p">()</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Author</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tags</span><span class="p">))</span>   <span class="c1"># {}</span>
+</code></pre></div>
+<h3 id="collectionadapter-clear-without-event"><code>CollectionAdapter.clear_without_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">clear_without_event</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ইভেন্ট ছাড়া খালি করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">clear_without_event</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">))</span>   <span class="c1"># 0</span>
+</code></pre></div>
+<h3 id="collectionadapter-data"><code>CollectionAdapter.data</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>আসল collection অবজেক্ট (এখানে dict)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">data</span> <span class="ow">is</span> <span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="collectionadapter-empty"><code>CollectionAdapter.empty</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের ব্যবহার: adapter একটি "খালি" অস্থায়ী collection-এর কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">empty</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="collectionadapter-fire-append-event"><code>CollectionAdapter.fire_append_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">fire_append_event</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">key</span><span class="o">=&lt;</span><span class="n">EventConstants</span><span class="o">.</span><span class="n">NO_KEY</span><span class="p">:</span> <span class="mi">4</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>"একটি অবজেক্ট যোগ হয়েছে" ইভেন্ট চালায় (instrumented মেথড ভেতরে এটি ডাকে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">fire_append_event</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="collectionadapter-fire-append-wo-mutation-event"><code>CollectionAdapter.fire_append_wo_mutation_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">fire_append_wo_mutation_event</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">key</span><span class="o">=&lt;</span><span class="n">EventConstants</span><span class="o">.</span><span class="n">NO_KEY</span><span class="p">:</span> <span class="mi">4</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>"যোগ করার চেষ্টা হয়েছে কিন্তু আগে থেকেই ছিল" ইভেন্ট (set/dict-এ <code>append_wo_mutation</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">fire_append_wo_mutation_event</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="collectionadapter-fire-pre-remove-event"><code>CollectionAdapter.fire_pre_remove_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">fire_pre_remove_event</span><span class="p">(</span><span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">key</span><span class="o">=&lt;</span><span class="n">EventConstants</span><span class="o">.</span><span class="n">NO_KEY</span><span class="p">:</span> <span class="mi">4</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>সরানোর <strong>আগে</strong> ইভেন্ট (কোন অবজেক্ট এখনো জানা নেই এমন ক্ষেত্রে, যেমন <code>pop()</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">fire_pre_remove_event</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="collectionadapter-fire-remove-event"><code>CollectionAdapter.fire_remove_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">fire_remove_event</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">key</span><span class="o">=&lt;</span><span class="n">EventConstants</span><span class="o">.</span><span class="n">NO_KEY</span><span class="p">:</span> <span class="mi">4</span><span class="o">&gt;</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>"একটি অবজেক্ট সরানো হয়েছে" ইভেন্ট চালায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">fire_remove_event</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="collectionadapter-invalidated"><code>CollectionAdapter.invalidated</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p><code>True</code> হলে এই collection পুরোনো হয়ে গেছে: মালিক অবজেক্ট expire হয়েছে (যেমন <code>commit()</code>-এর পর), পরের বার পড়লে নতুন collection লোড হবে। পুরোনো collection-এ বদল করলে SQLAlchemy সতর্ক করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">old</span> <span class="o">=</span> <span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">expire</span><span class="p">(</span><span class="n">a</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">old</span><span class="o">.</span><span class="n">invalidated</span><span class="p">,</span> <span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span> <span class="ow">is</span> <span class="n">old</span><span class="p">)</span>   <span class="c1"># True False</span>
+</code></pre></div>
+<h3 id="collectionadapter-owner-state"><code>CollectionAdapter.owner_state</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>মালিক অবজেক্টের <code>InstanceState</code>; <code>owner_state.obj()</code> দিলে অবজেক্টটি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">owner_state</span><span class="o">.</span><span class="n">obj</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># রহিম</span>
+</code></pre></div>
+<h3 id="collectionadapter-remove-with-event"><code>CollectionAdapter.remove_with_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">remove_with_event</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ইভেন্টসহ সরায় (<code>delete-orphan</code> থাকলে flush-এ রো মুছে যাবে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">remove_with_event</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="s2">"db"</span><span class="p">])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Author</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tags</span><span class="p">))</span>   <span class="c1"># ['py']</span>
+</code></pre></div>
+<h3 id="collectionadapter-remove-without-event"><code>CollectionAdapter.remove_without_event()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CollectionAdapter</span><span class="o">.</span><span class="n">remove_without_event</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ইভেন্ট ছাড়া সরায় (ORM জানে না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">collection_adapter</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">)</span><span class="o">.</span><span class="n">remove_without_event</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="s2">"db"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">))</span>   <span class="c1"># ['py']</span>
+</code></pre></div>
+<h2 id="bulk-replace"><code>bulk_replace()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">bulk_replace</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">bulk_replace</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">existing_adapter</span><span class="p">,</span> <span class="n">new_adapter</span><span class="p">,</span> <span class="n">initiator</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>(অভ্যন্তরীণ) পুরো collection নতুন মানে বদলানোর সময় (<code>author.tags = {...}</code>) ORM এটি ডাকে: নতুন collection-এ মানগুলো বসায়, আর শুধু <strong>যেগুলো সত্যিই নতুন</strong> তাদের জন্য append ইভেন্ট, আর বাদ পড়াগুলোর জন্য remove ইভেন্ট চালায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">py</span> <span class="o">=</span> <span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="s2">"py"</span><span class="p">]</span>
+<span class="n">a</span><span class="o">.</span><span class="n">tags</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"py"</span><span class="p">:</span> <span class="n">py</span><span class="p">,</span> <span class="s2">"go"</span><span class="p">:</span> <span class="n">Tag</span><span class="p">(</span><span class="n">word</span><span class="o">=</span><span class="s2">"go"</span><span class="p">)}</span>          <span class="c1"># ভেতরে bulk_replace চলে</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Author</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tags</span><span class="p">))</span>   <span class="c1"># ['go', 'py']</span>
+</code></pre></div>
+<h3 id="bulk-replace-params"><code>bulk_replace()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>values</code></td>
+<td style="text-align: left;">নতুন সদস্যগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>existing_adapter</code></td>
+<td style="text-align: left;">পুরোনো collection-এর adapter।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>new_adapter</code></td>
+<td style="text-align: left;">নতুন (খালি) collection-এর adapter।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>initiator</code></td>
+<td style="text-align: left;">ইভেন্টের উৎস (ভেতরের ব্যবহার)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="instrumentedlist"><code>InstrumentedList</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">InstrumentedList</span>
+</code></pre></div>
+<p><code>Mapped[list[X]]</code> collection আসলে এই ক্লাস: একটি সাধারণ <code>list</code>, যার <code>append()</code>, <code>remove()</code>, <code>pop()</code>, <code>__setitem__</code> ইত্যাদি মুড়ে দেওয়া, যাতে ORM প্রতিটি বদল ধরতে পারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Shelf</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"shelves"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">posts</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">Post</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">primaryjoin</span><span class="o">=</span><span class="s2">"Shelf.id == foreign(Post.author_id)"</span><span class="p">,</span> <span class="n">viewonly</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">Shelf</span><span class="p">()</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">Shelf</span><span class="p">()</span><span class="o">.</span><span class="n">posts</span><span class="p">,</span> <span class="nb">list</span><span class="p">))</span>   <span class="c1"># InstrumentedList True</span>
+</code></pre></div>
+<p><strong>Python <code>list</code>-এর সব মেথড</strong> (<code>append()</code>, <code>clear()</code>, <code>copy()</code>, <code>count()</code>, <code>extend()</code>, <code>index()</code>, <code>insert()</code>, <code>pop()</code>, <code>remove()</code>, <code>reverse()</code>, <code>sort()</code>) সাধারণ <code>list</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h2 id="instrumentedset"><code>InstrumentedSet</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">InstrumentedSet</span>
+</code></pre></div>
+<p><code>Mapped[set[X]]</code> collection-এর ক্লাস: সাধারণ <code>set</code>, মুড়ে দেওয়া। একই অবজেক্ট দুবার যোগ করা যায় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Rack</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"racks"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">posts</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">set</span><span class="p">[</span><span class="n">Post</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">primaryjoin</span><span class="o">=</span><span class="s2">"Rack.id == foreign(Post.author_id)"</span><span class="p">,</span> <span class="n">viewonly</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">Rack</span><span class="p">()</span><span class="o">.</span><span class="n">posts</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># InstrumentedSet</span>
+</code></pre></div>
+<p><strong>Python <code>set</code>-এর সব মেথড</strong> (<code>add()</code>, <code>clear()</code>, <code>copy()</code>, <code>difference()</code>, <code>difference_update()</code>, <code>discard()</code>, <code>intersection()</code>, <code>intersection_update()</code>, <code>isdisjoint()</code>, <code>issubset()</code>, <code>issuperset()</code>, <code>pop()</code>, <code>remove()</code>, <code>symmetric_difference()</code>, <code>symmetric_difference_update()</code>, <code>union()</code>, <code>update()</code>) সাধারণ <code>set</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h2 id="instrumenteddict"><code>InstrumentedDict</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">InstrumentedDict</span>
+</code></pre></div>
+<p>instrumented <code>dict</code>-এর মূল ক্লাস। <code>attribute_keyed_dict()</code> ইত্যাদি এর ওপর ভিত্তি করে <code>KeyFuncDict</code> বানায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">),</span> <span class="n">InstrumentedDict</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">tags</span><span class="p">,</span> <span class="nb">dict</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<p><strong>Python <code>dict</code>-এর সব মেথড</strong> (<code>clear()</code>, <code>copy()</code>, <code>fromkeys()</code>, <code>get()</code>, <code>items()</code>, <code>keys()</code>, <code>pop()</code>, <code>popitem()</code>, <code>setdefault()</code>, <code>update()</code>, <code>values()</code>) সাধারণ <code>dict</code>-এর মতোই কাজ করে; নিচে শুধু নিজস্ব সদস্য।</p>
+<h2 id="which">কোনটা কখন</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">collection</th>
+<th style="text-align: left;">ঘোষণা</th>
+<th style="text-align: left;">কখন</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">list (ডিফল্ট)</td>
+<td style="text-align: left;"><code>Mapped[list["Post"]] = relationship()</code></td>
+<td style="text-align: left;">কয়েকটি থেকে কয়েকশো সন্তান; প্রায়ই সবগুলো লাগে</td>
+</tr>
+<tr>
+<td style="text-align: left;">set</td>
+<td style="text-align: left;"><code>Mapped[set["Post"]]</code></td>
+<td style="text-align: left;">ক্রম লাগে না, ডুপ্লিকেট চলবে না</td>
+</tr>
+<tr>
+<td style="text-align: left;">dict</td>
+<td style="text-align: left;"><code>Mapped[dict[str, "Tag"]]</code> + <code>attribute_keyed_dict("word")</code></td>
+<td style="text-align: left;">নাম/কোড দিয়ে সরাসরি খোঁজা</td>
+</tr>
+<tr>
+<td style="text-align: left;">write-only</td>
+<td style="text-align: left;"><code>WriteOnlyMapped["Post"] = relationship()</code></td>
+<td style="text-align: left;">হাজার হাজার সন্তান, pagination, async</td>
+</tr>
+<tr>
+<td style="text-align: left;">dynamic (legacy)</td>
+<td style="text-align: left;"><code>DynamicMapped["Post"]</code></td>
+<td style="text-align: left;">পুরোনো কোড; নতুন কোডে write-only</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">FastAPI-তে write-only collection দিয়ে pagination</p>
+<div class="highlight"><pre><span></span><code><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/authors/</span><span class="si">{author_id}</span><span class="s2">/posts"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">list_posts</span><span class="p">(</span><span class="n">author_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">page</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">db</span><span class="p">:</span> <span class="n">Session</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)):</span>
+    <span class="n">author</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Author</span><span class="p">,</span> <span class="n">author_id</span><span class="p">)</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">author</span><span class="o">.</span><span class="n">posts</span><span class="o">.</span><span class="n">select</span><span class="p">()</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Post</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="o">.</span><span class="n">offset</span><span class="p">((</span><span class="n">page</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="mi">20</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">db</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+</code></pre></div>
+</div>

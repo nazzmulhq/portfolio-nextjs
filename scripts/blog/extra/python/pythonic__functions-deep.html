@@ -1,0 +1,283 @@
+<!-- {"title": "ফাংশন গভীরে: first-class অবজেক্ট, closure, decorator, functools", "description": "ফাংশন কেন একটা সাধারণ অবজেক্ট আর তার ভেতরে কী থাকে, প্যারামিটারের নকশা (/ আর * কেন), inspect.signature, *args/**kwargs দিয়ে পাঠিয়ে দেওয়া, closure আর nonlocal, decorator ধাপে ধাপে (wraps ছাড়া কী ভাঙে, আর্গুমেন্টসহ decorator, অবস্থাসহ class decorator, ParamSpec দিয়ে টাইপ), functools-এর partial, lru_cache, cache, cached_property, singledispatch, আর recursion-এর সীমা।", "group": "Pythonic ভাবে চিন্তা", "order": 74, "eyebrow": "Pythonic · ৫"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ফাংশনের মৌলিক বিষয় <a href="/blog/python/tutorial/control-flow#functions">টিউটোরিয়ালে</a> আর ফাংশন অবজেক্টের গঠন <a href="/blog/python/reference/data-model#functions">data model পোস্টে</a> দেখেছি। এখানে Pythonic ডেভেলপার যেভাবে ফাংশন দিয়ে চিন্তা করেন: ফাংশনকে মান হিসেবে পাঠানো, ফাংশন দিয়ে ফাংশন বানানো, আর decorator দিয়ে আচরণ যোগ করা। তথ্যসূত্র: <a href="https://docs.python.org/3.15/library/functools.html" target="_blank" rel="noopener noreferrer">functools</a>, <a href="https://docs.python.org/3.15/library/inspect.html" target="_blank" rel="noopener noreferrer">inspect</a> আর Glossary-র "decorator"।</p>
+</div>
+
+<h2 id="first-class">১. ফাংশন একটা সাধারণ অবজেক্ট</h2>
+<p>"first-class" মানে: সংখ্যা বা স্ট্রিং দিয়ে যা যা করা যায়, ফাংশন দিয়েও তাই করা যায়। ভেরিয়েবলে রাখা, list/dict-এ রাখা, আর্গুমেন্ট হিসেবে পাঠানো, ফাংশন থেকে ফেরত দেওয়া।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def shout(text):
+...     return text.upper() + "!"
+&gt;&gt;&gt; yell = shout                                   # কল নয় (বন্ধনী নেই): একই অবজেক্টের আরেক নাম
+&gt;&gt;&gt; yell("hi"), yell is shout
+('HI!', True)
+&gt;&gt;&gt; ops = {"+": lambda a, b: a + b, "*": lambda a, b: a * b}   # dict-এ ফাংশন: dispatch table
+&gt;&gt;&gt; ops["*"](6, 7)
+42
+&gt;&gt;&gt; sorted(["b", "C", "a"], key=str.lower)        # আর্গুমেন্ট হিসেবে ফাংশন
+['a', 'b', 'C']
+&gt;&gt;&gt; shout.__name__, shout.__qualname__, shout.__code__.co_argcount
+('shout', 'shout', 1)
+&gt;&gt;&gt; shout.version = "1.0"                          # ফাংশনেরও __dict__ আছে
+&gt;&gt;&gt; shout.__dict__
+{'version': '1.0'}</code></pre></div>
+<p><code>def</code> চললে Python একটা ফাংশন অবজেক্ট বানায়: ভেতরে কম্পাইল করা <code>__code__</code>, যে global namespace দেখবে (<code>__globals__</code>), default মান (<code>__defaults__</code>, <code>__kwdefaults__</code>), closure cell (<code>__closure__</code>), আর annotation। কল করলে একটা নতুন frame তৈরি হয়, আর্গুমেন্ট প্যারামিটারে বসে, বডি চলে।</p>
+
+<h2 id="params">২. প্যারামিটারের নকশা: <code>/</code> আর <code>*</code> কেন</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import inspect
+&gt;&gt;&gt; def f(a, /, b, *args, c, d=4, **kw):
+...     pass
+&gt;&gt;&gt; for name, p in inspect.signature(f).parameters.items():
+...     print(name, p.kind.name, "" if p.default is p.empty else p.default)
+a POSITIONAL_ONLY
+b POSITIONAL_OR_KEYWORD
+args VAR_POSITIONAL
+c KEYWORD_ONLY
+d KEYWORD_ONLY 4
+kw VAR_KEYWORD
+&gt;&gt;&gt; inspect.signature(f).bind(1, 2, 3, c=5).arguments     # কোন আর্গুমেন্ট কোথায় যাবে
+{'a': 1, 'b': 2, 'args': (3,), 'c': 5}</code></pre></div>
+<p>নকশার যুক্তি:</p>
+<ul>
+<li><strong>keyword-only (<code>*</code>-এর পরে)</strong>: boolean flag আর ঐচ্ছিক সেটিং-এর জন্য। <code>send(msg, True, False)</code> পড়ে কেউ বোঝে না; <code>send(msg, urgent=True, retry=False)</code> বোঝে। আর পরে নতুন প্যারামিটার যোগ করলে কারও কোড ভাঙে না।</li>
+<li><strong>positional-only (<code>/</code>-এর আগে)</strong>: নামটা অর্থহীন হলে (<code>len(obj)</code>, <code>pow(x, y)</code>), বা পরে নাম বদলানোর স্বাধীনতা চাইলে। আরেকটা সুবিধা: <code>**kwargs</code>-এ একই নামের key নির্বিঘ্নে আসতে পারে (<code>def update(self, other=(), /, **kw)</code>, dict.update ঠিক এভাবে)।</li>
+</ul>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def connect(host, *, timeout=10, verbose=False):
+...     return host, timeout, verbose
+&gt;&gt;&gt; connect("db", True)
+Traceback (most recent call last):
+  ...
+TypeError: connect() takes 1 positional argument but 2 were given
+&gt;&gt;&gt; connect("db", verbose=True)
+('db', 10, True)</code></pre></div>
+<h3 id="forwarding"><code>*args, **kwargs</code> দিয়ে "যা পেলাম তাই পাঠাও"</h3>
+<p>wrapper ফাংশন ভেতরের ফাংশনের signature না জেনেই সব আর্গুমেন্ট পাঠিয়ে দিতে পারে: সংজ্ঞায় <code>*args, **kwargs</code> সব সংগ্রহ করে (tuple আর dict), কলে <code>*args, **kwargs</code> আবার খুলে দেয়। decorator-এর মূল কৌশল এটাই। দোষ: signature হারিয়ে যায় (IDE সাহায্য করতে পারে না), তাই <code>functools.wraps</code> আর টাইপে <code>ParamSpec</code> লাগে (<a href="#typed-decorators">নিচে</a>)।</p>
+
+<h2 id="closures">৩. closure: ফাংশন যা নিজের জন্মস্থান মনে রাখে</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def make_counter():
+...     count = 0                     # make_counter শেষ হলেও এটা বেঁচে থাকবে
+...     def inc():
+...         nonlocal count            # না লিখলে count += 1 count-কে লোকাল বানাত: UnboundLocalError
+...         count += 1
+...         return count
+...     return inc
+&gt;&gt;&gt; c1, c2 = make_counter(), make_counter()
+&gt;&gt;&gt; c1(), c1(), c2()                  # প্রতিটা কলে আলাদা, স্বাধীন count
+(1, 2, 1)
+&gt;&gt;&gt; c1.__code__.co_freevars, c1.__closure__[0].cell_contents
+(('count',), 2)</code></pre></div>
+<p>ভেতরে কী হয়: <code>count</code> ভেতরের ফাংশন ব্যবহার করে বলে কম্পাইলার একে সাধারণ লোকাল না রেখে একটা <strong>cell</strong>-এ রাখে। <code>inc</code> তৈরির সময় সেই cell-এর রেফারেন্স তার <code>__closure__</code>-এ বসে। <code>make_counter</code> ফেরত গেলে frame মুছে যায়, কিন্তু cell বেঁচে থাকে কারণ <code>inc</code> তাকে ধরে আছে। cell মান নয়, <em>ভেরিয়েবল</em> ধরে, তাই late binding (<a href="/blog/python/reference/execution-model#late-binding">execution model পোস্ট</a>)।</p>
+<p>closure বনাম class: অবস্থা একটা-দুটো আর আচরণ একটাই হলে closure ছোট আর দ্রুত। অবস্থা বেশি, একাধিক মেথড, বা বাইরে থেকে দেখা/রিসেট করা দরকার হলে class।</p>
+
+<h2 id="decorators">৪. decorator: ধাপে ধাপে</h2>
+<p>decorator হলো এমন একটা callable যা একটা ফাংশন নেয় আর (সাধারণত) আরেকটা ফাংশন ফেরত দেয়। <code>@deco</code> লেখা আর <code>func = deco(func)</code> লেখা একই (<a href="/blog/python/reference/compound-statements#decorators">কখন আর কোন ক্রমে চলে</a>)।</p>
+<h3 id="wraps">ধাপ ১: সাধারণ decorator, আর <code>wraps</code> কেন জরুরি</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import functools, time
+&gt;&gt;&gt; def timer(func):
+...     @functools.wraps(func)                  # নাম, docstring, signature কপি করে
+...     def wrapper(*args, **kwargs):
+...         start = time.perf_counter()
+...         try:
+...             return func(*args, **kwargs)
+...         finally:                            # এক্সেপশন হলেও সময় ছাপা হবে
+...             elapsed = time.perf_counter() - start
+...             print(f"{func.__name__} শেষ")
+...     return wrapper
+&gt;&gt;&gt; @timer
+... def add(a: int, b: int = 1) -&gt; int:
+...     "দুটো সংখ্যা যোগ"
+...     return a + b
+&gt;&gt;&gt; add(2, 3)
+add শেষ
+5
+&gt;&gt;&gt; add.__name__, add.__doc__, inspect.signature(add)
+('add', 'দুটো সংখ্যা যোগ', &lt;Signature (a: int, b: int = 1) -&gt; int&gt;)
+&gt;&gt;&gt; def no_wraps(func):                         # wraps ছাড়া
+...     def wrapper(*a, **k):
+...         return func(*a, **k)
+...     return wrapper
+&gt;&gt;&gt; @no_wraps
+... def sub(a, b):
+...     "বিয়োগ"
+...     return a - b
+&gt;&gt;&gt; sub.__name__, sub.__doc__, inspect.signature(sub)    # পরিচয় হারিয়ে গেল
+('wrapper', None, &lt;Signature (*a, **k)&gt;)</code></pre></div>
+<p>wraps ছাড়া traceback আর লগে সব ফাংশনের নাম "wrapper", <code>help()</code>-এ docstring নেই, আর pytest/FastAPI-র মতো যে টুল signature পড়ে তারা ভুল তথ্য পায়। <code>wraps</code> একটা <code>__wrapped__</code> অ্যাট্রিবিউটও বসায়, যা দিয়ে মূল ফাংশন পাওয়া যায় (<code>inspect.unwrap</code>)।</p>
+<h3 id="decorator-args">ধাপ ২: আর্গুমেন্টসহ decorator (তিন স্তর)</h3>
+<p><code>@retry(times=3)</code>-এ আগে <code>retry(times=3)</code> ডাকা হয়, যা আসল decorator ফেরত দেয়। তাই একটা বাড়তি স্তর:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def retry(times=3, exceptions=(Exception,)):     # স্তর ১: সেটিং নেয়
+...     def deco(func):                              # স্তর ২: ফাংশন নেয়
+...         @functools.wraps(func)
+...         def wrapper(*args, **kwargs):            # স্তর ৩: প্রতিটা কলে চলে
+...             for attempt in range(1, times + 1):
+...                 try:
+...                     return func(*args, **kwargs)
+...                 except exceptions as e:
+...                     print(f"চেষ্টা {attempt} ব্যর্থ: {e}")
+...             raise RuntimeError(f"{times} বার চেষ্টা করেও ব্যর্থ")
+...         return wrapper
+...     return deco
+&gt;&gt;&gt; results = iter([ValueError("সংযোগ নেই"), ValueError("টাইমআউট"), "ডেটা পাওয়া গেল"])
+&gt;&gt;&gt; @retry(times=3, exceptions=(ValueError,))
+... def fetch():
+...     r = next(results)
+...     if isinstance(r, Exception):
+...         raise r
+...     return r
+&gt;&gt;&gt; fetch()
+চেষ্টা 1 ব্যর্থ: সংযোগ নেই
+চেষ্টা 2 ব্যর্থ: টাইমআউট
+'ডেটা পাওয়া গেল'</code></pre></div>
+<h3 id="class-decorator">ধাপ ৩: অবস্থাসহ decorator, class দিয়ে</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class CountCalls:
+...     def __init__(self, func):
+...         functools.update_wrapper(self, func)     # wraps-এর class রূপ
+...         self.func = func
+...         self.calls = 0
+...     def __call__(self, *args, **kwargs):         # instance-কে কল করা যায়
+...         self.calls += 1
+...         return self.func(*args, **kwargs)
+&gt;&gt;&gt; @CountCalls
+... def hello():
+...     return "হ্যালো"
+&gt;&gt;&gt; hello(), hello(), hello.calls, hello.__name__
+('হ্যালো', 'হ্যালো', 2, 'hello')</code></pre></div>
+<p>সতর্কতা: class-ভিত্তিক decorator মেথডে বসালে <code>self</code> হারিয়ে যায়, কারণ instance (CountCalls) descriptor নয়, ফাংশনের মতো bind হয় না। মেথডে বসাতে হলে <code>__get__</code> লিখতে হয়, অথবা closure-ভিত্তিক decorator-ই সহজ (<a href="/blog/python/howto/descriptors-mro">descriptor পোস্ট</a>)।</p>
+<h3 id="typed-decorators">ধাপ ৪: টাইপসহ decorator (<code>ParamSpec</code>)</h3>
+<div class="highlight"><pre><code class="language-python">from collections.abc import Callable
+import functools
+
+def logged[**P, R](func: Callable[P, R]) -&gt; Callable[P, R]:
+    @functools.wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -&gt; R:
+        print("কল:", func.__name__)
+        return func(*args, **kwargs)
+    return wrapper
+
+@logged
+def area(w: float, h: float) -&gt; float:
+    return w * h
+
+area(2, 3)        # টাইপ চেকার জানে: দুটো float লাগে, float ফেরত দেয়
+area("x")         # টাইপ চেকার এখানে এরর দেখাবে</code></pre></div>
+<p><code>**P</code> মূল ফাংশনের পুরো প্যারামিটার তালিকা ধরে রাখে, <code>R</code> ফেরত টাইপ। এতে decorator লাগানোর পরও IDE আর mypy সঠিক signature দেখে (<a href="/blog/python/reference/compound-statements#type-params">type parameter</a>)।</p>
+<h3 id="decorator-uses">decorator কোথায় কাজে লাগে</h3>
+<ul>
+<li>পার্শ্ব-কাজ: লগিং, সময় মাপা, retry, rate limit, অনুমতি যাচাই (<code>@login_required</code>)।</li>
+<li>নিবন্ধন: ফাংশনকে কোনো তালিকায় যোগ করে অপরিবর্তিত ফেরত দেওয়া (FastAPI-র <code>@app.get("/")</code>, pytest-এর fixture, <code>atexit.register</code>)।</li>
+<li>রূপান্তর: <code>@property</code>, <code>@classmethod</code>, <code>@staticmethod</code>, <code>@contextmanager</code>, <code>@dataclass</code>।</li>
+<li>cache: <code>@lru_cache</code>, <code>@cache</code> (নিচে)।</li>
+</ul>
+
+<h2 id="functools">৫. functools: ফাংশন নিয়ে কাজের টুলবক্স</h2>
+<h3 id="partial"><code>partial</code>: কিছু আর্গুমেন্ট আগে থেকে বসানো</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from_binary = functools.partial(int, base=2)
+&gt;&gt;&gt; from_binary("1010"), from_binary.func, from_binary.keywords
+(10, &lt;class 'int'&gt;, {'base': 2})</code></pre></div>
+<p>lambda-র (<code>lambda s: int(s, base=2)</code>) চেয়ে ভালো কারণ: আর্গুমেন্ট এখনই বাঁধা (late binding-এর ফাঁদ নেই), pickle করা যায় (multiprocessing-এ পাঠানো যায়), আর ভেতরটা দেখা যায়।</p>
+<h3 id="caching"><code>lru_cache</code> আর <code>cache</code>: memoization</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @functools.lru_cache(maxsize=128)
+... def fib(n):
+...     return n if n &lt; 2 else fib(n - 1) + fib(n - 2)
+&gt;&gt;&gt; fib(80)                     # cache ছাড়া এটা কোটি কোটি বছর লাগত (O(2^n))
+23416728348467685
+&gt;&gt;&gt; fib.cache_info()
+CacheInfo(hits=78, misses=81, maxsize=128, currsize=81)</code></pre></div>
+<ul>
+<li>আর্গুমেন্টগুলো dict-এর key হিসেবে ব্যবহার হয়, তাই <strong>hashable হতে হবে</strong> (list পাঠালে TypeError)।</li>
+<li><code>maxsize</code> ভরে গেলে সবচেয়ে কম সম্প্রতি ব্যবহৃত (LRU) এন্ট্রি বাদ। <code>@functools.cache</code> = সীমাহীন (<code>maxsize=None</code>), সামান্য দ্রুত, কিন্তু মেমরি বাড়তেই থাকে।</li>
+<li>শুধু <strong>pure</strong> ফাংশনে: একই ইনপুটে সবসময় একই আউটপুট, কোনো পার্শ্বপ্রতিক্রিয়া নেই। সময়, র‍্যান্ডম বা বাইরের অবস্থা পড়লে ভুল (বাসি) ফল।</li>
+<li>মেথডে বসালে <code>self</code>-ও key-এর অংশ, তাই cache instance-গুলোকে বাঁচিয়ে রাখে (মেমরি লিক)। instance-ভিত্তিক মানের জন্য <code>cached_property</code>।</li>
+<li><code>fib.cache_clear()</code> দিয়ে খালি করা যায়।</li>
+</ul>
+<h3 id="cached-property"><code>cached_property</code>: একবার হিসাব, তারপর অ্যাট্রিবিউট</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Circle:
+...     def __init__(self, r):
+...         self.r = r
+...     @functools.cached_property
+...     def area(self):
+...         print("হিসাব হচ্ছে...")
+...         return 3.14159 * self.r ** 2
+&gt;&gt;&gt; c = Circle(2)
+&gt;&gt;&gt; c.area
+হিসাব হচ্ছে...
+12.56636
+&gt;&gt;&gt; c.area                       # দ্বিতীয়বার: সরাসরি instance-এর __dict__ থেকে
+12.56636
+&gt;&gt;&gt; "area" in c.__dict__
+True</code></pre></div>
+<p>প্রথম পড়ায় মান instance-এর <code>__dict__</code>-এ লিখে দেয়; পরের বার সাধারণ অ্যাট্রিবিউট খোঁজাতেই পেয়ে যায়, descriptor আর ডাকাই হয় না। <code>r</code> বদলালে area আপডেট হয় না (<code>del c.area</code> করলে আবার হিসাব হবে)। <code>__slots__</code>-ওয়ালা ক্লাসে চলে না (<code>__dict__</code> লাগে)।</p>
+<h3 id="singledispatch"><code>singledispatch</code>: টাইপ অনুযায়ী আলাদা বাস্তবায়ন</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; @functools.singledispatch
+... def describe(x):
+...     return f"অজানা: {x!r}"
+&gt;&gt;&gt; @describe.register
+... def _(x: int):
+...     return f"পূর্ণসংখ্যা {x}"
+&gt;&gt;&gt; @describe.register
+... def _(x: list):
+...     return f"list, {len(x)}টা উপাদান"
+&gt;&gt;&gt; describe(5), describe([1, 2]), describe(2.5), describe(True)
+('পূর্ণসংখ্যা 5', 'list, 2টা উপাদান', 'অজানা: 2.5', 'পূর্ণসংখ্যা True')</code></pre></div>
+<p>প্রথম আর্গুমেন্টের টাইপ দেখে বাছাই হয়, MRO মেনে (তাই <code>True</code> → bool-এর জন্য নিবন্ধন নেই, বাবা int-এরটা)। একগাদা <code>isinstance</code>-এর <code>if/elif</code>-এর চেয়ে ভালো কারণ নতুন টাইপের জন্য অন্য মডিউল থেকেও নিবন্ধন করা যায়, মূল ফাংশন না ছুঁয়ে। মেথডে <code>singledispatchmethod</code>। অন্য সদস্যরা (<code>reduce</code>, <code>total_ordering</code>, <code>cmp_to_key</code>) <a href="/blog/python/pythonic/functional">functional পোস্টে</a>।</p>
+
+<h2 id="recursion">৬. recursion: সীমা আছে, tail-call optimization নেই</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; sys.getrecursionlimit()
+1000
+&gt;&gt;&gt; def depth(n):
+...     return 0 if n == 0 else 1 + depth(n - 1)
+&gt;&gt;&gt; depth(100_000)
+Traceback (most recent call last):
+  ...
+RecursionError: maximum recursion depth exceeded</code></pre></div>
+<ul>
+<li>প্রতিটা কল একটা frame; Python ইচ্ছা করে tail-call optimization করে না (Guido-র যুক্তি: traceback সম্পূর্ণ থাকুক)।</li>
+<li>গভীর recursion (গাছ, গ্রাফ, লম্বা linked list) হলে লুপ আর একটা স্পষ্ট স্ট্যাক (list) দিয়ে লিখুন।</li>
+<li><code>sys.setrecursionlimit</code> বাড়ানো যায়, কিন্তু খুব বাড়ালে C স্তরের stack ফুরিয়ে প্রোগ্রাম ক্র্যাশ করতে পারে। শেষ উপায় হিসেবেই।</li>
+</ul>
+
+<h2 id="many-ways">৭. একই কাজ, অনেক উপায়: ফলাফল মনে রাখা (memoize)</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; memo = {}                                       # ১. global dict: সরল, কিন্তু নোংরা namespace
+&gt;&gt;&gt; def fib1(n):
+...     if n not in memo:
+...         memo[n] = n if n &lt; 2 else fib1(n - 1) + fib1(n - 2)
+...     return memo[n]
+&gt;&gt;&gt; def make_fib():                                 # ২. closure-এ লুকানো dict
+...     cache = {}
+...     def fib(n):
+...         if n not in cache:
+...             cache[n] = n if n &lt; 2 else fib(n - 1) + fib(n - 2)
+...         return cache[n]
+...     return fib
+&gt;&gt;&gt; fib2 = make_fib()
+&gt;&gt;&gt; @functools.cache                                # ৩. stdlib: এক লাইন, thread-safe
+... def fib3(n):
+...     return n if n &lt; 2 else fib3(n - 1) + fib3(n - 2)
+&gt;&gt;&gt; def fib4(n):                                    # ৪. recursion-ই নয়: দুটো ভেরিয়েবল, O(1) মেমরি
+...     a, b = 0, 1
+...     for _ in range(n):
+...         a, b = b, a + b
+...     return a
+&gt;&gt;&gt; fib1(90) == fib2(90) == fib3(90) == fib4(90) == 2880067194370816120
+True
+&gt;&gt;&gt; fib4(5000) &gt; 10**1000                           # ১-৩ এখানে RecursionError দিত
+True</code></pre></div>
+<p>শিক্ষা: cache দারুণ টুল, কিন্তু কখনো কখনো আসল সমাধান হলো সমস্যাটা অন্যভাবে দেখা। fib-এ শুধু আগের দুটো মান লাগে, তাই লুপই সেরা।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>ফাংশন অবজেক্ট: নামে রাখা, পাঠানো, ফেরত দেওয়া যায়; <code>f</code> বনাম <code>f()</code>।</li>
+<li>boolean/ঐচ্ছিক সেটিং keyword-only (<code>*</code>); অর্থহীন নাম positional-only (<code>/</code>)।</li>
+<li>closure cell-এ ভেরিয়েবল ধরে; বদলাতে <code>nonlocal</code>।</li>
+<li>প্রতিটা decorator-এ <code>@functools.wraps</code>।</li>
+<li>আর্গুমেন্টসহ decorator = তিন স্তর।</li>
+<li>টাইপসহ decorator: <code>[**P, R]</code>।</li>
+<li><code>partial</code> lambda-র চেয়ে নিরাপদ।</li>
+<li><code>lru_cache</code>/<code>cache</code> শুধু pure ফাংশনে, hashable আর্গুমেন্টে; মেথডে সাবধান।</li>
+<li><code>cached_property</code> একবার হিসাব করে <code>__dict__</code>-এ রাখে।</li>
+<li>recursion ১০০০ স্তরে থামে; গভীর হলে লুপ।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/pythonic/functional">functional ধাঁচে Python: itertools, functools, operator</a>।</p>

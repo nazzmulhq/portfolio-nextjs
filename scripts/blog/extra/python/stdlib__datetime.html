@@ -1,0 +1,255 @@
+<!-- {"title": "তারিখ আর সময়: datetime, zoneinfo, time, calendar", "description": "সময় নিয়ে কাজ কেন কঠিন আর কীভাবে ভুল এড়াবেন: date, time, datetime, timedelta; naive বনাম aware; zoneinfo দিয়ে Asia/Dhaka আর অন্য টাইমজোন (ঢাকার ২০০৯-এর ডেলাইট সেভিংসসহ); DST-এর ফাঁদ আর fold; strftime/strptime আর ISO 8601 (৩.১৫-এ বছর ছাড়া %d এখন ভুল); epoch timestamp আর utcnow কেন বাতিল; time মডিউলের কোন ঘড়ি কখন; calendar; বাংলায় তারিখ দেখানো; আর মাস যোগ করার মতো চিরচেনা সমস্যা।", "group": "স্ট্যান্ডার্ড লাইব্রেরি", "order": 93, "eyebrow": "স্ট্যান্ডার্ড লাইব্রেরি · ৩"} -->
+<div class="admonition note">
+<p class="admonition-title">সময় কেন কঠিন</p>
+<p>"বিকেল ৪টায় মিটিং": কোন দেশের ৪টা? যে দিন ঘড়ি এক ঘণ্টা পিছিয়ে যায়, সেদিন ১:৩০ দুবার আসে, কোনটা? "এক মাস পরে" মানে ৩০ দিন না ৩১? সার্ভার লন্ডনে, ব্যবহারকারী ঢাকায়, ডেটাবেস কোন সময় রাখবে? এসব প্রশ্নের উত্তর না ভেবে লেখা কোড বছরে দুবার (ঘড়ি বদলের দিনে) বা অন্য দেশের প্রথম ব্যবহারকারী আসার দিনে ভাঙে। এই পোস্টের মূল কথা একটা নিয়ম, যেটা শেষ পর্যন্ত বারবার ফিরে আসবে: <strong>ভেতরে সবসময় UTC-তে, টাইমজোন-সহ (aware) রাখুন; শুধু মানুষকে দেখানোর সময় স্থানীয় সময়ে বদলান।</strong></p>
+</div>
+
+<h2 id="types">চারটা মূল টাইপ</h2>
+<p><code>datetime</code> মডিউলে চারটা প্রধান টাইপ: <code>date</code> (শুধু তারিখ), <code>time</code> (শুধু দিনের সময়), <code>datetime</code> (দুটো একসাথে), আর <code>timedelta</code> (একটা সময়ের ব্যবধান)। সবগুলো অপরিবর্তনীয় আর hashable, তাই dict-এর key বা set-এ রাখা যায়; "বদলানো" মানে সবসময় নতুন অবজেক্ট।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from datetime import date, time, datetime, timedelta, timezone, UTC
+&gt;&gt;&gt; d = date(2026, 12, 16)
+&gt;&gt;&gt; d, d.year, d.month, d.day
+(datetime.date(2026, 12, 16), 2026, 12, 16)
+&gt;&gt;&gt; d.weekday(), d.isoweekday()         # সোমবার = 0 / সোমবার = 1
+(2, 3)
+&gt;&gt;&gt; d.strftime("%A, %d %B %Y")
+'Wednesday, 16 December 2026'
+&gt;&gt;&gt; d.isocalendar()                     # ISO সপ্তাহ নম্বর
+datetime.IsoCalendarDate(year=2026, week=51, weekday=3)
+&gt;&gt;&gt; d.replace(day=1)                     # মাসের প্রথম দিন
+datetime.date(2026, 12, 1)
+&gt;&gt;&gt; datetime(2026, 12, 16, 10, 30)
+datetime.datetime(2026, 12, 16, 10, 30)
+&gt;&gt;&gt; time(14, 5)
+datetime.time(14, 5)</code></pre></div>
+<p>"আজ" আর "এখন" পাওয়ার উপায় (ফল চালানোর সময়ের ওপর নির্ভর করে, তাই এখানে আউটপুট নেই):</p>
+<div class="highlight"><pre><code class="language-python">from datetime import date, datetime, UTC
+from zoneinfo import ZoneInfo
+
+date.today()                          # স্থানীয় আজকের তারিখ
+datetime.now(UTC)                     # এখন, UTC-তে, টাইমজোন-সহ ✓
+datetime.now(ZoneInfo("Asia/Dhaka"))  # এখন, ঢাকার সময়ে ✓
+datetime.now()                        # এখন, কম্পিউটারের স্থানীয় সময়ে, কিন্তু টাইমজোন ছাড়া ✗</code></pre></div>
+<p>শেষ লাইনটা কেন ✗, সেটা বোঝাই এই পোস্টের সবচেয়ে জরুরি অংশ।</p>
+
+<h2 id="timedelta">timedelta: সময়ের হিসাব</h2>
+<p>দুটো তারিখ বিয়োগ করলে timedelta আসে, আর তারিখে timedelta যোগ করলে নতুন তারিখ। ভেতরে timedelta শুধু তিনটা সংখ্যা রাখে: দিন, সেকেন্ড আর মাইক্রোসেকেন্ড; ঘণ্টা বা মিনিট দিলে সেগুলো এই তিনটায় রূপান্তরিত হয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; date(2027, 1, 1) - d
+datetime.timedelta(days=16)
+&gt;&gt;&gt; (date(2027, 1, 1) - d).days
+16
+&gt;&gt;&gt; d + timedelta(days=30)
+datetime.date(2027, 1, 15)
+&gt;&gt;&gt; timedelta(days=1, hours=3)
+datetime.timedelta(days=1, seconds=10800)
+&gt;&gt;&gt; print(timedelta(hours=27.5), "|", timedelta(hours=-1))
+1 day, 3:30:00 | -1 day, 23:00:00
+&gt;&gt;&gt; timedelta(days=1) / timedelta(hours=1)       # একদিনে কত ঘণ্টা
+24.0
+&gt;&gt;&gt; timedelta(days=1).total_seconds()
+86400.0</code></pre></div>
+<p>ঋণাত্মক timedelta-র ছাপা রূপ অদ্ভুত লাগে: "-1 day, 23:00:00" মানে −১ দিন + ২৩ ঘণ্টা = −১ ঘণ্টা। কারণ ভেতরে শুধু দিন ঋণাত্মক হতে পারে, সেকেন্ড সবসময় ০ থেকে ৮৬৩৯৯।</p>
+<p>timedelta-তে <em>মাস আর বছর নেই</em>, আর সেটা ইচ্ছাকৃত: "এক মাস" কোনো নির্দিষ্ট সময়ের পরিমাণ নয় (২৮ থেকে ৩১ দিন)। ৩১ জানুয়ারির এক মাস পরে কবে? এর কোনো সর্বজনীন উত্তর নেই, তাই পাইথন সিদ্ধান্তটা আপনাকে নিতে দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; datetime(2026, 1, 31) + timedelta(days=31)        # "এক মাস" নয়!
+datetime.datetime(2026, 3, 3, 0, 0)
+&gt;&gt;&gt; import calendar
+&gt;&gt;&gt; def add_months(d, n):
+...     m = d.month - 1 + n
+...     y, m = d.year + m // 12, m % 12 + 1
+...     last_day = calendar.monthrange(y, m)[1]
+...     return d.replace(year=y, month=m, day=min(d.day, last_day))
+...
+&gt;&gt;&gt; add_months(date(2026, 1, 31), 1), add_months(date(2028, 1, 31), 1)
+(datetime.date(2026, 2, 28), datetime.date(2028, 2, 29))
+&gt;&gt;&gt; add_months(date(2026, 11, 15), 3), add_months(date(2026, 3, 31), -1)
+(datetime.date(2027, 2, 15), datetime.date(2026, 2, 28))</code></pre></div>
+<p>এখানে নিয়মটা "মাসের দিন না থাকলে শেষ দিনে আটকাও", যেটা ব্যাংক আর সাবস্ক্রিপশনে প্রচলিত। বাইরের <code>dateutil.relativedelta</code> এই কাজই করে, আরও অনেক সুবিধাসহ। <code>m // 12</code> আর <code>m % 12</code> ঋণাত্মক <code>n</code>-এও ঠিক কাজ করে, কারণ পাইথনের ফ্লোর ডিভিশন নিচের দিকে গোল করে (<a href="/blog/python/types/numbers">সংখ্যার পোস্টে</a>)।</p>
+
+<h2 id="naive-aware">naive বনাম aware: সবচেয়ে বড় ফাঁদ</h2>
+<p>একটা datetime দুই রকম হতে পারে। <strong>naive</strong>: তার <code>tzinfo</code> নেই, সে শুধু "দেয়ালঘড়ির" একটা পাঠ, কোন দেশের তা জানে না। <strong>aware</strong>: সে জানে UTC থেকে কত দূরে, তাই পৃথিবীর একটা নির্দিষ্ট মুহূর্ত বোঝায়।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; from zoneinfo import ZoneInfo
+&gt;&gt;&gt; dhaka = ZoneInfo("Asia/Dhaka")
+&gt;&gt;&gt; naive = datetime(2026, 12, 16, 10, 30)
+&gt;&gt;&gt; aware = datetime(2026, 12, 16, 10, 30, tzinfo=dhaka)
+&gt;&gt;&gt; print(naive.tzinfo, "|", aware.utcoffset(), aware.tzname())
+None | 6:00:00 +06
+&gt;&gt;&gt; print(aware)
+2026-12-16 10:30:00+06:00
+&gt;&gt;&gt; naive &lt; aware
+Traceback (most recent call last):
+  ...
+TypeError: can't compare offset-naive and offset-aware datetimes
+&gt;&gt;&gt; naive == aware                 # == ভুল দেয় না, শুধু False
+False</code></pre></div>
+<p>পাইথন naive আর aware তুলনা করতে দেয় না, কারণ উত্তরটা অজানা: naive-টা কোন দেশের ১০:৩০, কে জানে? এই ভুলটা আসলে একটা উপকার: এটা আপনাকে সিদ্ধান্ত নিতে বাধ্য করে। সমস্যা হয় যখন দুটোই naive কিন্তু আসলে ভিন্ন দেশের সময়: তখন পাইথন খুশিমনে তুলনা করে ভুল ফল দেয়, কোনো সতর্কবার্তা ছাড়া।</p>
+<p>naive সময়ের আরেকটা লুকোনো আচরণ: <code>timestamp()</code> বা <code>astimezone()</code>-এ naive datetime-কে পাইথন <em>কম্পিউটারের স্থানীয় সময়</em> ধরে নেয়। আপনার ল্যাপটপে (ঢাকা) এক ফল, আর UTC-তে চলা সার্ভারে আরেক ফল, একই কোডে। তাই নিয়ম:</p>
+<ul>
+<li>ডেটাবেসে, লগে, API-তে: aware UTC (<code>datetime.now(UTC)</code>)।</li>
+<li>ব্যবহারকারীকে দেখানোর ঠিক আগে: <code>.astimezone(user_zone)</code>।</li>
+<li>ব্যবহারকারীর দেওয়া সময় নেওয়ার সাথে সাথে: তার টাইমজোন লাগিয়ে aware করুন, তারপর UTC।</li>
+<li>naive datetime শুধু তখন, যখন সত্যিই টাইমজোনের অর্থ নেই: "প্রতিদিন সকাল ৯টায় অ্যালার্ম" (যেখানেই থাকি, স্থানীয় ৯টা)।</li>
+</ul>
+
+<h2 id="zoneinfo">zoneinfo: আসল টাইমজোন</h2>
+<p><code>timezone(timedelta(hours=6))</code> হলো একটা স্থির অফসেট: সবসময় +৬। কিন্তু একটা দেশের অফসেট ইতিহাসে বদলায় (সরকারি সিদ্ধান্তে, ডেলাইট সেভিংসে)। <code>zoneinfo.ZoneInfo</code> (৩.৯ থেকে) IANA টাইমজোন ডেটাবেস ব্যবহার করে, যেখানে প্রতিটা অঞ্চলের পুরো ইতিহাস লেখা আছে। বাংলাদেশের একটা মজার উদাহরণ: ২০০৯ সালে বিদ্যুৎ সাশ্রয়ের জন্য ঘড়ি এক ঘণ্টা এগিয়ে দেওয়া হয়েছিল, আর ডেটাবেস সেটাও মনে রেখেছে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; datetime(2009, 7, 1, tzinfo=dhaka).utcoffset()     # ২০০৯-এর গ্রীষ্ম
+datetime.timedelta(seconds=25200)
+&gt;&gt;&gt; datetime(2010, 7, 1, tzinfo=dhaka).utcoffset()
+datetime.timedelta(seconds=21600)
+&gt;&gt;&gt; print(aware.astimezone(UTC))                         # একই মুহূর্ত, UTC-তে
+2026-12-16 04:30:00+00:00
+&gt;&gt;&gt; print(aware.astimezone(ZoneInfo("America/New_York")))
+2026-12-15 23:30:00-05:00
+&gt;&gt;&gt; aware == datetime(2026, 12, 16, 4, 30, tzinfo=UTC)  # একই মুহূর্ত, তাই সমান
+True</code></pre></div>
+<p>২৫২০০ সেকেন্ড = ৭ ঘণ্টা, ২১৬০০ = ৬ ঘণ্টা। <code>astimezone</code> মুহূর্তটা বদলায় না, শুধু অন্য দেশের ঘড়িতে সেটা কত বাজে তা দেখায়। দুটো aware datetime আলাদা টাইমজোনে হলেও একই মুহূর্ত বোঝালে <code>==</code> True।</p>
+<p>দুটো ব্যবহারিক কথা। প্রথমত, <code>ZoneInfo</code> অপারেটিং সিস্টেমের টাইমজোন ডেটাবেস পড়ে; Linux আর macOS-এ সেটা থাকে, কিন্তু Windows-এ (আর কিছু ছোট Docker image-এ) থাকে না, তখন <code>ZoneInfoNotFoundError</code>। সমাধান <code>pip install tzdata</code>, যেটা zoneinfo আপনা থেকে খুঁজে নেয়। দ্বিতীয়ত, টাইমজোনের নাম সবসময় "মহাদেশ/শহর" ধাঁচের (<code>Asia/Dhaka</code>, <code>Europe/London</code>), "BST" বা "IST" জাতীয় সংক্ষেপ নয়: "BST" মানে বাংলাদেশ স্ট্যান্ডার্ড টাইম না ব্রিটিশ সামার টাইম? "IST" ভারত, আয়ারল্যান্ড না ইসরায়েল? সংক্ষেপগুলো দ্ব্যর্থক।</p>
+
+<h2 id="dst">ডেলাইট সেভিংসের ফাঁদ</h2>
+<p>বাংলাদেশে এখন DST নেই, কিন্তু আমেরিকা বা ইউরোপের ব্যবহারকারী থাকলে এটা জানা জরুরি। নিউইয়র্কে ২০২৬-এর ৮ মার্চ রাত ২টায় ঘড়ি এক লাফে ৩টা হয়ে যায়: সেই দিনটা ২৩ ঘণ্টার। এখন "এক দিন পরে" মানে কী?</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; ny = ZoneInfo("America/New_York")
+&gt;&gt;&gt; before = datetime(2026, 3, 7, 12, tzinfo=ny)
+&gt;&gt;&gt; after = before + timedelta(days=1)
+&gt;&gt;&gt; print(after, "|", after - before)
+2026-03-08 12:00:00-04:00 | 1 day, 0:00:00
+&gt;&gt;&gt; after.astimezone(UTC) - before.astimezone(UTC)     # আসলে কত সময় গেল
+datetime.timedelta(seconds=82800)</code></pre></div>
+<p>পাইথন একই টাইমজোনের aware datetime-এ যোগ-বিয়োগ "দেয়ালঘড়ি" ধরে করে: পরদিন দুপুর ১২টা, অফসেট নিজেই −৫ থেকে −৪ হলো। মানুষের জন্য এটাই স্বাভাবিক ("কাল একই সময়ে")। কিন্তু আসলে গেছে ২৩ ঘণ্টা (৮২৮০০ সেকেন্ড)। সঠিক অতিবাহিত সময় চাইলে আগে UTC-তে বদলে বিয়োগ করুন। এটাও "ভেতরে UTC" নিয়মের একটা কারণ।</p>
+<p>উল্টো দিকে নভেম্বরে ঘড়ি পিছিয়ে যায়, তখন ১:৩০ দুবার আসে। কোনটা বোঝাচ্ছেন তা জানাতে <code>fold</code> অ্যাট্রিবিউট (০ = প্রথমবার, ১ = দ্বিতীয়বার):</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; amb = datetime(2026, 11, 1, 1, 30, tzinfo=ny)
+&gt;&gt;&gt; print(amb.utcoffset(), "|", amb.replace(fold=1).utcoffset())
+-1 day, 20:00:00 | -1 day, 19:00:00</code></pre></div>
+<p>অর্থাৎ −৪ ঘণ্টা আর −৫ ঘণ্টা: একই দেয়ালঘড়ির পাঠ, দুটো ভিন্ন মুহূর্ত। মার্চের "ফাঁকা" সময়টাও (২:৩০ কখনো আসে না) পাইথন বানাতে দেয়, কোনো ভুল ছাড়া। এসব কারণেই নির্ধারিত কাজের (cron জাতীয়) সময় DST-ওয়ালা টাইমজোনে রাখলে বছরে দুবার কাজ বাদ পড়ে বা দুবার চলে।</p>
+
+<h2 id="parsing-formatting">লেখা থেকে পড়া, লেখায় দেখানো</h2>
+<h3 id="iso">ISO 8601: প্রথম পছন্দ</h3>
+<p>কম্পিউটারের মধ্যে তারিখ আদান-প্রদানে (JSON, API, ফাইলের নাম, লগ) সবসময় ISO 8601: <code>2026-12-16T10:30:00+06:00</code>। এটা দ্ব্যর্থহীন (১২/১০ কি ডিসেম্বর না অক্টোবর, সেই প্রশ্ন নেই), আর স্ট্রিং হিসেবে সাজালেও সময়ের ক্রমে সাজে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; aware.isoformat()
+'2026-12-16T10:30:00+06:00'
+&gt;&gt;&gt; datetime.fromisoformat("2026-12-16T10:30:00+06:00")
+datetime.datetime(2026, 12, 16, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(seconds=21600)))
+&gt;&gt;&gt; print(datetime.fromisoformat("2026-12-16T10:30:00Z"))   # ৩.১১ থেকে Z-ও চলে
+2026-12-16 10:30:00+00:00</code></pre></div>
+<p>খেয়াল করুন, পড়ার পর টাইমজোনটা <code>ZoneInfo("Asia/Dhaka")</code> নয়, একটা স্থির +৬ অফসেট: স্ট্রিংয়ে শুধু অফসেট লেখা ছিল, শহরের নাম নয়। মুহূর্তটা সঠিক, তবে পরে তারিখ এগোলে DST-এর নিয়ম জানবে না।</p>
+<h3 id="strftime">strftime আর strptime</h3>
+<p>মানুষের জন্য বিশেষ ফরম্যাটে দেখাতে <code>strftime</code> ("string from time"), আর এমন ফরম্যাটের লেখা পড়তে <code>strptime</code> ("string parse time")। একই কোড দুদিকে চলে:</p>
+<table>
+<thead><tr><th>কোড</th><th>অর্থ</th><th>উদাহরণ</th></tr></thead>
+<tbody>
+<tr><td><code>%Y</code> / <code>%y</code></td><td>বছর, চার / দুই অঙ্কে</td><td>2026 / 26</td></tr>
+<tr><td><code>%m</code> / <code>%B</code> / <code>%b</code></td><td>মাস: সংখ্যা / পুরো নাম / সংক্ষেপ</td><td>12 / December / Dec</td></tr>
+<tr><td><code>%d</code></td><td>মাসের দিন</td><td>16</td></tr>
+<tr><td><code>%A</code> / <code>%a</code></td><td>বারের নাম</td><td>Wednesday / Wed</td></tr>
+<tr><td><code>%H</code> / <code>%I</code> <code>%p</code></td><td>ঘণ্টা ২৪ / ১২ ঘণ্টায়, AM/PM</td><td>14 / 02 PM</td></tr>
+<tr><td><code>%M</code> / <code>%S</code> / <code>%f</code></td><td>মিনিট / সেকেন্ড / মাইক্রোসেকেন্ড</td><td>05 / 09 / 000123</td></tr>
+<tr><td><code>%z</code> / <code>%Z</code></td><td>অফসেট / টাইমজোনের নাম</td><td>+0600 / +06</td></tr>
+<tr><td><code>%j</code> / <code>%U</code></td><td>বছরের কততম দিন / সপ্তাহ</td><td>350 / 50</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; datetime.strptime("16/12/2026 10:30", "%d/%m/%Y %H:%M")
+datetime.datetime(2026, 12, 16, 10, 30)
+&gt;&gt;&gt; date.strptime("16-12-2026", "%d-%m-%Y")           # ৩.১৪ থেকে date-এরও আছে
+datetime.date(2026, 12, 16)
+&gt;&gt;&gt; f"{aware:%Y-%m-%d %H:%M %Z}"                     # f-string-এ সরাসরি
+'2026-12-16 10:30 +06'
+&gt;&gt;&gt; datetime.strptime("16/12", "%d/%m")
+Traceback (most recent call last):
+  ...
+ValueError: Day of month directive '%d' may not be used without a year directive. ...</code></pre></div>
+<p>শেষেরটা ৩.১৫-এর পরিবর্তন: বছর ছাড়া দিন পড়া এখন ভুল। কেন? বছর না দিলে পাইথন ১৯০০ ধরে নেয়, যেটা অধিবর্ষ নয়, তাই "29/02" পড়া যেত না, আর জন্মদিনের মতো তারিখে লুকোনো বাগ হতো (৩.১৩ থেকে সতর্কবার্তা ছিল)। সমাধান: ইনপুটে একটা বছর জুড়ে দিন (<code>strptime(s + "/2000", "%d/%m/%Y")</code>, ২০০০ অধিবর্ষ)।</p>
+<p><code>%B</code> আর <code>%A</code> লোকেল অনুযায়ী ভাষা বদলায় (<code>locale.setlocale</code>), কিন্তু সেটা পুরো প্রসেসের জন্য বৈশ্বিক সেটিং, থ্রেডে নিরাপদ নয়, আর সব মেশিনে বাংলা লোকেল থাকে না। তাই বাংলায় দেখাতে নিচের মতো নিজস্ব ছোট ফাংশন সাধারণত বেশি নির্ভরযোগ্য, আর বড় অ্যাপে বাইরের <code>babel</code>।</p>
+
+<h2 id="bangla-dates">বাংলায় তারিখ দেখানো</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+&gt;&gt;&gt; MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই",
+...           "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"]
+&gt;&gt;&gt; DAYS = ["সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার", "রবিবার"]
+&gt;&gt;&gt; def bn_date(d):
+...     text = f"{DAYS[d.weekday()]}, {d.day} {MONTHS[d.month - 1]} {d.year}"
+...     return text.translate(BN_DIGITS)
+...
+&gt;&gt;&gt; bn_date(date(2026, 12, 16))
+'বুধবার, ১৬ ডিসেম্বর ২০২৬'
+&gt;&gt;&gt; int("১৬"), int("২০২৬")        # উল্টো দিকে int() নিজেই বাংলা অঙ্ক বোঝে
+(16, 2026)</code></pre></div>
+<p><code>weekday()</code> সোমবার থেকে ০ গোনে, তাই তালিকাও সোমবার থেকে। <code>str.translate</code> এক পাসে সব অঙ্ক বদলায় (<a href="/blog/python/types/str">str পোস্টে</a>)। বঙ্গাব্দ (পৌষ, মাঘ…) চাইলে আলাদা হিসাব লাগে, যেটা বাংলাদেশের সংশোধিত পঞ্জিকার নিয়ম মেনে লিখতে হয়; স্ট্যান্ডার্ড লাইব্রেরিতে নেই।</p>
+
+<h2 id="timestamps">epoch timestamp আর utcnow-এর ভুল</h2>
+<p>কম্পিউটার ভেতরে সময় রাখে একটা সংখ্যা হিসেবে: ১৯৭০-এর ১ জানুয়ারি UTC মধ্যরাত (Unix epoch) থেকে কত সেকেন্ড গেছে। এই সংখ্যার কোনো টাইমজোন নেই; পৃথিবীর সব জায়গায় একই মুহূর্তে একই সংখ্যা।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; aware.timestamp()
+1797395400.0
+&gt;&gt;&gt; datetime.fromtimestamp(1797395400, tz=UTC)
+datetime.datetime(2026, 12, 16, 4, 30, tzinfo=datetime.timezone.utc)
+&gt;&gt;&gt; datetime.fromtimestamp(0, tz=dhaka)
+datetime.datetime(1970, 1, 1, 6, 0, tzinfo=zoneinfo.ZoneInfo(key='Asia/Dhaka'))</code></pre></div>
+<p><code>fromtimestamp</code>-কে <code>tz</code> না দিলে ফল আসে কম্পিউটারের স্থানীয় সময়ে, naive হিসেবে: আবার সেই মেশিন-নির্ভরতা। পুরোনো কোডে প্রায়ই <code>datetime.utcnow()</code> আর <code>utcfromtimestamp()</code> দেখবেন। এগুলো ৩.১২ থেকে বাতিল (deprecated), কারণ একটা মারাত্মক বিভ্রান্তি তৈরি করে: এরা UTC সময় দেয় কিন্তু <em>naive</em> হিসেবে, ফলে পরে <code>.timestamp()</code> ডাকলে পাইথন সেটাকে স্থানীয় সময় ধরে আবার রূপান্তর করে, আর ঢাকার মেশিনে ছয় ঘণ্টার ভুল হয়। এদের বদলে <code>datetime.now(UTC)</code> আর <code>datetime.fromtimestamp(ts, tz=UTC)</code>। (<code>UTC</code> হলো <code>timezone.utc</code>-এর ৩.১১-এর ছোট নাম।)</p>
+
+<h2 id="time-module">time মডিউল: কোন ঘড়ি কখন</h2>
+<p><code>time</code> মডিউল অপারেটিং সিস্টেমের ঘড়িগুলোর কাছাকাছি স্তরের। এর সবচেয়ে জরুরি শিক্ষা: <strong>কোনো কাজ কতক্ষণ লাগল তা মাপতে কখনো <code>time.time()</code> নয়।</strong></p>
+<table>
+<thead><tr><th>ফাংশন</th><th>কী মাপে</th><th>কখন</th></tr></thead>
+<tbody>
+<tr><td><code>time.time()</code></td><td>epoch থেকে সেকেন্ড, দেয়ালঘড়ি</td><td>"এখন কয়টা" (timestamp রাখতে)</td></tr>
+<tr><td><code>time.monotonic()</code></td><td>শুধু সামনে এগোনো ঘড়ি, শুরুর বিন্দু অর্থহীন</td><td>টাইমআউট, কতক্ষণ গেল</td></tr>
+<tr><td><code>time.perf_counter()</code></td><td>সবচেয়ে সূক্ষ্ম monotonic ঘড়ি</td><td>বেঞ্চমার্ক, কোডের গতি মাপা</td></tr>
+<tr><td><code>time.process_time()</code></td><td>শুধু এই প্রসেসের CPU সময় (ঘুম বাদ)</td><td>CPU কতটা খাটল</td></tr>
+<tr><td><code>time.sleep(s)</code></td><td>থ্রেডকে থামায়</td><td>অপেক্ষা (asyncio-তে <code>asyncio.sleep</code>)</td></tr>
+</tbody>
+</table>
+<p>কেন <code>time()</code> দিয়ে নয়? দেয়ালঘড়ি পেছাতে বা লাফ দিতে পারে: NTP ঘড়ি ঠিক করলে, কেউ হাতে সময় বদলালে। তখন "শেষ − শুরু" ঋণাত্মক বা বিশাল হতে পারে। monotonic ঘড়ি কখনো পেছায় না। প্রতিটার <code>_ns</code> রূপ (<code>perf_counter_ns()</code>) float-এর বদলে ন্যানোসেকেন্ডে int দেয়, তাই নির্ভুলতা হারায় না।</p>
+<div class="highlight"><pre><code class="language-python">import time
+
+start = time.perf_counter()
+do_work()
+elapsed = time.perf_counter() - start
+print(f"{elapsed:.3f} সেকেন্ড লাগল")
+
+deadline = time.monotonic() + 5          # ৫ সেকেন্ডের টাইমআউট
+while not done() and time.monotonic() &lt; deadline:
+    time.sleep(0.1)</code></pre></div>
+<p>ছোট কোডের গতি সঠিকভাবে মাপতে (অনেকবার চালিয়ে, গোলমাল বাদ দিয়ে) <code>timeit</code>, যা <a href="/blog/python/stdlib/devtools">ডেভেলপার টুলের পোস্টে</a>।</p>
+
+<h2 id="calendar">calendar</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; calendar.isleap(2028), calendar.leapdays(2000, 2030)
+(True, 8)
+&gt;&gt;&gt; calendar.monthrange(2026, 2)       # (প্রথম দিনের বার, মোট দিন)
+(calendar.SUNDAY, 28)
+&gt;&gt;&gt; print(calendar.month(2026, 12))
+   December 2026
+Mo Tu We Th Fr Sa Su
+    1  2  3  4  5  6
+ 7  8  9 10 11 12 13
+14 15 16 17 18 19 20
+21 22 23 24 25 26 27
+28 29 30 31
+&lt;BLANKLINE&gt;</code></pre></div>
+<p>অধিবর্ষের নিয়ম (৪ দিয়ে বিভাজ্য, কিন্তু ১০০ দিয়ে নয়, যদি না ৪০০ দিয়ে হয়) নিজে না লিখে <code>isleap</code>। সপ্তাহ শনিবার বা রবিবার থেকে শুরু করতে <code>calendar.setfirstweekday(calendar.SATURDAY)</code> বা <code>TextCalendar(firstweekday=5)</code>। টার্মিনালে <code>python -m calendar</code> পুরো বছরের ক্যালেন্ডার দেখায়, আজকের দিন রঙে চিহ্নিত (৩.১৪), আর <code>python -m calendar -t html 2026 12</code> HTML বানায় (৩.১৫-এ মাসও দেওয়া যায়)। ৩.১৫-এ <code>calendar.January</code>/<code>February</code> বাতিল হয়ে <code>JANUARY</code>/<code>FEBRUARY</code>, বাকি ধ্রুবকের সাথে মিল রেখে।</p>
+
+<h2 id="pitfalls">চিরচেনা ভুলগুলো</h2>
+<ul>
+<li><strong>ডিফল্ট আর্গুমেন্টে now()</strong>: <code>def log(msg, when=datetime.now(UTC))</code> ফাংশন সংজ্ঞায়িত হওয়ার মুহূর্তে একবার মূল্যায়িত হয়, তাই সব লগে একই সময় (<a href="/blog/python/pythonic/functions-deep">ফাংশনের পোস্টে</a> কেন)। <code>when=None</code> দিয়ে ভেতরে <code>when = when or datetime.now(UTC)</code>।</li>
+<li><strong>date আর datetime মেশানো</strong>: datetime আসলে date-এর উপশ্রেণি, তাই <code>isinstance(dt, date)</code> True, কিন্তু <code>datetime(2026, 1, 1) == date(2026, 1, 1)</code> False, আর <code>&lt;</code> দিলে TypeError। তুলনার আগে <code>dt.date()</code>।</li>
+<li><strong>দুই অঙ্কের বছর</strong>: <code>%y</code>-এ "69" কোন শতাব্দী? (POSIX নিয়মে ৬৯–৯৯ = ১৯০০-এর দশক, ০০–৬৮ = ২০০০-এর)। চার অঙ্ক ব্যবহার করুন।</li>
+<li><strong>"আজ" সার্ভারে কবে</strong>: ঢাকায় রাত ১টা মানে UTC-তে আগের দিন সন্ধ্যা ৭টা। "আজকের বিক্রি" গুনতে ব্যবহারকারীর টাইমজোনে দিনের শুরু-শেষ বানিয়ে UTC-তে বদলান।</li>
+<li><strong>datetime-এ স্ট্রিং জোড়া দিয়ে তারিখ বানানো</strong>: <code>f"{y}-{m}-{d}"</code> লিখে পার্স করার বদলে <code>date(y, m, d)</code>; ভুল তারিখ (৩০ ফেব্রুয়ারি) সাথে সাথে ValueError দেয়।</li>
+</ul>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>"এখন" UTC-তে</strong>: <code>datetime.now(UTC)</code> (সঠিক) · <code>datetime.now(timezone.utc)</code> (একই, ৩.১১-এর আগের কোডে) · <code>datetime.utcnow()</code> (বাতিল, naive, এড়ান) · <code>time.time()</code> (শুধু সংখ্যা, সংরক্ষণে কাজের)।</p>
+<p><strong>তারিখ থেকে লেখা</strong>: <code>d.isoformat()</code> (মেশিনের জন্য) · <code>d.strftime("%d/%m/%Y")</code> · <code>f"{d:%d/%m/%Y}"</code> (একই, f-string-এ) · <code>str(d)</code> (ISO-ই দেয়) · নিজস্ব ফাংশন (বাংলা)।</p>
+<p><strong>লেখা থেকে তারিখ</strong>: <code>date.fromisoformat(s)</code> (ISO হলে, দ্রুততম) · <code>datetime.strptime(s, fmt)</code> (জানা ফরম্যাট) · বাইরের <code>dateutil.parser.parse</code> (অজানা ফরম্যাট আন্দাজ করে, কিন্তু আন্দাজ ভুলও হতে পারে)।</p>
+<p><strong>দুটো তারিখের মধ্যে কত দিন</strong>: <code>(b - a).days</code> · <code>b.toordinal() - a.toordinal()</code> · মাস বা বছর হিসেবে চাইলে নিজের হিসাব (<code>(b.year - a.year) * 12 + b.month - a.month</code>) বা relativedelta।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>ভেতরে aware UTC (<code>datetime.now(UTC)</code>), দেখানোর সময় <code>astimezone(ZoneInfo(...))</code>।</li>
+<li>naive datetime মানে "কোন দেশের জানি না"; naive আর aware তুলনা করা যায় না।</li>
+<li>টাইমজোন <code>ZoneInfo("Asia/Dhaka")</code>, সংক্ষেপ নয়; Windows-এ <code>pip install tzdata</code>।</li>
+<li>timedelta-তে মাস নেই; মাস যোগ করার নিয়ম নিজে ঠিক করুন।</li>
+<li>DST-এ দেয়ালঘড়ির যোগ আর আসল অতিবাহিত সময় আলাদা; <code>fold</code> দ্ব্যর্থতা মেটায়।</li>
+<li>আদান-প্রদানে ISO 8601; ৩.১৫-এ বছর ছাড়া <code>%d</code> পার্স করা ভুল।</li>
+<li><code>utcnow()</code> নয়; সময় মাপতে <code>perf_counter()</code>, টাইমআউটে <code>monotonic()</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/stdlib/math-numbers">সংখ্যার মডিউল: math, decimal, fractions, statistics, random, secrets</a>।</p>

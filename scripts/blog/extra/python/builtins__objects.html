@@ -1,0 +1,230 @@
+<!-- {"title": "object আর ক্লাসের built-in: type, isinstance, getattr, super, property…", "description": "object নিয়ে প্রশ্ন করার আর ক্লাস গড়ার built-in: type (এক ও তিন আর্গুমেন্ট), isinstance/issubclass আর ABC, id আর hash, callable, dir, vars, getattr/setattr/hasattr/delattr আর attribute খোঁজার ক্রম, super() আর MRO, property, classmethod, staticmethod আর object, সাথে __slots__।", "group": "Built-in ফাংশন ও এক্সেপশন", "order": 52, "eyebrow": "built-in · ৩"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p><a href="https://docs.python.org/3.15/builtins/functions.html" target="_blank" rel="noopener noreferrer">Built-in Functions</a> থেকে object আর ক্লাসের ফাংশনগুলো, সাথে Data Model-এর attribute lookup-এর অংশ। এগুলোর পেছনের যন্ত্র (descriptor, MRO-র C3 অ্যালগরিদম) বিস্তারিত আছে <a href="/blog/python/howto/descriptors-mro">descriptor আর MRO গাইডে</a>; OOP-এর Pythonic নকশা <a href="/blog/python/pythonic/oop">OOP পোস্টে</a>।</p>
+</div>
+
+<p>পুরো পোস্টে এই দুটো ক্লাস ব্যবহার করব:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Animal:
+...     sound = "..."
+...     def __init__(self, name):
+...         self.name = name
+...     def speak(self):
+...         return f"{self.name}: {self.sound}"
+&gt;&gt;&gt; class Dog(Animal):
+...     sound = "ঘেউ"
+...     def speak(self):
+...         return super().speak() + "!"
+&gt;&gt;&gt; d = Dog("টমি")
+&gt;&gt;&gt; d.speak()
+'টমি: ঘেউ!'</code></pre></div>
+
+<h2 id="type">১. <code>type</code>: দুই চেহারা</h2>
+<p>এক আর্গুমেন্টে: object-এর টাইপ (তার <code>__class__</code>)। তিন আর্গুমেন্টে: নতুন ক্লাস বানায়, ঠিক <code>class</code> স্টেটমেন্ট যা করে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; type(d), type(d) is Dog, type(d) is Animal
+(&lt;class '__main__.Dog'&gt;, True, False)
+&gt;&gt;&gt; Cat = type("Cat", (Animal,), {"sound": "মিউ"})     # নাম, parent-গুলো, namespace
+&gt;&gt;&gt; Cat("কিটি").speak()
+'কিটি: মিউ'</code></pre></div>
+<p>আসলে <code>class Cat(Animal): sound = "মিউ"</code> লিখলে Python ক্লাসের শরীর একটা dict-এ চালায়, তারপর <code>type("Cat", (Animal,), সেই_dict)</code> ডাকে। <code>type</code> হলো ডিফল্ট <strong>metaclass</strong>: ক্লাস বানানোর ক্লাস।</p>
+
+<h2 id="isinstance">২. <code>isinstance</code> আর <code>issubclass</code></h2>
+<p><code>type(x) is C</code> শুধু হুবহু টাইপ মেলায়; <code>isinstance(x, C)</code> subclass-ও মানে। প্রায় সবসময় দ্বিতীয়টাই চাই।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; isinstance(d, Animal), issubclass(Dog, Animal), issubclass(Dog, Dog)
+(True, True, True)
+&gt;&gt;&gt; isinstance(True, int), issubclass(bool, int)         # bool হলো int!
+(True, True)
+&gt;&gt;&gt; isinstance(3, (str, int)), isinstance(3, str | int)  # tuple বা Union: যেকোনো একটা
+(True, True)
+&gt;&gt;&gt; import collections.abc as abc
+&gt;&gt;&gt; isinstance([], abc.Sequence), isinstance({}, abc.Mapping), isinstance(frozendict(), abc.Mapping)
+(True, True, True)
+&gt;&gt;&gt; isinstance(iter([]), abc.Iterator), isinstance("x", abc.Iterable)
+(True, True)</code></pre></div>
+<p>ABC (abstract base class) দিয়ে পরীক্ষা করলে আচরণ দেখা হয়, নির্দিষ্ট ক্লাস নয়: <code>abc.Iterable</code> জানতে চায় "<code>__iter__</code> আছে কি?", ফলে আপনার নিজের ক্লাসও উত্তীর্ণ হয়, উত্তরাধিকার ছাড়াই। কারণ ABC-গুলো <code>__subclasshook__</code>/<code>__instancecheck__</code> দিয়ে isinstance-এর প্রশ্নের উত্তর নিজেরা দেয়।</p>
+<div class="admonition tip">
+<p class="admonition-title">isinstance কম, duck typing বেশি</p>
+<p>Pythonic কোড সাধারণত টাইপ জিজ্ঞেস করে না, সরাসরি ব্যবহার করে ("হাঁসের মতো হাঁটলে আর ডাকলে, সেটা হাঁস")। <code>if isinstance(f, file): f.read()</code> না লিখে শুধু <code>f.read()</code>: তাহলে StringIO, socket, নিজের ক্লাস, সবাই চলে। isinstance-এর ঠিক জায়গা: আলাদা টাইপে আলাদা আচরণ (<code>functools.singledispatch</code> আরও ভালো) আর ইনপুট যাচাই।</p>
+</div>
+
+<h2 id="id-hash">৩. <code>id</code> আর <code>hash</code></h2>
+<p><code>id(x)</code>: object-এর জীবদ্দশায় অনন্য একটা পূর্ণসংখ্যা (CPython-এ মেমোরি ঠিকানা)। <code>a is b</code> আসলে <code>id(a) == id(b)</code>। object মারা গেলে তার id আরেকজন পেতে পারে, তাই id সংরক্ষণ করে পরে তুলনা করা অর্থহীন।</p>
+<p><code>hash(x)</code>: dict/set-এর জন্য পূর্ণসংখ্যা; নিয়ম: <code>a == b</code> হলে <code>hash(a) == hash(b)</code>। str/bytes-এর hash প্রতি রানে আলাদা (randomization), তাই ফাইলে রাখবেন না; স্থায়ী hash লাগলে <code>hashlib</code>।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; a = [1, 2]
+&gt;&gt;&gt; b = a
+&gt;&gt;&gt; id(a) == id(b), a is b, [1, 2] is a
+(True, True, False)
+&gt;&gt;&gt; hash(1) == hash(1.0), hash((1, "a")) == hash((1, "a"))
+(True, True)
+&gt;&gt;&gt; hash([1])
+Traceback (most recent call last):
+  ...
+TypeError: unhashable type: 'list'</code></pre></div>
+
+<h2 id="callable">৪. <code>callable(x)</code></h2>
+<p>ডাকা যায় কিনা: function, method, ক্লাস (ডাকলে instance), আর যে object-এর ক্লাসে <code>__call__</code> আছে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; callable(len), callable(Dog), callable(d.speak), callable(d), callable(3)
+(True, True, True, False, False)
+&gt;&gt;&gt; class Multiplier:
+...     def __init__(self, k):
+...         self.k = k
+...     def __call__(self, x):                  # instance-কে ফাংশনের মতো ডাকা যায়
+...         return x * self.k
+&gt;&gt;&gt; double = Multiplier(2)
+&gt;&gt;&gt; callable(double), double(21), list(map(double, [1, 2]))
+(True, 42, [2, 4])</code></pre></div>
+
+<h2 id="dir-vars">৫. <code>dir</code> আর <code>vars</code>: ভেতরে কী আছে</h2>
+<p><code>vars(x)</code> হলো <code>x.__dict__</code>: শুধু ওই object-এ সরাসরি রাখা attribute। <code>dir(x)</code> হলো "ব্যবহার করা যায় এমন সব নাম": নিজের, ক্লাসের, আর সব parent-এর, সাজিয়ে। REPL-এ নতুন object চেনার প্রথম হাতিয়ার।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; vars(d)                                      # শুধু instance-এর নিজের
+{'name': 'টমি'}
+&gt;&gt;&gt; [n for n in dir(d) if not n.startswith("_")]   # ক্লাস থেকে পাওয়াগুলোসহ
+['name', 'sound', 'speak']
+&gt;&gt;&gt; sorted(k for k in vars(Dog) if not k.startswith("_"))
+['sound', 'speak']
+&gt;&gt;&gt; vars(3)
+Traceback (most recent call last):
+  ...
+TypeError: vars() argument must have __dict__ attribute</code></pre></div>
+
+<h2 id="getattr">৬. <code>getattr</code>, <code>setattr</code>, <code>hasattr</code>, <code>delattr</code></h2>
+<p>attribute-এর নাম যখন কোডে লেখা নয়, বরং রানটাইমে একটা স্ট্রিং-এ আসে (কনফিগ, ইউজার ইনপুট, প্লাগইন), তখন এরা। <code>getattr(obj, "x")</code> হুবহু <code>obj.x</code>-এর মতো আচরণ করে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; getattr(d, "name"), getattr(d, "age", None), hasattr(d, "speak")
+('টমি', None, True)
+&gt;&gt;&gt; setattr(d, "age", 3)                         # d.age = 3
+&gt;&gt;&gt; vars(d)
+{'name': 'টমি', 'age': 3}
+&gt;&gt;&gt; delattr(d, "age")                            # del d.age
+&gt;&gt;&gt; getattr(d, "zzz")
+Traceback (most recent call last):
+  ...
+AttributeError: 'Dog' object has no attribute 'zzz'
+&gt;&gt;&gt; class Calculator:                            # নাম দিয়ে মেথড বাছাই: dispatch
+...     def add(self, a, b): return a + b
+...     def mul(self, a, b): return a * b
+&gt;&gt;&gt; op = "mul"
+&gt;&gt;&gt; getattr(Calculator(), op)(6, 7)
+42</code></pre></div>
+<p><code>hasattr</code> আসলে <code>getattr</code> চালিয়ে দেখে <code>AttributeError</code> হলো কিনা। তাই property-র ভেতরে অন্য কারণে AttributeError হলে hasattr ভুল করে False বলে। "আগে দেখো" (<code>if hasattr</code>) এর চেয়ে প্রায়ই "চেষ্টা করো" (<code>try: … except AttributeError</code>) বা <code>getattr(obj, name, default)</code> পরিষ্কার।</p>
+
+<h3 id="lookup">৬.১ <code>obj.x</code> পড়লে Python কোথায় কোথায় খোঁজে</h3>
+<p><code>object.__getattribute__</code> মোটামুটি এই ক্রম মানে:</p>
+<ol>
+<li>ক্লাস আর তার MRO-তে <code>x</code> খোঁজে। পেলে আর সেটা <strong>data descriptor</strong> (<code>__set__</code> বা <code>__delete__</code> আছে, যেমন property) হলে: তার <code>__get__</code> ফল। শেষ।</li>
+<li>instance-এর <code>__dict__</code>-এ <code>x</code> থাকলে: সেটা।</li>
+<li>ধাপ ১-এ পাওয়া জিনিসটা non-data descriptor হলে (যেমন সাধারণ function: এভাবেই bound method হয়): তার <code>__get__</code> ফল; সাধারণ ক্লাস attribute হলে: সেটাই।</li>
+<li>কিছুই না পেলে, আর ক্লাসে <code>__getattr__</code> থাকলে: সেটা ডাকে। নইলে <code>AttributeError</code>।</li>
+</ol>
+<p>এজন্যই <code>d.sound</code> instance-এ না থাকলেও ক্লাস থেকে আসে, আর <code>d.sound = "হাউ"</code> লিখলে শুধু ওই instance-এর <code>__dict__</code>-এ নতুন নাম বসে, ক্লাস বদলায় না:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; d.sound = "হাউ"
+&gt;&gt;&gt; d.speak(), Dog("রকি").speak()
+('টমি: হাউ!', 'রকি: ঘেউ!')
+&gt;&gt;&gt; del d.sound                                  # instance-এরটা মুছলে আবার ক্লাসেরটা দেখা যায়
+&gt;&gt;&gt; d.speak()
+'টমি: ঘেউ!'</code></pre></div>
+
+<h2 id="super">৭. <code>super()</code>: parent নয়, MRO-তে "পরেরজন"</h2>
+<p><code>super().speak()</code> মানে "আমার ক্লাসের পরে MRO-তে যে আছে, সেখান থেকে <code>speak</code> খোঁজো"। একক উত্তরাধিকারে সেটা parent; কিন্তু multiple inheritance-এ সেটা হতে পারে sibling ক্লাস। এই কারণেই cooperative multiple inheritance কাজ করে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; Dog.__mro__
+(&lt;class '__main__.Dog'&gt;, &lt;class '__main__.Animal'&gt;, &lt;class 'object'&gt;)
+&gt;&gt;&gt; class A:
+...     def hi(self): return ["A"]
+&gt;&gt;&gt; class B(A):
+...     def hi(self): return ["B"] + super().hi()
+&gt;&gt;&gt; class C(A):
+...     def hi(self): return ["C"] + super().hi()
+&gt;&gt;&gt; class D(B, C):
+...     def hi(self): return ["D"] + super().hi()
+&gt;&gt;&gt; D().hi()                                     # B-র super() গেল C-তে, A-তে নয়!
+['D', 'B', 'C', 'A']
+&gt;&gt;&gt; [k.__name__ for k in D.__mro__]
+['D', 'B', 'C', 'A', 'object']</code></pre></div>
+<p>আর্গুমেন্ট ছাড়া <code>super()</code> কীভাবে জানে কোন ক্লাস আর কোন instance? compiler মেথডের ভেতরে <code>super</code> বা <code>__class__</code> দেখলে একটা লুকানো <code>__class__</code> cell বানায় (মেথড যে ক্লাসে সংজ্ঞায়িত), আর প্রথম আর্গুমেন্ট (<code>self</code>) নেয়। তাই <code>super()</code> শুধু ক্লাসের ভেতরের মেথডে চলে।</p>
+
+<h2 id="property">৮. <code>property</code>: attribute-এর মতো দেখতে, ভেতরে মেথড</h2>
+<p>বাইরে থেকে <code>t.celsius</code> লিখে পড়া-লেখা, কিন্তু ভেতরে যাচাই বা হিসাব চলে। Java-র মতো <code>get_x()</code>/<code>set_x()</code> লেখার দরকার নেই: শুরুতে সাধারণ attribute রাখুন, পরে যাচাই লাগলে property-তে বদলান, ব্যবহারকারীর কোড একই থাকে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Temperature:
+...     def __init__(self, celsius):
+...         self.celsius = celsius                # setter দিয়েই যায়, তাই যাচাই হয়
+...     @property
+...     def celsius(self):
+...         return self._celsius
+...     @celsius.setter
+...     def celsius(self, value):
+...         if value &lt; -273.15:
+...             raise ValueError("পরম শূন্যের নিচে!")
+...         self._celsius = value
+...     @property
+...     def fahrenheit(self):                     # শুধু পড়া যায়: হিসাব করা মান
+...         return self._celsius * 9 / 5 + 32
+&gt;&gt;&gt; t = Temperature(25)
+&gt;&gt;&gt; t.celsius, t.fahrenheit
+(25, 77.0)
+&gt;&gt;&gt; t.celsius = 30
+&gt;&gt;&gt; t.fahrenheit
+86.0
+&gt;&gt;&gt; t.fahrenheit = 1
+Traceback (most recent call last):
+  ...
+AttributeError: property 'fahrenheit' of 'Temperature' object has no setter
+&gt;&gt;&gt; Temperature(-300)
+Traceback (most recent call last):
+  ...
+ValueError: পরম শূন্যের নিচে!</code></pre></div>
+<p><code>property</code> একটা data descriptor (ধাপ ১): তাই instance-এর <code>__dict__</code>-এ একই নামে কিছু থাকলেও property জেতে। দামি হিসাব একবার করে মনে রাখতে <code>functools.cached_property</code>।</p>
+
+<h2 id="classmethod">৯. <code>classmethod</code> আর <code>staticmethod</code></h2>
+<table>
+<thead><tr><th></th><th>প্রথম আর্গুমেন্ট</th><th>কখন</th></tr></thead>
+<tbody>
+<tr><td>সাধারণ মেথড</td><td><code>self</code> (instance)</td><td>instance-এর ডেটা নিয়ে কাজ</td></tr>
+<tr><td><code>@classmethod</code></td><td><code>cls</code> (ক্লাস)</td><td>বিকল্প constructor (<code>from_string</code>, <code>from_json</code>); subclass-এ ডাকলে subclass-ই পায়</td></tr>
+<tr><td><code>@staticmethod</code></td><td>কিছু না</td><td>ক্লাসের সাথে সম্পর্কিত সাহায্যকারী ফাংশন, যার instance বা ক্লাস লাগে না</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Date:
+...     def __init__(self, y, m, d):
+...         self.y, self.m, self.d = y, m, d
+...     @classmethod
+...     def from_string(cls, s):
+...         return cls(*map(int, s.split("-")))   # cls: যে ক্লাস দিয়ে ডাকা হলো
+...     @staticmethod
+...     def is_leap(year):
+...         return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+...     def __repr__(self):
+...         return f"{type(self).__name__}({self.y}, {self.m}, {self.d})"
+&gt;&gt;&gt; class BanglaDate(Date):
+...     pass
+&gt;&gt;&gt; Date.from_string("2026-12-07"), BanglaDate.from_string("2024-02-29")
+(Date(2026, 12, 7), BanglaDate(2024, 2, 29))
+&gt;&gt;&gt; Date.is_leap(2024), Date(1, 1, 1).is_leap(1900)
+(True, False)</code></pre></div>
+<p>standard library-তে classmethod constructor সর্বত্র: <code>dict.fromkeys</code>, <code>int.from_bytes</code>, <code>datetime.fromisoformat</code>, <code>float.fromhex</code>।</p>
+
+<h2 id="object">১০. <code>object</code> আর <code>__slots__</code></h2>
+<p><code>object</code> সব ক্লাসের মূল: <code>__repr__</code>, <code>__eq__</code> (identity দিয়ে), <code>__hash__</code>, <code>__getattribute__</code>… এর ডিফল্ট সংস্করণ এখানে। <code>object()</code>-এর instance-এ <code>__dict__</code> নেই, তাই attribute বসানো যায় না।</p>
+<p>নিজের ক্লাসে <code>__slots__</code> দিলে instance-এ <code>__dict__</code>-এর বদলে নির্দিষ্ট কয়েকটা ঘর থাকে: লাখো ছোট object-এ মেমোরি অনেক বাঁচে, attribute পড়াও একটু দ্রুত, আর বানান ভুল করে নতুন attribute বসানো যায় না।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Point:
+...     __slots__ = ("x", "y")
+...     def __init__(self, x, y):
+...         self.x, self.y = x, y
+&gt;&gt;&gt; p = Point(1, 2)
+&gt;&gt;&gt; p.z = 3
+Traceback (most recent call last):
+  ...
+AttributeError: 'Point' object has no attribute 'z' and no __dict__ for setting new attributes
+&gt;&gt;&gt; hasattr(p, "__dict__")
+False</code></pre></div>
+<p><code>@dataclass(slots=True)</code> একই কাজ এক লাইনে করে (<a href="/blog/python/stdlib/dataclasses-contextlib">dataclass পোস্ট</a>)।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li><code>isinstance</code> subclass মানে, <code>type() is</code> মানে না; সম্ভব হলে duck typing।</li>
+<li><code>getattr(obj, name, default)</code>: নাম যখন স্ট্রিং-এ।</li>
+<li>attribute খোঁজা: data descriptor → instance dict → ক্লাস → <code>__getattr__</code>।</li>
+<li><code>super()</code> মানে MRO-তে পরেরজন, সবসময় parent নয়।</li>
+<li>যাচাই বা হিসাব করা attribute: property; বিকল্প constructor: classmethod।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/builtins/code-io">কোড চালানো আর I/O: print, input, open, eval, exec…</a></p>

@@ -1,0 +1,319 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>race condition আর "lost update" কী, ধাপে ধাপে।</li>
+<li>ঠেকানোর ৫টি প্রোডাকশন-প্রমাণিত উপায়: atomic SQL, <code>SELECT … FOR UPDATE</code>, optimistic locking, unique constraint ও idempotency key, <code>SERIALIZABLE</code> + retry।</li>
+<li>job queue-তে <code>SKIP LOCKED</code>, আর কোন পরিস্থিতিতে কোন উপায়।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি জয়েন্ট অ্যাকাউন্ট, ব্যালেন্স ১০০ টাকা। স্বামী আর স্ত্রী একই সেকেন্ডে দুটি আলাদা ATM থেকে ৮০ টাকা করে তুলতে গেলেন। দুটি মেশিনই দেখল "১০০ আছে, ৮০ দেওয়া যায়", দুটিই টাকা দিল। ব্যাংক হারাল ৬০ টাকা।</p>
+<p>FastAPI অ্যাপে প্রতিদিন এমনই হয়: একাধিক রিকোয়েস্ট একসাথে একই রো পড়ে আর লেখে। এই অধ্যায়ের প্রতিটি উপায় আমরা আসলে দুটি রিকোয়েস্ট একসাথে চালিয়ে (<code>asyncio.gather</code>) পরীক্ষা করেছি।</p>
+</div>
+<p>এই অধ্যায়ের উদাহরণে এই ছোট মডেলগুলো ব্যবহৃত হয়েছে:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Wallet</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"wallets"</span>
+    <span class="n">wallet_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">balance</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">QueueJob</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"queue_jobs"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">status</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="s2">"QUEUED"</span><span class="p">)</span>
+    <span class="n">priority</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+    <span class="n">locked_by</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+</code></pre></div>
+<p><code>InventoryItem</code> আছে <a href="/blog/sqlalchemy/querying#s25">রেফারেন্স মডেলে</a>।</p>
+<h2 id="s47">47. Concurrency Control: Race Condition ঠেকানোর ৫টি প্রোডাকশন সমাধান</h2>
+<p>Async অ্যাপে অনেক রিকোয়েস্ট একই সময়ে একই রো পড়ে ও লেখে। স্পষ্ট নিয়ন্ত্রণ না থাকলে <strong>lost update</strong> হয় এবং হিসাব নষ্ট হয়।</p>
+<h3 id="s47-1">47.1 Lost update-এর গঠন</h3>
+<p>১০০ টাকার একটি ওয়ালেট থেকে দুটি রিকোয়েস্ট একসাথে ৮০ টাকা করে তুলছে:
+</p><div class="highlight"><pre><span></span><code>Time  Request A                          Request B                          DB balance
+--------------------------------------------------------------------------------------
+T1    SELECT balance  -&gt; 100                                                100
+T2                                       SELECT balance  -&gt; 100             100
+T3    check 100 &gt;= 80  OK                                                   100
+T4                                       check 100 &gt;= 80  OK                100
+T5    UPDATE balance = 100 - 80 = 20                                        20
+T6                                       UPDATE balance = 100 - 80 = 20     20  (LOST UPDATE)
+--------------------------------------------------------------------------------------
+ফলাফল: ১৬০ টাকা তোলা হয়েছে, অথচ বাকি দেখাচ্ছে ২০। ডেটাবেস ভুল।
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">টেবিলটি সহজ ভাষায়</p>
+<p>সমস্যার মূল: <strong>পড়া</strong> (T1, T2) আর <strong>লেখা</strong> (T5, T6)-র মাঝে একটা ফাঁক আছে। সেই ফাঁকে অন্য রিকোয়েস্ট ঢুকে পুরোনো মান পড়ে ফেলে। দুজনেই ভাবে "আমি ১০০ থেকে ৮০ কমাচ্ছি", অথচ দ্বিতীয়জনের কমানো উচিত ছিল ২০ থেকে। তাই নিচের প্রতিটি উপায়ের লক্ষ্য একটাই: এই ফাঁক বন্ধ করা।</p>
+</div>
+<h3 id="s47-2">47.2 সমাধান ১ — atomic SQL এক্সপ্রেশন (স্পষ্ট লক ছাড়া)</h3>
+<p>হিসাব <strong>এবং</strong> শর্ত একটি UPDATE-এই করুন:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">update</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.models.wallet</span><span class="w"> </span><span class="kn">import</span> <span class="n">Wallet</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">withdraw_money_atomic</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">wallet_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">amount</span><span class="p">:</span> <span class="n">Decimal</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">update</span><span class="p">(</span><span class="n">Wallet</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Wallet</span><span class="o">.</span><span class="n">wallet_id</span> <span class="o">==</span> <span class="n">wallet_id</span><span class="p">,</span> <span class="n">Wallet</span><span class="o">.</span><span class="n">balance</span> <span class="o">&gt;=</span> <span class="n">amount</span><span class="p">)</span>   <span class="c1"># শর্ত: পর্যাপ্ত ব্যালেন্স</span>
+        <span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">balance</span><span class="o">=</span><span class="n">Wallet</span><span class="o">.</span><span class="n">balance</span> <span class="o">-</span> <span class="n">amount</span><span class="p">)</span>                          <span class="c1"># হিসাব করে ডেটাবেস</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">rowcount</span> <span class="o">&gt;</span> <span class="mi">0</span>       <span class="c1"># 0 → অপর্যাপ্ত ব্যালেন্স (অথবা ওয়ালেট নেই)</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>এটা যেন ব্যাংকের একজন ক্যাশিয়ারকে বলা, "যদি অন্তত ৮০ থাকে, তবেই ৮০ কমাও।" যাচাই আর কমানো তিনি এক নিঃশ্বাসে করেন, মাঝে কাউকে ঢুকতে দেন না।</p>
+<p>পরীক্ষার ফল: দুটি রিকোয়েস্ট একসাথে → <code>[True, False]</code>। একটি সফল, অন্যটি "পর্যাপ্ত ব্যালেন্স নেই"। ব্যালেন্স ২০, ঠিকঠাক।</p>
+</div>
+<p>UPDATE নিজেই যে রো লক নেয় তা দুটি রিকোয়েস্টকে পরপর চালায়, এবং দ্বিতীয়টি নতুন মানের উপর <code>balance &gt;= amount</code> আবার যাচাই করে।
+- <strong>সুবিধা:</strong> দ্রুততম; Python কোড চলাকালীন কোনো লক ধরে রাখা হয় না।
+- <strong>অসুবিধা:</strong> শুধু তখনই সম্ভব যখন লজিক SQL-এ লেখা যায়।</p>
+<h3 id="s47-3">47.3 সমাধান ২ — pessimistic row locking (<code>SELECT … FOR UPDATE</code>)</h3>
+<p>যখন পড়া ও লেখার মাঝে Python লজিক (ভ্যালিডেশন, অন্য টেবিল, বাইরের কল) চালাতে হয়:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">select</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">withdraw_with_pessimistic_lock</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">wallet_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">amount</span><span class="p">:</span> <span class="n">Decimal</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Wallet</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="c1"># এক্সক্লুসিভ রো লক: commit না হওয়া পর্যন্ত এই রো-তে অন্য FOR UPDATE / UPDATE অপেক্ষা করবে</span>
+        <span class="n">wallet</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span>
+            <span class="n">select</span><span class="p">(</span><span class="n">Wallet</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Wallet</span><span class="o">.</span><span class="n">wallet_id</span> <span class="o">==</span> <span class="n">wallet_id</span><span class="p">)</span><span class="o">.</span><span class="n">with_for_update</span><span class="p">()</span>
+        <span class="p">))</span><span class="o">.</span><span class="n">one_or_none</span><span class="p">()</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">wallet</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Wallet not found"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">wallet</span><span class="o">.</span><span class="n">balance</span> <span class="o">&lt;</span> <span class="n">amount</span><span class="p">:</span>              <span class="c1"># অবস্থা নিশ্চিতভাবে হালনাগাদ</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Insufficient balance"</span><span class="p">)</span>
+        <span class="n">wallet</span><span class="o">.</span><span class="n">balance</span> <span class="o">-=</span> <span class="n">amount</span>
+    <span class="c1"># COMMIT লক ছেড়ে দেয়</span>
+    <span class="k">return</span> <span class="n">wallet</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>FOR UPDATE</code> হলো বাথরুমের দরজার ছিটকিনি। একজন ঢুকে ছিটকিনি দিলে (রো লক) পরের জন দরজার বাইরে অপেক্ষা করেন। প্রথমজন বের হলে (COMMIT) দ্বিতীয়জন ঢোকেন, আর তখন তিনি <strong>হালনাগাদ</strong> অবস্থা দেখেন।</p>
+<p>পরীক্ষার ফল: <code>["Insufficient balance", "ok"]</code>। দ্বিতীয় রিকোয়েস্ট অপেক্ষা করে নতুন ব্যালেন্স ২০ দেখল, তাই প্রত্যাখ্যান করল।</p>
+</div>
+<p>ইনভেন্টরি উদাহরণ (OFBiz <code>InventoryItem</code>):
+</p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">reserve_inventory_pessimistic</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">inventory_item_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">qty</span><span class="p">:</span> <span class="n">Decimal</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="n">item</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+            <span class="n">select</span><span class="p">(</span><span class="n">InventoryItem</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">InventoryItem</span><span class="o">.</span><span class="n">inventory_item_id</span> <span class="o">==</span> <span class="n">inventory_item_id</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">with_for_update</span><span class="p">()</span>                    <span class="c1"># লক না পাওয়া পর্যন্ত ব্লক থাকবে</span>
+        <span class="p">))</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">()</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">item</span> <span class="ow">or</span> <span class="n">item</span><span class="o">.</span><span class="n">available_to_promise_total</span> <span class="o">&lt;</span> <span class="n">qty</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">item</span><span class="o">.</span><span class="n">available_to_promise_total</span> <span class="o">-=</span> <span class="n">qty</span>
+        <span class="k">return</span> <span class="kc">True</span>
+</code></pre></div>
+<p><code>with_for_update()</code>-এর রূপভেদ:
+| কল | SQL | ব্যবহার |
+| :--- | :--- | :--- |
+| <code>with_for_update()</code> | <code>FOR UPDATE</code> | লকের জন্য অপেক্ষা |
+| <code>with_for_update(nowait=True)</code> | <code>FOR UPDATE NOWAIT</code> | সাথে সাথে ফেইল (<code>OperationalError</code> / <code>LockNotAvailable</code>) — "অন্য কেউ এডিট করছে" |
+| <code>with_for_update(skip_locked=True)</code> | <code>FOR UPDATE SKIP LOCKED</code> | জব কিউ: পরের লক-না-করা রো নেওয়া |
+| <code>with_for_update(read=True)</code> | <code>FOR SHARE</code> | লেখকদের আটকায়, অন্য পাঠকদের অনুমতি দেয় |
+| <code>with_for_update(of=Wallet)</code> | <code>FOR UPDATE OF wallets</code> | Join-এ শুধু একটি টেবিল লক |
+| <code>with_for_update(key_share=True)</code> | <code>FOR NO KEY UPDATE</code> / <code>FOR KEY SHARE</code> | হালকা লক যা FK চেক আটকায় না |</p>
+<p><code>SKIP LOCKED</code> দিয়ে হাই-থ্রুপুট কিউ — অনেক worker, শূন্য প্রতিযোগিতা:
+</p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">claim_next_job</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">worker_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">QueueJob</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="n">job</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span>
+            <span class="n">select</span><span class="p">(</span><span class="n">QueueJob</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">QueueJob</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="s2">"QUEUED"</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">QueueJob</span><span class="o">.</span><span class="n">priority</span><span class="o">.</span><span class="n">desc</span><span class="p">(),</span> <span class="n">QueueJob</span><span class="o">.</span><span class="n">created_at</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">with_for_update</span><span class="p">(</span><span class="n">skip_locked</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>    <span class="c1"># অন্য worker-এর লক করা রো বাদ যায়</span>
+        <span class="p">))</span><span class="o">.</span><span class="n">first</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">job</span><span class="p">:</span>
+            <span class="n">job</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="s2">"PROCESSING"</span>
+            <span class="n">job</span><span class="o">.</span><span class="n">locked_by</span> <span class="o">=</span> <span class="n">worker_id</span>
+    <span class="k">return</span> <span class="n">job</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>অনেক worker একসাথে কাজ নিতে চাইলে সাধারণ <code>FOR UPDATE</code>-এ সবাই প্রথম কাজটির জন্য লাইনে দাঁড়ায়। <code>SKIP LOCKED</code> বলে, "যে কাজ অন্য কেউ ধরে রেখেছে, সেটা বাদ দিয়ে পরেরটা নাও"। পরীক্ষায় ৪টি worker একসাথে, ৩টি কাজ: প্রত্যেকে আলাদা কাজ পেল (<code>[1, 2, 3]</code>), একজন পেল না, আর কেউ কারও জন্য অপেক্ষা করল না।</p>
+</div>
+<div class="admonition danger">
+<p class="admonition-title">বিপদ</p>
+<p>লক করা অংশ ছোট রাখুন — রো লক ধরে রেখে কখনো ধীর HTTP কল <code>await</code> করবেন না। ডেডলক এড়াতে সবসময় একই ক্রমে (যেমন primary key অনুযায়ী) রো লক করুন।</p>
+</div>
+<h3 id="s47-4">47.4 সমাধান ৩ — optimistic locking (<code>version_id_col</code>)</h3>
+<p>কোনো লক নেই; ধরে নেওয়া হয় দ্বন্দ্ব বিরল, এবং লেখার সময় তা শনাক্ত করা হয়:
+</p><div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ProductInventory</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"product_inventory"</span>
+    <span class="n">product_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">stock</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">version</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"version_id_col"</span><span class="p">:</span> <span class="n">version</span><span class="p">}</span>     <span class="c1"># কলাম সংজ্ঞার পরে</span>
+</code></pre></div>
+SQLAlchemy পাঠায় <code>UPDATE ... SET stock=?, version=version+1 WHERE product_id=? AND version=?</code>। অন্য transaction আগেই ভার্সন বাড়িয়ে থাকলে কোনো রো মেলে না এবং <code>StaleDataError</code> হয়:
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPException</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">StaleDataError</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">deduct_stock_optimistic</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">product_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">quantity</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ProductInventory</span><span class="p">:</span>
+    <span class="n">item</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ProductInventory</span><span class="p">,</span> <span class="n">product_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">item</span> <span class="ow">or</span> <span class="n">item</span><span class="o">.</span><span class="n">stock</span> <span class="o">&lt;</span> <span class="n">quantity</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Out of stock or invalid product"</span><span class="p">)</span>
+    <span class="n">item</span><span class="o">.</span><span class="n">stock</span> <span class="o">-=</span> <span class="n">quantity</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">item</span>
+    <span class="k">except</span> <span class="n">StaleDataError</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">409</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"কনকারেন্ট এডিট দ্বন্দ্ব! স্টক অন্য রিকোয়েস্টে বদলেছে, আবার চেষ্টা করুন।"</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>Google Docs-এ দুজন একই লাইন একসাথে এডিট করলে একজনকে বলা হয় "এর মধ্যে বদলে গেছে, আবার দেখুন"। optimistic locking-ও তাই: কাউকে আটকায় না, শুধু জমা দেওয়ার সময় ভার্সন মিলিয়ে দেখে।</p>
+<ul>
+<li><strong>কখন ভালো</strong>: দ্বন্দ্ব কম হয়, আর ইউজার অনেকক্ষণ ধরে ফর্ম এডিট করেন (লক এতক্ষণ ধরে রাখা অসম্ভব)।</li>
+<li><strong>API-তে</strong>: রেসপন্সে <code>version</code> পাঠান, আর আপডেট রিকোয়েস্টে ক্লায়েন্টকে সেটা ফেরত পাঠাতে বলুন (অথবা <code>ETag</code> / <code>If-Match</code> হেডার)।</li>
+</ul>
+</div>
+<p>সার্ভার-সাইড ভার্সনিং (যেমন PostgreSQL <code>xmin</code>): <code>version_id_col=xmin_col, "version_id_generator": False</code>।</p>
+<h3 id="s47-5">47.5 সমাধান ৪ — unique constraint ও idempotency key (ডাবল সাবমিট)</h3>
+<p>ডাবল-ক্লিক, ক্লায়েন্টের retry এবং webhook-এর পুনঃপ্রেরণ ডুপ্লিকেট তৈরি করে। ডেটাবেসকেই প্রত্যাখ্যান করতে দিন:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">UniqueConstraint</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CouponClaim</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"coupon_claims"</span>
+    <span class="n">claim_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">user_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">coupon_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Integer</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">idempotency_key</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">64</span><span class="p">),</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">__table_args__</span> <span class="o">=</span> <span class="p">(</span><span class="n">UniqueConstraint</span><span class="p">(</span><span class="s2">"user_id"</span><span class="p">,</span> <span class="s2">"coupon_id"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"uq_user_coupon_claim"</span><span class="p">),)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">IntegrityError</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">claim_coupon_safe</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">user_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">coupon_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">idempotency_key</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">CouponClaim</span><span class="p">(</span><span class="n">user_id</span><span class="o">=</span><span class="n">user_id</span><span class="p">,</span> <span class="n">coupon_id</span><span class="o">=</span><span class="n">coupon_id</span><span class="p">,</span> <span class="n">idempotency_key</span><span class="o">=</span><span class="n">idempotency_key</span><span class="p">))</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">except</span> <span class="n">IntegrityError</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">409</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"কুপন আগেই নেওয়া হয়েছে অথবা ডুপ্লিকেট রিকোয়েস্ট।"</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>UniqueConstraint("user_id", "coupon_id")</code>: একজন ইউজার একটি কুপন একবারই নিতে পারবেন, ডেটাবেস নিজেই নিশ্চিত করে।</li>
+<li><code>idempotency_key</code>: ক্লায়েন্ট প্রতিটি "কাজ"-এর জন্য একটি অনন্য key পাঠায় (সাধারণত <code>Idempotency-Key</code> হেডারে)। নেটওয়ার্ক সমস্যায় একই রিকোয়েস্ট আবার এলে key একই থাকে, তাই ডেটাবেস দ্বিতীয়টি প্রত্যাখ্যান করে।</li>
+<li>পরীক্ষায় দ্বিতীয় দাবি <code>IntegrityError</code> দিয়ে প্রত্যাখ্যাত হয়েছে।</li>
+</ul>
+</div>
+<p>Python-এ "আগে চেক, তারপর ইনসার্ট" নিরাপদ <strong>নয়</strong> — দুটি রিকোয়েস্টই চেক পার হতে পারে। শুধু কনস্ট্রেইন্টই নিরাপদ।</p>
+<h3 id="s47-6">47.6 সমাধান ৫ — <code>SERIALIZABLE</code> isolation + স্বয়ংক্রিয় retry</h3>
+<p>একাধিক রো/টেবিল জুড়ে নিয়মের ক্ষেত্রে (যেমন "বরাদ্দের যোগফল ≤ বাজেট") <code>SERIALIZABLE</code>-এ চালান এবং PostgreSQL transaction বাতিল করলে (<code>40001</code> serialization failure, <code>40P01</code> deadlock) retry করুন:
+</p><div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">functools</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">random</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DBAPIError</span>
+<span class="n">RETRYABLE_SQLSTATES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"40001"</span><span class="p">,</span> <span class="s2">"40P01"</span><span class="p">}</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_sqlstate</span><span class="p">(</span><span class="n">exc</span><span class="p">:</span> <span class="n">DBAPIError</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">orig</span> <span class="o">=</span> <span class="n">exc</span><span class="o">.</span><span class="n">orig</span>
+    <span class="c1"># asyncpg এরর র‍্যাপ করা থাকে; কোডটি মূল এক্সেপশনে থাকে</span>
+    <span class="k">return</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">orig</span><span class="p">,</span> <span class="s2">"sqlstate"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">orig</span><span class="p">,</span> <span class="s2">"__cause__"</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span> <span class="s2">"sqlstate"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">retry_on_concurrency_conflict</span><span class="p">(</span><span class="n">max_retries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3</span><span class="p">,</span> <span class="n">base_delay</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.1</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Exponential backoff + jitter দিয়ে পুরো transaction আবার চালানো।"""</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">decorator</span><span class="p">(</span><span class="n">func</span><span class="p">):</span>
+        <span class="nd">@functools</span><span class="o">.</span><span class="n">wraps</span><span class="p">(</span><span class="n">func</span><span class="p">)</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">wrapper</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+            <span class="n">delay</span> <span class="o">=</span> <span class="n">base_delay</span>
+            <span class="k">for</span> <span class="n">attempt</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_retries</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="k">return</span> <span class="k">await</span> <span class="n">func</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+                <span class="k">except</span> <span class="n">DBAPIError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">_sqlstate</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">RETRYABLE_SQLSTATES</span> <span class="ow">or</span> <span class="n">attempt</span> <span class="o">==</span> <span class="n">max_retries</span><span class="p">:</span>
+                        <span class="k">raise</span>
+                    <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">delay</span> <span class="o">+</span> <span class="n">random</span><span class="o">.</span><span class="n">uniform</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">delay</span><span class="p">))</span>
+                    <span class="n">delay</span> <span class="o">*=</span> <span class="mi">2</span>
+        <span class="k">return</span> <span class="n">wrapper</span>
+    <span class="k">return</span> <span class="n">decorator</span>
+<span class="nd">@retry_on_concurrency_conflict</span><span class="p">()</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">allocate_budget</span><span class="p">(</span><span class="n">amount</span><span class="p">:</span> <span class="n">Decimal</span><span class="p">,</span> <span class="n">project_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="c1"># প্রতিটি চেষ্টায় অবশ্যই নতুন session/transaction</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">SerializableSession</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="o">...</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>SERIALIZABLE</code>-এ PostgreSQL পাহারা দেয় যেন ফল ঠিক সেরকম হয় যেন ট্রানজ্যাকশনগুলো একটার পর একটা চলেছে। নিয়ম ভাঙার সম্ভাবনা দেখলে একটিকে বাতিল করে <code>40001</code> কোড দিয়ে।</li>
+<li>decorator সেই এরর ধরে <strong>পুরো ফাংশন</strong> আবার চালায়: নতুন সেশন, নতুন ট্রানজ্যাকশন, নতুন করে পড়া।</li>
+<li><code>delay + random.uniform(0, delay)</code>: প্রতিবার অপেক্ষা দ্বিগুণ, সাথে একটু এলোমেলো সময় (jitter), যাতে সবাই একই মুহূর্তে আবার চেষ্টা না করে।</li>
+</ul>
+<p>পরীক্ষায় দুটি withdraw (১০ ও ২০ টাকা) একসাথে চালানো হয়েছিল। একটি <code>40001</code> পেয়ে আবার চেষ্টা করে সফল হয়েছে, শেষ ব্যালেন্স ঠিক ৭০।</p>
+</div>
+<p>এখানে <code>SerializableSession = async_sessionmaker(engine.execution_options(isolation_level="SERIALIZABLE"), expire_on_commit=False)</code>।</p>
+<p>Retry করা ফাংশনকে শুরু থেকে শেষ পর্যন্ত নিজের transaction-এর মালিক হতে হবে — ব্যর্থ transaction-এর শুধু শেষ স্টেটমেন্ট আবার চালানো অর্থহীন।</p>
+<h3 id="s47-7">47.7 সিদ্ধান্ত ফ্লোচার্ট</h3>
+<div class="highlight"><pre><span></span><code>                      Need race-condition prevention?
+                                    |
+                    +---------------+---------------+
+                    |                               |
+       [Simple counter/balance/stock]     [Complex business logic]
+                    |                               |
+          Fix 1: Atomic SQL               Contention high or low?
+        WHERE balance &gt;= amount                     |
+        SET balance = balance - amount +------------+------------+
+                                       |                         |
+                                 [High contention]        [Low contention]
+                                       |                         |
+                               Fix 2: Pessimistic        Fix 3: Optimistic
+                               (SELECT ... FOR UPDATE)   (version_id_col)
+                                       |
+                   +-------------------+-------------------+
+                   |                                       |
+       [Job / task queue workers]              [Prevent double submissions]
+                   |                                       |
+       with_for_update(skip_locked=True)      Fix 4: UniqueConstraint / idempotency key
+  Invariant across many rows/tables?  --&gt;  Fix 5: SERIALIZABLE + retry decorator
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কৌশল</th>
+<th style="text-align: left;">লক</th>
+<th style="text-align: left;">কখন সেরা</th>
+<th style="text-align: left;">ব্যর্থতার রূপ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Atomic SQL</td>
+<td style="text-align: left;">এক স্টেটমেন্টের জন্য রো লক</td>
+<td style="text-align: left;">লজিক এক UPDATE-এ লেখা যায়</td>
+<td style="text-align: left;"><code>rowcount == 0</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>FOR UPDATE</code></td>
+<td style="text-align: left;">commit পর্যন্ত রো লক</td>
+<td style="text-align: left;">উচ্চ প্রতিযোগিতা, Python লজিক দরকার</td>
+<td style="text-align: left;">অপেক্ষা / ডেডলক</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>version_id_col</code></td>
+<td style="text-align: left;">নেই</td>
+<td style="text-align: left;">কম প্রতিযোগিতা, দীর্ঘ এডিট ফর্ম</td>
+<td style="text-align: left;"><code>StaleDataError</code> → 409</td>
+</tr>
+<tr>
+<td style="text-align: left;">Unique constraint</td>
+<td style="text-align: left;">ইনডেক্স এন্ট্রি</td>
+<td style="text-align: left;">ডুপ্লিকেট প্রতিরোধ</td>
+<td style="text-align: left;"><code>IntegrityError</code> → 409</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>SERIALIZABLE</code></td>
+<td style="text-align: left;">Predicate ট্র্যাকিং</td>
+<td style="text-align: left;">বহু-রো নিয়ম</td>
+<td style="text-align: left;"><code>40001</code> → retry</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>"পড়ো → Python-এ হিসাব → লেখো" প্যাটার্নে race condition লুকিয়ে থাকে।</li>
+<li>সম্ভব হলে এক UPDATE-এ শর্তসহ হিসাব (atomic SQL), সবচেয়ে দ্রুত ও সহজ।</li>
+<li>পড়ে Python-এ সিদ্ধান্ত নিতে হলে <code>with_for_update()</code>, লক ধরে রাখা অংশ ছোট।</li>
+<li>লম্বা এডিট বা কম দ্বন্দ্বে <code>version_id_col</code> + 409।</li>
+<li>ডুপ্লিকেট ঠেকাতে Python-এ চেক নয়, ডেটাবেসের unique constraint।</li>
+<li>বহু রো-র নিয়মে <code>SERIALIZABLE</code> + পুরো ট্রানজ্যাকশন retry।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> দ্রুততা আর প্রোডাকশনের প্রস্তুতি দেখুন <a href="/blog/sqlalchemy/performance">পারফরম্যান্স ও প্রোডাকশন</a> অধ্যায়ে।</p>

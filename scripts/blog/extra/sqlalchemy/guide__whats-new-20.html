@@ -1,0 +1,354 @@
+<!-- {"title": "SQLAlchemy 2.0-এ নতুন কী", "description": "SQLAlchemy 2.0-এর নতুন ফিচার আর আচরণ-বদল সহজ বাংলায়: PEP 484 টাইপিং, Mapped/mapped_column-এ মাইগ্রেশনের ধাপ, dataclass mapping, insertmanyvalues, ORM bulk insert/upsert/update, write-only relationship, Cython, দ্রুত reflection, psycopg 3, oracledb, ddl_if, division operator, join_transaction_mode ইত্যাদি।", "group": "SQLAlchemy 2.1: গাইড ও রেফারেন্স", "order": 3} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্ট কী নিয়ে</p>
+<p>2.0-এ দুই ধরনের পরিবর্তন এসেছিল। পুরোনো 1.x-স্টাইল API থেকে 2.0-স্টাইলে যাওয়ার কথা আছে <a href="/blog/sqlalchemy/guide/migration-20">1.x থেকে 2.0: মাইগ্রেশন গাইড</a>-এ। এই পোস্টে 1.4-এর তুলনায় <strong>নতুন ফিচার আর আচরণ-বদল</strong>, অফিসিয়াল <a href="https://docs.sqlalchemy.org/en/21/changelog/whatsnew_20.html" target="_blank" rel="noopener noreferrer">What's New in SQLAlchemy 2.0?</a> পাতার প্রতিটি অংশ ধরে। মূল থিম: Python টাইপ-হিন্টের (PEP 484) গভীর সমর্থন, যাতে mypy বা IDE কোনো প্লাগইন ছাড়াই কুয়েরির টাইপ বোঝে।</p>
+</div>
+
+<h2 id="typing">১. Core আর ORM-এ নতুন টাইপিং: আলাদা stub আর লাগে না</h2>
+<p>2.0 সিরিজে টাইপিং সমর্থন "beta" হিসেবে শুরু হয়েছিল। 1.4-এর <code>sqlalchemy2-stubs</code> ছিল আলাদা প্যাকেজ, যেখানে <code>Column[Integer]</code>-এর মতো SQL টাইপের generic লিখতে হতো। 2.0-এ এক্সপ্রেশন সরাসরি <strong>Python টাইপের</strong> সাথে যুক্ত: <code>Column("id", Integer)</code>-এর টাইপ <code>Column[int]</code>। (তাই <code>VARCHAR</code> আর <code>Unicode</code> দুটোই এখন শুধু <code>str</code>।)</p>
+<h3 id="expr-typing">১.১ SQL এক্সপ্রেশন, স্টেটমেন্ট আর Result-এর টাইপ</h3>
+<div class="highlight"><pre><code>from sqlalchemy import Integer, String, column, insert, select
+
+title = column("title", String)          # ColumnClause[str]
+pages = column("pages", Integer)         # ColumnClause[int]
+
+title + " (2nd ed.)"                     # ColumnElement[str]
+pages + 10                               # ColumnElement[int]
+pages == 300                             # ColumnElement[bool]
+
+stmt = select(title, pages)              # Select[Tuple[str, int]]
+result = conn.execute(stmt)              # Result[Tuple[str, int]]
+row = result.first()                     # Row[Tuple[str, int]] | None
+if row:
+    t, p = row.t                         # টাইপড unpack: str, int (row.tuple()-ও একই)
+titles = conn.execute(select(title)).scalars().all()   # Sequence[str]</code></pre></div>
+<p>ORM-এও একই: <code>select(Book.id, Book.title)</code> → <code>Select[Tuple[int, str]]</code>; <code>select(Book, Author).join_from(Book, Author)</code> → <code>Tuple[Book, Author]</code>; <code>session.scalars(select(Book)).all()</code> → <code>Sequence[Book]</code>; <code>aliased(Book)</code> → <code>Type[Book]</code>। পুরোনো <code>Query</code>-ও টাইপড: <code>session.query(Book)</code> → <code>Query[Book]</code>, দুই কলামে <code>RowReturningQuery[Tuple[int, str]]</code>। একটা জানা ফাঁক: Core-এর <code>Table.c.&lt;নাম&gt;</code> টাইপড নয়। (2.1-এ এর সমাধান <code>TypedColumns</code>, দেখুন <a href="/blog/sqlalchemy/guide/whats-new-21#typed-table">2.1-এ নতুন কী</a>।)</p>
+<h3 id="uninstall-stubs">১.২ শর্ত: সব পুরোনো stub আনইনস্টল করুন</h3>
+<p><code>sqlalchemy2-stubs</code>, <code>sqlalchemy-stubs</code> বা অন্য যেকোনো SQLAlchemy stub থাকলে নতুন টাইপিং কাজ করবে না। <code>pip uninstall sqlalchemy2-stubs</code> দিয়ে সরান। Pylance-এর সাথে আসা typeshed-এর কপিও একটা কারণ ছিল, যা পরে typeshed থেকে সরানো হয়েছে।</p>
+
+<h2 id="declarative-typing">২. ORM Declarative মডেল: <code>Mapped</code> আর <code>mapped_column()</code></h2>
+<p>নতুন রূপে অ্যাট্রিবিউটের বাম পাশের annotation (<code>Mapped[...]</code>) থেকে কলামের টাইপ আর nullability আসে; ডান পাশের <code>mapped_column()</code> শুধু দরকার হলে। পুরোনো mypy plugin 2.0-এ হালনাগাদ হয়েছিল, কিন্তু এখন deprecated। পুরো ব্যাপারটা opt-in: পুরোনো <code>Column</code>-ভিত্তিক মডেল চলতেই থাকে।</p>
+<h3 id="migrate-steps">২.১ পুরোনো মডেল ধাপে ধাপে বদলানো</h3>
+<p>শুরুর মডেল (1.x-স্টাইল):</p>
+<div class="highlight"><pre><code>from sqlalchemy import Column, ForeignKey, Integer, String
+from sqlalchemy.orm import declarative_base, relationship
+
+Base = declarative_base()
+
+
+class Author(Base):
+    __tablename__ = "author"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(80), nullable=False)
+    bio = Column(String)
+    books = relationship("Book", back_populates="author")
+
+
+class Book(Base):
+    __tablename__ = "book"
+    id = Column(Integer, primary_key=True)
+    title = Column(String(200), nullable=False)
+    author_id = Column(ForeignKey("author.id"), nullable=False)
+    author = relationship("Author", back_populates="books")</code></pre></div>
+<p><strong>ধাপ ১: <code>declarative_base()</code> → <code>DeclarativeBase</code></strong>। ফাংশনের বানানো base ক্লাস টাইপ-চেকার বোঝে না:</p>
+<div class="highlight"><pre><code>from sqlalchemy.orm import DeclarativeBase
+
+
+class Base(DeclarativeBase):
+    pass</code></pre></div>
+<p><strong>ধাপ ২: <code>Column</code> → <code>mapped_column()</code></strong>, আর্গুমেন্ট একই। এখন সব অ্যাট্রিবিউট <code>Mapped[Any]</code>, আর <code>mypy --strict</code> প্লাগইন ছাড়াই পাস করে:</p>
+<div class="highlight"><pre><code>    id = mapped_column(Integer, primary_key=True)
+    name = mapped_column(String(80), nullable=False)</code></pre></div>
+<p><strong>ধাপ ৩: <code>Mapped[...]</code> দিয়ে আসল Python টাইপ</strong>। এই ধাপ থেকেই <code>select()</code>, <code>Query</code>, <code>Result</code> টাইপড:</p>
+<div class="highlight"><pre><code>from typing import List, Optional
+
+from sqlalchemy.orm import Mapped
+
+
+class Author(Base):
+    __tablename__ = "author"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    bio: Mapped[Optional[str]] = mapped_column(String)
+    books: Mapped[List["Book"]] = relationship("Book", back_populates="author")</code></pre></div>
+<p><strong>ধাপ ৪: অপ্রয়োজনীয় <code>mapped_column()</code> সরান</strong>। <code>Optional[...]</code> মানে nullable, না থাকলে NOT NULL; <code>int</code> → <code>Integer</code>, <code>str</code> → <code>String</code> annotation থেকেই আসে; relationship-এর টার্গেট ক্লাসও annotation থেকে (forward reference সহ):</p>
+<div class="highlight"><pre><code>class Author(Base):
+    __tablename__ = "author"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    bio: Mapped[Optional[str]]
+    books: Mapped[List["Book"]] = relationship(back_populates="author")</code></pre></div>
+<p><strong>ধাপ ৫: PEP 593 <code>Annotated</code> দিয়ে বারবার লেখা জিনিস টাইপে প্যাক করুন</strong>। <code>type_annotation_map</code> দিয়ে Python টাইপ থেকে SQL টাইপের ম্যাপিং, আর <code>Annotated</code>-এ পুরো <code>mapped_column()</code> রাখা যায় (এটা অনেক <code>declared_attr</code>-এর জায়গা নেয়):</p>
+<div class="highlight"><pre><code>from typing import Annotated
+
+str80 = Annotated[str, 80]
+intpk = Annotated[int, mapped_column(primary_key=True)]
+author_fk = Annotated[int, mapped_column(ForeignKey("author.id"))]
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {str80: String(80)}
+
+
+class Book(Base):
+    __tablename__ = "book"
+    id: Mapped[intpk]
+    title: Mapped[str80]
+    author_id: Mapped[author_fk]
+    author: Mapped["Author"] = relationship(back_populates="books")</code></pre></div>
+<p>(<code>Annotated</code>-এ আপাতত শুধু <code>mapped_column()</code>; <code>relationship()</code>/<code>composite()</code> নয়।)</p>
+<p><strong>ঐচ্ছিক ধাপ: dataclass বানান</strong>। তাতে টাইপড <code>__init__()</code>, <code>__repr__()</code> আর <code>__eq__()</code> পাওয়া যায় (নিচে দেখুন)।</p>
+<h3 id="legacy-mypy">২.২ পুরোনো mypy-টাইপড মডেল</h3>
+<p><code>books: List["Book"] = relationship(...)</code>-এর মতো <code>Mapped</code> ছাড়া annotation এখন এরর দেয়। সাময়িকভাবে বন্ধ রাখতে base-এ <code>__allow_unmapped__ = True</code> (দেখুন <a href="/blog/sqlalchemy/guide/migration-20#step-6">মাইগ্রেশনের ধাপ ৬</a>)।</p>
+<h3 id="dataclasses">২.৩ ORM মডেল সরাসরি dataclass (PEP 681)</h3>
+<div class="highlight"><pre><code>from sqlalchemy.orm import MappedAsDataclass
+
+
+class Base(MappedAsDataclass, DeclarativeBase):
+    pass
+
+
+class Author(Base):
+    __tablename__ = "author"
+    id: Mapped[int] = mapped_column(init=False, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    bio: Mapped[Optional[str]] = mapped_column(default=None)
+    books: Mapped[List["Book"]] = relationship(back_populates="author", default_factory=list)
+
+
+class Book(Base):
+    __tablename__ = "book"
+    id: Mapped[int] = mapped_column(init=False, primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    author_id: Mapped[int] = mapped_column(ForeignKey("author.id"), init=False)
+    author: Mapped[Optional["Author"]] = relationship(back_populates="books", default=None)
+
+
+a = Author("Selina Hossain", books=[Book("Hangor Nodi Grenade")])
+print(a)   # Author(id=None, name='Selina Hossain', bio=None, books=[Book(...)])</code></pre></div>
+<ul>
+<li><code>mapped_column()</code> আর <code>relationship()</code> নেয় <code>init</code>, <code>default</code>, <code>default_factory</code> (ঠিক <code>dataclasses.field()</code>-এর মতো)। এগুলো ডান পাশে দিতে হয়, <code>Annotated</code>-এর ভেতরে নয়।</li>
+<li><code>MappedAsDataclass</code> mixin একটি ক্লাসে, বা base-এ দিলে সব সাবক্লাসে। SQLAlchemy রানটাইমে ক্লাসটাকে আসল dataclass বানায়।</li>
+<li><code>dataclasses.asdict()</code>/<code>astuple()</code> চলে, তবে self-referential (চক্রাকার) কাঠামো সামলায় না।</li>
+</ul>
+
+<h2 id="insertmanyvalues">৩. দ্রুত ORM bulk insert: "insertmanyvalues" (MySQL ছাড়া সব ব্যাকএন্ডে)</h2>
+<p>1.4-এ শুধু psycopg2-তে যে কৌশল ছিল, 2.0-এ তা SQLite, MariaDB, সব PostgreSQL ড্রাইভার, Oracle আর SQL Server-এ ছড়িয়েছে। কৌশলটা এরকম: অনেক রো ঢোকাতে <code>cursor.executemany()</code> নয়, বরং অনেক VALUES-যুক্ত <strong>একটি</strong> INSERT, প্রায় 1000 রো-র ব্যাচে, সাথে RETURNING। এতে নতুন PK আর সার্ভার-ডিফল্ট একবারেই ফেরত আসে। MySQL-এ RETURNING নেই, তাই অপরিবর্তিত। (SQL Server-এ রো-ক্রমের সমস্যায় 2.0.9-এ বন্ধ হয়েছিল, 2.0.10-এ বিশেষ ক্রম-ব্যবস্থাসহ আবার চালু।)</p>
+<p>অফিসিয়াল benchmark (100,000 ORM অবজেক্ট flush, সেকেন্ডে, 1.4 → 2.0):</p>
+<table>
+<thead><tr><th>ড্রাইভার</th><th>1.4</th><th>2.0</th></tr></thead>
+<tbody>
+<tr><td>sqlite+pysqlite (memory)</td><td>6.20</td><td>3.55</td></tr>
+<tr><td>postgresql+asyncpg</td><td>88.29</td><td>4.56</td></tr>
+<tr><td>postgresql+psycopg (3)</td><td>—</td><td>4.86</td></tr>
+<tr><td>mssql+pyodbc</td><td>158.40</td><td>4.83</td></tr>
+<tr><td>oracle+cx_Oracle</td><td>92.60</td><td>4.81</td></tr>
+<tr><td>mariadb+mysqldb</td><td>71.71</td><td>4.08</td></tr>
+<tr><td>postgresql+psycopg2 (আগেই দ্রুত)</td><td>4.70</td><td>4.70</td></tr>
+<tr><td>mysql+mysqldb (RETURNING নেই)</td><td>77.28</td><td>76.13</td></tr>
+</tbody>
+</table>
+<p>লাভ পায়: <code>Session.add()</code>/<code>add_all()</code>-এর flush, নতুন ORM bulk INSERT স্টেটমেন্ট, আর পুরোনো <code>bulk_*</code> মেথড (যেগুলোর জায়গা এখন নতুনটা নিয়েছে)। Core-এ <code>insert()</code> executemany-তেও RETURNING চলে; অসমর্থিত ব্যাকএন্ডে সতর্কবার্তা আসে। <code>Mapper.eager_defaults</code>-এর ডিফল্ট এখন <code>"auto"</code>: ব্যাকএন্ড পারলে INSERT-এর সার্ভার-ডিফল্ট সাথে সাথে আনে। নিজে চালিয়ে দেখতে: <code>python -m examples.performance.bulk_inserts --test test_flush_no_pk</code>।</p>
+
+<h2 id="orm-dml">৪. ORM-সক্ষম INSERT, upsert, UPDATE, DELETE আর ORM RETURNING</h2>
+<p>1.4-এ <code>select()</code>, <code>update()</code>, <code>delete()</code> Session দিয়ে চালানো যেত; বাকি ছিল <code>insert()</code>। 2.0-এ সেটাও এসেছে, পুরোনো <code>bulk_insert_mappings()</code>-এর উন্নত রূপ হিসেবে।</p>
+<h3 id="bulk-insert">৪.১ Bulk INSERT, সাথে RETURNING</h3>
+<div class="highlight"><pre><code>from sqlalchemy import insert
+
+books = session.scalars(
+    insert(Book).returning(Book),
+    [
+        {"title": "Padma Nadir Majhi", "author_id": 1},
+        {"title": "Putul Nacher Itikatha", "author_id": 1},
+        {"title": "Lalsalu", "author_id": 2},
+    ],
+).all()          # পূর্ণ Book অবজেক্ট, PK সহ</code></pre></div>
+<p>প্রতিটি dict-এ আলাদা কলাম থাকলেও চলে, joined-table inheritance-এও চলে।</p>
+<h3 id="bulk-update">৪.২ Primary key ধরে bulk UPDATE</h3>
+<div class="highlight"><pre><code>from sqlalchemy import update
+
+session.execute(
+    update(Book),
+    [{"id": 1, "title": "Padma Nadir Majhi (1936)"}, {"id": 3, "title": "Lalsalu (1948)"}],
+)   # bulk_update_mappings()-এর বদলে; executemany, RETURNING নেই</code></pre></div>
+<h3 id="upsert">৪.৩ INSERT … VALUES, upsert, RETURNING</h3>
+<div class="highlight"><pre><code>from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+stmt = sqlite_insert(Author).values(
+    [{"name": "Humayun Ahmed", "bio": "ঔপন্যাসিক"}, {"name": "Jibanananda Das", "bio": "কবি"}]
+)
+stmt = stmt.on_conflict_do_update(
+    index_elements=[Author.name], set_={"bio": stmt.excluded.bio}
+)
+authors = session.scalars(stmt.returning(Author)).all()</code></pre></div>
+<p><code>values()</code>-এ SQL এক্সপ্রেশনও দেওয়া যায়। PostgreSQL আর MariaDB/MySQL-এর upsert-ও একইভাবে চলে, আর <code>returning()</code> কলাম বা পুরো entity নেয়।</p>
+<h3 id="update-returning">৪.৪ WHERE-যুক্ত ORM UPDATE/DELETE, সাথে RETURNING</h3>
+<div class="highlight"><pre><code>stmt = (
+    update(Book).where(Book.title.like("%(draft)%"))
+    .values(title=func.replace(Book.title, " (draft)", ""))
+    .returning(Book)
+)
+fixed = session.scalars(stmt, execution_options={"synchronize_session": "fetch"}).all()</code></pre></div>
+<h3 id="sync-session">৪.৫ <code>synchronize_session</code>-এর উন্নত আচরণ</h3>
+<p>ডিফল্ট এখন <code>"auto"</code>: আগে Python-এ <code>"evaluate"</code> চেষ্টা করে, না পারলে <code>"fetch"</code>। আর <code>"fetch"</code> এখন MySQL/MariaDB ছাড়া সব ব্যাকএন্ডে RETURNING ব্যবহার করে (1.4-এ শুধু PostgreSQL ও SQL Server-এ)।</p>
+
+<h2 id="write-only">৫. "Write Only" relationship: "dynamic"-এর উত্তরসূরি</h2>
+<p><code>lazy="dynamic"</code> এখন legacy, কারণ এটা পুরোনো <code>Query</code>-তে বাঁধা, asyncio-তে চলে না, আর কিছু কাজে অজান্তে পুরো collection iterate করে। নতুন কৌশল <code>lazy="write_only"</code>, বা annotation <code>WriteOnlyMapped</code>:</p>
+<div class="highlight"><pre><code>from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import func
+from sqlalchemy.orm import WriteOnlyMapped
+
+
+class Account(Base):
+    __tablename__ = "account"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str]
+    entries: WriteOnlyMapped["LedgerEntry"] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True,
+        order_by="LedgerEntry.created_at",
+    )
+
+
+class LedgerEntry(Base):
+    __tablename__ = "ledger_entry"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("account.id", ondelete="cascade"))
+    amount: Mapped[Decimal]
+    created_at: Mapped[datetime] = mapped_column(default=func.now())
+
+
+acc = Account(owner="Rahim", entries=[LedgerEntry(amount=Decimal("500"))])
+acc.entries.add(LedgerEntry(amount=Decimal("-120")))      # একটি করে যোগ
+withdrawals = session.scalars(
+    acc.entries.select().where(LedgerEntry.amount &lt; 0).limit(10)
+).all()                                                  # লোড সবসময় স্পষ্ট</code></pre></div>
+<p><code>.add()</code>/<code>.remove()</code>, <code>.select()</code>, আর ORM bulk <code>.insert()</code>/<code>.update()</code>/<code>.delete()</code> (RETURNING সহ) চলে। পুরোনো dynamic-এর জন্যও এখন টাইপড annotation আছে: <code>DynamicMapped["LedgerEntry"]</code> (টাইপ <code>AppenderQuery[LedgerEntry]</code>)।</p>
+
+<h2 id="pep517">৬. ইনস্টলেশন এখন পুরোপুরি PEP 517</h2>
+<p>sdist-এ <code>pyproject.toml</code> আছে, তাই সোর্স থেকে <code>pip install</code> করলে দরকারি build-dependency (Cython) নিজে আসে।</p>
+
+<h2 id="cython">৭. C এক্সটেনশন এখন Cython-এ</h2>
+<p>সব C এক্সটেনশন Cython-এ নতুন করে লেখা: আগের চেয়ে দ্রুত (কোথাও অনেক বেশি), রক্ষণাবেক্ষণ সহজ, আর Python কোডের প্রায় লাইন-বাই-লাইন রূপ। wheel-এ আগে থেকেই কম্পাইল করা থাকে; নিজে build করতে Cython লাগে।</p>
+
+<h2 id="reflection">৮. Reflection: স্থাপত্য, গতি আর নতুন API</h2>
+<p>হাজারো টেবিল একসাথে reflect করার জন্য পুরো ব্যবস্থা নতুন করে সাজানো (ব্যাচে কুয়েরি)। PostgreSQL প্রায় 3 গুণ, Oracle প্রায় 10 গুণ দ্রুত (250 টেবিলে psycopg2: 8.2 → 3.3 সেকেন্ড; cx_Oracle: 60.4 → 6.8 সেকেন্ড)। MySQL/MariaDB আর SQLite-এ পরিবর্তন নেই।</p>
+<ul>
+<li><strong>আচরণ-বদল</strong>: একই <code>Inspector</code>-এ <code>has_table()</code>, <code>has_sequence()</code>, <code>has_index()</code>, <code>get_table_names()</code>, <code>get_sequence_names()</code>-এর ফল এখন cache থাকে। DDL বদলানোর পর <code>inspector.clear_cache()</code> ডাকুন, বা নতুন <code>inspect(engine)</code> নিন।</li>
+<li><strong>নতুন মেথড</strong>: <code>has_schema()</code>, <code>has_index()</code>, <code>get_materialized_view_names()</code> (<code>get_view_names()</code> থেকে আলাদা), আর অনেক টেবিল একসাথে আনার <code>get_multi_columns()</code>, <code>get_multi_indexes()</code> জাতীয় <code>get_multi_*</code> মেথড। টেবিল/ভিউ না থাকলে একক-টেবিলের মেথডগুলো এখন সবসময় <code>NoSuchTableError</code> দেয়।</li>
+</ul>
+<p>বিস্তারিত API: <a href="/blog/sqlalchemy/api/inspection">Inspection</a>।</p>
+
+<h2 id="psycopg3">৯. psycopg 3 ("psycopg") ডায়ালেক্ট</h2>
+<p>নতুন <code>postgresql+psycopg://</code>। একই ড্রাইভারে sync আর asyncio দুটোই, তাই একই URL <code>create_engine()</code> আর <code>create_async_engine()</code>-এ চলে, ঠিক ডায়ালেক্ট নিজে বেছে নেয়। (2.0-এ <code>postgresql://</code>-এর ডিফল্ট ছিল psycopg2; 2.1-এ psycopg হয়েছে।)</p>
+
+<h2 id="oracledb">১০. oracledb ডায়ালেক্ট</h2>
+<p>cx_Oracle-এর নতুন নাম আর বড় রিলিজ python-oracledb সমর্থিত হয়েছে। বিস্তারিত: <a href="/blog/sqlalchemy/guide/dialect-oracle">Oracle ডায়ালেক্ট</a>।</p>
+
+<h2 id="ddl-if">১১. Constraint আর Index-এর শর্তসাপেক্ষ DDL</h2>
+<div class="highlight"><pre><code>from sqlalchemy import CheckConstraint, Index
+
+Table(
+    "product", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("price", Integer),
+    Column("name", String(100)),
+    Index("ix_product_name_pg", "name").ddl_if(dialect="postgresql"),
+    CheckConstraint("price &gt; 0").ddl_if(dialect="postgresql"),
+)
+metadata.create_all(sqlite_engine)    # দুটোই বাদ
+metadata.create_all(pg_engine)        # দুটোই তৈরি</code></pre></div>
+<p><code>ddl_if()</code> নেয় <code>DDLElement.execute_if()</code>-এর মতোই শর্ত (dialect, callable, state)।</p>
+
+<h2 id="literal-dates">১২. DATE, TIME, DATETIME-এর literal rendering সব ব্যাকএন্ডে</h2>
+<div class="highlight"><pre><code>from datetime import datetime
+
+from sqlalchemy import DATETIME, literal
+from sqlalchemy.dialects import oracle, postgresql
+
+expr = literal(datetime(2026, 3, 26, 9, 30), DATETIME)
+print(expr.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+# '2026-03-26 09:30:00'
+print(expr.compile(dialect=oracle.dialect(), compile_kwargs={"literal_binds": True}))
+# TO_TIMESTAMP('2026-03-26 09:30:00.000000', 'YYYY-MM-DD HH24:MI:SS.FF')</code></pre></div>
+<p>আগে এখানে এরর আসত। এখন PostgreSQL, MySQL, MariaDB, SQL Server আর Oracle-এ ISO-8601 রূপ ("T"-এর জায়গায় স্পেস); SQLite অপরিবর্তিত।</p>
+
+<h2 id="result-cm">১৩. <code>Result</code> আর <code>AsyncResult</code> context manager</h2>
+<div class="highlight"><pre><code>with engine.connect() as conn:
+    with conn.execution_options(yield_per=100).execute(text("SELECT * FROM big_log")) as result:
+        for row in result:
+            ...                              # ব্লক শেষে cursor বন্ধ (server-side cursor-এ জরুরি)
+
+async with aconn.stream(select(Book)) as aresult:   # AsyncResult-এ async with
+    async for row in aresult:
+        ...</code></pre></div>
+
+<h2 id="behavior">১৪. আচরণগত পরিবর্তন</h2>
+<h3 id="join-transaction-mode">১৪.১ Session-এর নতুন <code>join_transaction_mode</code></h3>
+<p>বাইরে থেকে পাওয়া <code>Connection</code>-এ (যেটায় আগে থেকেই ট্রানজ্যাকশন চলছে) Session কীভাবে যোগ দেবে, তা এই প্যারামিটার ঠিক করে:</p>
+<ul>
+<li><code>"conditional_savepoint"</code> (ডিফল্ট): Connection SAVEPOINT-এ থাকলে নিচের <code>"create_savepoint"</code>-এর মতো আচরণ। শুধু ট্রানজ্যাকশনে থাকলে Session rollback বাইরে ছড়ায়, কিন্তু commit করে না।</li>
+<li><code>"create_savepoint"</code>: Session নিজের রুট হিসেবে SAVEPOINT খোলে, বাইরের ট্রানজ্যাকশন কখনো ছোঁয় না। টেস্টে খুব কাজের:</li>
+</ul>
+<div class="highlight"><pre><code>import pytest
+from sqlalchemy.orm import Session
+
+
+@pytest.fixture
+def session(engine):
+    connection = engine.connect()
+    trans = connection.begin()
+    sess = Session(bind=connection, join_transaction_mode="create_savepoint")
+    yield sess                  # টেস্টের ভেতর sess.commit() শুধু SAVEPOINT ছাড়ে
+    sess.close()
+    trans.rollback()            # টেস্ট শেষে সব মুছে যায়
+    connection.close()</code></pre></div>
+<p>আগের মতো ইভেন্ট হ্যান্ডলার লাগে না। (পুরো টেস্ট সেটআপ: <a href="/blog/sqlalchemy/testing">টেস্টিং</a>।)</p>
+<h3 id="url-password">১৪.২ <code>str(engine.url)</code> পাসওয়ার্ড লুকায়</h3>
+<p><code>str(url)</code> এখন পাসওয়ার্ডের জায়গায় <code>***</code> দেখায়, ঠিক <code>repr()</code>-এর মতো। তাই <code>create_engine(str(e1.url))</code> ভুল পাসওয়ার্ড পাবে। বদলে URL অবজেক্টটাই দিন (<code>create_engine(e1.url)</code>), অথবা <code>url.render_as_string(hide_password=False)</code>।</p>
+<h3 id="duplicate-column">১৪.৩ Table-এ একই নাম/key-র Column বদলানোর কড়া নিয়ম</h3>
+<p>একই নাম বা key-র Column আবার যোগ করলে <code>DuplicateColumnError</code> (<code>ArgumentError</code>-এর সাবক্লাস)। ইচ্ছাকৃত হলে <code>table.append_column(col, replace_existing=True)</code>, বা <code>Table(..., extend_existing=True)</code>। <code>extend_existing</code>-এ key-হীন Column key-যুক্তটাকে বদলালে এখন সতর্কবার্তা আসে, আর আগের মতো দুটো একসাথে থাকে না। reflect-এর সময় নিজের কলাম রক্ষা করতে <code>autoload_replace=False</code>।</p>
+<h3 id="sort-order">১৪.৪ Declarative-এ কলামের ক্রম আর <code>sort_order</code></h3>
+<p>এখন নিজের ক্লাসে ঘোষিত কলাম আগে, mixin/base-এর কলাম পরে আসে। CREATE TABLE-এ ক্রম ঠিক করতে <code>mapped_column(sort_order=...)</code> (ডিফল্ট 0, ছোট সংখ্যা আগে; 2.0.4+):</p>
+<div class="highlight"><pre><code>class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(default=func.now(), sort_order=10)
+
+
+class Product(TimestampMixin, Base):
+    __tablename__ = "product"
+    id: Mapped[int] = mapped_column(primary_key=True, sort_order=-10)
+    name: Mapped[str]
+# ক্রম: id, name, created_at</code></pre></div>
+<h3 id="sequence-start">১৪.৫ <code>Sequence</code>-এর কোনো ডিফল্ট "start" নেই (SQL Server-এ প্রভাব)</h3>
+<p>1.4 নিজে থেকে <code>START WITH 1</code> লিখত, কারণ SQL Server-এর ডিফল্ট শুরু <code>-2**63</code>। কিন্তু তাতে <code>min_value</code>-এর সাথে গোলমাল হতো। 2.0 আবার শুধু <code>CREATE SEQUENCE seq</code> লেখে। ১ থেকে শুরু নিশ্চিত করতে <code>Sequence("seq", start=1)</code>। PostgreSQL, Oracle, SQL Server-এ auto-increment PK-র জন্য <code>Identity()</code> ভালো।</p>
+<h3 id="with-variant">১৪.৬ <code>with_variant()</code> মূল টাইপের কপি ফেরত দেয়</h3>
+<p>আগে আলাদা <code>Variant</code> wrapper ফিরত। এখন মূল টাইপের কপি, ভেতরে variant তথ্যসহ, তাই টাইপ-চেকার মূল টাইপই দেখে। একসাথে একাধিক ডায়ালেক্টের নামও দেওয়া যায়:</p>
+<div class="highlight"><pre><code>from sqlalchemy.dialects.mysql import VARCHAR
+
+name_type = String(255).with_variant(VARCHAR(255, charset="utf8mb4"), "mysql", "mariadb")</code></pre></div>
+<h3 id="division">১৪.৭ <code>/</code> সব ব্যাকএন্ডে আসল ভাগ; নতুন <code>//</code></h3>
+<p>Python-এর মতোই এখন <code>/</code> সবখানে দশমিক ভাগ। PostgreSQL, SQL Server আর SQLite-এ integer দুটি হলে <code>a / CAST(b AS NUMERIC)</code> রেন্ডার হয়, ফলে <code>literal(5) / literal(10)</code> দেয় <code>Decimal("0.5")</code>। পূর্ণসংখ্যার ভাগের জন্য নতুন <code>//</code> (MySQL/Oracle-এ <code>FLOOR(a / b)</code>)। ⚠ যেসব কোড আগে <code>/</code>-এ integer ফল পেত, সেখানে <code>//</code> দিন; 2.0-র আগের সাথেও চালাতে <code>func.floor()</code>।</p>
+<h3 id="concurrent-session">১৪.৮ Session-এ বেআইনি সমান্তরাল ব্যবহার ধরা পড়ে</h3>
+<p>এক থ্রেডে <code>execute()</code> চলাকালীন অন্য থ্রেড থেকে <code>commit()</code>/<code>close()</code> করলে আগে <code>'NoneType' object has no attribute 'twophase'</code>-এর মতো রহস্যময় এরর আসত। এখন স্পষ্ট <code>InvalidRequestError</code> আসে: "Method 'close()' can't be called here; method '_connection_for_bind()' is already in progress"। এটা lock নয়, অবস্থা-যাচাই। তাই ইভেন্ট হ্যান্ডলারের ভেতরের ভুল, asyncio task বা gevent-এ একটি Session ভাগাভাগিও ধরা পড়ে। নিয়ম একটাই: প্রতিটি থ্রেড/টাস্কের নিজের Session। (দেখুন <a href="/blog/sqlalchemy/concurrency">কনকারেন্সি</a>।)</p>
+<h3 id="sqlite-queuepool">১৪.৯ ফাইল-ভিত্তিক SQLite-এ এখন <code>QueuePool</code></h3>
+<p>আগে <code>NullPool</code> ছিল, যা গতি কমাত। এখন <code>QueuePool</code> আর <code>check_same_thread=False</code>। aiosqlite-এ 2.0.38 থেকে <code>AsyncAdaptedQueuePool</code>। বদলাতে <code>create_engine(url, poolclass=NullPool)</code>।</p>
+<h3 id="oracle-float">১৪.১০ Oracle-এর নতুন <code>FLOAT(binary_precision)</code></h3>
+<p>Oracle FLOAT-এর precision বাইনারি বিটে মাপা হয় (দশমিক precision ÷ 0.3103-এর কাছাকাছি)। <code>FLOAT(126)</code> = DOUBLE PRECISION, <code>FLOAT(63)</code> = REAL। সাধারণ <code>Float(precision)</code> Oracle-এ এখন এরর দেয়; সমাধান: <code>Float(5).with_variant(oracle.FLOAT(16), "oracle")</code>। একই সাথে নতুন সাধারণ টাইপ <code>Double</code>, <code>DOUBLE</code>, <code>DOUBLE_PRECISION</code>, <code>REAL</code>।</p>
+<h3 id="pg-range">১৪.১১ PostgreSQL-এ নতুন RANGE/MULTIRANGE</h3>
+<p>ড্রাইভার-নিরপেক্ষ <code>postgresql.Range</code> অবজেক্ট psycopg2, psycopg আর asyncpg-এ একইভাবে চলে; multirange মানে <code>Range</code>-এর লিস্ট। <code>Range.contains()</code>/<code>contained_by()</code> হয় <code>@&gt;</code>/<code>&lt;@</code>। (দেখুন <a href="/blog/sqlalchemy/api/postgresql-types">PostgreSQL টাইপ</a>।)</p>
+<h3 id="pg-match">১৪.১২ PostgreSQL-এ <code>match()</code> এখন <code>plainto_tsquery()</code></h3>
+<p><code>Book.title.match("নদী মাঝি")</code> রেন্ডার করে <code>title @@ plainto_tsquery(...)</code>, যা সাধারণ লেখা নেয়। আগে <code>to_tsquery()</code> ছিল, যার নিজস্ব সিনট্যাক্স (<code>&amp;</code>, <code>|</code>) লাগত। সেটা চাইলে <code>func.to_tsquery()</code> সরাসরি, বা <code>bool_op("@@")</code>।</p>
+
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>DeclarativeBase</code> + <code>Mapped[...]</code> + <code>mapped_column()</code>; পুরোনো stub আনইনস্টল।</li>
+<li>বড় INSERT এখন ব্যাচে, RETURNING সহ (MySQL ছাড়া); <code>session.scalars(insert(X).returning(X), rows)</code>।</li>
+<li><code>synchronize_session</code> ডিফল্ট <code>"auto"</code>।</li>
+<li>বড় collection → <code>WriteOnlyMapped</code>।</li>
+<li>টেস্টে <code>join_transaction_mode="create_savepoint"</code>।</li>
+<li><code>/</code> এখন দশমিক ভাগ, integer ভাগে <code>//</code>।</li>
+<li><code>Sequence</code>-এ <code>start=1</code> স্পষ্ট দিন; <code>str(url)</code> পাসওয়ার্ড লুকায়।</li>
+</ul>
+</div>

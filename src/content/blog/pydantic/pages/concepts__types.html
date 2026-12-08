@@ -1,0 +1,859 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>Pydantic কীভাবে টাইপ দিয়ে যাচাই আর সিরিয়ালাইজেশন নিয়ন্ত্রণ করে।</li>
+<li>কাজের কিছু বিশেষ টাইপ: <code>OnErrorOmit</code>, <code>FailFast</code>, <code>MISSING</code>।</li>
+<li><code>Annotated</code> দিয়ে নিজের পুনরায় ব্যবহারযোগ্য টাইপ বানানো (যেমন "ধনাত্মক integer")।</li>
+<li>নামযুক্ত type alias আর পুনরাবৃত্ত (recursive) টাইপ।</li>
+<li>অ্যাডভান্সড: <code>__get_pydantic_core_schema__</code> দিয়ে সম্পূর্ণ নিজস্ব টাইপ, তৃতীয় পক্ষের টাইপ আর generic ক্লাস সামলানো।</li>
+</ul>
+<p>শুরুর দিকে "ইউটিলিটি টাইপ" আর "Annotated প্যাটার্ন" অংশ পড়লেই যথেষ্ট; বাকিটা দরকার হলে পড়ুন।</p>
+</div>
+<p>যাচাই আর সিরিয়ালাইজেশন কীভাবে হবে তা নির্ধারণ করতে Pydantic টাইপ ব্যবহার করে।
+<a href="/blog/pydantic/api/standard_library_types">বিল্ট-ইন আর স্ট্যান্ডার্ড লাইব্রেরির টাইপ</a> (যেমন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#integers"><code>int</code></a>,
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank"><code>str</code></a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/datetime.html#datetime.date" rel="noopener noreferrer" target="_blank"><code>date</code></a>) যেমন আছে তেমনই ব্যবহার করা যায়। এগুলোর ওপর <a href="/blog/pydantic/concepts/strict_mode">কঠোরতা</a>
+নিয়ন্ত্রণ করা আর শর্ত প্রয়োগ করা যায়।</p>
+<p>এগুলোর ওপরে, Pydantic বাড়তি টাইপ দেয়, হয় <a href="/blog/pydantic/api/types">সরাসরি লাইব্রেরিতে</a>
+(যেমন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.SecretStr"><code>SecretStr</code></a>), নয়তো <a href="https://github.com/pydantic/pydantic-extra-types" rel="noopener noreferrer" target="_blank"><code>pydantic-extra-types</code></a>
+বাইরের লাইব্রেরিতে। এগুলো <a href="#custom-types">কাস্টম টাইপ</a> অংশে বর্ণিত প্যাটার্ন ব্যবহার করে বাস্তবায়িত।
+এগুলোর ওপর কঠোরতা আর শর্ত প্রয়োগ <em>করা যায় না</em>।</p>
+<p><a href="/blog/pydantic/api/standard_library_types">বিল্ট-ইন আর স্ট্যান্ডার্ড লাইব্রেরির টাইপ</a> ডকুমেন্টেশন
+সমর্থিত টাইপগুলো নিয়ে আলোচনা করে: অনুমোদিত মান, সম্ভাব্য যাচাইয়ের শর্ত, আর <a href="/blog/pydantic/concepts/strict_mode">কঠোরতা</a>
+কনফিগার করা যায় কিনা।</p>
+<p>প্রতিটি টাইপের অনুমোদিত মানের সারসংক্ষেপের জন্য <a href="/blog/pydantic/concepts/conversion_table">রূপান্তর সারণি</a>-ও দেখুন।</p>
+<h2 id="utility-types">ইউটিলিটি টাইপ</h2>
+<p>যাচাই/সিরিয়ালাইজেশনের আচরণ নিজের মতো করতে Pydantic কয়েকটি কাজের টাইপ/অ্যানোটেশন দেয়।</p>
+<h3 id="onerroromit"><code>OnErrorOmit</code></h3>
+<div class="admonition info">
+<p class="admonition-title">v2.6-এ যোগ হয়েছে</p>
+</div>
+<p>ডিফল্টভাবে, একটি collection-এর (যেমন একটি list, একটি ডিকশনারি বা একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypedDict" rel="noopener noreferrer" target="_blank"><code>TypedDict</code></a>) একটি আইটেম
+যাচাইয়ে ব্যর্থ হলে, একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> হয় আর পুরো collection-টি
+বাতিল হয়। <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.OnErrorOmit"><code>OnErrorOmit</code></a> অ্যানোটেশন এই আচরণ বদলায়: যাচাইয়ে ব্যর্থ যেকোনো আইটেম
+নিঃশব্দে ফলাফল থেকে বাদ পড়ে, আর বৈধগুলো থেকে যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">OnErrorOmit</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="n">OnErrorOmit</span><span class="p">[</span><span class="nb">int</span><span class="p">]])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">,</span> <span class="mi">3</span><span class="p">]))</span>
+<span class="c1">#&gt; [1, 2, 3]</span>
+</code></pre></div>
+<p>(<code>'a'</code> integer নয়, তাই এররের বদলে চুপচাপ বাদ পড়েছে; বাকি <code>[1, 2, 3]</code> থেকে গেছে। অগোছালো ডেটা থেকে যতটুকু ভালো তা নিতে চাইলে এটি কাজের।)</p>
+<p>এটি কোথায় প্রয়োগ করা যায় তার আরও বিস্তারিত জানতে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.OnErrorOmit">API ডকুমেন্টেশন</a> দেখুন।</p>
+<h3 id="failfast"><code>FailFast</code></h3>
+<div class="admonition info">
+<p class="admonition-title">v2.8-এ যোগ হয়েছে</p>
+</div>
+<p>ডিফল্টভাবে, একটি collection যাচাই করার সময় Pydantic প্রতিটি আইটেম যাচাই করে আর সব এরর
+একসাথে জানায়। <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.FailFast"><code>FailFast</code></a> অ্যানোটেশন একটি collection টাইপে
+(যেমন একটি <a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#list"><code>list</code></a>, একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" rel="noopener noreferrer" target="_blank"><code>tuple</code></a>, একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#set" rel="noopener noreferrer" target="_blank"><code>set</code></a> বা একটি <a class="autorefs autorefs-internal" href="/blog/fastapi/python-types#dict"><code>dict</code></a>) প্রয়োগ করে প্রথম আইটেম ব্যর্থ হওয়া মাত্রই থামানো যায়।
+এতে যাচাই দ্রুত হয়, তবে এররগুলো সম্পর্কে কম তথ্য পান।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">FailFast</span><span class="p">,</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">FailFast</span><span class="p">()])</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for list[int]</span>
+<span class="sd">    1</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='a', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>(তালিকায় <code>'a'</code> আর <code>'b'</code> দুটোই ভুল, কিন্তু <code>FailFast</code> থাকায় শুধু প্রথম এররটি জানানো হয়েছে।)</p>
+<h3 id="missing-sentinel"><code>MISSING</code> sentinel</h3>
+<div class="doc doc-object doc-attribute">
+<a id="pydantic_core.MISSING"></a>
+<div class="doc doc-contents first">
+<p>/// version-added | v2.12
+///</p>
+<p>/// version-changed | v2.14
+The <code>MISSING</code> sentinel is no longer experimental.
+///</p>
+<p>The <code>MISSING</code> sentinel is a singleton indicating a field value was not provided during validation.</p>
+<p>This singleton can be used as a default value, as an alternative to <code>None</code> when it has an explicit
+meaning. During serialization, any field with <code>MISSING</code> as a value is excluded from the output.</p>
+<p>At runtime, the <code>MISSING</code> sentinel is implemented as a <a href="https://docs.python.org/3.15/library/functions.html#sentinel" rel="noopener noreferrer" target="_blank"><code>sentinel</code></a> instance.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">MISSING</span><span class="p">,</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Configuration</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">timeout</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">|</span> <span class="n">MISSING</span> <span class="o">=</span> <span class="n">MISSING</span>
+<span class="c1"># configuration defaults, stored somewhere else:</span>
+<span class="n">defaults</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'timeout'</span><span class="p">:</span> <span class="mi">200</span><span class="p">}</span>
+<span class="n">conf</span> <span class="o">=</span> <span class="n">Configuration</span><span class="p">()</span>
+<span class="c1"># `timeout` is excluded from the serialization output:</span>
+<span class="n">conf</span><span class="o">.</span><span class="n">model_dump</span><span class="p">()</span>
+<span class="c1"># {}</span>
+<span class="c1"># The `MISSING` value doesn't appear in the JSON Schema:</span>
+<span class="n">Configuration</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">()[</span><span class="s1">'properties'</span><span class="p">][</span><span class="s1">'timeout'</span><span class="p">]</span>
+<span class="c1">#&gt; {'anyOf': [{'type': 'integer'}, {'type': 'null'}], 'title': 'Timeout'}</span>
+<span class="c1"># `is` can be used to discriminate between the sentinel and other values:</span>
+<span class="n">timeout</span> <span class="o">=</span> <span class="n">conf</span><span class="o">.</span><span class="n">timeout</span> <span class="k">if</span> <span class="n">conf</span><span class="o">.</span><span class="n">timeout</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">MISSING</span> <span class="k">else</span> <span class="n">defaults</span><span class="p">[</span><span class="s1">'timeout'</span><span class="p">]</span>
+</code></pre></div>
+<p>!!! note
+    When <a href="/blog/pydantic/api/fields#field-constraints">applying constraints</a> to a union containing the <code>MISSING</code> sentinel,
+    such constraints are automatically applied to the remaining type(s) of the union.</p>
+</div>
+</div><p>(<code>MISSING</code> হলো একটি বিশেষ চিহ্ন, যা বোঝায় "এই ফিল্ডের মান একেবারেই দেওয়া হয়নি"। এটি <code>None</code> থেকে আলাদা: <code>None</code> মানে "মান দেওয়া হয়েছে, আর তা খালি"। বিস্তারিত ব্যাখ্যা ওপরের বাক্সে স্বয়ংক্রিয়ভাবে দেখানো হয়েছে।)</p>
+<h2 id="custom-types">কাস্টম টাইপ</h2>
+<p>নিজের কাস্টম টাইপ সংজ্ঞায়িত করার কয়েকটি উপায় আছে।</p>
+<h3 id="using-the-annotated-pattern">Annotated প্যাটার্ন ব্যবহার</h3>
+<p>আপনার কোডবেসজুড়ে টাইপ পুনরায় ব্যবহারযোগ্য করতে <a href="/blog/pydantic/concepts/fields#the-annotated-pattern">Annotated প্যাটার্ন</a> ব্যবহার করা যায়।
+যেমন, একটি ধনাত্মক integer বোঝায় এমন একটি টাইপ তৈরি করতে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="n">PositiveInt</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)]</span>  <span class="c1"># (1)!</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">PositiveInt</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
+<span class="c1">#&gt; 1</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for constrained-int</span>
+<span class="sd">      Input should be greater than 0 [type=greater_than, input_value=-1, input_type=int]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li>
+<p>লক্ষ্য করুন, এটিকে Pydantic-নিরপেক্ষ করতে <a href="https://github.com/annotated-types/annotated-types" rel="noopener noreferrer" target="_blank">annotated-types</a>
+  লাইব্রেরির শর্তও ব্যবহার করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">annotated_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Gt</span>
+<span class="n">PositiveInt</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Gt</span><span class="p">(</span><span class="mi">0</span><span class="p">)]</span>
+</code></pre></div>
+</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>PositiveInt = Annotated[int, Field(gt=0)]</code> একবার লিখলে, এরপর যেকোনো মডেলে <code>age: PositiveInt</code>, <code>count: PositiveInt</code> লিখলেই একই নিয়ম প্রয়োগ হয়। অনেকটা একটি রাবার স্ট্যাম্প বানিয়ে রাখার মতো: একবার বানান, যতবার খুশি ছাপ দিন।</p>
+</div>
+<h4 id="adding-validation-and-serialization">যাচাই আর সিরিয়ালাইজেশন যোগ করা</h4>
+<p>Pydantic যেসব মার্কার দেয় সেগুলো ব্যবহার করে যেকোনো টাইপে যাচাই, সিরিয়ালাইজেশন আর JSON schema যোগ বা ওভাররাইড করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">AfterValidator</span><span class="p">,</span>
+    <span class="n">PlainSerializer</span><span class="p">,</span>
+    <span class="n">TypeAdapter</span><span class="p">,</span>
+    <span class="n">WithJsonSchema</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">TruncatedFloat</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span>
+    <span class="nb">float</span><span class="p">,</span>
+    <span class="n">AfterValidator</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="nb">round</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="mi">1</span><span class="p">)),</span>
+    <span class="n">PlainSerializer</span><span class="p">(</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">x</span><span class="si">:</span><span class="s1">.1e</span><span class="si">}</span><span class="s1">'</span><span class="p">,</span> <span class="n">return_type</span><span class="o">=</span><span class="nb">str</span><span class="p">),</span>
+    <span class="n">WithJsonSchema</span><span class="p">({</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'string'</span><span class="p">},</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'serialization'</span><span class="p">),</span>
+<span class="p">]</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">TruncatedFloat</span><span class="p">)</span>
+<span class="nb">input</span> <span class="o">=</span> <span class="mf">1.02345</span>
+<span class="k">assert</span> <span class="nb">input</span> <span class="o">!=</span> <span class="mf">1.0</span>
+<span class="k">assert</span> <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="nb">input</span><span class="p">)</span> <span class="o">==</span> <span class="mf">1.0</span>
+<span class="k">assert</span> <span class="n">ta</span><span class="o">.</span><span class="n">dump_json</span><span class="p">(</span><span class="nb">input</span><span class="p">)</span> <span class="o">==</span> <span class="sa">b</span><span class="s1">'"1.0e+00"'</span>
+<span class="k">assert</span> <span class="n">ta</span><span class="o">.</span><span class="n">json_schema</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'validation'</span><span class="p">)</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'number'</span><span class="p">}</span>
+<span class="k">assert</span> <span class="n">ta</span><span class="o">.</span><span class="n">json_schema</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'serialization'</span><span class="p">)</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'string'</span><span class="p">}</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>TruncatedFloat</code> একটি float, তিনটি স্টিকারসহ:</p>
+<ul>
+<li><code>AfterValidator(...)</code>: যাচাইয়ের পরে মানটিকে এক দশমিক ঘরে গোল করে (<code>1.02345</code> → <code>1.0</code>)।</li>
+<li><code>PlainSerializer(...)</code>: আউটপুটে মানটিকে বৈজ্ঞানিক রূপের স্ট্রিং বানায় (<code>"1.0e+00"</code>)।</li>
+<li><code>WithJsonSchema(...)</code>: সিরিয়ালাইজেশন মোডের JSON schema-তে টাইপ <code>string</code> বলে দেয়, কারণ আউটপুট এখন স্ট্রিং।</li>
+</ul>
+</div>
+<h4 id="generics">Generic</h4>
+<p><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>Annotated</code></a> টাইপের ভেতরে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypeVar" rel="noopener noreferrer" target="_blank">টাইপ ভেরিয়েবল</a> ব্যবহার করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">TypeVar</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">annotated_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Gt</span><span class="p">,</span> <span class="n">Len</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="n">T</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s1">'T'</span><span class="p">)</span>
+<span class="n">ShortList</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">],</span> <span class="n">Len</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">4</span><span class="p">)]</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">ShortList</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span>
+<span class="n">v</span> <span class="o">=</span> <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">])</span>
+<span class="k">assert</span> <span class="n">v</span> <span class="o">==</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for list[int]</span>
+<span class="sd">      List should have at most 4 items after validation, not 5 [type=too_long, input_value=[1, 2, 3, 4, 5], input_type=list]</span>
+<span class="sd">    """</span>
+<span class="n">PositiveList</span> <span class="o">=</span> <span class="nb">list</span><span class="p">[</span><span class="n">Annotated</span><span class="p">[</span><span class="n">T</span><span class="p">,</span> <span class="n">Gt</span><span class="p">(</span><span class="mi">0</span><span class="p">)]]</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">PositiveList</span><span class="p">[</span><span class="nb">float</span><span class="p">])</span>
+<span class="n">v</span> <span class="o">=</span> <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="mf">1.0</span><span class="p">])</span>
+<span class="k">assert</span> <span class="nb">type</span><span class="p">(</span><span class="n">v</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="ow">is</span> <span class="nb">float</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="o">-</span><span class="mf">1.0</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for list[constrained-float]</span>
+<span class="sd">    0</span>
+<span class="sd">      Input should be greater than 0 [type=greater_than, input_value=-1.0, input_type=float]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>(<code>ShortList[T]</code> হলো "সর্বোচ্চ ৪টি উপাদানের তালিকা", যেকোনো টাইপের জন্য; <code>ShortList[int]</code> দিলে integer-এর ছোট তালিকা। একইভাবে <code>PositiveList[float]</code> মানে ধনাত্মক float-এর তালিকা।)</p>
+<h3 id="named-type-aliases">নামযুক্ত type alias</h3>
+<div class="admonition info">
+<p class="admonition-title">v2.11-এ যোগ হয়েছে</p>
+<p>নামযুক্ত type alias এখন পুরোপুরি সমর্থিত।</p>
+</div>
+<p>ওপরের উদাহরণগুলো <em>অন্তর্নিহিত</em> (implicit) type alias ব্যবহার করে, যা একটি ভেরিয়েবলে বসানো। চলমান অবস্থায়, Pydantic-এর
+জানার কোনো উপায় নেই যে এটি কোন ভেরিয়েবলের নামে বসানো হয়েছিল, আর এটি দুই কারণে
+সমস্যা হতে পারে:</p>
+<ul>
+<li>alias-এর <a href="/blog/pydantic/concepts/json_schema">JSON Schema</a> একটি
+  <a href="https://json-schema.org/understanding-json-schema/structuring#defs" rel="noopener noreferrer" target="_blank">definition</a>-এ রূপান্তরিত হবে না।
+  এটি মূলত তখন কাজের যখন একটি মডেলের সংজ্ঞায় alias-টি একাধিকবার ব্যবহার করেন।</li>
+<li>বেশিরভাগ ক্ষেত্রে, <a href="#named-recursive-types">পুনরাবৃত্ত type alias</a> কাজ করবে না।</li>
+</ul>
+<p>নতুন <a href="https://typing.readthedocs.io/en/latest/spec/aliases.html#type-statement" rel="noopener noreferrer" target="_blank"><code>type</code> স্টেটমেন্ট</a>
+(<a href="https://peps.python.org/pep-0695/" rel="noopener noreferrer" target="_blank">PEP 695</a>-এ আনা) কাজে লাগিয়ে, এভাবে alias সংজ্ঞায়িত করতে পারেন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><input id="__tabbed_1_2" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10 ও তার পরে</label><label for="__tabbed_1_2">Python 3.12 ও তার পরে (নতুন সিনট্যাক্স)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">annotated_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Gt</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAliasType</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="n">PositiveIntList</span> <span class="o">=</span> <span class="n">TypeAliasType</span><span class="p">(</span><span class="s1">'PositiveIntList'</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Gt</span><span class="p">(</span><span class="mi">0</span><span class="p">)]])</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="n">PositiveIntList</span>
+    <span class="n">y</span><span class="p">:</span> <span class="n">PositiveIntList</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">())</span>  <span class="c1"># (1)!</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    '$defs': {</span>
+<span class="sd">        'PositiveIntList': {</span>
+<span class="sd">            'items': {'exclusiveMinimum': 0, 'type': 'integer'},</span>
+<span class="sd">            'type': 'array',</span>
+<span class="sd">        }</span>
+<span class="sd">    },</span>
+<span class="sd">    'properties': {</span>
+<span class="sd">        'x': {'$ref': '#/$defs/PositiveIntList'},</span>
+<span class="sd">        'y': {'$ref': '#/$defs/PositiveIntList'},</span>
+<span class="sd">    },</span>
+<span class="sd">    'required': ['x', 'y'],</span>
+<span class="sd">    'title': 'Model',</span>
+<span class="sd">    'type': 'object',</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<ol>
+<li>যদি <code>PositiveIntList</code> একটি অন্তর্নিহিত type alias হিসেবে সংজ্ঞায়িত হতো, তাহলে এর সংজ্ঞা
+   <code>'x'</code> আর <code>'y'</code> দুই জায়গাতেই পুনরাবৃত্ত হতো।</li>
+</ol>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">annotated_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Gt</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="nb">type</span> <span class="n">PositiveIntList</span> <span class="o">=</span> <span class="nb">list</span><span class="p">[</span><span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Gt</span><span class="p">(</span><span class="mi">0</span><span class="p">)]]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="n">PositiveIntList</span>
+    <span class="n">y</span><span class="p">:</span> <span class="n">PositiveIntList</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">())</span>  <span class="c1"># (1)!</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    '$defs': {</span>
+<span class="sd">        'PositiveIntList': {</span>
+<span class="sd">            'items': {'exclusiveMinimum': 0, 'type': 'integer'},</span>
+<span class="sd">            'type': 'array',</span>
+<span class="sd">        }</span>
+<span class="sd">    },</span>
+<span class="sd">    'properties': {</span>
+<span class="sd">        'x': {'$ref': '#/$defs/PositiveIntList'},</span>
+<span class="sd">        'y': {'$ref': '#/$defs/PositiveIntList'},</span>
+<span class="sd">    },</span>
+<span class="sd">    'required': ['x', 'y'],</span>
+<span class="sd">    'title': 'Model',</span>
+<span class="sd">    'type': 'object',</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<ol>
+<li>যদি <code>PositiveIntList</code> একটি অন্তর্নিহিত type alias হিসেবে সংজ্ঞায়িত হতো, তাহলে এর সংজ্ঞা
+   <code>'x'</code> আর <code>'y'</code> দুই জায়গাতেই পুনরাবৃত্ত হতো।</li>
+</ol>
+</div>
+</div>
+</div>
+<p><a href="" id="metadata-type-alias-warning"></a></p>
+<div class="admonition warning">
+<p class="admonition-title">কখন নামযুক্ত type alias ব্যবহার করবেন</p>
+<p>যদিও স্ট্যাটিক টাইপ চেকারের কাছে (নামযুক্ত) PEP 695 alias আর অন্তর্নিহিত type alias সমতুল্য হওয়ার কথা,
+Pydantic নামযুক্ত alias-এর ভেতরের ফিল্ড-নির্দিষ্ট মেটাডেটা বুঝবে <em>না</em>। অর্থাৎ, <code>alias</code>, <code>default</code>, <code>deprecated</code>-এর মতো মেটাডেটা
+ব্যবহার <em>করা যাবে না</em>:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><input id="__tabbed_2_2" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10 ও তার পরে</label><label for="__tabbed_2_2">Python 3.12 ও তার পরে (নতুন সিনট্যাক্স)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAliasType</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="n">MyAlias</span> <span class="o">=</span> <span class="n">TypeAliasType</span><span class="p">(</span><span class="s1">'MyAlias'</span><span class="p">,</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)])</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="n">MyAlias</span>  <span class="c1"># This is not allowed</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="nb">type</span> <span class="n">MyAlias</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="n">MyAlias</span>  <span class="c1"># This is not allowed</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>শুধু সেই মেটাডেটা অনুমোদিত যা অ্যানোটেট করা টাইপের নিজের ওপর প্রয়োগ করা যায়
+(যেমন <a href="/blog/pydantic/concepts/fields#field-constraints">যাচাইয়ের শর্ত</a> আর JSON মেটাডেটা)।
+ফিল্ড-নির্দিষ্ট মেটাডেটা সমর্থন করতে হলে type alias-এর <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypeAliasType.__value__" rel="noopener noreferrer" target="_blank"><code>__value__</code></a> আগেভাগেই পরীক্ষা করতে হতো,
+আর তাহলে Pydantic alias-টিকে একটি JSON Schema definition হিসেবে রাখতে পারত না।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>অন্তর্নিহিত type alias-এর মতোই, generic alias-এর ভেতরেও <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypeVar" rel="noopener noreferrer" target="_blank">টাইপ ভেরিয়েবল</a> ব্যবহার করা যায়:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:2"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><input id="__tabbed_3_2" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10 ও তার পরে</label><label for="__tabbed_3_2">Python 3.12 ও তার পরে (নতুন সিনট্যাক্স)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">TypeVar</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">annotated_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Len</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAliasType</span>
+<span class="n">T</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s1">'T'</span><span class="p">)</span>
+<span class="n">ShortList</span> <span class="o">=</span> <span class="n">TypeAliasType</span><span class="p">(</span>
+    <span class="s1">'ShortList'</span><span class="p">,</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">],</span> <span class="n">Len</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">4</span><span class="p">)],</span> <span class="n">type_params</span><span class="o">=</span><span class="p">(</span><span class="n">T</span><span class="p">,)</span>
+<span class="p">)</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">TypeVar</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">annotated_types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Len</span>
+<span class="nb">type</span> <span class="n">ShortList</span><span class="p">[</span><span class="n">T</span><span class="p">]</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">],</span> <span class="n">Len</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">4</span><span class="p">)]</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</div>
+<h4 id="named-recursive-types">নামযুক্ত পুনরাবৃত্ত টাইপ</h4>
+<p class="annotate">যখনই পুনরাবৃত্ত (নিজেকেই নির্দেশ করে এমন) type alias সংজ্ঞায়িত করতে হবে, তখন নামযুক্ত type alias ব্যবহার করা উচিত (1)।</p>
+<ol>
+<li>কয়েকটি কারণে, Pydantic অন্তর্নিহিত পুনরাবৃত্ত alias সমর্থন করতে পারে না। যেমন,
+   এটি মডিউলগুলোর মধ্যে <a href="/blog/pydantic/concepts/forward_annotations">forward annotation</a> সমাধান করতে পারবে না।</li>
+</ol>
+<p>যেমন, এখানে একটি JSON টাইপের উদাহরণ সংজ্ঞা দেওয়া হলো:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:2"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><input id="__tabbed_4_2" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10 ও তার পরে</label><label for="__tabbed_4_2">Python 3.12 ও তার পরে (নতুন সিনট্যাক্স)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAliasType</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="n">Json</span> <span class="o">=</span> <span class="n">TypeAliasType</span><span class="p">(</span>
+    <span class="s1">'Json'</span><span class="p">,</span>
+    <span class="s1">'dict[str, Json] | list[Json] | str | int | float | bool | None'</span><span class="p">,</span>  <span class="c1"># (1)!</span>
+<span class="p">)</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Json</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ta</span><span class="o">.</span><span class="n">json_schema</span><span class="p">())</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    '$defs': {</span>
+<span class="sd">        'Json': {</span>
+<span class="sd">            'anyOf': [</span>
+<span class="sd">                {</span>
+<span class="sd">                    'additionalProperties': {'$ref': '#/$defs/Json'},</span>
+<span class="sd">                    'type': 'object',</span>
+<span class="sd">                },</span>
+<span class="sd">                {'items': {'$ref': '#/$defs/Json'}, 'type': 'array'},</span>
+<span class="sd">                {'type': 'string'},</span>
+<span class="sd">                {'type': 'integer'},</span>
+<span class="sd">                {'type': 'number'},</span>
+<span class="sd">                {'type': 'boolean'},</span>
+<span class="sd">                {'type': 'null'},</span>
+<span class="sd">            ]</span>
+<span class="sd">        }</span>
+<span class="sd">    },</span>
+<span class="sd">    '$ref': '#/$defs/Json',</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<ol>
+<li>অ্যানোটেশনটি উদ্ধৃতিচিহ্নে মুড়ে দেওয়া দরকার, কারণ এটি আগেভাগেই মূল্যায়ন হয়
+   (আর <code>Json</code> তখনো সংজ্ঞায়িত হয়নি)।</li>
+</ol>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="nb">type</span> <span class="n">Json</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Json</span><span class="p">]</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Json</span><span class="p">]</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span>  <span class="c1"># (1)!</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Json</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ta</span><span class="o">.</span><span class="n">json_schema</span><span class="p">())</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    '$defs': {</span>
+<span class="sd">        'Json': {</span>
+<span class="sd">            'anyOf': [</span>
+<span class="sd">                {</span>
+<span class="sd">                    'additionalProperties': {'$ref': '#/$defs/Json'},</span>
+<span class="sd">                    'type': 'object',</span>
+<span class="sd">                },</span>
+<span class="sd">                {'items': {'$ref': '#/$defs/Json'}, 'type': 'array'},</span>
+<span class="sd">                {'type': 'string'},</span>
+<span class="sd">                {'type': 'integer'},</span>
+<span class="sd">                {'type': 'number'},</span>
+<span class="sd">                {'type': 'boolean'},</span>
+<span class="sd">                {'type': 'null'},</span>
+<span class="sd">            ]</span>
+<span class="sd">        }</span>
+<span class="sd">    },</span>
+<span class="sd">    '$ref': '#/$defs/Json',</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<ol>
+<li>একটি নামযুক্ত type alias-এর মান দেরিতে মূল্যায়ন হয়, তাই forward annotation ব্যবহারের দরকার নেই।</li>
+</ol>
+</div>
+</div>
+</div>
+<p>(JSON মান নিজেই পুনরাবৃত্ত: একটি JSON অবজেক্টের ভেতরে আবার JSON মান, তালিকার ভেতরে আবার JSON মান। তাই <code>Json</code> টাইপটি নিজের নাম নিজের সংজ্ঞায় ব্যবহার করে।)</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সুবিধার জন্য Pydantic একটি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.JsonValue"><code>JsonValue</code></a> টাইপ সংজ্ঞায়িত করে রেখেছে।</p>
+</div>
+<h3 id="customizing-validation-with-get_pydantic_core_schema"><code>__get_pydantic_core_schema__</code> দিয়ে যাচাই নিজের মতো করা <a name="customizing_validation_with_get_pydantic_core_schema"></a></h3>
+<p>Pydantic কাস্টম ক্লাস কীভাবে সামলায় তা আরও ব্যাপকভাবে নিজের মতো করতে, বিশেষ করে যখন আপনার কাছে
+ক্লাসটি আছে বা এর সাব-ক্লাস বানাতে পারেন, তখন Pydantic-কে <code>pydantic-core</code> schema কীভাবে তৈরি করতে হবে তা জানাতে একটি বিশেষ
+<code>__get_pydantic_core_schema__</code> বাস্তবায়ন করতে পারেন।</p>
+<p>যদিও যাচাই আর সিরিয়ালাইজেশন সামলাতে <code>pydantic</code> ভেতরে <code>pydantic-core</code> ব্যবহার করে, এটি Pydantic V2-এর জন্য একটি নতুন API,
+তাই এটি ভবিষ্যতে বদলানোর সবচেয়ে বেশি সম্ভাবনাময় জায়গাগুলোর একটি, আর আপনার উচিত যতটা সম্ভব বিল্ট-ইন
+গঠনগুলোতেই থাকা, যেমন <code>annotated-types</code>, <code>pydantic.Field</code>, বা <code>BeforeValidator</code> ইত্যাদি যা দেয়।</p>
+<p><code>__get_pydantic_core_schema__</code> একটি কাস্টম টাইপে আর <code>Annotated</code>-এ রাখার জন্য তৈরি মেটাডেটায়, দুই জায়গাতেই বাস্তবায়ন করতে পারেন।
+দুই ক্ষেত্রেই API-টি middleware-এর মতো আর "wrap" validator-এর মতো: আপনি একটি <code>source_type</code> পান (যা
+অবশ্যই ক্লাসের মতো একই নয়, বিশেষ করে generic-এর ক্ষেত্রে) আর একটি <code>handler</code>, যা একটি টাইপসহ কল করে হয়
+<code>Annotated</code>-এর পরবর্তী মেটাডেটা কল করতে পারেন, নয়তো Pydantic-এর ভেতরের schema তৈরিতে যেতে পারেন।</p>
+<p>সবচেয়ে সহজ কিছু-না-করা বাস্তবায়ন দেওয়া টাইপসহ handler কল করে, তারপর তা ফলাফল হিসেবে ফেরত দেয়। আপনি চাইলে
+handler কল করার আগে টাইপ বদলাতে পারেন, handler-এর ফেরত দেওয়া core schema বদলাতে পারেন, অথবা handler একেবারেই
+কল না করতে পারেন।</p>
+<h4 id="as-a-method-on-a-custom-type">একটি কাস্টম টাইপের মেথড হিসেবে</h4>
+<p>নিচে এমন একটি টাইপের উদাহরণ, যা কীভাবে যাচাই হবে তা নিজের মতো করতে <code>__get_pydantic_core_schema__</code> ব্যবহার করে।
+এটি Pydantic V1-এ <code>__get_validators__</code> বাস্তবায়নের সমতুল্য।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">CoreSchema</span><span class="p">,</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">GetCoreSchemaHandler</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Username</span><span class="p">(</span><span class="nb">str</span><span class="p">):</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">source_type</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_after_validator_function</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">handler</span><span class="p">(</span><span class="nb">str</span><span class="p">))</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Username</span><span class="p">)</span>
+<span class="n">res</span> <span class="o">=</span> <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="s1">'abc'</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">res</span><span class="p">,</span> <span class="n">Username</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">res</span> <span class="o">==</span> <span class="s1">'abc'</span>
+</code></pre></div>
+<p>(<code>Username</code> হলো <code>str</code>-এর একটি সাব-ক্লাস। schema বলে: "আগে সাধারণ <code>str</code> হিসেবে যাচাই করো (<code>handler(str)</code>), তারপর ফলাফলটি দিয়ে <code>Username</code> বানাও"। ফলে যাচাইয়ের পরে আপনি একটি আসল <code>Username</code> অবজেক্ট পান।)</p>
+<p>কাস্টম টাইপের JSON schema কীভাবে নিজের মতো করবেন তার আরও বিস্তারিত জানতে <a href="/blog/pydantic/concepts/json_schema">JSON Schema</a> দেখুন।</p>
+<h4 id="as-an-annotation">একটি অ্যানোটেশন হিসেবে</h4>
+<p>প্রায়ই আপনি শুধু generic টাইপ প্যারামিটারের চেয়েও বেশি কিছু দিয়ে আপনার কাস্টম টাইপ প্যারামিটারাইজ করতে চাইবেন (যা টাইপ সিস্টেম দিয়ে করা যায় আর পরে আলোচনা করা হবে)। অথবা হয়তো আপনার সাব-ক্লাসের একটি ইনস্ট্যান্স বানানোর আসলে দরকার নেই (বা চানও না); আপনি আসলে মূল টাইপটিই চান, শুধু কিছু বাড়তি যাচাইসহ।</p>
+<p>যেমন, যদি নিজেই <code>pydantic.AfterValidator</code> বাস্তবায়ন করতেন (<a href="#adding-validation-and-serialization">যাচাই আর সিরিয়ালাইজেশন যোগ করা</a> দেখুন), তাহলে নিচের মতো কিছু করতেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">CoreSchema</span><span class="p">,</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">GetCoreSchemaHandler</span>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyAfterValidator</span><span class="p">:</span>
+    <span class="n">func</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Any</span><span class="p">],</span> <span class="n">Any</span><span class="p">]</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">source_type</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_after_validator_function</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">func</span><span class="p">,</span> <span class="n">handler</span><span class="p">(</span><span class="n">source_type</span><span class="p">)</span>
+        <span class="p">)</span>
+<span class="n">Username</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">MyAfterValidator</span><span class="p">(</span><span class="nb">str</span><span class="o">.</span><span class="n">lower</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Username</span>
+<span class="k">assert</span> <span class="n">Model</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'ABC'</span><span class="p">)</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s1">'abc'</span>  <span class="c1"># (2)!</span>
+</code></pre></div>
+<ol>
+<li><code>frozen=True</code> নির্দিষ্ট করায় <code>MyAfterValidator</code> hashable হয়। এটি ছাড়া <code>Username | None</code>-এর মতো একটি union এরর দেবে।</li>
+<li>লক্ষ্য করুন, আগের উদাহরণের মতো টাইপ চেকার <code>'ABC'</code>-কে <code>Username</code>-এ বসানো নিয়ে আপত্তি করবে না, কারণ তারা <code>Username</code>-কে <code>str</code> থেকে আলাদা কোনো টাইপ মনে করে না।</li>
+</ol>
+<h4 id="handling-third-party-types">তৃতীয় পক্ষের টাইপ সামলানো</h4>
+<p>আগের অংশের প্যাটার্নের আরেকটি ব্যবহার হলো তৃতীয় পক্ষের (অন্য লাইব্রেরির) টাইপ সামলানো।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">BaseModel</span><span class="p">,</span>
+    <span class="n">GetCoreSchemaHandler</span><span class="p">,</span>
+    <span class="n">GetJsonSchemaHandler</span><span class="p">,</span>
+    <span class="n">ValidationError</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.json_schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">JsonSchemaValue</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ThirdPartyType</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    This is meant to represent a type from a third-party library that wasn't designed with Pydantic</span>
+<span class="sd">    integration in mind, and so doesn't have a `pydantic_core.CoreSchema` or anything.</span>
+<span class="sd">    """</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">x</span> <span class="o">=</span> <span class="mi">0</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">_ThirdPartyTypePydanticAnnotation</span><span class="p">:</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span>
+        <span class="n">_source_type</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+        <span class="n">_handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">CoreSchema</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        We return a pydantic_core.CoreSchema that behaves in the following ways:</span>
+<span class="sd">        * ints will be parsed as `ThirdPartyType` instances with the int as the x attribute</span>
+<span class="sd">        * `ThirdPartyType` instances will be parsed as `ThirdPartyType` instances without any changes</span>
+<span class="sd">        * Nothing else will pass validation</span>
+<span class="sd">        * Serialization will always return just an int</span>
+<span class="sd">        """</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">validate_from_int</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ThirdPartyType</span><span class="p">:</span>
+            <span class="n">result</span> <span class="o">=</span> <span class="n">ThirdPartyType</span><span class="p">()</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">x</span> <span class="o">=</span> <span class="n">value</span>
+            <span class="k">return</span> <span class="n">result</span>
+        <span class="n">from_int_schema</span> <span class="o">=</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">chain_schema</span><span class="p">(</span>
+            <span class="p">[</span>
+                <span class="n">core_schema</span><span class="o">.</span><span class="n">int_schema</span><span class="p">(),</span>
+                <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_plain_validator_function</span><span class="p">(</span><span class="n">validate_from_int</span><span class="p">),</span>
+            <span class="p">]</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">json_or_python_schema</span><span class="p">(</span>
+            <span class="n">json_schema</span><span class="o">=</span><span class="n">from_int_schema</span><span class="p">,</span>
+            <span class="n">python_schema</span><span class="o">=</span><span class="n">core_schema</span><span class="o">.</span><span class="n">union_schema</span><span class="p">(</span>
+                <span class="p">[</span>
+                    <span class="c1"># check if it's an instance first before doing any further work</span>
+                    <span class="n">core_schema</span><span class="o">.</span><span class="n">is_instance_schema</span><span class="p">(</span><span class="n">ThirdPartyType</span><span class="p">),</span>
+                    <span class="n">from_int_schema</span><span class="p">,</span>
+                <span class="p">]</span>
+            <span class="p">),</span>
+            <span class="n">serialization</span><span class="o">=</span><span class="n">core_schema</span><span class="o">.</span><span class="n">plain_serializer_function_ser_schema</span><span class="p">(</span>
+                <span class="k">lambda</span> <span class="n">instance</span><span class="p">:</span> <span class="n">instance</span><span class="o">.</span><span class="n">x</span>
+            <span class="p">),</span>
+        <span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_json_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">_core_schema</span><span class="p">:</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">CoreSchema</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetJsonSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JsonSchemaValue</span><span class="p">:</span>
+        <span class="c1"># Use the same schema that would be used for `int`</span>
+        <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">core_schema</span><span class="o">.</span><span class="n">int_schema</span><span class="p">())</span>
+<span class="c1"># We now create an `Annotated` wrapper that we'll use as the annotation for fields on `BaseModel`s, etc.</span>
+<span class="n">PydanticThirdPartyType</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span>
+    <span class="n">ThirdPartyType</span><span class="p">,</span> <span class="n">_ThirdPartyTypePydanticAnnotation</span>
+<span class="p">]</span>
+<span class="c1"># Create a model class that uses this annotation as a field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">third_party_type</span><span class="p">:</span> <span class="n">PydanticThirdPartyType</span>
+<span class="c1"># Demonstrate that this field is handled correctly, that ints are parsed into `ThirdPartyType`, and that</span>
+<span class="c1"># these instances are also "dumped" directly into ints as expected.</span>
+<span class="n">m_int</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">third_party_type</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">m_int</span><span class="o">.</span><span class="n">third_party_type</span><span class="p">,</span> <span class="n">ThirdPartyType</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">m_int</span><span class="o">.</span><span class="n">third_party_type</span><span class="o">.</span><span class="n">x</span> <span class="o">==</span> <span class="mi">1</span>
+<span class="k">assert</span> <span class="n">m_int</span><span class="o">.</span><span class="n">model_dump</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'third_party_type'</span><span class="p">:</span> <span class="mi">1</span><span class="p">}</span>
+<span class="c1"># Do the same thing where an instance of ThirdPartyType is passed in</span>
+<span class="n">instance</span> <span class="o">=</span> <span class="n">ThirdPartyType</span><span class="p">()</span>
+<span class="k">assert</span> <span class="n">instance</span><span class="o">.</span><span class="n">x</span> <span class="o">==</span> <span class="mi">0</span>
+<span class="n">instance</span><span class="o">.</span><span class="n">x</span> <span class="o">=</span> <span class="mi">10</span>
+<span class="n">m_instance</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">third_party_type</span><span class="o">=</span><span class="n">instance</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">m_instance</span><span class="o">.</span><span class="n">third_party_type</span><span class="p">,</span> <span class="n">ThirdPartyType</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">m_instance</span><span class="o">.</span><span class="n">third_party_type</span><span class="o">.</span><span class="n">x</span> <span class="o">==</span> <span class="mi">10</span>
+<span class="k">assert</span> <span class="n">m_instance</span><span class="o">.</span><span class="n">model_dump</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span><span class="s1">'third_party_type'</span><span class="p">:</span> <span class="mi">10</span><span class="p">}</span>
+<span class="c1"># Demonstrate that validation errors are raised as expected for invalid inputs</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">third_party_type</span><span class="o">=</span><span class="s1">'a'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    2 validation errors for Model</span>
+<span class="sd">    third_party_type.is-instance[ThirdPartyType]</span>
+<span class="sd">      Input should be an instance of ThirdPartyType [type=is_instance_of, input_value='a', input_type=str]</span>
+<span class="sd">    third_party_type.chain[int,function-plain[validate_from_int()]]</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='a', input_type=str]</span>
+<span class="sd">    """</span>
+<span class="k">assert</span> <span class="n">Model</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">()</span> <span class="o">==</span> <span class="p">{</span>
+    <span class="s1">'properties'</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s1">'third_party_type'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Third Party Type'</span><span class="p">,</span> <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'integer'</span><span class="p">}</span>
+    <span class="p">},</span>
+    <span class="s1">'required'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'third_party_type'</span><span class="p">],</span>
+    <span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Model'</span><span class="p">,</span>
+    <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'object'</span><span class="p">,</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>এই পদ্ধতি দিয়ে, যেমন Pandas বা Numpy টাইপের আচরণ সংজ্ঞায়িত করতে পারেন।</p>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>ThirdPartyType</code> এমন একটি ক্লাস যা Pydantic-এর কথা ভেবে বানানো হয়নি, আর আমরা এর কোড বদলাতে পারি না। তাই আলাদা একটি "অনুবাদক" ক্লাস (<code>_ThirdPartyTypePydanticAnnotation</code>) বানিয়ে <code>Annotated[ThirdPartyType, ...]</code>-এ লাগানো হয়েছে। অনুবাদক Pydantic-কে বলে দেয়: integer এলে তা দিয়ে একটি <code>ThirdPartyType</code> বানাও, ইতিমধ্যে <code>ThirdPartyType</code> হলে যেমন আছে রাখো, আর আউটপুটে শুধু <code>x</code> integer-টি লেখো।</p>
+</div>
+<h4 id="using-getpydanticschema-to-reduce-boilerplate">বাড়তি কোড কমাতে <code>GetPydanticSchema</code> ব্যবহার</h4>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.GetPydanticSchema"><code>pydantic.types.GetPydanticSchema</code></a><br/></p>
+</details>
+<p>হয়তো লক্ষ্য করেছেন, ওপরের যে উদাহরণগুলোতে আমরা একটি মার্কার ক্লাস বানাই, সেগুলোতে বেশ কিছু একই ধাঁচের বাড়তি কোড (boilerplate) লাগে।
+অনেক সহজ ক্ষেত্রে <code>pydantic.GetPydanticSchema</code> ব্যবহার করে এটি অনেক কমিয়ে আনতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">GetPydanticSchema</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">y</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+        <span class="nb">str</span><span class="p">,</span>
+        <span class="n">GetPydanticSchema</span><span class="p">(</span>
+            <span class="k">lambda</span> <span class="n">tp</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_after_validator_function</span><span class="p">(</span>
+                <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">2</span><span class="p">,</span> <span class="n">handler</span><span class="p">(</span><span class="n">tp</span><span class="p">)</span>
+            <span class="p">)</span>
+        <span class="p">),</span>
+    <span class="p">]</span>
+<span class="k">assert</span> <span class="n">Model</span><span class="p">(</span><span class="n">y</span><span class="o">=</span><span class="s1">'ab'</span><span class="p">)</span><span class="o">.</span><span class="n">y</span> <span class="o">==</span> <span class="s1">'abab'</span>
+</code></pre></div>
+<p>(আলাদা ক্লাস না বানিয়ে একটি lambda-তেই বলা হয়েছে: স্ট্রিং যাচাইয়ের পরে তাকে দ্বিগুণ করো, তাই <code>'ab'</code> → <code>'abab'</code>।)</p>
+<h4 id="summary">সারসংক্ষেপ</h4>
+<p>সংক্ষেপে বলা যাক:</p>
+<ol>
+<li><code>Annotated</code>-এর মাধ্যমে টাইপ নিজের মতো করতে Pydantic উচ্চ-স্তরের hook দেয়, যেমন <code>AfterValidator</code> আর <code>Field</code>। সম্ভব হলে এগুলোই ব্যবহার করুন।</li>
+<li>ভেতরে ভেতরে এগুলো যাচাই নিজের মতো করতে <code>pydantic-core</code> ব্যবহার করে, আর <code>GetPydanticSchema</code> বা <code>__get_pydantic_core_schema__</code>-সহ একটি মার্কার ক্লাস দিয়ে সরাসরি সেখানে যুক্ত হতে পারেন।</li>
+<li>যদি সত্যিই একটি কাস্টম টাইপ চান, তাহলে টাইপটির নিজের ওপরেই <code>__get_pydantic_core_schema__</code> বাস্তবায়ন করতে পারেন।</li>
+</ol>
+<h3 id="handling-custom-generic-classes">কাস্টম generic ক্লাস সামলানো</h3>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>এটি একটি অ্যাডভান্সড কৌশল, যা শুরুতে আপনার দরকার নাও হতে পারে। বেশিরভাগ
+ক্ষেত্রে সম্ভবত স্ট্যান্ডার্ড Pydantic মডেল দিয়েই কাজ চলে যাবে।</p>
+</div>
+<p>ফিল্ডের টাইপ হিসেবে
+<a href="https://docs.python.org/3/library/typing.html#typing.Generic" rel="noopener noreferrer" target="_blank">Generic ক্লাস</a> ব্যবহার করে,
+<code>__get_pydantic_core_schema__</code> দিয়ে "টাইপ প্যারামিটার" (বা সাব-টাইপ)-এর ভিত্তিতে কাস্টম যাচাই করতে পারেন।</p>
+<p>আপনি যে Generic ক্লাস সাব-টাইপ হিসেবে ব্যবহার করছেন, তাতে যদি একটি classmethod
+<code>__get_pydantic_core_schema__</code> থাকে, তাহলে এটি কাজ করাতে
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict.arbitrary_types_allowed"><code>arbitrary_types_allowed</code></a> ব্যবহারের দরকার নেই।</p>
+<p>যেহেতু <code>source_type</code> প্যারামিটার <code>cls</code> প্যারামিটারের মতো একই নয়, তাই generic প্যারামিটারগুলো বের করতে <code>typing.get_args</code> (বা <code>typing_extensions.get_args</code>) ব্যবহার করতে পারেন।
+তারপর <code>handler.generate_schema</code> কল করে সেগুলোর schema তৈরি করতে <code>handler</code> ব্যবহার করতে পারেন।
+লক্ষ্য করুন, আমরা <code>handler(get_args(source_type)[0])</code>-এর মতো কিছু করি না, কারণ আমরা সেই generic প্যারামিটারের জন্য একটি সম্পর্কহীন
+schema তৈরি করতে চাই, <code>Annotated</code> মেটাডেটা ইত্যাদির বর্তমান প্রসঙ্গ দিয়ে প্রভাবিত নয় এমন।
+কাস্টম টাইপের ক্ষেত্রে এটি কম গুরুত্বপূর্ণ, কিন্তু schema তৈরি বদলায় এমন অ্যানোটেট করা মেটাডেটার জন্য অত্যন্ত জরুরি।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Generic</span><span class="p">,</span> <span class="n">TypeVar</span><span class="p">,</span> <span class="n">get_args</span><span class="p">,</span> <span class="n">get_origin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">CoreSchema</span><span class="p">,</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">BaseModel</span><span class="p">,</span>
+    <span class="n">GetCoreSchemaHandler</span><span class="p">,</span>
+    <span class="n">ValidationError</span><span class="p">,</span>
+    <span class="n">ValidatorFunctionWrapHandler</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">ItemType</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s1">'ItemType'</span><span class="p">)</span>
+<span class="c1"># This is not a pydantic model, it's an arbitrary generic class</span>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Owner</span><span class="p">(</span><span class="n">Generic</span><span class="p">[</span><span class="n">ItemType</span><span class="p">]):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">item</span><span class="p">:</span> <span class="n">ItemType</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">source_type</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="n">origin</span> <span class="o">=</span> <span class="n">get_origin</span><span class="p">(</span><span class="n">source_type</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">origin</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># used as `x: Owner` without params</span>
+            <span class="n">origin</span> <span class="o">=</span> <span class="n">source_type</span>
+            <span class="n">item_tp</span> <span class="o">=</span> <span class="n">Any</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">item_tp</span> <span class="o">=</span> <span class="n">get_args</span><span class="p">(</span><span class="n">source_type</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="c1"># both calling handler(...) and handler.generate_schema(...)</span>
+        <span class="c1"># would work, but prefer the latter for conceptual and consistency reasons</span>
+        <span class="n">item_schema</span> <span class="o">=</span> <span class="n">handler</span><span class="o">.</span><span class="n">generate_schema</span><span class="p">(</span><span class="n">item_tp</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">val_item</span><span class="p">(</span>
+            <span class="n">v</span><span class="p">:</span> <span class="n">Owner</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="n">handler</span><span class="p">:</span> <span class="n">ValidatorFunctionWrapHandler</span>
+        <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Owner</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
+            <span class="n">v</span><span class="o">.</span><span class="n">item</span> <span class="o">=</span> <span class="n">handler</span><span class="p">(</span><span class="n">v</span><span class="o">.</span><span class="n">item</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">v</span>
+        <span class="n">python_schema</span> <span class="o">=</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">chain_schema</span><span class="p">(</span>
+            <span class="c1"># `chain_schema` means do the following steps in order:</span>
+            <span class="p">[</span>
+                <span class="c1"># Ensure the value is an instance of Owner</span>
+                <span class="n">core_schema</span><span class="o">.</span><span class="n">is_instance_schema</span><span class="p">(</span><span class="bp">cls</span><span class="p">),</span>
+                <span class="c1"># Use the item_schema to validate `items`</span>
+                <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_wrap_validator_function</span><span class="p">(</span>
+                    <span class="n">val_item</span><span class="p">,</span> <span class="n">item_schema</span>
+                <span class="p">),</span>
+            <span class="p">]</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">json_or_python_schema</span><span class="p">(</span>
+            <span class="c1"># for JSON accept an object with name and item keys</span>
+            <span class="n">json_schema</span><span class="o">=</span><span class="n">core_schema</span><span class="o">.</span><span class="n">chain_schema</span><span class="p">(</span>
+                <span class="p">[</span>
+                    <span class="n">core_schema</span><span class="o">.</span><span class="n">typed_dict_schema</span><span class="p">(</span>
+                        <span class="p">{</span>
+                            <span class="s1">'name'</span><span class="p">:</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">typed_dict_field</span><span class="p">(</span>
+                                <span class="n">core_schema</span><span class="o">.</span><span class="n">str_schema</span><span class="p">()</span>
+                            <span class="p">),</span>
+                            <span class="s1">'item'</span><span class="p">:</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">typed_dict_field</span><span class="p">(</span><span class="n">item_schema</span><span class="p">),</span>
+                        <span class="p">}</span>
+                    <span class="p">),</span>
+                    <span class="c1"># after validating the json data convert it to python</span>
+                    <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_before_validator_function</span><span class="p">(</span>
+                        <span class="k">lambda</span> <span class="n">data</span><span class="p">:</span> <span class="n">Owner</span><span class="p">(</span>
+                            <span class="n">name</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s1">'name'</span><span class="p">],</span> <span class="n">item</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s1">'item'</span><span class="p">]</span>
+                        <span class="p">),</span>
+                        <span class="c1"># note that we reuse the same schema here as below</span>
+                        <span class="n">python_schema</span><span class="p">,</span>
+                    <span class="p">),</span>
+                <span class="p">]</span>
+            <span class="p">),</span>
+            <span class="n">python_schema</span><span class="o">=</span><span class="n">python_schema</span><span class="p">,</span>
+        <span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Car</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">color</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">House</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">rooms</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">car_owner</span><span class="p">:</span> <span class="n">Owner</span><span class="p">[</span><span class="n">Car</span><span class="p">]</span>
+    <span class="n">home_owner</span><span class="p">:</span> <span class="n">Owner</span><span class="p">[</span><span class="n">House</span><span class="p">]</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span>
+    <span class="n">car_owner</span><span class="o">=</span><span class="n">Owner</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'John'</span><span class="p">,</span> <span class="n">item</span><span class="o">=</span><span class="n">Car</span><span class="p">(</span><span class="n">color</span><span class="o">=</span><span class="s1">'black'</span><span class="p">)),</span>
+    <span class="n">home_owner</span><span class="o">=</span><span class="n">Owner</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'James'</span><span class="p">,</span> <span class="n">item</span><span class="o">=</span><span class="n">House</span><span class="p">(</span><span class="n">rooms</span><span class="o">=</span><span class="mi">3</span><span class="p">)),</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
+<span class="sd">"""</span>
+<span class="sd">car_owner=Owner(name='John', item=Car(color='black')) home_owner=Owner(name='James', item=House(rooms=3))</span>
+<span class="sd">"""</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="c1"># If the values of the sub-types are invalid, we get an error</span>
+    <span class="n">Model</span><span class="p">(</span>
+        <span class="n">car_owner</span><span class="o">=</span><span class="n">Owner</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'John'</span><span class="p">,</span> <span class="n">item</span><span class="o">=</span><span class="n">House</span><span class="p">(</span><span class="n">rooms</span><span class="o">=</span><span class="mi">3</span><span class="p">)),</span>
+        <span class="n">home_owner</span><span class="o">=</span><span class="n">Owner</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'James'</span><span class="p">,</span> <span class="n">item</span><span class="o">=</span><span class="n">Car</span><span class="p">(</span><span class="n">color</span><span class="o">=</span><span class="s1">'black'</span><span class="p">)),</span>
+    <span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    2 validation errors for Model</span>
+<span class="sd">    wine</span>
+<span class="sd">      Input should be a valid number, unable to parse string as a number [type=float_parsing, input_value='Kinda good', input_type=str]</span>
+<span class="sd">    cheese</span>
+<span class="sd">      Input should be a valid boolean, unable to interpret input [type=bool_parsing, input_value='yeah', input_type=str]</span>
+<span class="sd">    """</span>
+<span class="c1"># Similarly with JSON</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">Model</span><span class="o">.</span><span class="n">model_validate_json</span><span class="p">(</span>
+    <span class="s1">'{"car_owner":{"name":"John","item":{"color":"black"}},"home_owner":{"name":"James","item":{"rooms":3}}}'</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
+<span class="sd">"""</span>
+<span class="sd">car_owner=Owner(name='John', item=Car(color='black')) home_owner=Owner(name='James', item=House(rooms=3))</span>
+<span class="sd">"""</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="o">.</span><span class="n">model_validate_json</span><span class="p">(</span>
+        <span class="s1">'{"car_owner":{"name":"John","item":{"rooms":3}},"home_owner":{"name":"James","item":{"color":"black"}}}'</span>
+    <span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    2 validation errors for Model</span>
+<span class="sd">    car_owner.item.color</span>
+<span class="sd">      Field required [type=missing, input_value={'rooms': 3}, input_type=dict]</span>
+<span class="sd">    home_owner.item.rooms</span>
+<span class="sd">      Field required [type=missing, input_value={'color': 'black'}, input_type=dict]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>(<code>Owner[ItemType]</code> একটি সাধারণ dataclass, Pydantic মডেল নয়। এর <code>__get_pydantic_core_schema__</code> <code>get_args</code> দিয়ে জেনে নেয় <code>ItemType</code> আসলে কী (যেমন <code>Owner[int]</code> হলে <code>int</code>), তারপর <code>item</code> ফিল্ডটি সেই টাইপ অনুযায়ী যাচাই করে।)</p>
+<h4 id="generic-containers">Generic container</h4>
+<p>একই ধারণা প্রয়োগ করে generic container টাইপ তৈরি করা যায়, যেমন একটি কাস্টম <code>Sequence</code> টাইপ:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">TypeVar</span><span class="p">,</span> <span class="n">get_args</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">GetCoreSchemaHandler</span>
+<span class="n">T</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s1">'T'</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MySequence</span><span class="p">(</span><span class="n">Sequence</span><span class="p">[</span><span class="n">T</span><span class="p">]):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">T</span><span class="p">]):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">v</span> <span class="o">=</span> <span class="n">v</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">v</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">v</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="n">instance_schema</span> <span class="o">=</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">is_instance_schema</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span>
+        <span class="n">args</span> <span class="o">=</span> <span class="n">get_args</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">args</span><span class="p">:</span>
+            <span class="c1"># replace the type and rely on Pydantic to generate the right schema</span>
+            <span class="c1"># for `Sequence`</span>
+            <span class="n">sequence_t_schema</span> <span class="o">=</span> <span class="n">handler</span><span class="o">.</span><span class="n">generate_schema</span><span class="p">(</span><span class="n">Sequence</span><span class="p">[</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]])</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">sequence_t_schema</span> <span class="o">=</span> <span class="n">handler</span><span class="o">.</span><span class="n">generate_schema</span><span class="p">(</span><span class="n">Sequence</span><span class="p">)</span>
+        <span class="n">non_instance_schema</span> <span class="o">=</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">no_info_after_validator_function</span><span class="p">(</span>
+            <span class="n">MySequence</span><span class="p">,</span> <span class="n">sequence_t_schema</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">union_schema</span><span class="p">([</span><span class="n">instance_schema</span><span class="p">,</span> <span class="n">non_instance_schema</span><span class="p">])</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">M</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">validate_default</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">s1</span><span class="p">:</span> <span class="n">MySequence</span> <span class="o">=</span> <span class="p">[</span><span class="mi">3</span><span class="p">]</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">M</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="c1">#&gt; s1=&lt;__main__.MySequence object at 0x0123456789ab&gt;</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">s1</span><span class="o">.</span><span class="n">v</span><span class="p">)</span>
+<span class="c1">#&gt; [3]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">M</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">s1</span><span class="p">:</span> <span class="n">MySequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="n">M</span><span class="p">(</span><span class="n">s1</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">M</span><span class="p">(</span><span class="n">s1</span><span class="o">=</span><span class="p">[</span><span class="s1">'a'</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    2 validation errors for M</span>
+<span class="sd">    s1.is-instance[MySequence]</span>
+<span class="sd">      Input should be an instance of MySequence [type=is_instance_of, input_value=['a'], input_type=list]</span>
+<span class="sd">    s1.function-after[MySequence(), json-or-python[json=list[int],python=chain[is-instance[Sequence],function-wrap[sequence_validator()]]]].0</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='a', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<h3 id="access-to-field-name">ফিল্ডের নাম পাওয়া</h3>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>এটি Pydantic V2 থেকে V2.3 পর্যন্ত সম্ভব ছিল না, Pydantic V2.4-এ এটি <a href="https://github.com/pydantic/pydantic/pull/7542" rel="noopener noreferrer" target="_blank">আবার যোগ করা হয়েছে</a>।</p>
+</div>
+<p>Pydantic V2.4 থেকে, <code>__get_pydantic_core_schema__</code>-এর ভেতরে <code>handler.field_name</code> দিয়ে ফিল্ডের নাম পেতে পারেন,
+আর এর মাধ্যমে ফিল্ডের নাম সেট করতে পারেন, যা <code>info.field_name</code> থেকে পাওয়া যাবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">core_schema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">GetCoreSchemaHandler</span><span class="p">,</span> <span class="n">ValidationInfo</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CustomType</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Custom type that stores the field it was used in."""</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">field_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">value</span> <span class="o">=</span> <span class="n">value</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">field_name</span> <span class="o">=</span> <span class="n">field_name</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s1">'CustomType&lt;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">value</span><span class="si">}</span><span class="s1"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">field_name</span><span class="si">!r}</span><span class="s1">&gt;'</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">ValidationInfo</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">info</span><span class="o">.</span><span class="n">field_name</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_core_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">source_type</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetCoreSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">CoreSchema</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">core_schema</span><span class="o">.</span><span class="n">with_info_after_validator_function</span><span class="p">(</span>
+            <span class="bp">cls</span><span class="o">.</span><span class="n">validate</span><span class="p">,</span> <span class="n">handler</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
+        <span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_field</span><span class="p">:</span> <span class="n">CustomType</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MyModel</span><span class="p">(</span><span class="n">my_field</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">my_field</span><span class="p">)</span>
+<span class="c1">#&gt; CustomType&lt;1 'my_field'&gt;</span>
+</code></pre></div>
+<p><code>Annotated</code>-এর সাথে ব্যবহৃত মার্কার থেকেও <code>field_name</code> পেতে পারেন, যেমন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.AfterValidator"><code>AfterValidator</code></a>।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AfterValidator</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationInfo</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">my_validators</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">ValidationInfo</span><span class="p">):</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s1">'&lt;</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s1"> </span><span class="si">{</span><span class="n">info</span><span class="o">.</span><span class="n">field_name</span><span class="si">!r}</span><span class="s1">&gt;'</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_field</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">AfterValidator</span><span class="p">(</span><span class="n">my_validators</span><span class="p">)]</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MyModel</span><span class="p">(</span><span class="n">my_field</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">my_field</span><span class="p">)</span>
+<span class="c1">#&gt; &lt;1 'my_field'&gt;</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>সাধারণ Python টাইপ (<code>int</code>, <code>str</code>, <code>date</code> ...) সরাসরি চলে; Pydantic বাড়তি টাইপও দেয় (<code>SecretStr</code>, <code>EmailStr</code> ...)।</li>
+<li>খারাপ আইটেম বাদ দিতে <code>OnErrorOmit</code>, প্রথম এররেই থামতে <code>FailFast</code>।</li>
+<li>নিজের পুনরায় ব্যবহারযোগ্য টাইপ: <code>MyType = Annotated[int, Field(gt=0), AfterValidator(...)]</code>।</li>
+<li>JSON-এর মতো পুনরাবৃত্ত টাইপের জন্য নামযুক্ত type alias (<code>TypeAliasType</code> বা <code>type</code> স্টেটমেন্ট)।</li>
+<li>সম্পূর্ণ নিজস্ব আচরণ দরকার হলে শেষ ভরসা <code>__get_pydantic_core_schema__</code>।</li>
+</ul>
+</div>

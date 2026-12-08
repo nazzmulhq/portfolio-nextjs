@@ -1,0 +1,380 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>একটি ফাইলেই পুরো একটি CRUD API: বই যোগ, তালিকা, খোঁজা, আপডেট, মোছা।</li>
+<li>মডেল, engine, session, Pydantic স্কিমা আর ডিপেন্ডেন্সি কীভাবে একসাথে কাজ করে।</li>
+<li>প্রতিটি রিকোয়েস্টে SQLAlchemy আসলে কোন SQL চালায়।</li>
+<li>SQLite থেকে PostgreSQL-এ যাওয়া, শুধু এক লাইন বদলে।</li>
+</ul>
+</div>
+<p>এই পেজে আমরা একটি ছোট <strong>বইয়ের দোকান API</strong> বানাব। কোনো ডেটাবেস সার্ভার লাগবে না, কারণ এখানে <strong>SQLite</strong> ব্যবহার করব। পুরো ডেটাবেস থাকবে একটি <code>books.db</code> ফাইলে।</p>
+<p>শেষে আমাদের API-তে এই এন্ডপয়েন্টগুলো থাকবে:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">মেথড ও পাথ</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>POST /books</code></td>
+<td style="text-align: left;">নতুন বই যোগ</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET /books</code></td>
+<td style="text-align: left;">বইয়ের তালিকা (নাম দিয়ে খোঁজা ও pagination সহ)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET /books/{book_id}</code></td>
+<td style="text-align: left;">একটি বই</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>PATCH /books/{book_id}</code></td>
+<td style="text-align: left;">বইয়ের কিছু তথ্য বদলানো</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>DELETE /books/{book_id}</code></td>
+<td style="text-align: left;">বই মুছে ফেলা</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bn-install">ইনস্টল</h2>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"fastapi[standard]"</span><span class="w"> </span><span class="s2">"sqlalchemy[asyncio]"</span><span class="w"> </span>aiosqlite
+</code></pre></div>
+<h2 id="bn-full-code">পুরো কোড</h2>
+<p>একটি <code>main.py</code> ফাইল বানিয়ে নিচের কোড লিখুন। ভয় পাবেন না, নিচে প্রতিটি অংশ আলাদা করে বোঝানো হয়েছে।</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># main.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncIterator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">asynccontextmanager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">status</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">Field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">func</span><span class="p">,</span> <span class="n">select</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">async_sessionmaker</span><span class="p">,</span> <span class="n">create_async_engine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">DeclarativeBase</span><span class="p">,</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">mapped_column</span>
+<span class="c1"># ---------- ধাপ ১: ডেটাবেসের সাথে সংযোগ ----------</span>
+<span class="n">DATABASE_URL</span> <span class="o">=</span> <span class="s2">"sqlite+aiosqlite:///./books.db"</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="n">DATABASE_URL</span><span class="p">,</span> <span class="n">echo</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>          <span class="c1"># echo=True: প্রতিটি SQL টার্মিনালে দেখাবে</span>
+<span class="n">SessionLocal</span> <span class="o">=</span> <span class="n">async_sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="c1"># ---------- ধাপ ২: মডেল (টেবিলের নকশা) ----------</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Book</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"books"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">title</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">200</span><span class="p">))</span>
+    <span class="n">author</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>
+    <span class="n">price</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>                                          <span class="c1"># দাম, টাকায় (পূর্ণসংখ্যা)</span>
+    <span class="n">in_stock</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+<span class="c1"># ---------- ধাপ ৩: Pydantic স্কিমা (API-তে কী আসবে, কী যাবে) ----------</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">BookCreate</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">200</span><span class="p">)</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+    <span class="n">price</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">in_stock</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">BookUpdate</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">200</span><span class="p">)</span>
+    <span class="n">author</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">min_length</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_length</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+    <span class="n">price</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">in_stock</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">BookRead</span><span class="p">(</span><span class="n">BookCreate</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">datetime</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>             <span class="c1"># ORM অবজেক্ট থেকে পড়তে পারবে</span>
+<span class="c1"># ---------- ধাপ ৪: অ্যাপ চালুর সময় টেবিল তৈরি ----------</span>
+<span class="nd">@asynccontextmanager</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">lifespan</span><span class="p">(</span><span class="n">app</span><span class="p">:</span> <span class="n">FastAPI</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">run_sync</span><span class="p">(</span><span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">create_all</span><span class="p">)</span>           <span class="c1"># টেবিল না থাকলে তৈরি করে</span>
+    <span class="k">yield</span>
+    <span class="k">await</span> <span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>                                      <span class="c1"># অ্যাপ বন্ধের সময় কানেকশন বন্ধ</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"বইয়ের দোকান API"</span><span class="p">,</span> <span class="n">lifespan</span><span class="o">=</span><span class="n">lifespan</span><span class="p">)</span>
+<span class="c1"># ---------- ধাপ ৫: সেশন ডিপেন্ডেন্সি ----------</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_session</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">]:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">SessionLocal</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">session</span>
+<span class="n">SessionDep</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_session</span><span class="p">)]</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_book_or_404</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Book</span><span class="p">:</span>
+    <span class="n">book</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Book</span><span class="p">,</span> <span class="n">book_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">book</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_404_NOT_FOUND</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"বইটি পাওয়া যায়নি"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">book</span>
+<span class="c1"># ---------- ধাপ ৬: CRUD এন্ডপয়েন্ট ----------</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/books"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">BookRead</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_201_CREATED</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_book</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">BookCreate</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">):</span>
+    <span class="n">book</span> <span class="o">=</span> <span class="n">Book</span><span class="p">(</span><span class="o">**</span><span class="n">data</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">book</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">book</span><span class="p">)</span>          <span class="c1"># ডেটাবেসে তৈরি হওয়া id, created_at আবার পড়ে আনে</span>
+    <span class="k">return</span> <span class="n">book</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="nb">list</span><span class="p">[</span><span class="n">BookRead</span><span class="p">])</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_books</span><span class="p">(</span>
+    <span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">,</span>
+    <span class="n">q</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">skip</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
+    <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">le</span><span class="o">=</span><span class="mi">100</span><span class="p">),</span>
+<span class="p">):</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Book</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">Book</span><span class="o">.</span><span class="n">id</span><span class="p">)</span><span class="o">.</span><span class="n">offset</span><span class="p">(</span><span class="n">skip</span><span class="p">)</span><span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="n">limit</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">q</span><span class="p">:</span>
+        <span class="n">stmt</span> <span class="o">=</span> <span class="n">stmt</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Book</span><span class="o">.</span><span class="n">title</span><span class="o">.</span><span class="n">ilike</span><span class="p">(</span><span class="sa">f</span><span class="s2">"%</span><span class="si">{</span><span class="n">q</span><span class="si">}</span><span class="s2">%"</span><span class="p">))</span>   <span class="c1"># নামের মধ্যে q আছে এমন বই</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">BookRead</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">):</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">get_book_or_404</span><span class="p">(</span><span class="n">book_id</span><span class="p">,</span> <span class="n">session</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">patch</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">response_model</span><span class="o">=</span><span class="n">BookRead</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">BookUpdate</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">):</span>
+    <span class="n">book</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_book_or_404</span><span class="p">(</span><span class="n">book_id</span><span class="p">,</span> <span class="n">session</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">field</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="nb">setattr</span><span class="p">(</span><span class="n">book</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>      <span class="c1"># শুধু যে ফিল্ডগুলো পাঠানো হয়েছে</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">book</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">book</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="s2">"/books/</span><span class="si">{book_id}</span><span class="s2">"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_204_NO_CONTENT</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">):</span>
+    <span class="n">book</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_book_or_404</span><span class="p">(</span><span class="n">book_id</span><span class="p">,</span> <span class="n">session</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">book</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="bn-run">চালিয়ে দেখুন</h2>
+<div class="highlight"><pre><span></span><code>fastapi<span class="w"> </span>dev<span class="w"> </span>main.py
+</code></pre></div>
+<p>ব্রাউজারে <a href="http://127.0.0.1:8000/docs" rel="noopener noreferrer" target="_blank">http://127.0.0.1:8000/docs</a> খুলুন। Swagger UI-তে প্রতিটি এন্ডপয়েন্ট দেখতে পাবেন। <code>POST /books</code> খুলে <strong>Try it out</strong> চাপুন, আর এই বডি পাঠান:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"পথের পাঁচালী"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"author"</span><span class="p">:</span><span class="w"> </span><span class="s2">"বিভূতিভূষণ বন্দ্যোপাধ্যায়"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"price"</span><span class="p">:</span><span class="w"> </span><span class="mi">350</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>উত্তরে পাবেন (<code>201 Created</code>):</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"পথের পাঁচালী"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"author"</span><span class="p">:</span><span class="w"> </span><span class="s2">"বিভূতিভূষণ বন্দ্যোপাধ্যায়"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"price"</span><span class="p">:</span><span class="w"> </span><span class="mi">350</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"in_stock"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"created_at"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-11-24T03:43:57"</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>আপনার প্রজেক্ট ফোল্ডারে এখন একটি <code>books.db</code> ফাইল দেখবেন। এটিই আপনার ডেটাবেস। অ্যাপ বন্ধ করে আবার চালালেও বইটি থেকে যাবে।</p>
+<h2 id="bn-echo">টার্মিনালে SQL দেখা</h2>
+<p><code>echo=True</code> দেওয়ার কারণে টার্মিনালে প্রতিটি SQL দেখতে পাবেন। উপরের <code>POST</code>-এর জন্য:</p>
+<div class="highlight"><pre><span></span><code>BEGIN (implicit)
+INSERT INTO books (title, author, price, in_stock) VALUES (?, ?, ?, ?) RETURNING id, created_at
+[generated in 0.00018s] ('পথের পাঁচালী', 'বিভূতিভূষণ বন্দ্যোপাধ্যায়', 350, 1)
+COMMIT
+BEGIN (implicit)
+SELECT books.id, books.title, books.author, books.price, books.in_stock, books.created_at
+FROM books
+WHERE books.id = ?
+[generated in 0.00015s] (1,)
+ROLLBACK
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">লগটি সহজ ভাষায়</p>
+<ul>
+<li><code>BEGIN (implicit)</code>: প্রথম SQL-এর আগে নিজে থেকেই একটি ট্রানজ্যাকশন শুরু হয়েছে।</li>
+<li><code>INSERT ... RETURNING id, created_at</code>: বই ঢোকানো হলো, আর ডেটাবেস যে <code>id</code> ও <code>created_at</code> বানিয়েছে তা সাথে সাথেই ফেরত আনা হলো।</li>
+<li><code>?</code> চিহ্ন: মানগুলো SQL-এর ভেতরে জোড়া লাগানো হয় না, আলাদা পাঠানো হয়। তাই <strong>SQL injection</strong> হতে পারে না।</li>
+<li><code>COMMIT</code>: পরিবর্তন স্থায়ী হলো।</li>
+<li><code>SELECT ...</code>: <code>session.refresh(book)</code> রো-টি আবার পড়ে আনল।</li>
+<li>শেষের <code>ROLLBACK</code>: চিন্তার কিছু নেই। সেশন বন্ধ হওয়ার সময় শুধু-পড়ার ট্রানজ্যাকশনটি বন্ধ করা হয়েছে। কোনো ডেটা হারায়নি।</li>
+</ul>
+<p>প্রোডাকশনে <code>echo=False</code> রাখুন, কারণ এত লগ লেখা ধীর আর এতে গোপন তথ্য ফাঁস হতে পারে।</p>
+</div>
+<h2 id="bn-step-by-step">ধাপে ধাপে বোঝা</h2>
+<h3 id="bn-step-1">ধাপ ১: Engine ও Session factory</h3>
+<div class="highlight"><pre><span></span><code><span class="n">DATABASE_URL</span> <span class="o">=</span> <span class="s2">"sqlite+aiosqlite:///./books.db"</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="n">DATABASE_URL</span><span class="p">,</span> <span class="n">echo</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">SessionLocal</span> <span class="o">=</span> <span class="n">async_sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><strong><code>engine</code></strong> হলো ডেটাবেসের সাথে যোগাযোগের কেন্দ্র। এটি কানেকশন খোলে আর একটি পুলে জমা রাখে। পুরো অ্যাপে <strong>একটিই</strong> engine থাকে।</li>
+<li><strong><code>SessionLocal</code></strong> একটি "সেশন বানানোর কারখানা"। প্রতিটি রিকোয়েস্টে এখান থেকে নতুন সেশন নেওয়া হয়।</li>
+<li><strong><code>expire_on_commit=False</code></strong>: commit-এর পরও অবজেক্টের মানগুলো পড়া যাবে। async-এ এটি প্রায় বাধ্যতামূলক। কেন, তা <a href="/blog/sqlalchemy/engine-session#s20">MissingGreenlet</a> সেকশনে আছে।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>Engine</strong> হলো ব্যাংকের শাখা, আর <strong>Session</strong> হলো একজন গ্রাহকের একবারের ভিজিট। শাখা সবসময় খোলা থাকে। গ্রাহক এসে কয়েকটা কাজ করেন (জমা, তোলা), কাউন্টারে সই করে (commit) চলে যান। পরের গ্রাহক নতুন ভিজিট শুরু করেন।</p>
+</div>
+<h3 id="bn-step-2">ধাপ ২: মডেল</h3>
+<p><code>Book</code> ক্লাসটি হলো <code>books</code> টেবিলের নকশা। SQLAlchemy এটি দেখে এই টেবিল বানায়:</p>
+<div class="highlight"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">books</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="nb">INTEGER</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">title</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">200</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">author</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">price</span><span class="w"> </span><span class="nb">INTEGER</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">in_stock</span><span class="w"> </span><span class="nb">BOOLEAN</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">created_at</span><span class="w"> </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="k">CURRENT_TIMESTAMP</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">)</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>class Base(DeclarativeBase)</code>: সব মডেলের "মা" ক্লাস। এটি সব টেবিলের তালিকা (<code>Base.metadata</code>) রাখে।</li>
+<li><code>__tablename__ = "books"</code>: ডেটাবেসে টেবিলের নাম।</li>
+<li><code>id: Mapped[int] = mapped_column(primary_key=True)</code>: প্রাইমারি কী। মান না দিলে ডেটাবেস নিজেই ১, ২, ৩ … বসায়।</li>
+<li><code>title: Mapped[str] = mapped_column(String(200))</code>: সর্বোচ্চ ২০০ অক্ষরের টেক্সট। <code>Mapped[str]</code> মানে ফাঁকা (NULL) রাখা যাবে না।</li>
+<li><code>price: Mapped[int]</code>: <code>mapped_column()</code> ছাড়াই লেখা যায়, টাইপ হিন্ট থেকেই SQLAlchemy বোঝে এটি <code>INTEGER NOT NULL</code>।</li>
+<li><code>default=True</code>: বই যোগের সময় মান না দিলে Python নিজে <code>True</code> বসাবে।</li>
+<li><code>server_default=func.now()</code>: সময়টা বসাবে <strong>ডেটাবেস</strong> নিজে।</li>
+</ul>
+<p>এগুলোর বিস্তারিত পাবেন <a href="/blog/sqlalchemy/models">Model, Column ও Schema</a> অধ্যায়ে।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">টাকার হিসাব</p>
+<p>এখানে সহজ রাখার জন্য দাম রাখা হয়েছে পূর্ণসংখ্যায় (টাকা)। পয়সাসহ দাম রাখতে হলে কখনো <code>float</code> নয়, <code>Decimal</code> আর <code>Numeric(10, 2)</code> ব্যবহার করুন। কারণটা দেখুন <a href="/blog/sqlalchemy/models#s5-2">কলাম টাইপ ম্যাপিং</a> সেকশনে।</p>
+</div>
+<h3 id="bn-step-3">ধাপ ৩: Pydantic স্কিমা</h3>
+<p>মডেল আর স্কিমা দুটো আলাদা জিনিস:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;"></th>
+<th style="text-align: left;">SQLAlchemy মডেল (<code>Book</code>)</th>
+<th style="text-align: left;">Pydantic স্কিমা (<code>BookCreate</code>, <code>BookRead</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">কী বোঝায়</td>
+<td style="text-align: left;">ডেটাবেসের টেবিল</td>
+<td style="text-align: left;">API-তে কোন ডেটা আসবে বা যাবে</td>
+</tr>
+<tr>
+<td style="text-align: left;">কাজ</td>
+<td style="text-align: left;">ডেটা সংরক্ষণ ও কুয়েরি</td>
+<td style="text-align: left;">ইনপুট ভ্যালিডেশন, আউটপুট সিরিয়ালাইজেশন</td>
+</tr>
+<tr>
+<td style="text-align: left;">উদাহরণ</td>
+<td style="text-align: left;"><code>id</code>, <code>created_at</code> সহ সব কলাম</td>
+<td style="text-align: left;"><code>BookCreate</code>-এ <code>id</code> নেই, কারণ ক্লায়েন্ট সেটা পাঠায় না</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><strong><code>BookCreate</code></strong>: নতুন বই যোগের সময় ক্লায়েন্ট যা পাঠাবে। <code>Field(ge=0)</code> মানে দাম ঋণাত্মক হতে পারবে না, ভুল হলে FastAPI নিজেই <code>422</code> এরর দেবে।</li>
+<li><strong><code>BookUpdate</code></strong>: আপডেটের সময় সব ফিল্ড ঐচ্ছিক (<code>| None = None</code>), কারণ ক্লায়েন্ট শুধু বদলানো ফিল্ডটি পাঠাবে।</li>
+<li><strong><code>BookRead</code></strong>: উত্তরে যা যাবে। <code>model_config = ConfigDict(from_attributes=True)</code> থাকার কারণে Pydantic সরাসরি SQLAlchemy অবজেক্ট (<code>book.title</code>, <code>book.id</code> …) থেকে মান পড়তে পারে।</li>
+</ul>
+</div>
+<h3 id="bn-step-4">ধাপ ৪: lifespan-এ টেবিল তৈরি</h3>
+<p><code>lifespan</code> ফাংশনের <code>yield</code>-এর আগের অংশ অ্যাপ চালুর সময় একবার চলে, আর পরের অংশ বন্ধের সময়। আমরা চালুর সময় <code>Base.metadata.create_all</code> দিয়ে টেবিল বানাচ্ছি। আরও জানতে দেখুন <a href="/blog/fastapi/advanced/events">Lifespan Events</a>।</p>
+<div class="admonition warning">
+<p class="admonition-title">শুধু শেখার জন্য</p>
+<p><code>create_all()</code> শুধু <strong>নেই এমন টেবিল</strong> বানায়। পরে মডেলে নতুন কলাম যোগ করলে পুরোনো টেবিলে সেটা যোগ হবে না। আসল প্রজেক্টে টেবিল বানানো ও বদলানোর কাজ করুন <a href="/blog/sqlalchemy/alembic">Alembic</a> দিয়ে।</p>
+<p>শেখার সময় মডেল বদলালে সবচেয়ে সহজ উপায় হলো <code>books.db</code> ফাইলটি মুছে অ্যাপ আবার চালানো।</p>
+</div>
+<p><code>conn.run_sync(...)</code>: <code>create_all</code> একটি সাধারণ (sync) ফাংশন। async কানেকশনে sync ফাংশন চালাতে <code>run_sync</code> ব্যবহার করতে হয়।</p>
+<h3 id="bn-step-5">ধাপ ৫: সেশন ডিপেন্ডেন্সি</h3>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_session</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncIterator</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">]:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">SessionLocal</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">session</span>
+<span class="n">SessionDep</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_session</span><span class="p">)]</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>প্রতিটি রিকোয়েস্ট এলে FastAPI <code>get_session()</code> চালায়, একটি নতুন সেশন বানিয়ে পাথ অপারেশন ফাংশনে দেয়।</li>
+<li><code>yield</code>-এর পর রেসপন্স পাঠানো শেষ হলে <code>async with</code> ব্লক শেষ হয়, সেশন নিজেই বন্ধ হয়ে কানেকশন পুলে ফেরত যায়।</li>
+<li><code>SessionDep</code> একটি শর্টকাট। প্রতিটি এন্ডপয়েন্টে <code>session: AsyncSession = Depends(get_session)</code> না লিখে শুধু <code>session: SessionDep</code> লিখলেই হয়।</li>
+</ul>
+<p>ডিপেন্ডেন্সি নিয়ে আরও জানতে দেখুন <a href="/blog/fastapi/tutorial/dependencies/dependencies-with-yield">yield-সহ ডিপেন্ডেন্সি</a>।</p>
+</div>
+<h3 id="bn-step-6">ধাপ ৬: CRUD এন্ডপয়েন্ট</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কাজ</th>
+<th style="text-align: left;">SQLAlchemy কোড</th>
+<th style="text-align: left;">কোন SQL হয়</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">যোগ</td>
+<td style="text-align: left;"><code>session.add(book)</code> + <code>await session.commit()</code></td>
+<td style="text-align: left;"><code>INSERT INTO books ...</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">PK দিয়ে খোঁজা</td>
+<td style="text-align: left;"><code>await session.get(Book, book_id)</code></td>
+<td style="text-align: left;"><code>SELECT ... WHERE books.id = ?</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">তালিকা</td>
+<td style="text-align: left;"><code>await session.scalars(select(Book).order_by(Book.id).offset(skip).limit(limit))</code></td>
+<td style="text-align: left;"><code>SELECT ... ORDER BY books.id LIMIT ? OFFSET ?</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">খোঁজা</td>
+<td style="text-align: left;"><code>.where(Book.title.ilike(f"%{q}%"))</code></td>
+<td style="text-align: left;"><code>WHERE lower(books.title) LIKE lower(?)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">আপডেট</td>
+<td style="text-align: left;">অ্যাট্রিবিউট বদলে <code>await session.commit()</code></td>
+<td style="text-align: left;"><code>UPDATE books SET price=? WHERE books.id = ?</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">মোছা</td>
+<td style="text-align: left;"><code>await session.delete(book)</code> + <code>await session.commit()</code></td>
+<td style="text-align: left;"><code>DELETE FROM books WHERE books.id = ?</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><strong><code>Book(**data.model_dump())</code></strong>: Pydantic অবজেক্টকে dict বানিয়ে সেই dict দিয়ে SQLAlchemy অবজেক্ট বানানো হলো।</li>
+<li><strong><code>session.add(book)</code></strong>: বইটিকে সেশনের "যোগ করার তালিকায়" রাখল। এখনো কোনো SQL যায়নি।</li>
+<li><strong><code>await session.commit()</code></strong>: জমা থাকা সব পরিবর্তন ডেটাবেসে পাঠিয়ে স্থায়ী করল।</li>
+<li><strong><code>select(Book)</code></strong>: একটি কুয়েরি <em>তৈরি</em> করে, চালায় না। <code>await session.scalars(stmt)</code> আসলে চালায়, আর <code>.all()</code> সব ফলাফল তালিকায় দেয়।</li>
+<li><strong>PATCH-এ <code>exclude_unset=True</code></strong>: ক্লায়েন্ট শুধু <code>{"price": 300}</code> পাঠালে শুধু <code>price</code> বদলাবে, বাকি ফিল্ড যেমন ছিল তেমন থাকবে। PUT ও PATCH নিয়ে বিস্তারিত পাবেন <a href="/blog/sqlalchemy/crud-update-delete#s36-2">CRUD ২</a> অধ্যায়ে।</li>
+<li><strong>কোনো UPDATE লেখা নেই</strong>: অবজেক্টের অ্যাট্রিবিউট বদলালেই SQLAlchemy সেটা খেয়াল রাখে (dirty tracking) আর commit-এর সময় নিজেই <code>UPDATE</code> পাঠায়, শুধু বদলানো কলামের জন্য।</li>
+</ul>
+</div>
+<h2 id="bn-common-mistakes">সাধারণ ভুল</h2>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<ul>
+<li><strong><code>await</code> ভুলে যাওয়া</strong>: <code>session.commit()</code> লিখে <code>await</code> না দিলে কিছুই হয় না, শুধু একটি সতর্কবার্তা আসে। সব ডেটাবেস কলে <code>await</code> দিন।</li>
+<li><strong><code>commit()</code> ভুলে যাওয়া</strong>: <code>session.add()</code> করে commit না করলে রিকোয়েস্ট শেষে সব পরিবর্তন বাতিল হয়ে যায়।</li>
+<li><strong><code>from_attributes=True</code> না দেওয়া</strong>: রেসপন্স মডেলে এটা না থাকলে Pydantic SQLAlchemy অবজেক্ট পড়তে পারবে না, এরর দেবে।</li>
+<li><strong>async URL না দেওয়া</strong>: <code>sqlite:///./books.db</code> লিখলে async engine চলবে না। লিখতে হবে <code>sqlite+aiosqlite:///./books.db</code>।</li>
+<li><strong>একটি সেশন সব রিকোয়েস্টে শেয়ার করা</strong>: গ্লোবাল একটি <code>session</code> বানিয়ে সব জায়গায় ব্যবহার করবেন না। প্রতি রিকোয়েস্টে নতুন সেশন, ঠিক যেমনটা <code>get_session</code> করে।</li>
+</ul>
+</div>
+<h2 id="bn-to-postgresql">PostgreSQL-এ যাওয়া</h2>
+<p>কোড একই থাকবে, শুধু ড্রাইভার ইনস্টল করে URL বদলান:</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>asyncpg
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">DATABASE_URL</span> <span class="o">=</span> <span class="s2">"postgresql+asyncpg://postgres:postgres@localhost:5432/shop"</span>
+</code></pre></div>
+<p>ব্যস! SQLAlchemy এখন PostgreSQL-এর উপযোগী SQL বানাবে (যেমন <code>?</code>-এর বদলে <code>$1</code>, আর <code>ILIKE</code> সরাসরি)।</p>
+<h2 id="bn-exercises">নিজে চেষ্টা করুন</h2>
+<ol>
+<li><code>Book</code>-এ <code>pages: Mapped[int | None]</code> কলাম যোগ করুন। তিনটি স্কিমাতেই যোগ করতে ভুলবেন না, আর <code>books.db</code> মুছে অ্যাপ আবার চালান।</li>
+<li><code>GET /books</code>-এ <code>in_stock: bool | None = None</code> কুয়েরি প্যারামিটার যোগ করুন, যাতে শুধু স্টকে থাকা বই দেখা যায়।</li>
+<li><code>GET /books/count</code> এন্ডপয়েন্ট বানান। ইঙ্গিত: <code>await session.scalar(select(func.count()).select_from(Book))</code>। এই পাথ অপারেশনটি <code>/books/{book_id}</code>-এর <strong>আগে</strong> লিখবেন, নইলে FastAPI <code>"count"</code>-কে <code>book_id</code> ভেবে <code>422</code> এরর দেবে।</li>
+</ol>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>একটি অ্যাপে একটি <code>engine</code>, প্রতি রিকোয়েস্টে একটি নতুন <code>AsyncSession</code>।</li>
+<li>মডেল (<code>Book</code>) = ডেটাবেসের টেবিল; স্কিমা (<code>BookCreate</code>, <code>BookRead</code>) = API-র ইনপুট ও আউটপুট।</li>
+<li>লেখা: <code>add()</code> → <code>commit()</code> → দরকারে <code>refresh()</code>। পড়া: <code>get()</code> অথবা <code>scalars(select(...))</code>।</li>
+<li><code>create_all()</code> শুধু শেখার জন্য; আসল প্রজেক্টে Alembic।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> মডেলের সব খুঁটিনাটি শিখুন <a href="/blog/sqlalchemy/models">Model, Column ও Schema</a> অধ্যায়ে।</p>

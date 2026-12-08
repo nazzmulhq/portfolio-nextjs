@@ -1,0 +1,862 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা পাবেন</p>
+<ul>
+<li>Pydantic ভুলভাবে <em>ব্যবহার</em> করলে (ডেটা নয়, কোড ভুল হলে) যে এররগুলো আসে, তাদের অর্থ আর সমাধান।</li>
+<li>এগুলো সাধারণত <code>PydanticUserError</code> হিসেবে আসে, আর এররের বার্তায় এই পেজের একটি লিংক (<code>code</code>) থাকে।</li>
+</ul>
+</div>
+<p>Pydantic দরকারি এরর দেওয়ার চেষ্টা করে। নিচের অংশগুলোতে Pydantic নিয়ে কাজের সময় ডেভেলপাররা যেসব সাধারণ এরর
+পেতে পারেন তার বিস্তারিত, আর এরর পরিস্থিতি সমাধানের পরামর্শ দেওয়া হলো।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>Validation error মানে ডেটা ভুল (ব্যবহারকারী ভুল তথ্য দিয়েছে)। Usage error মানে কোড ভুল (আপনি Pydantic-কে ভুলভাবে বলেছেন কী করতে হবে), যেমন রান্নার রেসিপিতেই ভুল উপকরণ লেখা। তাই usage error সাধারণত মডেল সংজ্ঞায়িত হওয়ার সময়েই, অ্যাপ চালুর মুহূর্তে আসে, আর ঠিক করতে হয় কোডে।</p>
+</div>
+<h2 id="class-not-fully-defined">ক্লাস পুরোপুরি সংজ্ঞায়িত নয়</h2>
+<p>এই এরর ওঠে যখন pydantic-যাচাই করা একটি টাইপের (যেমন <code>BaseModel</code>-এর subclass, বা একটি pydantic <code>dataclass</code>)
+annotation-এ উল্লেখ করা একটি টাইপ সংজ্ঞায়িত নয়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ForwardRef</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="n">UndefinedType</span> <span class="o">=</span> <span class="n">ForwardRef</span><span class="p">(</span><span class="s1">'UndefinedType'</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foobar</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">UndefinedType</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Foobar</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'class-not-fully-defined'</span>
+</code></pre></div>
+<p>অথবা যখন টাইপটি ব্যবহারের পরে সংজ্ঞায়িত হয়েছে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="s1">'Bar'</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="c1"># this doesn't work, see raised error</span>
+    <span class="n">foo</span> <span class="o">=</span> <span class="n">Foo</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="p">{</span><span class="s1">'b'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="kc">None</span><span class="p">}})</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'class-not-fully-defined'</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Bar</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">b</span><span class="p">:</span> <span class="s1">'Foo'</span>
+<span class="c1"># this works, though</span>
+<span class="n">foo</span> <span class="o">=</span> <span class="n">Foo</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="p">{</span><span class="s1">'b'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="kc">None</span><span class="p">}})</span>
+</code></pre></div>
+<p>BaseModel subclass-এর ক্ষেত্রে, টাইপটি সংজ্ঞায়িত করে তারপর <code>.model_rebuild()</code> ডেকে এটি ঠিক করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="s1">'Bar'</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Bar</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">b</span><span class="p">:</span> <span class="s1">'Foo'</span>
+<span class="n">Foo</span><span class="o">.</span><span class="n">model_rebuild</span><span class="p">()</span>
+<span class="n">foo</span> <span class="o">=</span> <span class="n">Foo</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="p">{</span><span class="s1">'b'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="kc">None</span><span class="p">}})</span>
+</code></pre></div>
+<p>অন্য ক্ষেত্রে, উপযুক্ত টাইপ সংজ্ঞায়িত করে কীভাবে ক্লাসটি আবার তৈরি করতে হবে, এররের বার্তাতেই তা বলা থাকার কথা। বিস্তারিত: <a href="/blog/pydantic/concepts/forward_annotations">Forward Annotations</a>।</p>
+<h2 id="custom-json-schema">নিজের JSON Schema</h2>
+<p>V2-তে <code>__modify_schema__</code> মেথড আর সমর্থিত নয়। বদলে আপনার <code>__get_pydantic_json_schema__</code> মেথড ব্যবহার করা উচিত।</p>
+<p><code>__modify_schema__</code> আগে JSON schema প্রকাশ করা একটিমাত্র আর্গুমেন্ট নিত। নিচের উদাহরণ দেখুন:</p>
+<div class="highlight"><span class="filename">Old way</span><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="nd">@classmethod</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">__modify_schema__</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">field_schema</span><span class="p">):</span>
+            <span class="n">field_schema</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">examples</span><span class="o">=</span><span class="p">[</span><span class="s1">'example'</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'custom-json-schema'</span>
+</code></pre></div>
+<p>নতুন মেথড <code>__get_pydantic_json_schema__</code> দুটি আর্গুমেন্ট নেয়: প্রথমটি <code>CoreSchema</code> নামে চিহ্নিত একটি ডিকশনারি,
+আর দ্বিতীয়টি একটি callable <code>handler</code> যা প্যারামিটার হিসেবে একটি <code>CoreSchema</code> নিয়ে একটি JSON schema ফেরত দেয়। নিচের উদাহরণ
+দেখুন:</p>
+<div class="highlight"><span class="filename">New way</span><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">CoreSchema</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">GetJsonSchemaHandler</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__get_pydantic_json_schema__</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">core_schema</span><span class="p">:</span> <span class="n">CoreSchema</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">GetJsonSchemaHandler</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+        <span class="n">json_schema</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">__get_pydantic_json_schema__</span><span class="p">(</span><span class="n">core_schema</span><span class="p">,</span> <span class="n">handler</span><span class="p">)</span>
+        <span class="n">json_schema</span> <span class="o">=</span> <span class="n">handler</span><span class="o">.</span><span class="n">resolve_ref_schema</span><span class="p">(</span><span class="n">json_schema</span><span class="p">)</span>
+        <span class="n">json_schema</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">examples</span><span class="o">=</span><span class="p">[</span><span class="s1">'example'</span><span class="p">])</span>
+        <span class="k">return</span> <span class="n">json_schema</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">())</span>
+<span class="sd">"""</span>
+<span class="sd">{'examples': ['example'], 'properties': {}, 'title': 'Model', 'type': 'object'}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<h2 id="decorator-invalid-fields">decorator-এ অবৈধ ফিল্ড</h2>
+<p>এই এরর ওঠে যখন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.field_validator"><code>@field_validator</code></a>
+বা <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.field_serializer"><code>@field_serializer</code></a> decorator-এ দেওয়া ফিল্ডের নাম স্ট্রিং নয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+        <span class="n">b</span><span class="p">:</span> <span class="nb">str</span>
+        <span class="nd">@field_validator</span><span class="p">([</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">])</span>
+        <span class="nd">@classmethod</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">check_fields</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">v</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'decorator-invalid-fields'</span>
+</code></pre></div>
+<p>ফিল্ডগুলো আলাদা আলাদা স্ট্রিং আর্গুমেন্ট হিসেবে দিতে হবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">b</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_fields</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">v</span>
+</code></pre></div>
+<h2 id="decorator-missing-arguments">ফিল্ড ছাড়া decorator</h2>
+<p>এই এরর ওঠে যখন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_validators#pydantic.functional_validators.field_validator"><code>@field_validator</code></a> বা <a class="autorefs autorefs-internal" href="/blog/pydantic/api/functional_serializers#pydantic.functional_serializers.field_serializer"><code>@field_serializer</code></a>
+decorator কোনো আর্গুমেন্ট ছাড়া খালি ব্যবহার করা হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+        <span class="nd">@field_validator</span>
+        <span class="nd">@classmethod</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">checker</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">v</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'decorator-missing-arguments'</span>
+</code></pre></div>
+<p>অন্তত একটি ফিল্ডের নাম (আর চাইলে আরও ফিল্ডের নাম ও keyword আর্গুমেন্ট) দিতে হবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'a'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">checker</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">v</span>
+</code></pre></div>
+<h2 id="decorator-missing-field">অনুপস্থিত ফিল্ডে decorator</h2>
+<p>এই এরর ওঠে যখন এমন একটি ফিল্ড দিয়ে decorator সংজ্ঞায়িত করেন যা বৈধ নয় (মডেলে নেই, বা বানান ভুল)।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+        <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'b'</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">check_b</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="n">Any</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">v</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'decorator-missing-field'</span>
+</code></pre></div>
+<p>মডেল থেকে উত্তরাধিকার নিচ্ছেন আর ইচ্ছা করেই এটি করেছেন হলে <code>check_fields=False</code> ব্যবহার করতে পারেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">create_model</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="n">check_fields</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_a</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="n">Any</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">create_model</span><span class="p">(</span><span class="s1">'FooModel'</span><span class="p">,</span> <span class="n">a</span><span class="o">=</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="s1">'cake'</span><span class="p">),</span> <span class="n">__base__</span><span class="o">=</span><span class="n">Model</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="discriminator-no-field">Discriminator ফিল্ড নেই</h2>
+<p>এই এরর ওঠে যখন discriminated union-এর একটি মডেল discriminator ফিল্ড সংজ্ঞায়িত করে না।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">c</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+    <span class="n">d</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">pet</span><span class="p">:</span> <span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'pet_type'</span><span class="p">)</span>
+        <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'discriminator-no-field'</span>
+</code></pre></div>
+<h2 id="discriminator-alias-type">Discriminator alias-এর টাইপ</h2>
+<p>এই এরর ওঠে যখন একটি discriminator ফিল্ডে স্ট্রিং নয় এমন alias সংজ্ঞায়িত করেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AliasChoices</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">validation_alias</span><span class="o">=</span><span class="n">AliasChoices</span><span class="p">(</span><span class="s1">'Pet'</span><span class="p">,</span> <span class="s1">'PET'</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">c</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+    <span class="n">d</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">pet</span><span class="p">:</span> <span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'pet_type'</span><span class="p">)</span>
+        <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'discriminator-alias-type'</span>
+</code></pre></div>
+<h2 id="discriminator-needs-literal">Discriminator-এর literal লাগে</h2>
+<p>এই এরর ওঠে যখন একটি discriminator ফিল্ডে <code>Literal</code> নয় এমন টাইপ সংজ্ঞায়িত করেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">c</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+    <span class="n">d</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">pet</span><span class="p">:</span> <span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'pet_type'</span><span class="p">)</span>
+        <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'discriminator-needs-literal'</span>
+</code></pre></div>
+<h2 id="discriminator-alias">Discriminator alias</h2>
+<p>এই এরর ওঠে যখন discriminator ফিল্ডগুলোতে ভিন্ন ভিন্ন alias সংজ্ঞায়িত করেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">validation_alias</span><span class="o">=</span><span class="s1">'PET'</span><span class="p">)</span>
+    <span class="n">c</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">validation_alias</span><span class="o">=</span><span class="s1">'Pet'</span><span class="p">)</span>
+    <span class="n">d</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">pet</span><span class="p">:</span> <span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'pet_type'</span><span class="p">)</span>
+        <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'discriminator-alias'</span>
+</code></pre></div>
+<h2 id="discriminator-validator">অবৈধ discriminator validator</h2>
+<p>এই এরর ওঠে যখন একটি discriminator ফিল্ডে before, wrap বা plain validator ব্যবহার করেন।</p>
+<p>এটি অনুমোদিত নয়, কারণ যাচাইয়ের জন্য কোন মডেল ব্যবহার হবে তা ঠিক করতে discriminator ফিল্ড ব্যবহার হয়,
+তাই এমন validator ব্যবহার করা যাবে না যা এর মান বদলে দিতে পারে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'pet_type'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'before'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_pet_type</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">v</span> <span class="o">==</span> <span class="s1">'kitten'</span><span class="p">:</span>
+            <span class="k">return</span> <span class="s1">'cat'</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">pet</span><span class="p">:</span> <span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'pet_type'</span><span class="p">)</span>
+        <span class="n">number</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'discriminator-validator'</span>
+</code></pre></div>
+<p>discriminator বাদ দিয়ে সাধারণ union ব্যবহার করে এটি এড়ানো যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'pet_type'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'before'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_pet_type</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">v</span> <span class="o">==</span> <span class="s1">'kitten'</span><span class="p">:</span>
+            <span class="k">return</span> <span class="s1">'cat'</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet</span><span class="p">:</span> <span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span>
+<span class="k">assert</span> <span class="n">Model</span><span class="p">(</span><span class="n">pet</span><span class="o">=</span><span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'kitten'</span><span class="p">})</span><span class="o">.</span><span class="n">pet</span><span class="o">.</span><span class="n">pet_type</span> <span class="o">==</span> <span class="s1">'cat'</span>
+</code></pre></div>
+<h2 id="callable-discriminator-no-tag">callable discriminator-এর কোনো ক্ষেত্রে tag নেই</h2>
+<p>এই এরর ওঠে যখন একটি callable <code>Discriminator</code> ব্যবহার করা union-এর সব ক্ষেত্রে <code>Tag</code> annotation থাকে না।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Discriminator</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">Tag</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">model_x_discriminator</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s1">'str'</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="p">(</span><span class="nb">dict</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="s1">'model'</span>
+<span class="c1"># tag missing for both union choices</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">DiscriminatedModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+            <span class="s1">'str | DiscriminatedModel'</span><span class="p">,</span>
+            <span class="n">Discriminator</span><span class="p">(</span><span class="n">model_x_discriminator</span><span class="p">),</span>
+        <span class="p">]</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'callable-discriminator-no-tag'</span>
+<span class="c1"># tag missing for `'DiscriminatedModel'` union choice</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">DiscriminatedModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+            <span class="s2">"Annotated[str, Tag('str')] | DiscriminatedModel"</span><span class="p">,</span>
+            <span class="n">Discriminator</span><span class="p">(</span><span class="n">model_x_discriminator</span><span class="p">),</span>
+        <span class="p">]</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'callable-discriminator-no-tag'</span>
+<span class="c1"># tag missing for `str` union choice</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">DiscriminatedModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+            <span class="s2">"str | Annotated[DiscriminatedModel, Tag('model')]"</span><span class="p">,</span>
+            <span class="n">Discriminator</span><span class="p">(</span><span class="n">model_x_discriminator</span><span class="p">),</span>
+        <span class="p">]</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'callable-discriminator-no-tag'</span>
+</code></pre></div>
+<h2 id="typed-dict-version"><code>TypedDict</code>-এর সংস্করণ</h2>
+<p>এই এরর ওঠে যখন Python &lt; 3.12-এ <code>typing_extensions.TypedDict</code>-এর বদলে
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypedDict" rel="noopener noreferrer" target="_blank">typing.TypedDict</a> ব্যবহার করেন।</p>
+<h2 id="model-field-overridden">অভিভাবক মডেলের ফিল্ড বদলে ফেলা</h2>
+<p>এই এরর ওঠে যখন একটি base class-এ সংজ্ঞায়িত একটি ফিল্ড annotation ছাড়া একটি অ্যাট্রিবিউট দিয়ে বদলে (override) ফেলা হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">float</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Bar</span><span class="p">(</span><span class="n">Foo</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">12.3</span>
+        <span class="n">a</span> <span class="o">=</span> <span class="mf">123.0</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'model-field-overridden'</span>
+</code></pre></div>
+<h2 id="model-field-missing-annotation">মডেলের ফিল্ডে annotation নেই</h2>
+<p>এই এরর ওঠে যখন একটি ফিল্ডের annotation (টাইপ) নেই।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="s1">'foobar'</span><span class="p">)</span>
+        <span class="n">b</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'model-field-missing-annotation'</span>
+</code></pre></div>
+<p>ফিল্ডটি যদি ফিল্ড হিসেবে উদ্দেশ্য না হয়, তাহলে
+এটিকে <code>ClassVar</code> হিসেবে annotate করে এরর সমাধান করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+<p>অথবা <code>model_config['ignored_types']</code> হালনাগাদ করে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">IgnoredType</span><span class="p">:</span>
+    <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">ignored_types</span><span class="o">=</span><span class="p">(</span><span class="n">IgnoredType</span><span class="p">,))</span>
+    <span class="n">_a</span> <span class="o">=</span> <span class="n">IgnoredType</span><span class="p">()</span>
+    <span class="n">_b</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">IgnoredType</span><span class="p">()</span>
+    <span class="n">_c</span><span class="p">:</span> <span class="n">IgnoredType</span>
+    <span class="n">_d</span><span class="p">:</span> <span class="n">IgnoredType</span> <span class="o">=</span> <span class="n">IgnoredType</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="config-both"><code>Config</code> আর <code>model_config</code> দুটোই সংজ্ঞায়িত</h2>
+<p>এই এরর ওঠে যখন <code>class Config</code> আর <code>model_config</code> একসাথে ব্যবহার করা হয়। V2-তে শুধু <code>model_config</code> ব্যবহার করুন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">from_attributes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+        <span class="k">class</span><span class="w"> </span><span class="nc">Config</span><span class="p">:</span>
+            <span class="n">from_attributes</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'config-both'</span>
+</code></pre></div>
+<h2 id="removed-kwargs">keyword আর্গুমেন্ট সরানো হয়েছে</h2>
+<p>এই এরর ওঠে যখন keyword আর্গুমেন্টগুলো Pydantic V2-তে আর পাওয়া যায় না।</p>
+<p>যেমন, Pydantic V2 থেকে <code>regex</code> সরানো হয়েছে (বদলে <code>pattern</code> ব্যবহার করুন):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">regex</span><span class="o">=</span><span class="s1">'test'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'removed-kwargs'</span>
+</code></pre></div>
+<h2 id="circular-reference-schema">চক্রাকার উল্লেখের schema</h2>
+<p>এই এরর ওঠে যখন এমন একটি চক্রাকার উল্লেখ পাওয়া যায় যা নইলে অসীম recursion-এ গড়াত।</p>
+<p>যেমন, এটি একটি বৈধ type alias:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">type</span> <span class="n">A</span> <span class="o">=</span> <span class="nb">list</span><span class="p">[</span><span class="n">A</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+</code></pre></div>
+<p>কিন্তু এগুলো নয়:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">type</span> <span class="n">A</span> <span class="o">=</span> <span class="n">A</span>
+<span class="nb">type</span> <span class="n">B</span> <span class="o">=</span> <span class="n">C</span>
+<span class="nb">type</span> <span class="n">C</span> <span class="o">=</span> <span class="n">B</span>
+</code></pre></div>
+<h2 id="invalid-for-json-schema">JSON schema-র জন্য অবৈধ টাইপ</h2>
+<p>এই এরর ওঠে যখন Pydantic কোনো <code>CoreSchema</code>-র জন্য JSON schema তৈরি করতে ব্যর্থ হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'invalid-for-json-schema'</span>
+</code></pre></div>
+<h2 id="json-schema-already-used">JSON schema আগেই ব্যবহার হয়েছে</h2>
+<p>এই এরর ওঠে যখন JSON schema generator ইতিমধ্যে একটি JSON schema তৈরিতে ব্যবহার হয়ে গেছে।
+নতুন JSON schema তৈরি করতে আপনাকে একটি নতুন instance বানাতে হবে।</p>
+<h2 id="base-model-instantiated">BaseModel-এর instance তৈরি</h2>
+<p>এই এরর ওঠে যখন সরাসরি <code>BaseModel</code>-এর instance তৈরি করেন। Pydantic মডেলকে <code>BaseModel</code> থেকে উত্তরাধিকার নিতে হবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">BaseModel</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'base-model-instantiated'</span>
+</code></pre></div>
+<h2 id="undefined-annotation">অসংজ্ঞায়িত annotation</h2>
+<p>এই এরর ওঠে যখন <code>CoreSchema</code> তৈরির সময় অসংজ্ঞায়িত annotation সামলানো হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUndefinedAnnotation</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="s1">'B'</span>  <span class="c1"># noqa F821</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="o">.</span><span class="n">model_rebuild</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">PydanticUndefinedAnnotation</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'undefined-annotation'</span>
+</code></pre></div>
+<h2 id="schema-for-unknown-type">অচেনা টাইপের schema</h2>
+<p>এই এরর ওঠে যখন Pydantic কোনো টাইপের জন্য <code>CoreSchema</code> তৈরি করতে ব্যর্থ হয়। সমাধান: <code>arbitrary_types_allowed=True</code>, অথবা টাইপে <code>__get_pydantic_core_schema__</code> বাস্তবায়ন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">:</span> <span class="mi">43</span> <span class="o">=</span> <span class="mi">123</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'schema-for-unknown-type'</span>
+</code></pre></div>
+<h2 id="import-error">Import এরর</h2>
+<p>এই এরর ওঠে যখন এমন একটি অবজেক্ট import করার চেষ্টা করেন যা Pydantic V1-এ ছিল, কিন্তু
+Pydantic V2-তে সরানো হয়েছে।</p>
+<p>আরও তথ্যের জন্য দেখুন <a href="/blog/pydantic/migration">Migration Guide</a>।</p>
+<h2 id="create-model-field-definitions"><code>create_model</code>-এর ফিল্ড সংজ্ঞা</h2>
+<p>এই এরর ওঠে যখন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.create_model"><code>create_model()</code></a>-এ অবৈধ ফিল্ড সংজ্ঞা দেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">create_model</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">create_model</span><span class="p">(</span><span class="s1">'FooModel'</span><span class="p">,</span> <span class="n">foo</span><span class="o">=</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="s1">'default value'</span><span class="p">,</span> <span class="s1">'more'</span><span class="p">))</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'create-model-field-definitions'</span>
+</code></pre></div>
+<p>ফিল্ড সংজ্ঞার নিয়ম পাওয়া যাবে <a href="/blog/pydantic/concepts/models#dynamic-model-creation">গতিশীল মডেল তৈরি</a> ডকুমেন্টেশনে।</p>
+<h2 id="create-model-namespace"><code>create_model</code>-এর namespace</h2>
+<p>এই এরর ওঠে যখন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.create_model"><code>create_model()</code></a>-এর <code>__namespace__</code> আর্গুমেন্টের একটি key
+একটি ফিল্ডের নামের সাথে সংঘাত করে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">create_model</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">create_model</span><span class="p">(</span><span class="s1">'FooModel'</span><span class="p">,</span> <span class="n">foo</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">__namespace__</span><span class="o">=</span><span class="p">{</span><span class="s1">'foo'</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'create-model-namespace'</span>
+</code></pre></div>
+<p>এটি তখনও ওঠে যখন <code>__namespace__</code> আর্গুমেন্টের একটি key এমন একটি অ্যাট্রিবিউট যার জন্য আলাদা আর্গুমেন্ট আছে
+(<code>__annotations__</code>, <code>__module__</code>, <code>__qualname__</code>, <code>__doc__</code> আর <code>model_config</code>):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">create_model</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">create_model</span><span class="p">(</span>
+        <span class="s1">'FooModel'</span><span class="p">,</span> <span class="n">__namespace__</span><span class="o">=</span><span class="p">{</span><span class="s1">'model_config'</span><span class="p">:</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)}</span>
+    <span class="p">)</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'create-model-namespace'</span>
+</code></pre></div>
+<p>বদলে <code>__config__</code> আর্গুমেন্ট ব্যবহার করুন।</p>
+<h2 id="validator-instance-method">instance মেথডে validator</h2>
+<p>এই এরর ওঠে যখন একটি instance মেথডে validator প্রয়োগ করেন (<code>@field_validator</code>-এর নিচে <code>@classmethod</code> দিতে ভুলে গেলে)।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+        <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'a'</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">check_a</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">value</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validator-instance-method'</span>
+</code></pre></div>
+<h2 id="validator-input-type">ভুল মোডে <code>json_schema_input_type</code> ব্যবহার</h2>
+<p>এই এরর ওঠে যখন <code>json_schema_input_type</code> আর্গুমেন্টে স্পষ্টভাবে একটি মান দেন
+আর <code>mode</code> <code>'before'</code>, <code>'plain'</code> বা <code>'wrap'</code> কোনোটিই নয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+        <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">,</span> <span class="n">json_schema_input_type</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+        <span class="nd">@classmethod</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">check_a</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">value</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validator-input-type'</span>
+</code></pre></div>
+<p>JSON Schema-র ইনপুট টাইপ ডকুমেন্ট করা শুধু সেই validator-এর জন্য সম্ভব যেখানে দেওয়া
+মান যেকোনো কিছু হতে পারে। তাই এটি <code>after</code> validator-এ পাওয়া যায় না, যেখানে
+মান প্রথমে টাইপ annotation-এর বিপরীতে যাচাই হয়।</p>
+<h2 id="root-validator-pre-skip">Root validator, <code>pre</code>, <code>skip_on_failure</code></h2>
+<p><code>pre=False</code> (ডিফল্ট) দিয়ে <code>@root_validator</code> ব্যবহার করলে আপনাকে অবশ্যই <code>skip_on_failure=True</code> দিতে হবে।
+<code>skip_on_failure=False</code> অপশন আর পাওয়া যায় না।</p>
+<p><code>skip_on_failure=False</code> সেট করার চেষ্টা না করে থাকলে, নিশ্চিন্তে <code>skip_on_failure=True</code> দিতে পারেন।
+এটি দিলে, কোনো ফিল্ডের যাচাই ব্যর্থ হলে এই root validator আর ডাকা হবে না।</p>
+<p>আরও বিস্তারিত জানতে দেখুন <a href="/blog/pydantic/migration">Migration Guide</a>। (নতুন কোডে <code>@root_validator</code>-এর বদলে <code>@model_validator</code> ব্যবহার করুন।)</p>
+<h2 id="model-serializer-instance-method"><code>model_serializer</code> instance মেথড</h2>
+<p><code>@model_serializer</code> অবশ্যই instance মেথডে প্রয়োগ করতে হবে।</p>
+<p>এই এরর ওঠে যখন <code>self</code> ছাড়া একটি instance মেথডে <code>model_serializer</code> প্রয়োগ করেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">model_serializer</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+        <span class="nd">@model_serializer</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">_serialize</span><span class="p">(</span><span class="n">slf</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">z</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">slf</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'model-serializer-instance-method'</span>
+</code></pre></div>
+<p>অথবা একটি class মেথডে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">model_serializer</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+        <span class="nd">@model_serializer</span>
+        <span class="nd">@classmethod</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">_serialize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">z</span><span class="p">):</span>
+            <span class="k">return</span> <span class="bp">self</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'model-serializer-instance-method'</span>
+</code></pre></div>
+<h2 id="validator-field-config-info"><code>validator</code>, <code>field</code>, <code>config</code> আর <code>info</code></h2>
+<p>Pydantic V2-তে <code>field</code> আর <code>config</code> প্যারামিটার পাওয়া যায় না।
+বদলে <code>info</code> প্যারামিটার ব্যবহার করুন।</p>
+<p>কনফিগারেশন <code>info.config</code> দিয়ে পাওয়া যায়,
+তবে এটি Pydantic V1-এর মতো অবজেক্ট নয়, একটি ডিকশনারি।</p>
+<p><code>field</code> আর্গুমেন্ট আর পাওয়া যায় না।</p>
+<h2 id="validator-v1-signature">Pydantic V1 validator signature</h2>
+<p>এই এরর ওঠে যখন Pydantic V1-ধরনের validator-এর জন্য অসমর্থিত signature ব্যবহার করেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validator</span>
+<span class="n">warnings</span><span class="o">.</span><span class="n">filterwarnings</span><span class="p">(</span><span class="s1">'ignore'</span><span class="p">,</span> <span class="n">category</span><span class="o">=</span><span class="ne">DeprecationWarning</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+        <span class="nd">@validator</span><span class="p">(</span><span class="s1">'a'</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">check_a</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">foo</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">value</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validator-v1-signature'</span>
+</code></pre></div>
+<h2 id="validator-signature">অচেনা <code>field_validator</code> signature</h2>
+<p>এই এরর ওঠে যখন একটি <code>field_validator</code> বা <code>model_validator</code> ফাংশনের signature (প্যারামিটারের তালিকা) ভুল।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_validator</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+        <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'a'</span><span class="p">)</span>
+        <span class="nd">@classmethod</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">check_a</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+            <span class="k">return</span> <span class="s1">'a'</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validator-signature'</span>
+</code></pre></div>
+<h2 id="field-serializer-signature">অচেনা <code>field_serializer</code> signature</h2>
+<p>এই এরর ওঠে যখন <code>field_serializer</code> ফাংশনের signature ভুল।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_serializer</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+        <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">no_args</span><span class="p">():</span>
+            <span class="k">return</span> <span class="s1">'x'</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'field-serializer-signature'</span>
+</code></pre></div>
+<p>বৈধ field serializer signature হলো:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">FieldSerializationInfo</span><span class="p">,</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">field_serializer</span>
+<span class="c1"># an instance method with the default mode or `mode='plain'`</span>
+<span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)</span>  <span class="c1"># or @field_serializer('x', mode='plain')</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_x</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">FieldSerializationInfo</span><span class="p">):</span> <span class="o">...</span>
+<span class="c1"># a static method or function with the default mode or `mode='plain'`</span>
+<span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)</span>  <span class="c1"># or @field_serializer('x', mode='plain')</span>
+<span class="nd">@staticmethod</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_x</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">FieldSerializationInfo</span><span class="p">):</span> <span class="o">...</span>
+<span class="c1"># equivalent to</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_x</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">FieldSerializationInfo</span><span class="p">):</span> <span class="o">...</span>
+<span class="n">serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)(</span><span class="n">ser_x</span><span class="p">)</span>
+<span class="c1"># an instance method with `mode='wrap'`</span>
+<span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_x</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">nxt</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">FieldSerializationInfo</span><span class="p">):</span> <span class="o">...</span>
+<span class="c1"># a static method or function with `mode='wrap'`</span>
+<span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+<span class="nd">@staticmethod</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_x</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">nxt</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">FieldSerializationInfo</span><span class="p">):</span> <span class="o">...</span>
+<span class="c1"># equivalent to</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_x</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">nxt</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">FieldSerializationInfo</span><span class="p">):</span> <span class="o">...</span>
+<span class="n">serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)(</span><span class="n">ser_x</span><span class="p">)</span>
+<span class="c1"># For all of these, you can also choose to omit the `info` argument, for example:</span>
+<span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_x</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">):</span> <span class="o">...</span>
+<span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ser_x</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<h2 id="model-serializer-signature">অচেনা <code>model_serializer</code> signature</h2>
+<p>এই এরর ওঠে যখন <code>model_serializer</code> ফাংশনের signature ভুল।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">model_serializer</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+        <span class="nd">@model_serializer</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">_serialize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">z</span><span class="p">):</span>
+            <span class="k">return</span> <span class="bp">self</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'model-serializer-signature'</span>
+</code></pre></div>
+<p>বৈধ model serializer signature হলো:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">SerializationInfo</span><span class="p">,</span> <span class="n">model_serializer</span>
+<span class="c1"># an instance method with the default mode or `mode='plain'`</span>
+<span class="nd">@model_serializer</span>  <span class="c1"># or model_serializer(mode='plain')</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">mod_ser</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">SerializationInfo</span><span class="p">):</span> <span class="o">...</span>
+<span class="c1"># an instance method with `mode='wrap'`</span>
+<span class="nd">@model_serializer</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">mod_ser</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">,</span> <span class="n">info</span><span class="p">:</span> <span class="n">SerializationInfo</span><span class="p">):</span> <span class="o">...</span>
+<span class="c1"># For all of these, you can also choose to omit the `info` argument, for example:</span>
+<span class="nd">@model_serializer</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'plain'</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">mod_ser</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span> <span class="o">...</span>
+<span class="nd">@model_serializer</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'wrap'</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">mod_ser</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">SerializerFunctionWrapHandler</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<h2 id="multiple-field-serializers">একাধিক field serializer</h2>
+<p>এই এরর ওঠে যখন একটি ফিল্ডের জন্য একাধিক serializer ফাংশন সংজ্ঞায়িত হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">field_serializer</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+        <span class="n">y</span><span class="p">:</span> <span class="nb">int</span>
+        <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">,</span> <span class="s1">'y'</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">serializer1</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
+            <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">v</span><span class="si">:</span><span class="s1">,</span><span class="si">}</span><span class="s1">'</span>
+        <span class="nd">@field_serializer</span><span class="p">(</span><span class="s1">'x'</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">serializer2</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">v</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'multiple-field-serializers'</span>
+</code></pre></div>
+<h2 id="invalid-annotated-type">অবৈধ annotated টাইপ</h2>
+<p>এই এরর ওঠে যখন একটি annotation একটি টাইপে প্রয়োগ করা যায় না (যেমন সংখ্যায় স্ট্রিংয়ের শর্ত)।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">FutureDate</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">foo</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">FutureDate</span><span class="p">()]</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'invalid-annotated-type'</span>
+</code></pre></div>
+<h2 id="type-adapter-config-unused"><code>TypeAdapter</code>-এ <code>config</code> অব্যবহৃত</h2>
+<p><code>TypeAdapter</code>-এ <code>config</code> দেওয়ার চেষ্টা করলে এই এরর পাবেন, যখন টাইপটির নিজের এমন config আছে যা
+বদলানো যায় না (এখন এটি শুধু <code>BaseModel</code>, <code>TypedDict</code> আর <code>dataclass</code>):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypedDict</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyTypedDict</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">MyTypedDict</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">ConfigDict</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'type-adapter-config-unused'</span>
+</code></pre></div>
+<p>বদলে আপনাকে টাইপটির subclass বানিয়ে তাতে config বদলাতে বা সেট করতে হবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypedDict</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyTypedDict</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+    <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="c1"># or `model_config = ...` for BaseModel</span>
+    <span class="n">__pydantic_config__</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">TypeAdapter</span><span class="p">(</span><span class="n">MyTypedDict</span><span class="p">)</span>  <span class="c1"># ok</span>
+</code></pre></div>
+<h2 id="root-model-extra"><code>RootModel</code>-এ <code>model_config['extra']</code> দেওয়া যায় না</h2>
+<p><code>RootModel</code> initialization-এর সময় বাড়তি ফিল্ড রাখতে বা এমনকি গ্রহণ করতেও পারে না বলে, <code>RootModel</code>-এর একটি subclass
+তৈরির সময় <code>'extra'</code> কনফিগ সেটিংয়ে মান দেওয়ার চেষ্টা করলে আমরা এরর তুলি:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">RootModel</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">MyRootModel</span><span class="p">(</span><span class="n">RootModel</span><span class="p">):</span>
+        <span class="n">model_config</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'extra'</span><span class="p">:</span> <span class="s1">'allow'</span><span class="p">}</span>
+        <span class="n">root</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'root-model-extra'</span>
+</code></pre></div>
+<h2 id="unevaluable-type-annotation">টাইপ annotation মূল্যায়ন করা যায় না</h2>
+<p>টাইপ annotation মান বসানোর <em>পরে</em> মূল্যায়ন হয় বলে, আপনার কোনো ফিল্ডের সাথে নামের সংঘাত হয় এমন টাইপ annotation-এর নাম
+ব্যবহার করলে অপ্রত্যাশিত ফল পেতে পারেন। নিচের ক্ষেত্রে আমরা এরর তুলি:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">date</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">date</span><span class="p">:</span> <span class="n">date</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s1">'A date'</span><span class="p">)</span>
+</code></pre></div>
+<p>বিকল্প হিসেবে, একটি alias ব্যবহার করতে পারেন বা আপনার import বদলাতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datetime</span>
+<span class="c1"># Or `from datetime import date as _date`</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">date</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">date</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="s1">'A date'</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="dataclass-init-false-extra-allow">dataclass-এর <code>init</code> আর <code>extra</code> সেটিং মেলে না</h2>
+<p>কোনো ফিল্ডে <code>init=False</code> থাকলে Pydantic একটি dataclass-এ <code>extra='allow'</code> সেটিং দেওয়া
+অনুমোদন করে না।</p>
+<p>তাই নিচের মতো কিছু করতে পারবেন না:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">Field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">config</span><span class="o">=</span><span class="n">ConfigDict</span><span class="p">(</span><span class="n">extra</span><span class="o">=</span><span class="s1">'allow'</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">A</span><span class="p">:</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</code></pre></div>
+<p>ওপরের কোড <code>A</code> dataclass-এর schema তৈরির সময় নিচের এরর দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="go">pydantic.errors.PydanticUserError: Field a has `init=False` and dataclass has config setting `extra="allow"`.</span>
+<span class="go">This combination is not allowed.</span>
+</code></pre></div>
+<h2 id="clashing-init-and-init-var">dataclass ফিল্ডে <code>init</code> আর <code>init_var</code> সেটিং মেলে না</h2>
+<p><code>init=False</code> আর <code>init_var=True</code> সেটিং পরস্পর-বর্জনশীল। দুটো একসাথে দিলে নিচের উদাহরণে দেখানো <code>PydanticUserError</code> হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">:</span>
+    <span class="n">bar</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">init_var</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="sd">"""</span>
+<span class="sd">pydantic.errors.PydanticUserError: Dataclass field bar has init=False and init_var=True, but these are mutually exclusive.</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<h2 id="model-config-invalid-field-name"><code>model_config</code> একটি মডেল ফিল্ড হিসেবে ব্যবহার</h2>
+<p>এই এরর ওঠে যখন <code>model_config</code> একটি ফিল্ডের নাম হিসেবে ব্যবহার হয়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">model_config</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'model-config-invalid-field-name'</span>
+</code></pre></div>
+<h2 id="with-config-on-model">একটি <code>BaseModel</code> subclass-এ <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.with_config"><code>with_config</code></a> ব্যবহার</h2>
+<p>এই এরর ওঠে যখন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.with_config"><code>with_config</code></a> decorator এমন একটি ক্লাসে ব্যবহার হয় যা ইতিমধ্যে একটি Pydantic মডেল (বদলে <code>model_config</code> অ্যাট্রিবিউট ব্যবহার করুন)।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">with_config</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="nd">@with_config</span><span class="p">({</span><span class="s1">'allow_inf_nan'</span><span class="p">:</span> <span class="kc">True</span><span class="p">})</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">bar</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'with-config-on-model'</span>
+</code></pre></div>
+<h2 id="dataclass-on-model">একটি <code>BaseModel</code> subclass-এ <code>dataclass</code> ব্যবহার</h2>
+<p>এই এরর ওঠে যখন Pydantic <code>dataclass</code> decorator এমন একটি ক্লাসে ব্যবহার হয় যা ইতিমধ্যে
+একটি Pydantic মডেল।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="nd">@dataclass</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">bar</span><span class="p">:</span> <span class="nb">str</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'dataclass-on-model'</span>
+</code></pre></div>
+<h2 id="validate-call-type"><code>validate_call</code>-এর জন্য অসমর্থিত টাইপ</h2>
+<p><code>validate_call</code> কোন callable যাচাই করতে পারে তাতে কিছু সীমাবদ্ধতা আছে। অসমর্থিত একটি callable-এর সাথে এটি ব্যবহারের চেষ্টা করলে এই এরর ওঠে।
+এখন সমর্থিত callable হলো ফাংশন (lambda-সহ, তবে built-in নয়), মেথড আর <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/functools.html#functools.partial" rel="noopener noreferrer" target="_blank"><code>partial</code></a>-এর instance।
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/functools.html#functools.partial" rel="noopener noreferrer" target="_blank"><code>partial</code></a>-এর ক্ষেত্রে, আংশিকভাবে প্রয়োগ করা ফাংশনটিকে অবশ্যই সমর্থিত callable-গুলোর একটি হতে হবে।</p>
+<h3 id="classmethod-staticmethod-and-property"><code>@classmethod</code>, <code>@staticmethod</code> আর <code>@property</code></h3>
+<p>এই decorator-গুলো অবশ্যই <code>validate_call</code>-এর আগে (ওপরে) বসাতে হবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validate_call</span>
+<span class="c1"># error</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">A</span><span class="p">:</span>
+        <span class="nd">@validate_call</span>
+        <span class="nd">@classmethod</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">f1</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span> <span class="o">...</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validate-call-type'</span>
+<span class="c1"># correct</span>
+<span class="nd">@classmethod</span>
+<span class="nd">@validate_call</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">f2</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<h3 id="classes">ক্লাস</h3>
+<p>ক্লাস নিজেও callable হলেও, এগুলোতে <code>validate_call</code> প্রয়োগ করা যায় না, কারণ টাইপ annotation আনতে কোন মেথড (<code>__init__</code> নাকি <code>__new__</code>) ব্যবহার হবে তা এর জানা দরকার। একটি ক্লাসের constructor যাচাই করতে চাইলে, বদলে উপযুক্ত মেথডের ওপরে <code>validate_call</code> বসান।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validate_call</span>
+<span class="c1"># error</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="nd">@validate_call</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">A1</span><span class="p">:</span> <span class="o">...</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validate-call-type'</span>
+<span class="c1"># correct</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">A2</span><span class="p">:</span>
+    <span class="nd">@validate_call</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span> <span class="o">...</span>
+    <span class="nd">@validate_call</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__new__</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<h3 id="callable-instances">callable instance</h3>
+<p><code>__call__</code> মেথড বাস্তবায়ন করে instance-কে callable করা গেলেও, এখন এমন টাইপের instance <code>validate_call</code> দিয়ে যাচাই করা যায় না।
+ভবিষ্যতে এটি বদলাতে পারে, তবে আপাতত বদলে সরাসরি <code>__call__</code>-এর ওপর <code>validate_call</code> ব্যবহার করুন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validate_call</span>
+<span class="c1"># error</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">A1</span><span class="p">:</span>
+        <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span> <span class="o">...</span>
+    <span class="n">validate_call</span><span class="p">(</span><span class="n">A1</span><span class="p">())</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validate-call-type'</span>
+<span class="c1"># correct</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">A2</span><span class="p">:</span>
+    <span class="nd">@validate_call</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span> <span class="o">...</span>
+</code></pre></div>
+<h3 id="invalid-signature">অবৈধ signature</h3>
+<p>এটি সাধারণত কম দেখা যায়, তবে একটি সম্ভাব্য কারণ হলো আপনি এমন একটি মেথড যাচাইয়ের চেষ্টা করছেন যার অন্তত একটি আর্গুমেন্ট (সাধারণত <code>self</code>) নেই।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validate_call</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">A</span><span class="p">:</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">f</span><span class="p">():</span> <span class="o">...</span>
+    <span class="n">validate_call</span><span class="p">(</span><span class="n">A</span><span class="p">()</span><span class="o">.</span><span class="n">f</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validate-call-type'</span>
+</code></pre></div>
+<h2 id="unpack-typed-dict"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypedDict" rel="noopener noreferrer" target="_blank"><code>TypedDict</code></a> ছাড়া <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Unpack" rel="noopener noreferrer" target="_blank"><code>Unpack</code></a> ব্যবহার</h2>
+<p>এই এরর ওঠে যখন পরিবর্তনশীল keyword প্যারামিটারের type hint দিতে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Unpack" rel="noopener noreferrer" target="_blank"><code>Unpack</code></a> একটি
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypedDict" rel="noopener noreferrer" target="_blank"><code>TypedDict</code></a> ক্লাস অবজেক্ট ছাড়া অন্য কিছুর সাথে ব্যবহার হয়।</p>
+<p>তথ্যসূত্র হিসেবে দেখুন <a href="https://typing.readthedocs.io/en/latest/spec/callables.html#unpack-for-keyword-arguments" rel="noopener noreferrer" target="_blank">সংশ্লিষ্ট specification অংশ</a> আর <a href="https://peps.python.org/pep-0692/" rel="noopener noreferrer" target="_blank">PEP 692</a>।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Unpack</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validate_call</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="nd">@validate_call</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Unpack</span><span class="p">[</span><span class="nb">int</span><span class="p">]):</span>
+        <span class="k">pass</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'unpack-typed-dict'</span>
+</code></pre></div>
+<h2 id="overlapping-unpack-typed-dict">খুলে দেওয়া <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypedDict" rel="noopener noreferrer" target="_blank"><code>TypedDict</code></a>-এর ফিল্ড আর আর্গুমেন্টের নাম মিলে যাওয়া</h2>
+<p>এই এরর ওঠে যখন পরিবর্তনশীল keyword প্যারামিটারের type hint-এ ব্যবহৃত typed dictionary-র ফিল্ডের নাম
+অন্য প্যারামিটারের সাথে মিলে যায় (যদি না সেগুলো [positional only][positional-only_parameter] হয়)।</p>
+<p>তথ্যসূত্র হিসেবে দেখুন <a href="https://typing.readthedocs.io/en/latest/spec/callables.html#unpack-for-keyword-arguments" rel="noopener noreferrer" target="_blank">সংশ্লিষ্ট specification অংশ</a> আর <a href="https://peps.python.org/pep-0692/" rel="noopener noreferrer" target="_blank">PEP 692</a>।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypedDict</span><span class="p">,</span> <span class="n">Unpack</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validate_call</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TD</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="nd">@validate_call</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Unpack</span><span class="p">[</span><span class="n">TD</span><span class="p">]):</span>
+        <span class="k">pass</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'overlapping-unpack-typed-dict'</span>
+</code></pre></div>
+<h2 id="invalid-self-type">অবৈধ <code>Self</code> টাইপ</h2>
+<p>এখন <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Self" rel="noopener noreferrer" target="_blank"><code>Self</code></a> শুধু একটি ক্লাসের ফিল্ড annotate করতে ব্যবহার করা যায় (বিশেষ করে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel"><code>BaseModel</code></a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.NamedTuple" rel="noopener noreferrer" target="_blank"><code>NamedTuple</code></a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.TypedDict" rel="noopener noreferrer" target="_blank"><code>TypedDict</code></a> বা dataclass-এর subclass)। অন্য কোনোভাবে <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Self" rel="noopener noreferrer" target="_blank"><code>Self</code></a> ব্যবহারের চেষ্টা করলে এই এরর উঠবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validate_call</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="nd">@validate_call</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">(</span><span class="bp">self</span><span class="p">:</span> <span class="n">Self</span><span class="p">):</span>
+        <span class="k">pass</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'invalid-self-type'</span>
+</code></pre></div>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/validate_call#pydantic.validate_call_decorator.validate_call"><code>validate_call()</code></a>-এর নিচের উদাহরণটিও এই এরর তুলবে, যদিও type-checking-এর দৃষ্টিতে এটি সঠিক। ভবিষ্যতে এটি সমর্থিত হতে পারে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">validate_call</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">A</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="nd">@validate_call</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">arg</span><span class="p">:</span> <span class="n">Self</span><span class="p">):</span>
+            <span class="k">pass</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'invalid-self-type'</span>
+</code></pre></div>
+<h2 id="validate-by-alias-and-name-false"><code>validate_by_alias</code> আর <code>validate_by_name</code> দুটোই <code>False</code></h2>
+<p>এই এরর ওঠে যখন কনফিগারেশনে <code>validate_by_alias</code> আর <code>validate_by_name</code> দুটোই <code>False</code> করেন।</p>
+<p>এটি অনুমোদিত নয়, কারণ তাতে অ্যাট্রিবিউট পূরণ করা অসম্ভব হয়ে যেত।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PydanticUserError</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+        <span class="n">a</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">alias</span><span class="o">=</span><span class="s1">'A'</span><span class="p">)</span>
+        <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span>
+            <span class="n">validate_by_alias</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">validate_by_name</span><span class="o">=</span><span class="kc">False</span>
+        <span class="p">)</span>
+<span class="k">except</span> <span class="n">PydanticUserError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">exc_info</span><span class="o">.</span><span class="n">code</span> <span class="o">==</span> <span class="s1">'validate-by-alias-and-name-false'</span>
+</code></pre></div>

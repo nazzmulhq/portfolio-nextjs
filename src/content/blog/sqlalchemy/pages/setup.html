@@ -1,0 +1,309 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>SQLAlchemy, FastAPI আর ডেটাবেস ড্রাইভার ইনস্টল করা।</li>
+<li>শেখার জন্য SQLite, আর প্রোডাকশনের জন্য PostgreSQL কেন।</li>
+<li>ডেটাবেস কানেকশন URL-এর প্রতিটি অংশের মানে।</li>
+<li><code>.env</code> ফাইল ও <code>pydantic-settings</code> দিয়ে কনফিগারেশন রাখা।</li>
+<li>ডেটাবেসের সাথে সংযোগ ঠিক আছে কি না পরীক্ষা করা, আর প্রজেক্টের ফোল্ডার কাঠামো।</li>
+</ul>
+</div>
+<h2 id="bn-venv">১. ভার্চুয়াল এনভায়রনমেন্ট</h2>
+<p>প্রতিটি প্রজেক্টের প্যাকেজ আলাদা রাখতে একটি ভার্চুয়াল এনভায়রনমেন্ট বানিয়ে চালু করুন। বিস্তারিত পাবেন <a href="/blog/fastapi/virtual-environments">ভার্চুয়াল এনভায়রনমেন্ট</a> পেজে।</p>
+<div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>shop<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>shop
+python<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>.venv
+<span class="nb">source</span><span class="w"> </span>.venv/bin/activate<span class="w">        </span><span class="c1"># Windows: .venv\Scripts\activate</span>
+</code></pre></div>
+<h2 id="bn-install">২. প্যাকেজ ইনস্টল</h2>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"fastapi[standard]"</span><span class="w"> </span><span class="s2">"sqlalchemy[asyncio]&gt;=2.0"</span><span class="w"> </span>asyncpg<span class="w"> </span>aiosqlite<span class="w"> </span>alembic<span class="w"> </span>pydantic-settings
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যাকেজ</th>
+<th style="text-align: left;">কেন লাগে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>fastapi[standard]</code></td>
+<td style="text-align: left;">FastAPI, সাথে <code>uvicorn</code> সার্ভার আর <code>fastapi</code> কমান্ড</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>sqlalchemy[asyncio]</code></td>
+<td style="text-align: left;">SQLAlchemy 2.0, সাথে async-এর জন্য দরকারি <code>greenlet</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>asyncpg</code></td>
+<td style="text-align: left;">PostgreSQL-এর দ্রুত async ড্রাইভার</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>aiosqlite</code></td>
+<td style="text-align: left;">SQLite-এর async ড্রাইভার (শেখা ও ছোট টেস্টের জন্য)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>alembic</code></td>
+<td style="text-align: left;">ডেটাবেস মাইগ্রেশন (<a href="/blog/sqlalchemy/alembic">Alembic অধ্যায়</a>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pydantic-settings</code></td>
+<td style="text-align: left;"><code>.env</code> ফাইল আর এনভায়রনমেন্ট ভেরিয়েবল থেকে কনফিগারেশন পড়া</td>
+</tr>
+</tbody>
+</table>
+<p>ভার্সন যাচাই করুন:</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import sqlalchemy, fastapi; print(sqlalchemy.__version__, fastapi.__version__)"</span>
+</code></pre></div>
+<p><code>2.0.x</code> বা তার পরের কোনো সংখ্যা দেখালে ঠিক আছে।</p>
+<div class="admonition info">
+<p class="admonition-title">ড্রাইভার কী?</p>
+<p>SQLAlchemy নিজে ডেটাবেসের সাথে নেটওয়ার্কে কথা বলে না। সেই কাজ করে একটি <strong>ড্রাইভার</strong> (DBAPI)। গাড়ি আর চালকের মতো: SQLAlchemy ঠিক করে কোথায় যেতে হবে, ড্রাইভার আসলে চালিয়ে নিয়ে যায়। async কোডের জন্য async ড্রাইভার লাগে, যেমন <code>asyncpg</code> বা <code>aiosqlite</code>।</p>
+</div>
+<h2 id="bn-choose-db">৩. কোন ডেটাবেস ব্যবহার করবেন?</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;"></th>
+<th style="text-align: left;">SQLite</th>
+<th style="text-align: left;">PostgreSQL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">কী</td>
+<td style="text-align: left;">একটি ফাইলই পুরো ডেটাবেস</td>
+<td style="text-align: left;">আলাদা ডেটাবেস সার্ভার</td>
+</tr>
+<tr>
+<td style="text-align: left;">ইনস্টল</td>
+<td style="text-align: left;">লাগে না, Python-এর সাথেই আছে</td>
+<td style="text-align: left;">লাগে (Docker দিয়ে সহজ)</td>
+</tr>
+<tr>
+<td style="text-align: left;">কখন</td>
+<td style="text-align: left;">শেখা, ছোট টুল, দ্রুত পরীক্ষা</td>
+<td style="text-align: left;">আসল অ্যাপ, প্রোডাকশন, একসাথে অনেক ইউজার</td>
+</tr>
+<tr>
+<td style="text-align: left;">এই গাইডে</td>
+<td style="text-align: left;"><a href="/blog/sqlalchemy/first-app">প্রথম অ্যাপ</a></td>
+<td style="text-align: left;">বাকি সব অধ্যায়</td>
+</tr>
+</tbody>
+</table>
+<p>Docker থাকলে এক কমান্ডেই PostgreSQL চালু করা যায়:</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>shop-db<span class="w"> </span>-p<span class="w"> </span><span class="m">5432</span>:5432<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-e<span class="w"> </span><span class="nv">POSTGRES_PASSWORD</span><span class="o">=</span>postgres<span class="w"> </span>-e<span class="w"> </span><span class="nv">POSTGRES_DB</span><span class="o">=</span>shop<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>postgres:16
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>প্রোডাকশনে যে ডেটাবেস ব্যবহার করবেন, ডেভেলপমেন্ট আর টেস্টেও সেটাই ব্যবহার করুন। SQLite আর PostgreSQL-এর আচরণে কিছু পার্থক্য আছে (যেমন টাইমজোন, <code>ILIKE</code>, <code>ON CONFLICT</code>, লকিং)। একই ডেটাবেসে কাজ করলে প্রোডাকশনে গিয়ে চমকে যেতে হয় না।</p>
+</div>
+<h2 id="bn-database-url">৪. ডেটাবেস কানেকশন URL</h2>
+<p>SQLAlchemy একটি URL দেখে বোঝে কোন ডেটাবেসে, কোন ড্রাইভার দিয়ে, কোন ইউজার নিয়ে যুক্ত হতে হবে:</p>
+<div class="highlight"><pre><span></span><code>postgresql+asyncpg://postgres:secret@localhost:5432/shop
+└───┬────┘ └──┬──┘   └──┬───┘ └─┬──┘ └───┬───┘ └┬─┘ └┬─┘
+ ডেটাবেস   ড্রাইভার    ইউজার  পাসওয়ার্ড   হোস্ট   পোর্ট  ডেটাবেসের নাম
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">ডেটাবেস ও ড্রাইভার</th>
+<th style="text-align: left;">URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">PostgreSQL, async (<code>asyncpg</code>)</td>
+<td style="text-align: left;"><code>postgresql+asyncpg://user:pass@localhost:5432/shop</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">PostgreSQL, sync (<code>psycopg</code> 3)</td>
+<td style="text-align: left;"><code>postgresql+psycopg://user:pass@localhost:5432/shop</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">SQLite ফাইল, async</td>
+<td style="text-align: left;"><code>sqlite+aiosqlite:///./shop.db</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">SQLite মেমরিতে, async</td>
+<td style="text-align: left;"><code>sqlite+aiosqlite:///:memory:</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">MySQL / MariaDB, async</td>
+<td style="text-align: left;"><code>mysql+aiomysql://user:pass@localhost:3306/shop</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition warning">
+<p class="admonition-title">পাসওয়ার্ডে বিশেষ চিহ্ন থাকলে</p>
+<p>পাসওয়ার্ডে <code>@</code>, <code>:</code>, <code>/</code>, <code>%</code> বা <code>#</code> থাকলে URL ভেঙে যায়। দুটি নিরাপদ উপায় আছে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">quote_plus</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">URL</span>
+<span class="c1"># উপায় ১: পাসওয়ার্ড এনকোড করা</span>
+<span class="n">url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"postgresql+asyncpg://shop_user:</span><span class="si">{</span><span class="n">quote_plus</span><span class="p">(</span><span class="s1">'p@ss:w/rd'</span><span class="p">)</span><span class="si">}</span><span class="s2">@localhost:5432/shop"</span>
+<span class="c1"># উপায় ২: URL.create — প্রতিটি অংশ আলাদা করে দেওয়া, এনকোডিংয়ের ঝামেলা নেই</span>
+<span class="n">url</span> <span class="o">=</span> <span class="n">URL</span><span class="o">.</span><span class="n">create</span><span class="p">(</span>
+    <span class="s2">"postgresql+asyncpg"</span><span class="p">,</span>
+    <span class="n">username</span><span class="o">=</span><span class="s2">"shop_user"</span><span class="p">,</span>
+    <span class="n">password</span><span class="o">=</span><span class="s2">"p@ss:w/rd"</span><span class="p">,</span>
+    <span class="n">host</span><span class="o">=</span><span class="s2">"localhost"</span><span class="p">,</span>
+    <span class="n">port</span><span class="o">=</span><span class="mi">5432</span><span class="p">,</span>
+    <span class="n">database</span><span class="o">=</span><span class="s2">"shop"</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+</div>
+<h2 id="bn-settings">৫. <code>.env</code> ফাইল ও Settings</h2>
+<p>পাসওয়ার্ডসহ URL কোডে লিখে রাখা বিপজ্জনক। তাই এটি রাখুন একটি <code>.env</code> ফাইলে:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># .env</span>
+<span class="nv">DATABASE_URL</span><span class="o">=</span>postgresql+asyncpg://postgres:postgres@localhost:5432/shop
+<span class="nv">DB_ECHO</span><span class="o">=</span><span class="nb">false</span>
+</code></pre></div>
+<p>তারপর <code>pydantic-settings</code> দিয়ে পড়ুন:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># app/core/config.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_settings</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseSettings</span><span class="p">,</span> <span class="n">SettingsConfigDict</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Settings</span><span class="p">(</span><span class="n">BaseSettings</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""সব কনফিগারেশন এক জায়গায়। মান আসে এনভায়রনমেন্ট ভেরিয়েবল বা .env ফাইল থেকে।"""</span>
+    <span class="n">DATABASE_URL</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"postgresql+asyncpg://postgres:postgres@localhost:5432/shop"</span>
+    <span class="n">DB_ECHO</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>          <span class="c1"># True দিলে প্রতিটি SQL টার্মিনালে প্রিন্ট হবে</span>
+    <span class="n">DB_POOL_SIZE</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span>
+    <span class="n">DB_MAX_OVERFLOW</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">SettingsConfigDict</span><span class="p">(</span><span class="n">env_file</span><span class="o">=</span><span class="s2">".env"</span><span class="p">,</span> <span class="n">extra</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">)</span>
+<span class="n">settings</span> <span class="o">=</span> <span class="n">Settings</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>Settings</code> একটি Pydantic মডেল। প্রতিটি ফিল্ডের মান প্রথমে খোঁজা হয় এনভায়রনমেন্ট ভেরিয়েবলে, না পেলে <code>.env</code> ফাইলে, তাও না পেলে কোডের ডিফল্ট মান নেওয়া হয়।</li>
+<li><code>DB_ECHO: bool</code>: <code>.env</code>-এ লেখা <code>"false"</code> টেক্সটকে Pydantic নিজেই <code>False</code> বানিয়ে দেয়।</li>
+<li><code>settings = Settings()</code>: পুরো অ্যাপে এই একটি অবজেক্টই ইমপোর্ট করে ব্যবহার করা হবে।</li>
+</ul>
+<p>আরও জানতে দেখুন <a href="/blog/fastapi/advanced/settings">Settings ও এনভায়রনমেন্ট ভেরিয়েবল</a>।</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p><code>.env</code> ফাইল কখনো Git-এ কমিট করবেন না। <code>.gitignore</code>-এ যোগ করুন:</p>
+<div class="highlight"><pre><span></span><code>.env
+.venv/
+__pycache__/
+</code></pre></div>
+<p>টিমের অন্যদের জন্য পাসওয়ার্ড ছাড়া একটি <code>.env.example</code> ফাইল রাখতে পারেন।</p>
+</div>
+<h2 id="bn-check-connection">৬. সংযোগ পরীক্ষা</h2>
+<p>পুরো অ্যাপ বানানোর আগে নিশ্চিত হয়ে নিন যে ডেটাবেসে যুক্ত হওয়া যাচ্ছে:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># check_db.py</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">text</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_async_engine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">settings</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">DATABASE_URL</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="n">version</span> <span class="o">=</span> <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT version()"</span><span class="p">))</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"সংযোগ সফল:"</span><span class="p">,</span> <span class="n">version</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>check_db.py
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>সংযোগ সফল: PostgreSQL 16.x on x86_64-pc-linux-gnu, ...
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>create_async_engine(...)</code>: ডেটাবেসের সাথে যোগাযোগের "ইঞ্জিন" বানায়। এখনো কোনো কানেকশন খোলে না।</li>
+<li><code>async with engine.connect() as conn</code>: এখানে আসল কানেকশন খোলে, ব্লক শেষ হলে নিজেই ফেরত দেয়।</li>
+<li><code>text("SELECT version()")</code>: সরাসরি SQL লেখার উপায়। ছোট পরীক্ষার জন্য ঠিক আছে।</li>
+<li><code>await engine.dispose()</code>: স্ক্রিপ্ট শেষে সব কানেকশন বন্ধ করে।</li>
+</ul>
+<p>SQLite ব্যবহার করলে <code>SELECT version()</code>-এর বদলে <code>SELECT sqlite_version()</code> লিখুন।</p>
+</div>
+<p>এরর এলে এই তালিকা মিলিয়ে দেখুন:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">এরর</th>
+<th style="text-align: left;">সম্ভাব্য কারণ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>ConnectionRefusedError</code></td>
+<td style="text-align: left;">ডেটাবেস সার্ভার চালু নেই, বা হোস্ট/পোর্ট ভুল</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>InvalidPasswordError</code> / <code>password authentication failed</code></td>
+<td style="text-align: left;">ইউজার বা পাসওয়ার্ড ভুল</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>InvalidCatalogNameError</code> / <code>database "shop" does not exist</code></td>
+<td style="text-align: left;">ডেটাবেসটি এখনো তৈরি হয়নি</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ModuleNotFoundError: No module named 'asyncpg'</code></td>
+<td style="text-align: left;">ড্রাইভার ইনস্টল হয়নি</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>The asyncio extension requires an async driver</code></td>
+<td style="text-align: left;">URL-এ <code>postgresql://</code> লিখেছেন, async-এর জন্য <code>postgresql+asyncpg://</code> লাগবে</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bn-project-layout">৭. প্রজেক্টের ফোল্ডার কাঠামো</h2>
+<p>ছোট পরীক্ষার জন্য একটি ফাইলই যথেষ্ট (<a href="/blog/sqlalchemy/first-app">প্রথম অ্যাপ</a> দেখুন)। কিন্তু আসল প্রজেক্টে কাজগুলো আলাদা ফাইলে ভাগ করলে বোঝা ও বড় করা সহজ হয়। এই গাইডে আমরা এই কাঠামো ব্যবহার করব:</p>
+<div class="highlight"><pre><span></span><code>shop/
+├── .env                      # গোপন কনফিগারেশন (Git-এ যাবে না)
+├── alembic.ini               # Alembic-এর কনফিগারেশন
+├── migrations/               # মাইগ্রেশন ফাইল (Alembic বানায়)
+├── app/
+│   ├── main.py               # FastAPI অ্যাপ তৈরি, router যোগ
+│   ├── core/
+│   │   ├── config.py         # Settings
+│   │   └── database.py       # Base, engine, session, get_db
+│   ├── models/               # SQLAlchemy মডেল (ডেটাবেসের টেবিল)
+│   │   ├── __init__.py
+│   │   └── order.py
+│   ├── schemas/              # Pydantic স্কিমা (API-র ইনপুট/আউটপুট)
+│   │   └── order.py
+│   ├── crud/                 # ডেটাবেসের কাজ (repository)
+│   │   ├── base.py
+│   │   └── order.py
+│   └── api/
+│       └── v1/
+│           └── orders.py     # পাথ অপারেশন (router)
+└── tests/
+    ├── conftest.py
+    └── test_orders.py
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি রেস্তোরাঁর কথা ভাবুন:</p>
+<ul>
+<li><code>api/</code> হলো <strong>ওয়েটার</strong>: অতিথির (ক্লায়েন্টের) অর্ডার নেয়, খাবার পৌঁছে দেয়।</li>
+<li><code>schemas/</code> হলো <strong>মেনুকার্ড</strong>: কী অর্ডার করা যায়, কোন রূপে খাবার আসবে।</li>
+<li><code>crud/</code> হলো <strong>রাঁধুনি</strong>: আসল কাজটা করে।</li>
+<li><code>models/</code> হলো <strong>ভাঁড়ার ঘরের তাক</strong>: কোন জিনিস কোথায়, কীভাবে সাজানো।</li>
+<li><code>core/database.py</code> হলো <strong>ভাঁড়ার ঘরের দরজা ও চাবি</strong>: সবাই এখান দিয়েই ঢোকে।</li>
+</ul>
+<p>প্রত্যেকে নিজের কাজ করে, তাই একটা বদলালে বাকিগুলো ভাঙে না।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Sync নাকি Async?</p>
+<p>SQLAlchemy দুইভাবেই চলে। FastAPI-তে <code>def</code> এন্ডপয়েন্ট আর সাধারণ (sync) <code>Session</code> দিয়েও কাজ করা যায়, FastAPI সেগুলো আলাদা থ্রেডে চালায়। এই গাইডে আমরা <strong>async</strong> (<code>async def</code> + <code>AsyncSession</code>) ব্যবহার করব, কারণ:</p>
+<ul>
+<li>একটি প্রসেসেই একসাথে অনেক রিকোয়েস্ট সামলানো যায়।</li>
+<li>FastAPI-র বাকি async ইকোসিস্টেমের (HTTP ক্লায়েন্ট, WebSocket) সাথে মিলে যায়।</li>
+</ul>
+<p>async-এর কিছু নিয়ম আছে (যেমন lazy loading চলে না), সেগুলো <a href="/blog/sqlalchemy/engine-session">Engine ও Async Session</a> অধ্যায়ে বিস্তারিত বোঝানো হয়েছে।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>ইনস্টল: <code>fastapi[standard]</code>, <code>sqlalchemy[asyncio]</code>, একটি async ড্রাইভার (<code>asyncpg</code> / <code>aiosqlite</code>), <code>alembic</code>, <code>pydantic-settings</code>।</li>
+<li>URL-এর রূপ: <code>ডেটাবেস+ড্রাইভার://ইউজার:পাসওয়ার্ড@হোস্ট:পোর্ট/নাম</code>।</li>
+<li>পাসওয়ার্ড রাখুন <code>.env</code>-এ, পড়ুন <code>Settings</code> দিয়ে, <code>.env</code> কখনো কমিট নয়।</li>
+<li>কাজ ভাগ করুন: <code>models</code>, <code>schemas</code>, <code>crud</code>, <code>api</code>, <code>core</code>।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> <a href="/blog/sqlalchemy/first-app">প্রথম অ্যাপ: ধাপে ধাপে</a>।</p>

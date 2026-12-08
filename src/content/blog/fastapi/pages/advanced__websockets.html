@@ -1,0 +1,581 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>WebSocket কী, আর সাধারণ HTTP থেকে এটি কীভাবে আলাদা।</li>
+<li>FastAPI-তে একটি WebSocket এন্ডপয়েন্ট বানানো আর বার্তা পাঠানো-গ্রহণ করা।</li>
+<li>WebSocket-এ <code>Depends</code>, <code>Query</code>, <code>Cookie</code> ব্যবহার।</li>
+<li>সংযোগ বিচ্ছিন্ন হওয়া সামলানো আর একাধিক ব্যবহারকারীকে বার্তা পাঠানো (ছোট একটি চ্যাট রুম)।</li>
+</ul>
+</div>
+<p><strong>FastAPI</strong>-এর সাথে <a href="https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API" rel="noopener noreferrer" target="_blank">WebSockets</a> ব্যবহার করতে পারেন।</p>
+<div class="admonition tip">
+<p class="admonition-title">WebSocket সহজ ভাষায়</p>
+<p>সাধারণ HTTP হলো চিঠি আদান-প্রদানের মতো: ক্লায়েন্ট একটি প্রশ্ন পাঠায়, সার্ভার একটি উত্তর দেয়, ব্যাস, যোগাযোগ শেষ। নতুন কিছু জানতে আবার চিঠি পাঠাতে হয়।</p>
+<p>WebSocket হলো ফোন কলের মতো: একবার সংযোগ হলে লাইন খোলা থাকে, আর দুই পক্ষই যেকোনো সময় কথা বলতে পারে। চ্যাট অ্যাপ, লাইভ গেম, শেয়ার বাজারের লাইভ দাম, এসবে এটি ব্যবহার হয়।</p>
+</div>
+<h2 id="install-websockets"><code>websockets</code> ইনস্টল করুন</h2>
+<p>আপনার প্রজেক্টে <code>websockets</code> যোগ করুন (একটি Python লাইব্রেরি, যা "WebSocket" প্রোটোকল ব্যবহার সহজ করে):</p>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>uv add websockets
+<span class="go"></span>
+<span class="go">---&gt; 100%</span></code></pre></div></div>
+<h2 id="websockets-client">WebSockets ক্লায়েন্ট</h2>
+<h3 id="in-production">প্রোডাকশনে</h3>
+<p>আপনার প্রোডাকশন সিস্টেমে সম্ভবত React, Vue.js বা Angular-এর মতো আধুনিক ফ্রেমওয়ার্ক দিয়ে তৈরি একটি ফ্রন্টএন্ড আছে।</p>
+<p>আর আপনার ব্যাকএন্ডের সাথে WebSockets দিয়ে যোগাযোগ করতে সম্ভবত আপনার ফ্রন্টএন্ডের টুলগুলো ব্যবহার করবেন।</p>
+<p>অথবা আপনার একটি নেটিভ মোবাইল অ্যাপ্লিকেশন থাকতে পারে, যা নেটিভ কোডে সরাসরি আপনার WebSocket ব্যাকএন্ডের সাথে যোগাযোগ করে।</p>
+<p>অথবা WebSocket এন্ডপয়েন্টের সাথে যোগাযোগের অন্য যেকোনো উপায় থাকতে পারে।</p>
+<hr/>
+<p>কিন্তু এই উদাহরণের জন্য আমরা কিছু JavaScript-সহ খুবই সহজ একটি HTML ডকুমেন্ট ব্যবহার করব, সবকিছু একটি লম্বা স্ট্রিংয়ের ভেতরে।</p>
+<p>অবশ্যই এটি সর্বোত্তম নয়, আর প্রোডাকশনে আপনি এটি ব্যবহার করবেন না।</p>
+<p>প্রোডাকশনে ওপরের অপশনগুলোর একটি থাকবে।</p>
+<p>কিন্তু WebSocket-এর সার্ভারের দিকে মনোযোগ দিতে আর একটি কাজ করা উদাহরণ পেতে এটিই সবচেয়ে সহজ উপায়:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">WebSocket</span>
+<span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="n">html</span> <span class="o">=</span> <span class="s2">"""</span>
+</span><span class="hll"><span class="s2">&lt;!DOCTYPE html&gt;</span>
+</span><span class="hll"><span class="s2">&lt;html&gt;</span>
+</span><span class="hll"><span class="s2">    &lt;head&gt;</span>
+</span><span class="hll"><span class="s2">        &lt;title&gt;Chat&lt;/title&gt;</span>
+</span><span class="hll"><span class="s2">    &lt;/head&gt;</span>
+</span><span class="hll"><span class="s2">    &lt;body&gt;</span>
+</span><span class="hll"><span class="s2">        &lt;h1&gt;WebSocket Chat&lt;/h1&gt;</span>
+</span><span class="hll"><span class="s2">        &lt;form action="" onsubmit="sendMessage(event)"&gt;</span>
+</span><span class="hll"><span class="s2">            &lt;input type="text" id="messageText" autocomplete="off"/&gt;</span>
+</span><span class="hll"><span class="s2">            &lt;button&gt;Send&lt;/button&gt;</span>
+</span><span class="hll"><span class="s2">        &lt;/form&gt;</span>
+</span><span class="hll"><span class="s2">        &lt;ul id='messages'&gt;</span>
+</span><span class="hll"><span class="s2">        &lt;/ul&gt;</span>
+</span><span class="hll"><span class="s2">        &lt;script&gt;</span>
+</span><span class="hll"><span class="s2">            var ws = new WebSocket("ws://localhost:8000/ws");</span>
+</span><span class="hll"><span class="s2">            ws.onmessage = function(event) {</span>
+</span><span class="hll"><span class="s2">                var messages = document.getElementById('messages')</span>
+</span><span class="hll"><span class="s2">                var message = document.createElement('li')</span>
+</span><span class="hll"><span class="s2">                var content = document.createTextNode(event.data)</span>
+</span><span class="hll"><span class="s2">                message.appendChild(content)</span>
+</span><span class="hll"><span class="s2">                messages.appendChild(message)</span>
+</span><span class="hll"><span class="s2">            };</span>
+</span><span class="hll"><span class="s2">            function sendMessage(event) {</span>
+</span><span class="hll"><span class="s2">                var input = document.getElementById("messageText")</span>
+</span><span class="hll"><span class="s2">                ws.send(input.value)</span>
+</span><span class="hll"><span class="s2">                input.value = ''</span>
+</span><span class="hll"><span class="s2">                event.preventDefault()</span>
+</span><span class="hll"><span class="s2">            }</span>
+</span><span class="hll"><span class="s2">        &lt;/script&gt;</span>
+</span><span class="hll"><span class="s2">    &lt;/body&gt;</span>
+</span><span class="hll"><span class="s2">&lt;/html&gt;</span>
+</span><span class="hll"><span class="s2">"""</span>
+</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+</span><span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">():</span>
+</span><span class="hll">    <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">html</span><span class="p">)</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/ws"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">websocket_endpoint</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Message text was: </span><span class="si">{</span><span class="n">data</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">HTML অংশটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ১৪-১৭: বার্তা লেখার একটি ঘর আর "Send" বাটন।</li>
+<li>লাইন ২১: <code>new WebSocket("ws://localhost:8000/ws")</code> সার্ভারের <code>/ws</code> ঠিকানায় একটি WebSocket সংযোগ খোলে। খেয়াল করুন, ঠিকানা <code>http://</code> নয়, <code>ws://</code> দিয়ে শুরু।</li>
+<li>লাইন ২২-২৮: সার্ভার থেকে বার্তা এলে সেটি তালিকায় যোগ করে দেখায়।</li>
+<li>লাইন ২৯-৩৪: "Send" চাপলে লেখাটি <code>ws.send(...)</code> দিয়ে সার্ভারে পাঠায়।</li>
+</ul>
+</div>
+<h2 id="create-a-websocket">একটি <code>websocket</code> তৈরি করুন</h2>
+<p>আপনার <strong>FastAPI</strong> অ্যাপ্লিকেশনে একটি <code>websocket</code> তৈরি করুন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="hll"><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">WebSocket</span>
+</span><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">html</span> <span class="o">=</span> <span class="s2">"""</span>
+<span class="s2">&lt;!DOCTYPE html&gt;</span>
+<span class="s2">&lt;html&gt;</span>
+<span class="s2">    &lt;head&gt;</span>
+<span class="s2">        &lt;title&gt;Chat&lt;/title&gt;</span>
+<span class="s2">    &lt;/head&gt;</span>
+<span class="s2">    &lt;body&gt;</span>
+<span class="s2">        &lt;h1&gt;WebSocket Chat&lt;/h1&gt;</span>
+<span class="s2">        &lt;form action="" onsubmit="sendMessage(event)"&gt;</span>
+<span class="s2">            &lt;input type="text" id="messageText" autocomplete="off"/&gt;</span>
+<span class="s2">            &lt;button&gt;Send&lt;/button&gt;</span>
+<span class="s2">        &lt;/form&gt;</span>
+<span class="s2">        &lt;ul id='messages'&gt;</span>
+<span class="s2">        &lt;/ul&gt;</span>
+<span class="s2">        &lt;script&gt;</span>
+<span class="s2">            var ws = new WebSocket("ws://localhost:8000/ws");</span>
+<span class="s2">            ws.onmessage = function(event) {</span>
+<span class="s2">                var messages = document.getElementById('messages')</span>
+<span class="s2">                var message = document.createElement('li')</span>
+<span class="s2">                var content = document.createTextNode(event.data)</span>
+<span class="s2">                message.appendChild(content)</span>
+<span class="s2">                messages.appendChild(message)</span>
+<span class="s2">            };</span>
+<span class="s2">            function sendMessage(event) {</span>
+<span class="s2">                var input = document.getElementById("messageText")</span>
+<span class="s2">                ws.send(input.value)</span>
+<span class="s2">                input.value = ''</span>
+<span class="s2">                event.preventDefault()</span>
+<span class="s2">            }</span>
+<span class="s2">        &lt;/script&gt;</span>
+<span class="s2">    &lt;/body&gt;</span>
+<span class="s2">&lt;/html&gt;</span>
+<span class="s2">"""</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">html</span><span class="p">)</span>
+<span class="hll"><span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/ws"</span><span class="p">)</span>
+</span><span class="hll"><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">websocket_endpoint</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+</span>    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Message text was: </span><span class="si">{</span><span class="n">data</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition note">
+<p class="admonition-title">কারিগরি বিবরণ</p>
+<p><code>from starlette.websockets import WebSocket</code>-ও ব্যবহার করতে পারতেন।</p>
+<p><strong>FastAPI</strong> ডেভেলপার হিসেবে আপনার সুবিধার জন্যই সরাসরি একই <code>WebSocket</code> দেয়। কিন্তু এটি সরাসরি Starlette থেকে আসে।</p>
+</div>
+<h2 id="await-for-messages-and-send-messages">বার্তার জন্য অপেক্ষা আর বার্তা পাঠানো</h2>
+<p>আপনার WebSocket রাউটে বার্তার জন্য <code>await</code> করতে আর বার্তা পাঠাতে পারেন।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">WebSocket</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">html</span> <span class="o">=</span> <span class="s2">"""</span>
+<span class="s2">&lt;!DOCTYPE html&gt;</span>
+<span class="s2">&lt;html&gt;</span>
+<span class="s2">    &lt;head&gt;</span>
+<span class="s2">        &lt;title&gt;Chat&lt;/title&gt;</span>
+<span class="s2">    &lt;/head&gt;</span>
+<span class="s2">    &lt;body&gt;</span>
+<span class="s2">        &lt;h1&gt;WebSocket Chat&lt;/h1&gt;</span>
+<span class="s2">        &lt;form action="" onsubmit="sendMessage(event)"&gt;</span>
+<span class="s2">            &lt;input type="text" id="messageText" autocomplete="off"/&gt;</span>
+<span class="s2">            &lt;button&gt;Send&lt;/button&gt;</span>
+<span class="s2">        &lt;/form&gt;</span>
+<span class="s2">        &lt;ul id='messages'&gt;</span>
+<span class="s2">        &lt;/ul&gt;</span>
+<span class="s2">        &lt;script&gt;</span>
+<span class="s2">            var ws = new WebSocket("ws://localhost:8000/ws");</span>
+<span class="s2">            ws.onmessage = function(event) {</span>
+<span class="s2">                var messages = document.getElementById('messages')</span>
+<span class="s2">                var message = document.createElement('li')</span>
+<span class="s2">                var content = document.createTextNode(event.data)</span>
+<span class="s2">                message.appendChild(content)</span>
+<span class="s2">                messages.appendChild(message)</span>
+<span class="s2">            };</span>
+<span class="s2">            function sendMessage(event) {</span>
+<span class="s2">                var input = document.getElementById("messageText")</span>
+<span class="s2">                ws.send(input.value)</span>
+<span class="s2">                input.value = ''</span>
+<span class="s2">                event.preventDefault()</span>
+<span class="s2">            }</span>
+<span class="s2">        &lt;/script&gt;</span>
+<span class="s2">    &lt;/body&gt;</span>
+<span class="s2">&lt;/html&gt;</span>
+<span class="s2">"""</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">html</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/ws"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">websocket_endpoint</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+<span class="hll">    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+</span><span class="hll">    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+</span><span class="hll">        <span class="n">data</span> <span class="o">=</span> <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+</span><span class="hll">        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Message text was: </span><span class="si">{</span><span class="n">data</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৪৬: <code>@app.websocket("/ws")</code>: <code>@app.get</code> নয়, WebSocket-এর জন্য বিশেষ ডেকোরেটর।</li>
+<li>লাইন ৪৮: <code>await websocket.accept()</code>: সংযোগ গ্রহণ করা (ফোন রিসিভ করার মতো)।</li>
+<li>লাইন ৪৯: <code>while True:</code> অসীম লুপ, যতক্ষণ সংযোগ খোলা থাকে।</li>
+<li>লাইন ৫০: <code>await websocket.receive_text()</code>: ক্লায়েন্টের পরের বার্তার জন্য অপেক্ষা।</li>
+<li>লাইন ৫১: <code>await websocket.send_text(...)</code>: উত্তর পাঠানো।</li>
+</ul>
+</div>
+<p>আপনি বাইনারি, টেক্সট আর JSON ডেটা গ্রহণ ও পাঠাতে পারেন।</p>
+<h2 id="try-it">চেষ্টা করুন</h2>
+<p>আপনার কোড <code>main.py</code> নামের একটি ফাইলে রেখে অ্যাপ্লিকেশন চালান:</p>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>uv run fastapi dev
+<span class="go"></span>
+<span class="go">INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)</span></code></pre></div></div>
+<p>ব্রাউজারে <a href="http://127.0.0.1:8000" rel="noopener noreferrer" target="_blank">http://127.0.0.1:8000</a> খুলুন।</p>
+<p>এমন একটি সহজ পেজ দেখবেন:</p>
+<p><img decoding="async" loading="lazy" src="/blog-assets/fastapi/img--tutorial--websockets--image01.png"/></p>
+<p>ইনপুট বক্সে বার্তা লিখে পাঠাতে পারেন:</p>
+<p><img decoding="async" loading="lazy" src="/blog-assets/fastapi/img--tutorial--websockets--image02.png"/></p>
+<p>আর WebSockets-সহ আপনার <strong>FastAPI</strong> অ্যাপ্লিকেশন উত্তর ফেরত দেবে:</p>
+<p><img decoding="async" loading="lazy" src="/blog-assets/fastapi/img--tutorial--websockets--image03.png"/></p>
+<p>আপনি অনেক বার্তা পাঠাতে (আর গ্রহণ করতে) পারেন:</p>
+<p><img decoding="async" loading="lazy" src="/blog-assets/fastapi/img--tutorial--websockets--image04.png"/></p>
+<p>আর এদের সবাই একই WebSocket সংযোগ ব্যবহার করবে।</p>
+<h2 id="using-depends-and-others"><code>Depends</code> আর অন্যান্য ব্যবহার</h2>
+<p>WebSocket এন্ডপয়েন্টে <code>fastapi</code> থেকে ইমপোর্ট করে এগুলো ব্যবহার করতে পারেন:</p>
+<ul>
+<li><code>Depends</code></li>
+<li><code>Security</code></li>
+<li><code>Cookie</code></li>
+<li><code>Header</code></li>
+<li><code>Path</code></li>
+<li><code>Query</code></li>
+</ul>
+<p>এগুলো অন্য FastAPI এন্ডপয়েন্ট/<em>পাথ অপারেশনের</em> মতোই কাজ করে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:1"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">Cookie</span><span class="p">,</span>
+    <span class="n">Depends</span><span class="p">,</span>
+    <span class="n">FastAPI</span><span class="p">,</span>
+    <span class="n">Query</span><span class="p">,</span>
+    <span class="n">WebSocket</span><span class="p">,</span>
+    <span class="n">WebSocketException</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">html</span> <span class="o">=</span> <span class="s2">"""</span>
+<span class="s2">&lt;!DOCTYPE html&gt;</span>
+<span class="s2">&lt;html&gt;</span>
+<span class="s2">    &lt;head&gt;</span>
+<span class="s2">        &lt;title&gt;Chat&lt;/title&gt;</span>
+<span class="s2">    &lt;/head&gt;</span>
+<span class="s2">    &lt;body&gt;</span>
+<span class="s2">        &lt;h1&gt;WebSocket Chat&lt;/h1&gt;</span>
+<span class="s2">        &lt;form action="" onsubmit="sendMessage(event)"&gt;</span>
+<span class="s2">            &lt;label&gt;Item ID: &lt;input type="text" id="itemId" autocomplete="off" value="foo"/&gt;&lt;/label&gt;</span>
+<span class="s2">            &lt;label&gt;Token: &lt;input type="text" id="token" autocomplete="off" value="some-key-token"/&gt;&lt;/label&gt;</span>
+<span class="s2">            &lt;button onclick="connect(event)"&gt;Connect&lt;/button&gt;</span>
+<span class="s2">            &lt;hr&gt;</span>
+<span class="s2">            &lt;label&gt;Message: &lt;input type="text" id="messageText" autocomplete="off"/&gt;&lt;/label&gt;</span>
+<span class="s2">            &lt;button&gt;Send&lt;/button&gt;</span>
+<span class="s2">        &lt;/form&gt;</span>
+<span class="s2">        &lt;ul id='messages'&gt;</span>
+<span class="s2">        &lt;/ul&gt;</span>
+<span class="s2">        &lt;script&gt;</span>
+<span class="s2">        var ws = null;</span>
+<span class="s2">            function connect(event) {</span>
+<span class="s2">                var itemId = document.getElementById("itemId")</span>
+<span class="s2">                var token = document.getElementById("token")</span>
+<span class="s2">                ws = new WebSocket("ws://localhost:8000/items/" + itemId.value + "/ws?token=" + token.value);</span>
+<span class="s2">                ws.onmessage = function(event) {</span>
+<span class="s2">                    var messages = document.getElementById('messages')</span>
+<span class="s2">                    var message = document.createElement('li')</span>
+<span class="s2">                    var content = document.createTextNode(event.data)</span>
+<span class="s2">                    message.appendChild(content)</span>
+<span class="s2">                    messages.appendChild(message)</span>
+<span class="s2">                };</span>
+<span class="s2">                event.preventDefault()</span>
+<span class="s2">            }</span>
+<span class="s2">            function sendMessage(event) {</span>
+<span class="s2">                var input = document.getElementById("messageText")</span>
+<span class="s2">                ws.send(input.value)</span>
+<span class="s2">                input.value = ''</span>
+<span class="s2">                event.preventDefault()</span>
+<span class="s2">            }</span>
+<span class="s2">        &lt;/script&gt;</span>
+<span class="s2">    &lt;/body&gt;</span>
+<span class="s2">&lt;/html&gt;</span>
+<span class="s2">"""</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">html</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_cookie_or_token</span><span class="p">(</span>
+    <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">,</span>
+<span class="hll">    <span class="n">session</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Cookie</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span class="hll">    <span class="n">token</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Query</span><span class="p">()]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">session</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">token</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">WebSocketException</span><span class="p">(</span><span class="n">code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">WS_1008_POLICY_VIOLATION</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">session</span> <span class="ow">or</span> <span class="n">token</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">/ws"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">websocket_endpoint</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">,</span>
+    <span class="n">item_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">q</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="hll">    <span class="n">cookie_or_token</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_cookie_or_token</span><span class="p">)],</span>
+</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Session cookie or query token value is: </span><span class="si">{</span><span class="n">cookie_or_token</span><span class="si">}</span><span class="s2">"</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">q</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Query parameter q is: </span><span class="si">{</span><span class="n">q</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Message text was: </span><span class="si">{</span><span class="n">data</span><span class="si">}</span><span class="s2">, for item ID: </span><span class="si">{</span><span class="n">item_id</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>🤓 অন্যান্য সংস্করণ ও ধরন</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="5:1"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio"/><div class="tabbed-labels"><label for="__tabbed_5_1">Python 3.10+ - Annotated ছাড়া</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সম্ভব হলে <code>Annotated</code> সংস্করণটি ব্যবহার করুন।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">Cookie</span><span class="p">,</span>
+    <span class="n">Depends</span><span class="p">,</span>
+    <span class="n">FastAPI</span><span class="p">,</span>
+    <span class="n">Query</span><span class="p">,</span>
+    <span class="n">WebSocket</span><span class="p">,</span>
+    <span class="n">WebSocketException</span><span class="p">,</span>
+    <span class="n">status</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">html</span> <span class="o">=</span> <span class="s2">"""</span>
+<span class="s2">&lt;!DOCTYPE html&gt;</span>
+<span class="s2">&lt;html&gt;</span>
+<span class="s2">    &lt;head&gt;</span>
+<span class="s2">        &lt;title&gt;Chat&lt;/title&gt;</span>
+<span class="s2">    &lt;/head&gt;</span>
+<span class="s2">    &lt;body&gt;</span>
+<span class="s2">        &lt;h1&gt;WebSocket Chat&lt;/h1&gt;</span>
+<span class="s2">        &lt;form action="" onsubmit="sendMessage(event)"&gt;</span>
+<span class="s2">            &lt;label&gt;Item ID: &lt;input type="text" id="itemId" autocomplete="off" value="foo"/&gt;&lt;/label&gt;</span>
+<span class="s2">            &lt;label&gt;Token: &lt;input type="text" id="token" autocomplete="off" value="some-key-token"/&gt;&lt;/label&gt;</span>
+<span class="s2">            &lt;button onclick="connect(event)"&gt;Connect&lt;/button&gt;</span>
+<span class="s2">            &lt;hr&gt;</span>
+<span class="s2">            &lt;label&gt;Message: &lt;input type="text" id="messageText" autocomplete="off"/&gt;&lt;/label&gt;</span>
+<span class="s2">            &lt;button&gt;Send&lt;/button&gt;</span>
+<span class="s2">        &lt;/form&gt;</span>
+<span class="s2">        &lt;ul id='messages'&gt;</span>
+<span class="s2">        &lt;/ul&gt;</span>
+<span class="s2">        &lt;script&gt;</span>
+<span class="s2">        var ws = null;</span>
+<span class="s2">            function connect(event) {</span>
+<span class="s2">                var itemId = document.getElementById("itemId")</span>
+<span class="s2">                var token = document.getElementById("token")</span>
+<span class="s2">                ws = new WebSocket("ws://localhost:8000/items/" + itemId.value + "/ws?token=" + token.value);</span>
+<span class="s2">                ws.onmessage = function(event) {</span>
+<span class="s2">                    var messages = document.getElementById('messages')</span>
+<span class="s2">                    var message = document.createElement('li')</span>
+<span class="s2">                    var content = document.createTextNode(event.data)</span>
+<span class="s2">                    message.appendChild(content)</span>
+<span class="s2">                    messages.appendChild(message)</span>
+<span class="s2">                };</span>
+<span class="s2">                event.preventDefault()</span>
+<span class="s2">            }</span>
+<span class="s2">            function sendMessage(event) {</span>
+<span class="s2">                var input = document.getElementById("messageText")</span>
+<span class="s2">                ws.send(input.value)</span>
+<span class="s2">                input.value = ''</span>
+<span class="s2">                event.preventDefault()</span>
+<span class="s2">            }</span>
+<span class="s2">        &lt;/script&gt;</span>
+<span class="s2">    &lt;/body&gt;</span>
+<span class="s2">&lt;/html&gt;</span>
+<span class="s2">"""</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">html</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_cookie_or_token</span><span class="p">(</span>
+    <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">,</span>
+    <span class="n">session</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Cookie</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">),</span>
+    <span class="n">token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">),</span>
+<span class="p">):</span>
+    <span class="k">if</span> <span class="n">session</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">token</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">WebSocketException</span><span class="p">(</span><span class="n">code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">WS_1008_POLICY_VIOLATION</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">session</span> <span class="ow">or</span> <span class="n">token</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/items/</span><span class="si">{item_id}</span><span class="s2">/ws"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">websocket_endpoint</span><span class="p">(</span>
+    <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">,</span>
+    <span class="n">item_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">q</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cookie_or_token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_cookie_or_token</span><span class="p">),</span>
+<span class="p">):</span>
+    <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="n">data</span> <span class="o">=</span> <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Session cookie or query token value is: </span><span class="si">{</span><span class="n">cookie_or_token</span><span class="si">}</span><span class="s2">"</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">q</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Query parameter q is: </span><span class="si">{</span><span class="n">q</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Message text was: </span><span class="si">{</span><span class="n">data</span><span class="si">}</span><span class="s2">, for item ID: </span><span class="si">{</span><span class="n">item_id</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায় (লাইন ৬৬-৯২)</p>
+<ul>
+<li><code>get_cookie_or_token</code> ডিপেন্ডেন্সি: <code>session</code> কুকি বা <code>token</code> কুয়েরি প্যারামিটারের যেকোনো একটি থাকতে হবে, নইলে <code>WebSocketException</code> দিয়ে সংযোগ বন্ধ।</li>
+<li>WebSocket এন্ডপয়েন্টে পাথ প্যারামিটার (<code>item_id</code>), ঐচ্ছিক কুয়েরি (<code>q</code>) আর ডিপেন্ডেন্সি, সবই সাধারণ পাথ অপারেশনের মতো ঘোষণা করা।</li>
+</ul>
+</div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>যেহেতু এটি একটি WebSocket, তাই এখানে <code>HTTPException</code> রেইজ করার আসলে কোনো মানে হয় না, এর বদলে আমরা একটি <code>WebSocketException</code> রেইজ করি।</p>
+<p><a href="https://tools.ietf.org/html/rfc6455#section-7.4.1" rel="noopener noreferrer" target="_blank">স্পেসিফিকেশনে সংজ্ঞায়িত বৈধ কোডগুলো</a> থেকে একটি ক্লোজিং কোড ব্যবহার করতে পারেন।</p>
+</div>
+<h3 id="try-the-websockets-with-dependencies">ডিপেন্ডেন্সিসহ WebSockets চেষ্টা করুন</h3>
+<p>আপনার অ্যাপ্লিকেশন চালান:</p>
+<div class="termy"><div class="highlight"><pre><code><span class="gp">$ </span>uv run fastapi dev
+<span class="go"></span>
+<span class="go">INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)</span></code></pre></div></div>
+<p>ব্রাউজারে <a href="http://127.0.0.1:8000" rel="noopener noreferrer" target="_blank">http://127.0.0.1:8000</a> খুলুন।</p>
+<p>সেখানে সেট করতে পারবেন:</p>
+<ul>
+<li>"Item ID", যা পাথে ব্যবহার হয়।</li>
+<li>"Token", যা কুয়েরি প্যারামিটার হিসেবে ব্যবহার হয়।</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>খেয়াল করুন, কুয়েরি <code>token</code> সামলাবে একটি ডিপেন্ডেন্সি।</p>
+</div>
+<p>এর মাধ্যমে আপনি WebSocket সংযোগ করে তারপর বার্তা পাঠাতে ও গ্রহণ করতে পারবেন:</p>
+<p><img decoding="async" loading="lazy" src="/blog-assets/fastapi/img--tutorial--websockets--image05.png"/></p>
+<h2 id="handling-disconnections-and-multiple-clients">সংযোগ বিচ্ছিন্ন হওয়া আর একাধিক ক্লায়েন্ট সামলানো</h2>
+<p>একটি WebSocket সংযোগ বন্ধ হলে <code>await websocket.receive_text()</code> একটি <code>WebSocketDisconnect</code> এক্সেপশন রেইজ করবে, যা আপনি তারপর এই উদাহরণের মতো ধরে সামলাতে পারেন।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="6:1"><input checked="checked" id="__tabbed_6_1" name="__tabbed_6" type="radio"/><div class="tabbed-labels"><label for="__tabbed_6_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">WebSocket</span><span class="p">,</span> <span class="n">WebSocketDisconnect</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">html</span> <span class="o">=</span> <span class="s2">"""</span>
+<span class="s2">&lt;!DOCTYPE html&gt;</span>
+<span class="s2">&lt;html&gt;</span>
+<span class="s2">    &lt;head&gt;</span>
+<span class="s2">        &lt;title&gt;Chat&lt;/title&gt;</span>
+<span class="s2">    &lt;/head&gt;</span>
+<span class="s2">    &lt;body&gt;</span>
+<span class="s2">        &lt;h1&gt;WebSocket Chat&lt;/h1&gt;</span>
+<span class="s2">        &lt;h2&gt;Your ID: &lt;span id="ws-id"&gt;&lt;/span&gt;&lt;/h2&gt;</span>
+<span class="s2">        &lt;form action="" onsubmit="sendMessage(event)"&gt;</span>
+<span class="s2">            &lt;input type="text" id="messageText" autocomplete="off"/&gt;</span>
+<span class="s2">            &lt;button&gt;Send&lt;/button&gt;</span>
+<span class="s2">        &lt;/form&gt;</span>
+<span class="s2">        &lt;ul id='messages'&gt;</span>
+<span class="s2">        &lt;/ul&gt;</span>
+<span class="s2">        &lt;script&gt;</span>
+<span class="s2">            var client_id = Date.now()</span>
+<span class="s2">            document.querySelector("#ws-id").textContent = client_id;</span>
+<span class="s2">            var ws = new WebSocket(`ws://localhost:8000/ws/$</span><span class="si">{client_id}</span><span class="s2">`);</span>
+<span class="s2">            ws.onmessage = function(event) {</span>
+<span class="s2">                var messages = document.getElementById('messages')</span>
+<span class="s2">                var message = document.createElement('li')</span>
+<span class="s2">                var content = document.createTextNode(event.data)</span>
+<span class="s2">                message.appendChild(content)</span>
+<span class="s2">                messages.appendChild(message)</span>
+<span class="s2">            };</span>
+<span class="s2">            function sendMessage(event) {</span>
+<span class="s2">                var input = document.getElementById("messageText")</span>
+<span class="s2">                ws.send(input.value)</span>
+<span class="s2">                input.value = ''</span>
+<span class="s2">                event.preventDefault()</span>
+<span class="s2">            }</span>
+<span class="s2">        &lt;/script&gt;</span>
+<span class="s2">    &lt;/body&gt;</span>
+<span class="s2">&lt;/html&gt;</span>
+<span class="s2">"""</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ConnectionManager</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active_connections</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">WebSocket</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">connect</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">accept</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active_connections</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">websocket</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">disconnect</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">active_connections</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">websocket</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">send_personal_message</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">):</span>
+        <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">broadcast</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">connection</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">active_connections</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">connection</span><span class="o">.</span><span class="n">send_text</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+<span class="n">manager</span> <span class="o">=</span> <span class="n">ConnectionManager</span><span class="p">()</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">html</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">websocket</span><span class="p">(</span><span class="s2">"/ws/</span><span class="si">{client_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">websocket_endpoint</span><span class="p">(</span><span class="n">websocket</span><span class="p">:</span> <span class="n">WebSocket</span><span class="p">,</span> <span class="n">client_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="n">websocket</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">data</span> <span class="o">=</span> <span class="k">await</span> <span class="n">websocket</span><span class="o">.</span><span class="n">receive_text</span><span class="p">()</span>
+            <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">send_personal_message</span><span class="p">(</span><span class="sa">f</span><span class="s2">"You wrote: </span><span class="si">{</span><span class="n">data</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">websocket</span><span class="p">)</span>
+            <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">broadcast</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Client #</span><span class="si">{</span><span class="n">client_id</span><span class="si">}</span><span class="s2"> says: </span><span class="si">{</span><span class="n">data</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="hll">    <span class="k">except</span> <span class="n">WebSocketDisconnect</span><span class="p">:</span>
+</span><span class="hll">        <span class="n">manager</span><span class="o">.</span><span class="n">disconnect</span><span class="p">(</span><span class="n">websocket</span><span class="p">)</span>
+</span><span class="hll">        <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="n">broadcast</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Client #</span><span class="si">{</span><span class="n">client_id</span><span class="si">}</span><span class="s2"> left the chat"</span><span class="p">)</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৪৪-৬০: <code>ConnectionManager</code> হলো চ্যাট রুমের "ব্যবস্থাপক":<ul>
+<li><code>active_connections</code>: এখন যুক্ত সবার তালিকা।</li>
+<li><code>connect</code>: নতুন কেউ এলে সংযোগ গ্রহণ করে তালিকায় যোগ।</li>
+<li><code>disconnect</code>: কেউ চলে গেলে তালিকা থেকে বাদ।</li>
+<li><code>send_personal_message</code>: শুধু একজনকে বার্তা।</li>
+<li><code>broadcast</code>: সবাইকে বার্তা।</li>
+</ul>
+</li>
+<li>লাইন ৭৩-৭৮: সংযোগ হলে লুপে বার্তা গ্রহণ, প্রেরককে "You wrote: ..." আর সবাইকে "Client #... says: ..." পাঠানো।</li>
+<li>লাইন ৭৯-৮১: কেউ ট্যাব বন্ধ করলে <code>WebSocketDisconnect</code> ধরা হয়, তালিকা থেকে বাদ দিয়ে সবাইকে জানানো হয় যে সে চলে গেছে।</li>
+</ul>
+</div>
+<p>চেষ্টা করে দেখতে:</p>
+<ul>
+<li>কয়েকটি ব্রাউজার ট্যাবে অ্যাপটি খুলুন।</li>
+<li>সেগুলো থেকে বার্তা লিখুন।</li>
+<li>তারপর একটি ট্যাব বন্ধ করুন।</li>
+</ul>
+<p>এতে <code>WebSocketDisconnect</code> এক্সেপশন রেইজ হবে, আর অন্য সব ক্লায়েন্ট এমন একটি বার্তা পাবে:</p>
+<div class="highlight"><pre><span></span><code>Client #1596980209979 left the chat
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>ওপরের অ্যাপটি একাধিক WebSocket সংযোগে বার্তা কীভাবে সামলাতে আর সবাইকে পাঠাতে হয় তা দেখানোর জন্য একটি ন্যূনতম আর সহজ উদাহরণ।</p>
+<p>তবে মনে রাখবেন, যেহেতু সবকিছু মেমরিতে, একটিমাত্র তালিকায় সামলানো হচ্ছে, তাই এটি শুধু প্রসেসটি চলা অবস্থাতেই কাজ করবে, আর শুধু একটিমাত্র প্রসেসের সাথে কাজ করবে। (একাধিক ওয়ার্কার চালালে একেক ওয়ার্কারের নিজস্ব তালিকা থাকবে, তারা একে অপরের ব্যবহারকারীদের দেখবে না।)</p>
+<p>FastAPI-এর সাথে সহজে যুক্ত করা যায় কিন্তু আরও মজবুত, Redis, PostgreSQL বা অন্যদের সাপোর্টসহ কিছু দরকার হলে <a href="https://github.com/encode/broadcaster" rel="noopener noreferrer" target="_blank">encode/broadcaster</a> দেখুন।</p>
+</div>
+<h2 id="more-info">আরও তথ্য</h2>
+<p>অপশনগুলো সম্পর্কে আরও জানতে Starlette-এর ডকুমেন্টেশন দেখুন:</p>
+<ul>
+<li><a href="https://starlette.dev/websockets/" rel="noopener noreferrer" target="_blank"><code>WebSocket</code> ক্লাস</a>।</li>
+<li><a href="https://starlette.dev/endpoints/#websocketendpoint" rel="noopener noreferrer" target="_blank">ক্লাস-ভিত্তিক WebSocket সামলানো</a>।</li>
+</ul>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>@app.websocket("/ws")</code> আর <code>async def f(websocket: WebSocket)</code>।</li>
+<li><code>await websocket.accept()</code>, তারপর লুপে <code>receive_text()</code> আর <code>send_text()</code>।</li>
+<li>সংযোগ বন্ধ হলে <code>WebSocketDisconnect</code> ধরুন।</li>
+<li>এরর দিতে <code>HTTPException</code> নয়, <code>WebSocketException</code>।</li>
+<li>একাধিক প্রসেসে চ্যাটের জন্য Redis-এর মতো কিছু লাগবে।</li>
+</ul>
+</div>

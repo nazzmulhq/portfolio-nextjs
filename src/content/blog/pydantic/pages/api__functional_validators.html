@@ -1,0 +1,1005 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা পাবেন</p>
+<ul>
+<li><code>field_validator</code>, <code>model_validator</code> decorator আর <code>AfterValidator</code>, <code>BeforeValidator</code>, <code>PlainValidator</code>, <code>WrapValidator</code>-এর প্যারামিটার আর পার্থক্য।</li>
+<li><code>InstanceOf</code>, <code>SkipValidation</code>, <code>ValidateAs</code> বিশেষ টাইপ।</li>
+<li>সবশেষে স্বয়ংক্রিয়ভাবে তৈরি পূর্ণ API তালিকা।</li>
+</ul>
+</div>
+<h2 id="bn-overview">এক নজরে</h2>
+<p>validator-এর ধারণা, চার মোডের পার্থক্য আর বিস্তারিত উদাহরণ: <a href="/blog/pydantic/concepts/validators">Validators</a>। এই পেজ হলো দ্রুত খোঁজার সারণি।</p>
+<table>
+<thead>
+<tr>
+<th>সদস্য</th>
+<th>ধরন</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AfterValidator(func)</code></td>
+<td><code>Annotated</code> metadata</td>
+<td>Pydantic-এর যাচাইয়ের পরে <code>func</code> চালায়</td>
+</tr>
+<tr>
+<td><code>BeforeValidator(func, json_schema_input_type=...)</code></td>
+<td><code>Annotated</code> metadata</td>
+<td>যাচাইয়ের আগে কাঁচা ইনপুটে <code>func</code> চালায়</td>
+</tr>
+<tr>
+<td><code>PlainValidator(func, json_schema_input_type=Any)</code></td>
+<td><code>Annotated</code> metadata</td>
+<td>Pydantic-এর যাচাইয়ের বদলে শুধু <code>func</code></td>
+</tr>
+<tr>
+<td><code>WrapValidator(func, json_schema_input_type=...)</code></td>
+<td><code>Annotated</code> metadata</td>
+<td><code>func(value, handler)</code>; <code>handler</code> ডেকে ভেতরের যাচাই</td>
+</tr>
+<tr>
+<td><code>@field_validator(*fields, mode='after', check_fields=None, json_schema_input_type=...)</code></td>
+<td>decorator (classmethod)</td>
+<td>এক বা একাধিক ফিল্ডের validator</td>
+</tr>
+<tr>
+<td><code>@model_validator(mode=...)</code></td>
+<td>decorator</td>
+<td>পুরো মডেলের validator; <code>mode</code> বাধ্যতামূলক: <code>'before'</code>, <code>'after'</code>, <code>'wrap'</code></td>
+</tr>
+<tr>
+<td><code>InstanceOf[T]</code></td>
+<td>টাইপ</td>
+<td>শুধু <code>isinstance(value, T)</code> পরীক্ষা</td>
+</tr>
+<tr>
+<td><code>SkipValidation[T]</code></td>
+<td>টাইপ</td>
+<td>এই ফিল্ডের যাচাই বাদ</td>
+</tr>
+<tr>
+<td><code>ValidateAs(from_type, instantiation_hook)</code></td>
+<td><code>Annotated</code> metadata</td>
+<td>অন্য টাইপ হিসেবে যাচাই করে, তারপর ফাংশন দিয়ে নিজের টাইপ বানায়</td>
+</tr>
+<tr>
+<td><code>ModelWrapValidatorHandler</code></td>
+<td>টাইপ hint</td>
+<td>মডেল wrap validator-এর <code>handler</code>-এর টাইপ</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bn-field-validator"><code>@field_validator</code> প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th>প্যারামিটার</th>
+<th>কী করে</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>field, *fields</code></td>
+<td>যে ফিল্ড(গুলো)র নাম; সব ফিল্ডের জন্য <code>'*'</code></td>
+</tr>
+<tr>
+<td><code>mode</code></td>
+<td><code>'after'</code> (ডিফল্ট), <code>'before'</code>, <code>'plain'</code>, <code>'wrap'</code></td>
+</tr>
+<tr>
+<td><code>check_fields</code></td>
+<td>ফিল্ডের নাম মডেলে আছে কিনা পরীক্ষা করবে কিনা (base class-এ <code>False</code>)</td>
+</tr>
+<tr>
+<td><code>json_schema_input_type</code></td>
+<td>before/plain/wrap মোডে JSON Schema-তে ইনপুটের টাইপ</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bn-example">উদাহরণ: বারবার ব্যবহারযোগ্য মোবাইল নম্বর টাইপ</h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AfterValidator</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">BeforeValidator</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">check_bd_mobile</span><span class="p">(</span><span class="n">v</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">v</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s1">'01'</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="o">==</span> <span class="mi">11</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'বাংলাদেশি মোবাইল নম্বর নয়'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">v</span>
+<span class="n">Phone</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span>
+    <span class="nb">str</span><span class="p">,</span>
+    <span class="n">BeforeValidator</span><span class="p">(</span><span class="k">lambda</span> <span class="n">v</span><span class="p">:</span> <span class="n">v</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s1">'-'</span><span class="p">,</span> <span class="s1">''</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s1">' '</span><span class="p">,</span> <span class="s1">''</span><span class="p">)),</span>  <span class="c1"># আগে: ড্যাশ আর ফাঁকা বাদ</span>
+    <span class="n">AfterValidator</span><span class="p">(</span><span class="n">check_bd_mobile</span><span class="p">),</span>  <span class="c1"># পরে: নিয়ম পরীক্ষা</span>
+<span class="p">]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Contact</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">phone</span><span class="p">:</span> <span class="n">Phone</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Contact</span><span class="p">(</span><span class="n">phone</span><span class="o">=</span><span class="s1">'017-1234 5678'</span><span class="p">))</span>
+<span class="c1">#&gt; phone='01712345678'</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>BeforeValidator</code> কাঁচা লেখা থেকে <code>-</code> আর ফাঁকা সরায়; তারপর Pydantic দেখে এটি <code>str</code> কিনা; শেষে <code>AfterValidator</code> নিয়ম মেলায়। <code>Phone</code> টাইপটি এখন যেকোনো মডেলে আবার ব্যবহার করা যায়।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>বারবার ব্যবহার: <code>Annotated[T, AfterValidator(f)]</code>; এক মডেলে: <code>@field_validator('x')</code> + <code>@classmethod</code>।</li>
+<li>একাধিক ফিল্ড মিলিয়ে: <code>@model_validator(mode='after')</code>।</li>
+<li>validator-এ মান ফেরত দিতে ভুলবেন না; এরর তুলতে <code>ValueError</code>।</li>
+</ul>
+</div>
+<h2 id="bn-full-api">পূর্ণ API তালিকা</h2>
+<div class="doc doc-object doc-module">
+<h2 class="doc doc-heading" id="pydantic.functional_validators">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code> <span class="doc doc-object-name doc-module-name">pydantic.functional_validators</span>
+</h2>
+<div class="doc doc-contents first">
+<p>This module contains related classes and functions for validation.</p>
+<div class="doc doc-children">
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.ModelAfterValidatorWithoutInfo">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">ModelAfterValidatorWithoutInfo</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">ModelAfterValidatorWithoutInfo</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span>
+    <span class="p">[</span><span class="n"><span title="pydantic.functional_validators._ModelType">_ModelType</span></span><span class="p">],</span> <span class="n"><span title="pydantic.functional_validators._ModelType">_ModelType</span></span>
+<span class="p">]</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>A <code>@model_validator</code> decorated function signature. This is used when <code>mode='after'</code> and the function does not
+have info argument.</p>
+</div>
+</div>
+<div class="doc doc-object doc-attribute">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.ModelAfterValidator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code> <span class="doc doc-object-name doc-attribute-name">ModelAfterValidator</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">ModelAfterValidator</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span>
+    <span class="p">[</span><span class="n"><span title="pydantic.functional_validators._ModelType">_ModelType</span></span><span class="p">,</span> <span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core_schema#pydantic_core.core_schema">core_schema</a></span><span class="o">.</span><span class="n"><a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core_schema#pydantic_core.core_schema.ValidationInfo">ValidationInfo</a></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">]],</span>
+    <span class="n"><span title="pydantic.functional_validators._ModelType">_ModelType</span></span><span class="p">,</span>
+<span class="p">]</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>A <code>@model_validator</code> decorated function signature. This is used when <code>mode='after'</code>.</p>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.AfterValidator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">AfterValidator</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">AfterValidator</span><span class="p">(</span><span class="n">func</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/validators#field-after-validator">field <em>after</em> validators</a></p>
+<p>A metadata class that indicates that a validation should be applied <strong>after</strong> the inner validation logic.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">ATTRIBUTE</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.functional_validators.AfterValidator.func">func</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The validator function.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic_core.core_schema.NoInfoValidatorFunction">NoInfoValidatorFunction</span> | <span title="pydantic_core.core_schema.WithInfoValidatorFunction">WithInfoValidatorFunction</span></code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="example" open="">
+<summary>Example</summary>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">AfterValidator</span><span class="p">,</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="n">MyInt</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">AfterValidator</span><span class="p">(</span><span class="k">lambda</span> <span class="n">v</span><span class="p">:</span> <span class="n">v</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">MyInt</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">a</span><span class="p">)</span>
+<span class="c1">#&gt; 2</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'a'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">json</span><span class="p">(</span><span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+<span class="w">    </span><span class="sd">'''</span>
+<span class="sd">    [</span>
+<span class="sd">      {</span>
+<span class="sd">        "type": "int_parsing",</span>
+<span class="sd">        "loc": [</span>
+<span class="sd">          "a"</span>
+<span class="sd">        ],</span>
+<span class="sd">        "msg": "Input should be a valid integer, unable to parse string as an integer",</span>
+<span class="sd">        "input": "a",</span>
+<span class="sd">        "url": "https://errors.pydantic.dev/2/v/int_parsing"</span>
+<span class="sd">      }</span>
+<span class="sd">    ]</span>
+<span class="sd">    '''</span>
+</code></pre></div>
+</details>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.BeforeValidator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">BeforeValidator</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">BeforeValidator</span><span class="p">(</span>
+    <span class="n">func</span><span class="p">,</span> <span class="n">json_schema_input_type</span><span class="o">=</span><span class="n"><span title="pydantic_core.PydanticUndefined">PydanticUndefined</span></span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/validators#field-before-validator">field <em>before</em> validators</a></p>
+<p>A metadata class that indicates that a validation should be applied <strong>before</strong> the inner validation logic.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">ATTRIBUTE</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.functional_validators.BeforeValidator.func">func</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The validator function.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic_core.core_schema.NoInfoValidatorFunction">NoInfoValidatorFunction</span> | <span title="pydantic_core.core_schema.WithInfoValidatorFunction">WithInfoValidatorFunction</span></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.functional_validators.BeforeValidator.json_schema_input_type">json_schema_input_type</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The input type used to generate the appropriate
+JSON Schema (in validation mode). The actual input type is <code>Any</code>.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="example" open="">
+<summary>Example</summary>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">BeforeValidator</span>
+<span class="n">MyInt</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">BeforeValidator</span><span class="p">(</span><span class="k">lambda</span> <span class="n">v</span><span class="p">:</span> <span class="n">v</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">MyInt</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">a</span><span class="p">)</span>
+<span class="c1">#&gt; 2</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'a'</span><span class="p">)</span>
+<span class="k">except</span> <span class="ne">TypeError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+    <span class="c1">#&gt; can only concatenate str (not "int") to str</span>
+</code></pre></div>
+</details>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.PlainValidator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">PlainValidator</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">PlainValidator</span><span class="p">(</span><span class="n">func</span><span class="p">,</span> <span class="n">json_schema_input_type</span><span class="o">=</span><span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/validators#field-plain-validator">field <em>plain</em> validators</a></p>
+<p>A metadata class that indicates that a validation should be applied <strong>instead</strong> of the inner validation logic.</p>
+<p>!!! note
+    Before v2.9, <code>PlainValidator</code> wasn't always compatible with JSON Schema generation for <code>mode='validation'</code>.
+    You can now use the <code>json_schema_input_type</code> argument to specify the input type of the function
+    to be used in the JSON schema when <code>mode='validation'</code> (the default). See the example below for more details.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">ATTRIBUTE</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.functional_validators.PlainValidator.func">func</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The validator function.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic_core.core_schema.NoInfoValidatorFunction">NoInfoValidatorFunction</span> | <span title="pydantic_core.core_schema.WithInfoValidatorFunction">WithInfoValidatorFunction</span></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.functional_validators.PlainValidator.json_schema_input_type">json_schema_input_type</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The input type used to generate the appropriate
+JSON Schema (in validation mode). The actual input type is <code>Any</code>.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="example" open="">
+<summary>Example</summary>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PlainValidator</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">validate</span><span class="p">(</span><span class="n">v</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">)):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Expected int or str, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
+<span class="n">MyInt</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span>
+    <span class="nb">int</span><span class="p">,</span>
+    <span class="n">PlainValidator</span><span class="p">(</span><span class="n">validate</span><span class="p">,</span> <span class="n">json_schema_input_type</span><span class="o">=</span><span class="nb">str</span> <span class="o">|</span> <span class="nb">int</span><span class="p">),</span>  <span class="c1"># (1)!</span>
+<span class="p">]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">MyInt</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'1'</span><span class="p">)</span><span class="o">.</span><span class="n">a</span><span class="p">)</span>
+<span class="c1">#&gt; 2</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">a</span><span class="p">)</span>
+<span class="c1">#&gt; 2</span>
+</code></pre></div>
+<ol>
+<li>In this example, we've specified the <code>json_schema_input_type</code> as <code>Union[str, int]</code> which indicates to the JSON schema
+generator that in validation mode, the input type for the <code>a</code> field can be either a <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank"><code>str</code></a> or an <a class="autorefs autorefs-internal" href="/blog/pydantic/api/standard_library_types#integers"><code>int</code></a>.</li>
+</ol>
+</details>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.WrapValidator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">WrapValidator</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">WrapValidator</span><span class="p">(</span>
+    <span class="n">func</span><span class="p">,</span> <span class="n">json_schema_input_type</span><span class="o">=</span><span class="n"><span title="pydantic_core.PydanticUndefined">PydanticUndefined</span></span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/validators#field-wrap-validator">field <em>wrap</em> validators</a></p>
+<p>A metadata class that indicates that a validation should be applied <strong>around</strong> the inner validation logic.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">ATTRIBUTE</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.functional_validators.WrapValidator.func">func</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The validator function.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic_core.core_schema.NoInfoWrapValidatorFunction">NoInfoWrapValidatorFunction</span> | <span title="pydantic_core.core_schema.WithInfoWrapValidatorFunction">WithInfoWrapValidatorFunction</span></code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td><code><span title="pydantic.functional_validators.WrapValidator.json_schema_input_type">json_schema_input_type</span></code></td>
+<td class="doc-attribute-details">
+<div class="doc-md-description">
+<p>The input type used to generate the appropriate
+JSON Schema (in validation mode). The actual input type is <code>Any</code>.</p>
+</div>
+<p>
+<span class="doc-attribute-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">WrapValidator</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">validate_timestamp</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="n">handler</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">v</span> <span class="o">==</span> <span class="s1">'now'</span><span class="p">:</span>
+        <span class="c1"># we don't want to bother with further validation, just return the new value</span>
+        <span class="k">return</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">ValidationError</span><span class="p">:</span>
+        <span class="c1"># validation failed, in this case we want to return a default value</span>
+        <span class="k">return</span> <span class="n">datetime</span><span class="p">(</span><span class="mi">2000</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">MyTimestamp</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">datetime</span><span class="p">,</span> <span class="n">WrapValidator</span><span class="p">(</span><span class="n">validate_timestamp</span><span class="p">)]</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">MyTimestamp</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'now'</span><span class="p">)</span><span class="o">.</span><span class="n">a</span><span class="p">)</span>
+<span class="c1">#&gt; 2032-01-02 03:04:05.000006</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'invalid'</span><span class="p">)</span><span class="o">.</span><span class="n">a</span><span class="p">)</span>
+<span class="c1">#&gt; 2000-01-01 00:00:00</span>
+</code></pre></div>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.ModelWrapValidatorHandler">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">ModelWrapValidatorHandler</span>
+</h3>
+<div class="doc doc-contents">
+<p class="doc doc-class-bases">
+              Bases: <code><span title="pydantic_core.core_schema.ValidatorFunctionWrapHandler">ValidatorFunctionWrapHandler</span></code>, <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Protocol" rel="noopener noreferrer" target="_blank">Protocol</a>[<span title="pydantic.functional_validators._ModelTypeCo">_ModelTypeCo</span>]</code></p>
+<p><code>@model_validator</code> decorated function handler argument type. This is used when <code>mode='wrap'</code>.</p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.ModelWrapValidatorWithoutInfo">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">ModelWrapValidatorWithoutInfo</span>
+</h3>
+<div class="doc doc-contents">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Protocol" rel="noopener noreferrer" target="_blank">Protocol</a>[<span title="pydantic.functional_validators._ModelType">_ModelType</span>]</code></p>
+<p>A <code>@model_validator</code> decorated function signature.
+This is used when <code>mode='wrap'</code> and the function does not have info argument.</p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.ModelWrapValidator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">ModelWrapValidator</span>
+</h3>
+<div class="doc doc-contents">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Protocol" rel="noopener noreferrer" target="_blank">Protocol</a>[<span title="pydantic.functional_validators._ModelType">_ModelType</span>]</code></p>
+<p>A <code>@model_validator</code> decorated function signature. This is used when <code>mode='wrap'</code>.</p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.FreeModelBeforeValidatorWithoutInfo">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">FreeModelBeforeValidatorWithoutInfo</span>
+</h3>
+<div class="doc doc-contents">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Protocol" rel="noopener noreferrer" target="_blank">Protocol</a></code></p>
+<p>A <code>@model_validator</code> decorated function signature.
+This is used when <code>mode='before'</code> and the function does not have info argument.</p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.ModelBeforeValidatorWithoutInfo">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">ModelBeforeValidatorWithoutInfo</span>
+</h3>
+<div class="doc doc-contents">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Protocol" rel="noopener noreferrer" target="_blank">Protocol</a></code></p>
+<p>A <code>@model_validator</code> decorated function signature.
+This is used when <code>mode='before'</code> and the function does not have info argument.</p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.FreeModelBeforeValidator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">FreeModelBeforeValidator</span>
+</h3>
+<div class="doc doc-contents">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Protocol" rel="noopener noreferrer" target="_blank">Protocol</a></code></p>
+<p>A <code>@model_validator</code> decorated function signature. This is used when <code>mode='before'</code>.</p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.ModelBeforeValidator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">ModelBeforeValidator</span>
+</h3>
+<div class="doc doc-contents">
+<p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Protocol" rel="noopener noreferrer" target="_blank">Protocol</a></code></p>
+<p>A <code>@model_validator</code> decorated function signature. This is used when <code>mode='before'</code>.</p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.InstanceOf">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">InstanceOf</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">InstanceOf</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>Generic type for annotating a type that is an instance of a given class.</p>
+<details class="example" open="">
+<summary>Example</summary>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">InstanceOf</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">:</span>
+    <span class="o">...</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Bar</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="n">InstanceOf</span><span class="p">[</span><span class="n">Foo</span><span class="p">]</span>
+<span class="n">Bar</span><span class="p">(</span><span class="n">foo</span><span class="o">=</span><span class="n">Foo</span><span class="p">())</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Bar</span><span class="p">(</span><span class="n">foo</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    [</span>
+<span class="sd">    │   {</span>
+<span class="sd">    │   │   'type': 'is_instance_of',</span>
+<span class="sd">    │   │   'loc': ('foo',),</span>
+<span class="sd">    │   │   'msg': 'Input should be an instance of Foo',</span>
+<span class="sd">    │   │   'input': 42,</span>
+<span class="sd">    │   │   'ctx': {'class': 'Foo'},</span>
+<span class="sd">    │   │   'url': 'https://errors.pydantic.dev/0.38.0/v/is_instance_of'</span>
+<span class="sd">    │   }</span>
+<span class="sd">    ]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+</details>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.SkipValidation">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">SkipValidation</span>
+<span class="doc doc-labels">
+<small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">SkipValidation</span><span class="p">()</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>If this is applied as an annotation (e.g., via <code>x: Annotated[int, SkipValidation]</code>), validation will be
+    skipped. You can also use <code>SkipValidation[int]</code> as a shorthand for <code>Annotated[int, SkipValidation]</code>.</p>
+<p>This can be useful if you want to use a type annotation for documentation/IDE/type-checking purposes,
+and know that it is safe to skip validation for one or more of the fields.</p>
+<p>Because this converts the validation schema to <code>any_schema</code>, subsequent annotation-applied transformations
+may not have the expected effects. Therefore, when used, this annotation should generally be the final
+annotation applied to a type.</p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-class">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.ValidateAs">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code> <span class="doc doc-object-name doc-class-name">ValidateAs</span>
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">ValidateAs</span><span class="p">(</span><span class="n">from_type</span><span class="p">,</span> <span class="o">/</span><span class="p">,</span> <span class="n">instantiation_hook</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>A helper class to validate a custom type from a type that is natively supported by Pydantic.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>from_type</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The type natively supported by Pydantic to use to perform validation.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.TypeForm" rel="noopener noreferrer" target="_blank">TypeForm</a>[<span title="pydantic.functional_validators._FromTypeT">_FromTypeT</span>]</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>instantiation_hook</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A callable taking the validated type as an argument, and returning
+the populated custom type.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a>[[<span title="pydantic.functional_validators._FromTypeT">_FromTypeT</span>], <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a>]</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="example" open="">
+<summary>Example</summary>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidateAs</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyCls</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">a</span> <span class="o">=</span> <span class="n">a</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"MyCls(a=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">a</span><span class="si">}</span><span class="s2">)"</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span>
+    <span class="n">Annotated</span><span class="p">[</span><span class="n">MyCls</span><span class="p">,</span> <span class="n">ValidateAs</span><span class="p">(</span><span class="n">Model</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">v</span><span class="p">:</span> <span class="n">MyCls</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="n">v</span><span class="o">.</span><span class="n">a</span><span class="p">))]</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">({</span><span class="s1">'a'</span><span class="p">:</span> <span class="mi">1</span><span class="p">}))</span>
+<span class="c1">#&gt; MyCls(a=1)</span>
+</code></pre></div>
+</details>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/functional_validators.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/functional_validators.py</a></p>
+<div class="doc doc-children">
+</div>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.field_validator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code> <span class="doc doc-object-name doc-function-name">field_validator</span>
+</h3>
+<div class="doc-overloads">
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">field_validator</span><span class="p">(</span>
+    <span class="n">field</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span>
+    <span class="o">/</span><span class="p">,</span>
+    <span class="o">*</span><span class="n">fields</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span>
+    <span class="n">mode</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a></span><span class="p">[</span><span class="s2">"wrap"</span><span class="p">],</span>
+    <span class="n">check_fields</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+    <span class="n">json_schema_input_type</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[[</span><span class="n"><span title="pydantic.functional_validators._V2WrapValidatorType">_V2WrapValidatorType</span></span><span class="p">],</span> <span class="n"><span title="pydantic.functional_validators._V2WrapValidatorType">_V2WrapValidatorType</span></span><span class="p">]</span>
+</code></pre></div><div class="doc-signature highlight"><pre><span></span><code><span class="nf">field_validator</span><span class="p">(</span>
+    <span class="n">field</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span>
+    <span class="o">/</span><span class="p">,</span>
+    <span class="o">*</span><span class="n">fields</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span>
+    <span class="n">mode</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a></span><span class="p">[</span><span class="s2">"before"</span><span class="p">,</span> <span class="s2">"plain"</span><span class="p">],</span>
+    <span class="n">check_fields</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+    <span class="n">json_schema_input_type</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span>
+    <span class="p">[</span><span class="n"><span title="pydantic.functional_validators._V2BeforeAfterOrPlainValidatorType">_V2BeforeAfterOrPlainValidatorType</span></span><span class="p">],</span>
+    <span class="n"><span title="pydantic.functional_validators._V2BeforeAfterOrPlainValidatorType">_V2BeforeAfterOrPlainValidatorType</span></span><span class="p">,</span>
+<span class="p">]</span>
+</code></pre></div><div class="doc-signature highlight"><pre><span></span><code><span class="nf">field_validator</span><span class="p">(</span>
+    <span class="n">field</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span>
+    <span class="o">/</span><span class="p">,</span>
+    <span class="o">*</span><span class="n">fields</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></span><span class="p">,</span>
+    <span class="n">mode</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a></span><span class="p">[</span><span class="s2">"after"</span><span class="p">]</span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+    <span class="n">check_fields</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span>
+    <span class="p">[</span><span class="n"><span title="pydantic.functional_validators._V2BeforeAfterOrPlainValidatorType">_V2BeforeAfterOrPlainValidatorType</span></span><span class="p">],</span>
+    <span class="n"><span title="pydantic.functional_validators._V2BeforeAfterOrPlainValidatorType">_V2BeforeAfterOrPlainValidatorType</span></span><span class="p">,</span>
+<span class="p">]</span>
+</code></pre></div> </div>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">field_validator</span><span class="p">(</span>
+    <span class="n">field</span><span class="p">,</span>
+    <span class="o">/</span><span class="p">,</span>
+    <span class="o">*</span><span class="n">fields</span><span class="p">,</span>
+    <span class="n">mode</span><span class="o">=</span><span class="s2">"after"</span><span class="p">,</span>
+    <span class="n">check_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">json_schema_input_type</span><span class="o">=</span><span class="n"><span title="pydantic_core.PydanticUndefined">PydanticUndefined</span></span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/validators#field-validators">field validators</a></p>
+<p>Decorate methods on the class indicating that they should be used to validate fields.</p>
+<p>Example usage:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">BaseModel</span><span class="p">,</span>
+    <span class="n">ValidationError</span><span class="p">,</span>
+    <span class="n">field_validator</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="nd">@field_validator</span><span class="p">(</span><span class="s1">'a'</span><span class="p">)</span>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">ensure_foobar</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">v</span><span class="p">:</span> <span class="n">Any</span><span class="p">):</span>
+        <span class="k">if</span> <span class="s1">'foobar'</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">v</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'"foobar" not found in a'</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">v</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'this is foobar good'</span><span class="p">)))</span>
+<span class="c1">#&gt; Model(a='this is foobar good')</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="s1">'snap'</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc_info</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc_info</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">'''</span>
+<span class="sd">    1 validation error for Model</span>
+<span class="sd">    a</span>
+<span class="sd">      Value error, "foobar" not found in a [type=value_error, input_value='snap', input_type=str]</span>
+<span class="sd">    '''</span>
+</code></pre></div>
+<p>For more in depth examples, see <a href="/blog/pydantic/concepts/validators#field-validators">Field Validators</a>.</p>
+<p>Errors raised in a field validator become part of the model's
+<a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a>. In a running application,
+<a href="/blog/pydantic/integrations/logfire">Logfire</a> can record the input each failed validation rejected — see
+<a href="/blog/pydantic/errors/troubleshooting">Troubleshooting validation errors</a>.</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>*fields</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The field names the validator should apply to.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/stdtypes.html#str" rel="noopener noreferrer" target="_blank">str</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>()</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>mode</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Specifies whether to validate the fields before or after validation.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><span title="pydantic.functional_validators.FieldValidatorModes">FieldValidatorModes</span></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>'after'</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>check_fields</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>Whether to check that the fields actually exist on the model.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#bool" rel="noopener noreferrer" target="_blank">bool</a> | None</code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code>None</code>
+</span>
+</p>
+</td>
+</tr>
+<tr class="doc-section-item">
+<td>
+<code>json_schema_input_type</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>The input type of the function. This is only used to generate
+the appropriate JSON Schema (in validation mode) and can only specified
+when <code>mode</code> is either <code>'before'</code>, <code>'plain'</code> or <code>'wrap'</code>.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+<span class="doc-param-default">
+<b>DEFAULT:</b>
+<code><span title="pydantic_core.PydanticUndefined">PydanticUndefined</span></code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RAISES</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-raises-annotation">
+<code><a class="autorefs autorefs-internal" href="/blog/pydantic/api/errors#pydantic.errors.PydanticUserError">PydanticUserError</a></code>
+</span>
+</td>
+<td class="doc-raises-details">
+<div class="doc-md-description">
+<ul>
+<li>If the decorator is used without any arguments (at least one field name must be provided).</li>
+<li>If the provided field names are not strings.</li>
+<li>If <code>json_schema_input_type</code> is provided with an unsupported <code>mode</code>.</li>
+<li>If the decorator is applied to an instance method.</li>
+</ul>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/functional_validators.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/functional_validators.py</a></p>
+</div>
+</div>
+<div class="doc doc-object doc-function">
+<h3 class="doc doc-heading" id="pydantic.functional_validators.model_validator">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code> <span class="doc doc-object-name doc-function-name">model_validator</span>
+</h3>
+<div class="doc-overloads">
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_validator</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a></span><span class="p">[</span><span class="s2">"wrap"</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span>
+    <span class="p">[</span><span class="n"><span title="pydantic.functional_validators._AnyModelWrapValidator">_AnyModelWrapValidator</span></span><span class="p">[</span><span class="n"><span title="pydantic.functional_validators._ModelType">_ModelType</span></span><span class="p">]],</span>
+    <span class="n"><span title="pydantic._internal._decorators.PydanticDescriptorProxy">PydanticDescriptorProxy</span></span><span class="p">[</span><span class="n"><span title="pydantic._internal._decorators.ModelValidatorDecoratorInfo">ModelValidatorDecoratorInfo</span></span><span class="p">],</span>
+<span class="p">]</span>
+</code></pre></div><div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_validator</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a></span><span class="p">[</span><span class="s2">"before"</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span>
+    <span class="p">[</span><span class="n"><span title="pydantic.functional_validators._AnyModelBeforeValidator">_AnyModelBeforeValidator</span></span><span class="p">],</span>
+    <span class="n"><span title="pydantic._internal._decorators.PydanticDescriptorProxy">PydanticDescriptorProxy</span></span><span class="p">[</span><span class="n"><span title="pydantic._internal._decorators.ModelValidatorDecoratorInfo">ModelValidatorDecoratorInfo</span></span><span class="p">],</span>
+<span class="p">]</span>
+</code></pre></div><div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_validator</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a></span><span class="p">[</span><span class="s2">"after"</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Callable" rel="noopener noreferrer" target="_blank">Callable</a></span><span class="p">[</span>
+    <span class="p">[</span><span class="n"><span title="pydantic.functional_validators._AnyModelAfterValidator">_AnyModelAfterValidator</span></span><span class="p">[</span><span class="n"><span title="pydantic.functional_validators._ModelType">_ModelType</span></span><span class="p">]],</span>
+    <span class="n"><span title="pydantic._internal._decorators.PydanticDescriptorProxy">PydanticDescriptorProxy</span></span><span class="p">[</span><span class="n"><span title="pydantic._internal._decorators.ModelValidatorDecoratorInfo">ModelValidatorDecoratorInfo</span></span><span class="p">],</span>
+<span class="p">]</span>
+</code></pre></div> </div>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_validator</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">mode</span><span class="p">)</span>
+</code></pre></div>
+<div class="doc doc-contents">
+<p>!!! abstract "Usage Documentation"
+    <a href="/blog/pydantic/concepts/validators#model-validators">Model Validators</a></p>
+<p>Decorate model methods for validation purposes.</p>
+<p>Example usage:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span><span class="p">,</span> <span class="n">model_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Square</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">width</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">height</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">verify_square</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">width</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">height</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'width and height do not match'</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span>
+<span class="n">s</span> <span class="o">=</span> <span class="n">Square</span><span class="p">(</span><span class="n">width</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">height</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
+<span class="c1">#&gt; Square(width=1.0, height=1.0)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">Square</span><span class="p">(</span><span class="n">width</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">height</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">'''</span>
+<span class="sd">    1 validation error for Square</span>
+<span class="sd">      Value error, width and height do not match [type=value_error, input_value={'width': 1, 'height': 2}, input_type=dict]</span>
+<span class="sd">    '''</span>
+</code></pre></div>
+<p>For more in depth examples, see <a href="/blog/pydantic/concepts/validators#model-validators">Model Validators</a>.</p>
+<p>Cross-field rules like the one above tend to fail on combinations of values you didn't anticipate.
+The resulting <a class="autorefs autorefs-internal" href="/blog/pydantic/api/pydantic_core#pydantic_core.ValidationError"><code>ValidationError</code></a> includes the input that failed;
+<a href="/blog/pydantic/integrations/logfire">Logfire</a> can retain these failures with their trace context so you can
+investigate patterns in a running application (see
+<a href="/blog/pydantic/errors/troubleshooting">Troubleshooting validation errors</a>).</p>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">PARAMETER</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code>mode</code>
+</td>
+<td class="doc-param-details">
+<div class="doc-md-description">
+<p>A required string literal that specifies the validation mode.
+It can be one of the following: 'wrap', 'before', or 'after'.</p>
+</div>
+<p>
+<span class="doc-param-annotation">
+<b>TYPE:</b>
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Literal" rel="noopener noreferrer" target="_blank">Literal</a>['wrap', 'before', 'after']</code>
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><span class="doc-section-title">RETURNS</span></th>
+<th><span>DESCRIPTION</span></th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<span class="doc-returns-annotation">
+<code><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank">Any</a></code>
+</span>
+</td>
+<td class="doc-returns-details">
+<div class="doc-md-description">
+<p>A decorator that can be used to decorate a function to be used as a model validator.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="doc-source"><a href="https://github.com/pydantic/pydantic/blob/main/pydantic/functional_validators.py" rel="noopener noreferrer" target="_blank">সোর্স কোড: pydantic/functional_validators.py</a></p>
+</div>
+</div>
+</div>
+</div>
+</div>

@@ -1,0 +1,383 @@
+<!-- {"title": "টিউটোরিয়াল ৬: এরর আর exception", "description": "অফিসিয়াল টিউটোরিয়ালের Errors and Exceptions অধ্যায়: SyntaxError, traceback পড়া, try/except/else/finally, বন্ধনী ছাড়া except A, B (3.14+), raise, exception chaining (from, from None), নিজের exception class, finally-র নিয়ম ও PEP 765, with, ExceptionGroup ও except*, add_note() আর EAFP চিন্তাধারা।", "group": "টিউটোরিয়াল", "order": 15, "eyebrow": "টিউটোরিয়াল · ৬"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>অফিসিয়াল টিউটোরিয়ালের অধ্যায় ৮, <a href="https://docs.python.org/3.15/tutorial/errors.html" target="_blank" rel="noopener noreferrer">Errors and Exceptions</a>। সব built-in exception-এর তালিকা আর শ্রেণিবিন্যাস: <a href="/blog/python/builtins/constants-exceptions">Constant আর exception</a>।</p>
+</div>
+
+<h2 id="syntax-errors">১. Syntax error: কোড চলার আগেই</h2>
+<p>ব্যাকরণ ভুল হলে parser কোড চালানোর আগেই থেমে যায়, তাই ফাইলের অন্য কোনো লাইনও চলে না:</p>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; while True print('Hello world')
+  File "&lt;stdin&gt;", line 1
+    while True print('Hello world')
+               ^^^^^
+SyntaxError: invalid syntax</code></pre></div>
+<p>তীরচিহ্ন দেখায় parser কোথায় গিয়ে ভুল টের পেয়েছে; আসল ভুলটা প্রায়ই তার ঠিক আগে (এখানে <code>True</code>-এর পরে <code>:</code> নেই)। ফাইলের নাম আর লাইন নম্বরও থাকে। আধুনিক Python অনেক ক্ষেত্রে সরাসরি পরামর্শও দেয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; compile("print('hi'", "&lt;demo&gt;", "exec")
+Traceback (most recent call last):
+  ...
+SyntaxError: '(' was never closed
+&gt;&gt;&gt; compile("if x = 3: pass", "&lt;demo&gt;", "exec")
+Traceback (most recent call last):
+  ...
+SyntaxError: invalid syntax. Maybe you meant '==' or ':=' instead of '='?</code></pre></div>
+
+<h2 id="exceptions">২. Exception: চলার সময়ের এরর</h2>
+<p>ব্যাকরণ ঠিক থাকলেও চালানোর সময় এরর হতে পারে। এদের বলে <strong>exception</strong>, আর এগুলো সামলানো যায় (handle)।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; 10 * (1/0)
+Traceback (most recent call last):
+  ...
+ZeroDivisionError: division by zero
+&gt;&gt;&gt; 4 + spam*3
+Traceback (most recent call last):
+  ...
+NameError: name 'spam' is not defined
+&gt;&gt;&gt; '2' + 2
+Traceback (most recent call last):
+  ...
+TypeError: can only concatenate str (not "int") to str</code></pre></div>
+<p><strong>traceback কীভাবে পড়বেন</strong>: নিচ থেকে উপরে। শেষ লাইন বলে <em>কী</em> হয়েছে: exception-এর টাইপ (<code>ZeroDivisionError</code>) আর বিবরণ। উপরের অংশ (stack traceback) বলে <em>কোথায়</em>: কোন ফাইলের কোন লাইন, কোন ফাংশনের ভেতরে, আর কে তাকে ডেকেছিল। আধুনিক Python <code>~~^~~</code> চিহ্ন দিয়ে লাইনের ঠিক কোন অংশে সমস্যা তাও দেখায়:</p>
+<div class="highlight"><pre><code class="language-pycon">Traceback (most recent call last):
+  File "&lt;string&gt;", line 1, in &lt;module&gt;
+    print(1/0)
+          ~^~
+ZeroDivisionError: division by zero</code></pre></div>
+<p>built-in exception-এর নামগুলো built-in identifier, reserved keyword নয়।</p>
+
+<h2 id="handling">৩. exception সামলানো: <code>try</code> / <code>except</code></h2>
+<div class="highlight"><pre><code>while True:
+    try:
+        x = int(input("একটা সংখ্যা দিন: "))
+        break
+    except ValueError:
+        print("ওটা সংখ্যা নয়, আবার চেষ্টা করুন...")</code></pre></div>
+<p>কীভাবে চলে:</p>
+<ol>
+<li>প্রথমে <code>try</code> অংশ চলে।</li>
+<li>কোনো exception না হলে <code>except</code> বাদ দিয়ে <code>try</code> শেষ।</li>
+<li>exception হলে <code>try</code>-এর বাকি অংশ বাদ যায়। exception-এর টাইপ <code>except</code>-এর নামের সাথে মিললে সেই ব্লক চলে, তারপর <code>try</code>-এর পর থেকে প্রোগ্রাম এগোয়।</li>
+<li>না মিললে exception বাইরের <code>try</code>-তে যায়; কোথাও সামলানো না হলে প্রোগ্রাম থেমে traceback ছাপে (<em>unhandled exception</em>)।</li>
+</ol>
+<p>একাধিক <code>except</code> থাকতে পারে, তবে সর্বোচ্চ একটা চলে। একটা <code>except</code>-এ একাধিক টাইপ: 3.14 থেকে বন্ধনী ছাড়াই লেখা যায় (PEP 758), তবে <code>as</code> থাকলে বন্ধনী লাগবে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def parse(text):
+...     try:
+...         return int(text)
+...     except ValueError, TypeError:              # 3.14+: বন্ধনী ছাড়া
+...         return None
+...
+&gt;&gt;&gt; parse("42"), parse("abc"), parse(None)
+(42, None, None)
+&gt;&gt;&gt; try:
+...     {}["k"]
+... except (KeyError, IndexError) as err:        # as থাকলে বন্ধনী আবশ্যক
+...     print("পাওয়া যায়নি:", repr(err))
+...
+পাওয়া যায়নি: KeyError('k')</code></pre></div>
+<p><code>except</code> শ্রেণি মেলায় <strong>inheritance ধরে</strong>: একটা class তার নিজের আর তার সব subclass-এর exception ধরে, কিন্তু উল্টোটা নয়। তাই ক্রম গুরুত্বপূর্ণ:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class B(Exception): pass
+...
+&gt;&gt;&gt; class C(B): pass
+...
+&gt;&gt;&gt; class D(C): pass
+...
+&gt;&gt;&gt; for cls in [B, C, D]:
+...     try:
+...         raise cls()
+...     except D:
+...         print("D")
+...     except C:
+...         print("C")
+...     except B:
+...         print("B")
+...
+B
+C
+D</code></pre></div>
+<p>(<code>except B</code> প্রথমে লিখলে তিনবারই <code>B</code> ছাপত, কারণ C আর D দুটোই B।)</p>
+
+<h3 id="exception-args">৩.১ exception অবজেক্টের ভেতরে কী আছে</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; try:
+...     raise Exception('spam', 'eggs')
+... except Exception as inst:
+...     print(type(inst))      # exception-এর টাইপ
+...     print(inst.args)       # constructor-এ দেওয়া আর্গুমেন্ট
+...     print(inst)            # __str__ args ছাপে
+...     x, y = inst.args
+...     print('x =', x, ' y =', y)
+...
+&lt;class 'Exception'&gt;
+('spam', 'eggs')
+('spam', 'eggs')
+x = spam  y = eggs</code></pre></div>
+<p><code>as</code>-এর নামটা <code>except</code> ব্লক শেষে নিজেই মুছে যায় (traceback-এর রেফারেন্স চক্র এড়াতে); পরে লাগলে অন্য নামে রেখে দিন।</p>
+
+<h3 id="exception-hierarchy">৩.২ <code>Exception</code> বনাম <code>BaseException</code></h3>
+<p>সব exception-এর মূল <code>BaseException</code>। এর নিচে <code>Exception</code>: প্রায় সব "সাধারণ" এরর এখানে। কিন্তু <code>KeyboardInterrupt</code> (Ctrl+C) আর <code>SystemExit</code> (<code>sys.exit()</code>) সরাসরি <code>BaseException</code>-এর নিচে, কারণ এগুলো প্রোগ্রাম থামানোর সংকেত, এরর নয়। তাই "সব ধরতে চাই" হলে লিখুন <code>except Exception</code>, খালি <code>except:</code> নয় (খালি <code>except:</code> Ctrl+C-ও গিলে ফেলে)। আর যেটা ধরছেন, সেটা লগ করুন বা আবার raise করুন:</p>
+<div class="highlight"><pre><code>import sys
+
+try:
+    f = open('myfile.txt')
+    s = f.readline()
+    i = int(s.strip())
+except OSError as err:
+    print("OS error:", err)
+except ValueError:
+    print("ডেটাকে পূর্ণসংখ্যায় রূপান্তর করা গেল না।")
+except Exception as err:
+    print(f"অপ্রত্যাশিত {err=}, {type(err)=}")
+    raise                       # খালি raise: একই exception আবার ছোড়ো</code></pre></div>
+
+<h3 id="try-else">৩.৩ <code>else</code>: শুধু সফল হলে</h3>
+<p><code>try</code>-এ কোনো exception না হলে <code>else</code> চলে। কেন সব কোড <code>try</code>-তে না রেখে <code>else</code>-এ? যাতে আপনি যে কোডের exception ধরতে চাননি, ভুল করে সেটারও exception ধরা না পড়ে:</p>
+<div class="highlight"><pre><code>for arg in sys.argv[1:]:
+    try:
+        f = open(arg, 'r')
+    except OSError:
+        print('খোলা গেল না', arg)
+    else:                       # শুধু open সফল হলে
+        print(arg, 'has', len(f.readlines()), 'lines')
+        f.close()</code></pre></div>
+<p>exception handler শুধু সরাসরি <code>try</code>-এর ভেতরের কোড নয়, সেখান থেকে ডাকা ফাংশনের (যত গভীরেই হোক) exception-ও ধরে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def this_fails():
+...     x = 1/0
+...
+&gt;&gt;&gt; try:
+...     this_fails()
+... except ZeroDivisionError as err:
+...     print('Handling run-time error:', err)
+...
+Handling run-time error: division by zero</code></pre></div>
+
+<h2 id="raising">৪. exception ছোড়া: <code>raise</code></h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; raise NameError('HiThere')
+Traceback (most recent call last):
+  ...
+NameError: HiThere
+&gt;&gt;&gt; raise ValueError          # class দিলে Python নিজেই ValueError() বানায়
+Traceback (most recent call last):
+  ...
+ValueError
+&gt;&gt;&gt; try:
+...     raise NameError('HiThere')
+... except NameError:
+...     print('An exception flew by!')
+...     raise                  # সামলাতে না পারলে আবার ছুড়ে দাও
+...
+Traceback (most recent call last):
+  ...
+NameError: HiThere</code></pre></div>
+<p>(দ্বিতীয় উদাহরণে <code>An exception flew by!</code> আগে ছাপা হয়, তারপর traceback।)</p>
+
+<h2 id="chaining">৫. exception chaining</h2>
+<p><code>except</code> ব্লকের ভেতরে নতুন exception হলে Python আগেরটাকে নতুনটার <code>__context__</code>-এ জুড়ে দেয় আর দুটোই দেখায়:</p>
+<div class="highlight"><pre><code class="language-pycon">Traceback (most recent call last):
+  File "/home/me/t9.py", line 3, in read_config
+    open("missing.cfg")
+    ~~~~^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'missing.cfg'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/me/t9.py", line 6, in &lt;module&gt;
+    read_config()
+    ~~~~~~~~~~~^^
+  File "/home/me/t9.py", line 5, in read_config
+    raise RuntimeError("config পড়া গেল না")
+RuntimeError: config পড়া গেল না</code></pre></div>
+<p>"During handling…" মানে দ্বিতীয় exception-টা দুর্ঘটনা হতে পারে। ইচ্ছা করে রূপান্তর করছেন বোঝাতে <code>raise ... from exc</code>: এতে <code>__cause__</code> সেট হয় আর বার্তা বদলে যায়:</p>
+<div class="highlight"><pre><code>def func():
+    raise ConnectionError
+
+try:
+    func()
+except ConnectionError as exc:
+    raise RuntimeError('Failed to open database') from exc</code></pre></div>
+<div class="highlight"><pre><code class="language-pycon">Traceback (most recent call last):
+  File "/home/me/t10.py", line 4, in &lt;module&gt;
+    func()
+    ~~~~^^
+  File "/home/me/t10.py", line 2, in func
+    raise ConnectionError
+ConnectionError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/me/t10.py", line 6, in &lt;module&gt;
+    raise RuntimeError('Failed to open database') from exc
+RuntimeError: Failed to open database</code></pre></div>
+<p>আগের exception লুকাতে চাইলে <code>from None</code>:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; try:
+...     open('database.sqlite')
+... except OSError:
+...     raise RuntimeError from None
+...
+Traceback (most recent call last):
+  ...
+RuntimeError
+&gt;&gt;&gt; try:
+...     try:
+...         1/0
+...     except ZeroDivisionError as e:
+...         raise ValueError("খারাপ ইনপুট") from e
+... except ValueError as v:
+...     print(type(v.__cause__).__name__, v.__suppress_context__)
+...
+ZeroDivisionError True</code></pre></div>
+
+<h2 id="user-defined">৬. নিজের exception</h2>
+<p>নিজের class বানান, সাধারণত <code>Exception</code> (সরাসরি বা পরোক্ষভাবে) থেকে। নাম "Error" দিয়ে শেষ হয়, built-in-গুলোর মতো। মডিউলের সব exception একটা base class-এর নিচে রাখলে ব্যবহারকারী একবারে সব ধরতে পারে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class PaymentError(Exception):
+...     """এই মডিউলের সব exception-এর base।"""
+...
+&gt;&gt;&gt; class InsufficientFunds(PaymentError):
+...     def __init__(self, needed, available):
+...         super().__init__(f"দরকার {needed}, আছে {available}")
+...         self.needed = needed
+...         self.available = available
+...
+&gt;&gt;&gt; try:
+...     raise InsufficientFunds(500, 120)
+... except PaymentError as e:
+...     print(e, "| ঘাটতি:", e.needed - e.available)
+...
+দরকার 500, আছে 120 | ঘাটতি: 380</code></pre></div>
+<p>exception class সাধারণ class-এর মতোই সবকিছু করতে পারে, কিন্তু সাধারণত সহজ রাখা হয়: কয়েকটা attribute যা দিয়ে handler এররের তথ্য পায়।</p>
+
+<h2 id="finally">৭. পরিষ্কারের কাজ: <code>finally</code></h2>
+<p><code>finally</code> <strong>সবসময় চলে</strong>, exception হোক বা না হোক, <code>return</code>/<code>break</code> হোক বা না হোক: <code>try</code> শেষ হওয়ার ঠিক আগে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def divide(x, y):
+...     try:
+...         result = x / y
+...     except ZeroDivisionError:
+...         print("division by zero!")
+...     else:
+...         print("result is", result)
+...     finally:
+...         print("executing finally clause")
+...
+&gt;&gt;&gt; divide(2, 1)
+result is 2.0
+executing finally clause
+&gt;&gt;&gt; divide(2, 0)
+division by zero!
+executing finally clause</code></pre></div>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; divide("2", "1")
+executing finally clause
+Traceback (most recent call last):
+  File "&lt;stdin&gt;", line 1, in &lt;module&gt;
+    divide("2", "1")
+    ~~~~~~^^^^^^^^^^
+  File "&lt;stdin&gt;", line 3, in divide
+    result = x / y
+             ~~^~~
+TypeError: unsupported operand type(s) for /: 'str' and 'str'</code></pre></div>
+<p>জটিল নিয়মগুলো:</p>
+<ul>
+<li>exception কোনো <code>except</code>-এ না ধরা পড়লে <code>finally</code> চলার <em>পরে</em> আবার ওঠে (উপরের তৃতীয় কল)।</li>
+<li><code>except</code> বা <code>else</code>-এর ভেতরে নতুন exception হলেও একই: আগে <code>finally</code>, তারপর exception।</li>
+<li><code>try</code> যদি <code>return</code>/<code>break</code>/<code>continue</code>-তে পৌঁছায়, সেটা কার্যকর হওয়ার ঠিক আগে <code>finally</code> চলে।</li>
+<li><code>finally</code>-এর ভেতরে <code>return</code>/<code>break</code>/<code>continue</code> থাকলে exception হারিয়ে যায়, আর <code>finally</code>-র <code>return</code>-এর মানই ফেরত যায়। এটা বিভ্রান্তিকর, তাই 3.14 থেকে compiler <code>SyntaxWarning</code> দেয় (PEP 765)। এটা করবেন না।</li>
+</ul>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; def bool_return():
+...     try:
+...         return True
+...     finally:
+...         return False
+...
+&lt;python-input-0&gt;:5: SyntaxWarning: 'return' in a 'finally' block
+&gt;&gt;&gt; bool_return()
+False</code></pre></div>
+<p>বাস্তবে <code>finally</code> লাগে বাইরের রিসোর্স (ফাইল, নেটওয়ার্ক সংযোগ, lock) ছাড়তে, ব্যবহার সফল হোক বা না হোক।</p>
+
+<h2 id="with">৮. আগে থেকে তৈরি পরিষ্কারের ব্যবস্থা: <code>with</code></h2>
+<div class="highlight"><pre><code>for line in open("myfile.txt"):       # খারাপ: কখন বন্ধ হবে নিশ্চিত নয়
+    print(line, end="")
+
+with open("myfile.txt") as f:         # ভালো: ব্লক শেষে নিশ্চিতভাবে বন্ধ
+    for line in f:
+        print(line, end="")</code></pre></div>
+<p>যে অবজেক্ট <code>with</code>-এ ব্যবহার করা যায় (file, lock, ডেটাবেস সংযোগ…) তাকে বলে <strong>context manager</strong>; ভেতরে এটা <code>__enter__</code>/<code>__exit__</code> মেথডে <code>try/finally</code>-ই। নিজের context manager বানানো: <a href="/blog/python/stdlib/dataclasses-contextlib">contextlib</a>।</p>
+
+<h2 id="exception-groups">৯. একসাথে অনেক exception: <code>ExceptionGroup</code> আর <code>except*</code></h2>
+<p>কখনো একাধিক স্বাধীন কাজ একসাথে চলে (যেমন asyncio-র <code>TaskGroup</code>), আর তাদের কয়েকটা ব্যর্থ হয়। সবগুলো এরর একসাথে জানাতে <code>ExceptionGroup</code>:</p>
+<div class="highlight"><pre><code class="language-pycon">&gt;&gt;&gt; def f():
+...     raise ExceptionGroup('there were problems', [OSError('error 1'), SystemError('error 2')])
+...
+&gt;&gt;&gt; f()
+  + Exception Group Traceback (most recent call last):
+  |   File "&lt;stdin&gt;", line 1, in &lt;module&gt;
+  |     f()
+  |     ~^^
+  |   File "&lt;stdin&gt;", line 2, in f
+  |     raise ExceptionGroup('there were problems', [OSError('error 1'), SystemError('error 2')])
+  | ExceptionGroup: there were problems (2 sub-exceptions)
+  +-+---------------- 1 ----------------
+    | OSError: error 1
+    +---------------- 2 ----------------
+    | SystemError: error 2
+    +------------------------------------</code></pre></div>
+<p>group-এর ভেতর থেকে নির্দিষ্ট টাইপগুলো বেছে ধরতে <code>except*</code>। সাধারণ <code>except</code>-এর সাথে পার্থক্য: একাধিক <code>except*</code> ব্লক চলতে পারে, প্রতিটা নিজের মিলে যাওয়া অংশ পায়; কিছু বাকি থাকলে সেগুলো আবার group হিসেবে ওঠে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; try:
+...     raise ExceptionGroup("batch", [ValueError(1), TypeError(2), ValueError(3)])
+... except* ValueError as eg:
+...     print("ValueError গুলো:", eg.exceptions)
+... except* TypeError as eg:
+...     print("TypeError গুলো:", eg.exceptions)
+...
+ValueError গুলো: (ValueError(1), ValueError(3))
+TypeError গুলো: (TypeError(2),)
+&gt;&gt;&gt; excs = []
+&gt;&gt;&gt; for n in [1, 0, 2, 0]:
+...     try:
+...         share = 1 / n
+...     except Exception as e:
+...         excs.append(e)
+...
+&gt;&gt;&gt; if excs:
+...     eg = ExceptionGroup("কিছু ভাগ ব্যর্থ", excs)
+...
+&gt;&gt;&gt; eg
+ExceptionGroup('কিছু ভাগ ব্যর্থ', [ZeroDivisionError('division by zero'), ZeroDivisionError('division by zero')])</code></pre></div>
+
+<h2 id="notes">১০. exception-এ নোট যোগ করা</h2>
+<p>exception ধরার পর তাতে প্রসঙ্গ যোগ করতে চাইলে নতুন exception না বানিয়ে <code>add_note()</code>। নোটগুলো traceback-এ মূল বার্তার নিচে দেখায়। লুপে কোন রাউন্ডে কী হয়েছিল জানাতে দারুণ কাজের:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; try:
+...     raise TypeError('bad type')
+... except Exception as e:
+...     e.add_note('Add some information')
+...     e.add_note('Add some more information')
+...     raise
+...
+Traceback (most recent call last):
+  ...
+TypeError: bad type
+Add some information
+Add some more information
+&gt;&gt;&gt; e = ValueError("x")
+&gt;&gt;&gt; e.add_note("রাউন্ড ৩-এ ঘটেছে")
+&gt;&gt;&gt; e.__notes__
+['রাউন্ড ৩-এ ঘটেছে']</code></pre></div>
+
+<h2 id="eafp">১১. Pythonic চিন্তা: আগে লাফাও, পরে দেখো (EAFP)</h2>
+<p>দুটো ধারা আছে। <strong>LBYL</strong> (Look Before You Leap): আগে চেক করো, তারপর করো। <strong>EAFP</strong> (Easier to Ask Forgiveness than Permission): করে ফেলো, সমস্যা হলে সামলাও। Python-এ EAFP বেশি প্রচলিত:</p>
+<div class="highlight"><pre><code># LBYL: দুবার খোঁজা, আর চেক ও ব্যবহারের মাঝে অবস্থা বদলে যেতে পারে
+if "name" in user and user["name"] is not None:
+    name = user["name"]
+else:
+    name = "অতিথি"
+
+# EAFP
+try:
+    name = user["name"]
+except KeyError:
+    name = "অতিথি"
+
+# সবচেয়ে Pythonic: যে API নিজেই ব্যবস্থা দেয়
+name = user.get("name", "অতিথি")</code></pre></div>
+<ul>
+<li>ফাইল আছে কি না চেক করে তারপর খোলার মাঝখানে অন্য প্রসেস ফাইল মুছে ফেলতে পারে (race condition); সরাসরি খুলে <code>FileNotFoundError</code> ধরা নিরাপদ।</li>
+<li>যত নির্দিষ্ট exception সম্ভব ততটাই ধরুন, আর <code>try</code> ব্লক যতটা সম্ভব ছোট রাখুন।</li>
+<li>exception চুপচাপ গিলবেন না (<code>except: pass</code>); অন্তত লগ করুন। ইচ্ছাকৃতভাবে উপেক্ষা করতে <code>contextlib.suppress(FileNotFoundError)</code>।</li>
+</ul>
+<p>পরের অধ্যায়: <a href="/blog/python/tutorial/classes">টিউটোরিয়াল ৭: class</a>।</p>

@@ -1,0 +1,683 @@
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>pydantic.fields.Field</code></a><br/></p>
+</details>
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><code>Field()</code> দিয়ে একটি ফিল্ডকে নিজের মতো সাজানো: ডিফল্ট মান, শর্ত, alias, strict, frozen, exclude ইত্যাদি।</li>
+<li><code>Annotated</code> প্যাটার্ন কী আর কেন এটি প্রায়ই ভালো।</li>
+<li><code>default_factory</code> দিয়ে প্রতিবার নতুন ডিফল্ট মান তৈরি করা।</li>
+<li>deprecated ফিল্ড আর <code>@computed_field</code> (অন্য ফিল্ড থেকে হিসাব করা ফিল্ড)।</li>
+</ul>
+<p>FastAPI-তে <code>Query()</code>, <code>Path()</code>, <code>Body()</code>-তে যে <code>gt</code>, <code>max_length</code>, <code>alias</code> ইত্যাদি লিখেছিলেন, সেগুলো আসলে এই <code>Field()</code>-এরই আত্মীয়।</p>
+</div>
+<p>এই অংশে আমরা Pydantic মডেলের ফিল্ড নিজের মতো সাজানোর উপলব্ধ ব্যবস্থাগুলো দেখব:
+<a href="#default-values">ডিফল্ট মান</a>, <a href="#customizing-json-schema">JSON Schema মেটাডেটা</a>,
+<a href="#field-constraints">শর্ত (constraint)</a> ইত্যাদি।</p>
+<p>এজন্য <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশন অনেক ব্যবহার হয়, আর এটি dataclass-এর জন্য স্ট্যান্ডার্ড লাইব্রেরির
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/dataclasses.html#dataclasses.field" rel="noopener noreferrer" target="_blank"><code>field()</code></a> ফাংশনের মতোই আচরণ করে – অ্যানোটেট করা অ্যাট্রিবিউটে বসিয়ে দিয়ে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p><code>name</code>-এ একটি মান বসানো থাকলেও, এটি এখনো বাধ্যতামূলক আর এর কোনো ডিফল্ট মান নেই। যদি জোর দিয়ে বোঝাতে চান যে
+একটি মান অবশ্যই দিতে হবে, তাহলে <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/constants.html#Ellipsis" rel="noopener noreferrer" target="_blank">ellipsis</a> (<code>...</code>) ব্যবহার করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p>তবে এর ব্যবহার নিরুৎসাহিত করা হয়, কারণ এটি স্ট্যাটিক টাইপ চেকারের সাথে ভালোভাবে মেলে না।</p>
+</div>
+<h2 id="the-annotated-pattern">Annotated প্যাটার্ন</h2>
+<p>একটি মডেল ফিল্ডে শর্ত প্রয়োগ করতে বা <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশন যুক্ত করতে, Pydantic
+একটি অ্যানোটেশনে মেটাডেটা যুক্ত করার জন্য <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Annotated" rel="noopener noreferrer" target="_blank"><code>Annotated</code></a> টাইপিং গঠনও সমর্থন করে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">WithJsonSchema</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">WithJsonSchema</span><span class="p">({</span><span class="s1">'extra'</span><span class="p">:</span> <span class="s1">'data'</span><span class="p">})]</span>
+</code></pre></div>
+<p>স্ট্যাটিক টাইপ চেকারের দিক থেকে, <code>name</code>-এর টাইপ এখনো <code>str</code>, কিন্তু Pydantic উপলব্ধ মেটাডেটা
+কাজে লাগিয়ে যাচাইয়ের যুক্তি, টাইপের শর্ত ইত্যাদি যোগ করে।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>Annotated[str, ...]</code> হলো একটি জিনিসে "স্টিকার" লাগানোর মতো। মূল জিনিসটি <code>str</code>-ই থাকে (টাইপ চেকার আর এডিটর তাই দেখে), কিন্তু গায়ে লাগানো স্টিকারগুলো (<code>Field(strict=True)</code> ইত্যাদি) Pydantic পড়ে বাড়তি নিয়ম প্রয়োগ করে।</p>
+</div>
+<p>এই প্যাটার্ন ব্যবহারের কিছু সুবিধা আছে:</p>
+<ul>
+<li><code>f: &lt;type&gt; = Field(...)</code> রূপটি বিভ্রান্তিকর হতে পারে আর ব্যবহারকারীকে ভাবাতে পারে যে <code>f</code>-এর
+  একটি ডিফল্ট মান আছে, অথচ বাস্তবে এটি এখনো বাধ্যতামূলক।</li>
+<li>একটি ফিল্ডের জন্য ইচ্ছামতো সংখ্যক মেটাডেটা উপাদান দিতে পারেন। ওপরের উদাহরণে যেমন দেখানো হয়েছে,
+  <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশন শুধু সীমিত কিছু শর্ত/মেটাডেটা সমর্থন করে,
+  আর কিছু ক্ষেত্রে আপনাকে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/json_schema#pydantic.json_schema.WithJsonSchema"><code>WithJsonSchema</code></a>-এর মতো ভিন্ন Pydantic ইউটিলিটি
+  ব্যবহার করতে হতে পারে।</li>
+<li>টাইপগুলো পুনরায় ব্যবহারযোগ্য করা যায় (এই প্যাটার্ন ব্যবহার করে <a href="/blog/pydantic/concepts/types#using-the-annotated-pattern">কাস্টম টাইপ</a>
+  নিয়ে ডকুমেন্টেশন দেখুন)।</li>
+</ul>
+<p>তবে লক্ষ্য করুন, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশনের কিছু আর্গুমেন্ট (যেমন <code>default</code>,
+<code>default_factory</code> আর <code>alias</code>) স্ট্যাটিক টাইপ চেকার একটি সঠিক <code>__init__()</code> মেথড তৈরিতে বিবেচনা করে।
+Annotated প্যাটার্ন তারা বোঝে <em>না</em>, তাই এই ক্ষেত্রে সাধারণ অ্যাসাইনমেন্ট রূপ ব্যবহার করা উচিত।</p>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>Annotated প্যাটার্ন টাইপের নির্দিষ্ট অংশে মেটাডেটা যোগ করতেও ব্যবহার করা যায়। যেমন,
+এভাবে <a href="#field-constraints">যাচাইয়ের শর্ত</a> যোগ করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">int_list</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)]]</span>
+    <span class="c1"># Valid: [1, 3]</span>
+    <span class="c1"># Invalid: [-1, 2]</span>
+</code></pre></div>
+<p>(এখানে শর্ত <code>gt=0</code> তালিকার ভেতরের প্রতিটি <code>int</code>-এর ওপর প্রযোজ্য, পুরো তালিকার ওপর নয়।)</p>
+<p><em>ফিল্ড</em> আর <em>টাইপ</em> মেটাডেটা মিশিয়ে না ফেলার ব্যাপারে সতর্ক থাকুন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">field_bad</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">deprecated</span><span class="o">=</span><span class="kc">True</span><span class="p">)]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>  <span class="c1"># (1)!</span>
+    <span class="n">field_ok</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">deprecated</span><span class="o">=</span><span class="kc">True</span><span class="p">)]</span> <span class="o">=</span> <span class="kc">None</span>  <span class="c1"># (2)!</span>
+</code></pre></div>
+<ol>
+<li>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশনটি <code>int</code> টাইপে প্রয়োগ হয়েছে, তাই
+     <code>deprecated</code> ফ্ল্যাগের কোনো প্রভাব থাকবে না। <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশনের নাম শুনে মনে হয়
+     এটি ফিল্ডে প্রয়োগ হওয়া উচিত, তাই এটি বিভ্রান্তিকর হতে পারে, কিন্তু API-টি ডিজাইন করা হয়েছিল যখন এই ফাংশনই মেটাডেটা দেওয়ার
+     একমাত্র উপায় ছিল। বিকল্প হিসেবে <a href="https://github.com/annotated-types/annotated-types" rel="noopener noreferrer" target="_blank"><code>annotated_types</code></a>
+     লাইব্রেরি ব্যবহার করতে পারেন, যা এখন Pydantic সমর্থন করে।</p>
+</li>
+<li>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশনটি "শীর্ষ-স্তরের" union টাইপে প্রয়োগ হয়েছে,
+     তাই <code>deprecated</code> ফ্ল্যাগ ফিল্ডে প্রয়োগ হবে।</p>
+</li>
+</ol>
+</div>
+<h2 id="inspecting-model-fields">মডেলের ফিল্ড পরীক্ষা করা</h2>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_fields"><code>model_fields</code></a> ক্লাস অ্যাট্রিবিউট দিয়ে একটি মডেলের ফিল্ডগুলো পরীক্ষা করা যায়
+(অথবা <a href="/blog/pydantic/concepts/dataclasses">Pydantic dataclass</a>-এর জন্য <code>__pydantic_fields__</code> অ্যাট্রিবিউট দিয়ে)। এটি ফিল্ডের নাম থেকে
+তাদের সংজ্ঞার (<a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.FieldInfo"><code>FieldInfo</code></a> ইনস্ট্যান্স হিসেবে) একটি ম্যাপিং।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">WithJsonSchema</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span>
+        <span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">WithJsonSchema</span><span class="p">({</span><span class="s1">'extra'</span><span class="p">:</span> <span class="s1">'data'</span><span class="p">}),</span> <span class="n">Field</span><span class="p">(</span><span class="n">alias</span><span class="o">=</span><span class="s1">'b'</span><span class="p">)</span>
+    <span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="n">field_info</span> <span class="o">=</span> <span class="n">Model</span><span class="o">.</span><span class="n">model_fields</span><span class="p">[</span><span class="s1">'a'</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">field_info</span><span class="o">.</span><span class="n">annotation</span><span class="p">)</span>
+<span class="c1">#&gt; &lt;class 'int'&gt;</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">field_info</span><span class="o">.</span><span class="n">alias</span><span class="p">)</span>
+<span class="c1">#&gt; b</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">field_info</span><span class="o">.</span><span class="n">metadata</span><span class="p">)</span>
+<span class="c1">#&gt; [Gt(gt=1), WithJsonSchema(json_schema={'extra': 'data'}, mode=None)]</span>
+</code></pre></div>
+<p>(<code>FieldInfo</code> থেকে ফিল্ডের টাইপ (<code>annotation</code>), alias আর শর্তগুলো (<code>metadata</code>) পড়া যায়। লক্ষ্য করুন, দুটি আলাদা <code>Field()</code> মিলে একটি <code>FieldInfo</code> হয়েছে।)</p>
+<div class="admonition warning">
+<p class="admonition-title">v2.11-এ deprecated, v3-তে সরানো হবে</p>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_fields"><code>model_fields</code></a> শুধু ক্লাস অবজেক্ট থেকে ব্যবহার করা যায়, ইনস্ট্যান্স থেকে নয়।</p>
+</div>
+<h2 id="default-values">ডিফল্ট মান</h2>
+<p>সাধারণ অ্যাসাইনমেন্ট সিনট্যাক্স দিয়ে, অথবা <code>default</code> আর্গুমেন্টে একটি মান দিয়ে
+ফিল্ডের ডিফল্ট মান দেওয়া যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="c1"># Both fields aren't required:</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'John Doe'</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">v2-তে পরিবর্তিত হয়েছে</p>
+<p><a href="/blog/pydantic/migration#required-optional-and-nullable-fields">Pydantic V1-এ</a>, <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Any" rel="noopener noreferrer" target="_blank"><code>Any</code></a> হিসেবে অ্যানোটেট করা
+বা <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/typing.html#typing.Optional" rel="noopener noreferrer" target="_blank"><code>Optional</code></a> দিয়ে মোড়ানো টাইপকে, স্পষ্টভাবে কোনো ডিফল্ট না দিলেও, অন্তর্নিহিতভাবে <code>None</code> ডিফল্ট দেওয়া হতো।
+Pydantic V2-তে আর তা হয় না।</p>
+</div>
+<p>ডিফল্ট মান তৈরির জন্য কল হবে এমন একটি callable <code>default_factory</code> আর্গুমেন্টে দিতেও পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">uuid4</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">uuid4</span><span class="p">()</span><span class="o">.</span><span class="n">hex</span><span class="p">)</span>
+</code></pre></div>
+<p>(এখানে প্রতিটি নতুন <code>User</code>-এর জন্য <code>uuid4().hex</code> আবার কল হয়, ফলে প্রত্যেকে আলাদা একটি <code>id</code> পায়। সাধারণ <code>default=</code> দিলে সবাই একই মান পেত।)</p>
+<p><a href="" id="default-factory-validated-data"></a></p>
+<p>default factory একটি বাধ্যতামূলক আর্গুমেন্টও নিতে পারে, সেই ক্ষেত্রে ইতিমধ্যে যাচাই করা ডেটা একটি ডিকশনারি হিসেবে দেওয়া হবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">EmailStr</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">EmailStr</span>
+    <span class="n">username</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="k">lambda</span> <span class="n">data</span><span class="p">:</span> <span class="n">data</span><span class="p">[</span><span class="s1">'email'</span><span class="p">])</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="s1">'user@example.com'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">username</span><span class="p">)</span>
+<span class="c1">#&gt; user@example.com</span>
+</code></pre></div>
+<p><code>data</code> আর্গুমেন্টে <a href="/blog/pydantic/concepts/models#field-ordering">মডেলের ফিল্ডের ক্রম</a> অনুযায়ী <em>শুধু</em> ইতিমধ্যে যাচাই করা ডেটা থাকবে
+(<code>username</code> যদি <code>email</code>-এর আগে সংজ্ঞায়িত হতো, তাহলে ওপরের উদাহরণ ব্যর্থ হতো)।</p>
+<div class="admonition info">
+<p class="admonition-title">v2.10-এ যোগ হয়েছে</p>
+<p>default factory ইতিমধ্যে যাচাই করা ডেটা আর্গুমেন্ট হিসেবে নিতে পারে।</p>
+</div>
+<div class="admonition info">
+<p class="admonition-title">v2.13-এ যোগ হয়েছে</p>
+<p><a href="/blog/pydantic/concepts/models#private-model-attributes">private অ্যাট্রিবিউটের</a> default factory যাচাই করা ডেটা আর্গুমেন্ট হিসেবে নিতে পারে।</p>
+</div>
+<h2 id="validate-default-values">ডিফল্ট মান যাচাই করা</h2>
+<p>ডিফল্টভাবে Pydantic ডিফল্ট মান যাচাই <em>করে না</em>। এই আচরণ চালু করতে <code>validate_default</code> ফিল্ড প্যারামিটার
+(অথবা [<code>validate_default</code>][pydantic.ConfigDict.validate_default] configuration মান) ব্যবহার করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="s1">'twelve'</span><span class="p">,</span> <span class="n">validate_default</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for User</span>
+<span class="sd">    age</span>
+<span class="sd">      Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='twelve', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<p>(ডিফল্ট <code>'twelve'</code> একটি <code>int</code> নয়; <code>validate_default=True</code> না থাকলে ভুল ডিফল্টটি চুপচাপ বসে যেত।)</p>
+<h3 id="mutable-default-values">পরিবর্তনযোগ্য ডিফল্ট মান</h3>
+<p>Python-এ বাগের একটি প্রচলিত উৎস হলো ফাংশন বা মেথডের আর্গুমেন্টের ডিফল্ট মান হিসেবে একটি পরিবর্তনযোগ্য অবজেক্ট (যেমন <code>[]</code> বা <code>{}</code>) ব্যবহার করা,
+কারণ প্রতিটি কলে একই ইনস্ট্যান্স আবার ব্যবহার হয়।</p>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/concepts/dataclasses#dataclasses"><code>dataclasses</code></a> মডিউল আসলে এই ক্ষেত্রে একটি এরর দেয়, যা বোঝায় যে এর বদলে একটি
+<a href="https://docs.python.org/3/library/dataclasses.html#default-factory-functions" rel="noopener noreferrer" target="_blank">default factory</a> ব্যবহার করা উচিত।</p>
+<p>Pydantic-এও একই কাজ করা যায়, কিন্তু তা বাধ্যতামূলক নয়। ডিফল্ট মান যদি hashable না হয়,
+তাহলে মডেলের প্রতিটি ইনস্ট্যান্স তৈরির সময় Pydantic ডিফল্ট মানের একটি deep copy তৈরি করবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">item_counts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[{}]</span>
+<span class="n">m1</span> <span class="o">=</span> <span class="n">Model</span><span class="p">()</span>
+<span class="n">m1</span><span class="o">.</span><span class="n">item_counts</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s1">'a'</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m1</span><span class="o">.</span><span class="n">item_counts</span><span class="p">)</span>
+<span class="c1">#&gt; [{'a': 1}]</span>
+<span class="n">m2</span> <span class="o">=</span> <span class="n">Model</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m2</span><span class="o">.</span><span class="n">item_counts</span><span class="p">)</span>
+<span class="c1">#&gt; [{}]</span>
+</code></pre></div>
+<p>(<code>m1</code>-এর তালিকা বদলালেও <code>m2</code> তার নিজের নতুন <code>[{}]</code> পায়। তাই Pydantic মডেলে <code>items: list = []</code> লেখা নিরাপদ।)</p>
+<h2 id="field-aliases">ফিল্ডের alias</h2>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>alias নিয়ে আরও পড়ুন <a href="/blog/pydantic/concepts/alias">নির্দিষ্ট অংশে</a>।</p>
+</div>
+<p>যাচাই আর সিরিয়ালাইজেশনের জন্য, একটি ফিল্ডের alias (বিকল্প নাম) সংজ্ঞায়িত করতে পারেন।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>Python-এ নাম লেখা হয় <code>user_name</code> এভাবে, কিন্তু অনেক JavaScript API পাঠায় <code>userName</code> বা <code>username</code>। alias হলো ডাকনাম: কোডের ভেতরে ফিল্ডের আসল নাম <code>name</code>, কিন্তু বাইরের দুনিয়ার সাথে কথা বলার সময় (JSON পড়া বা লেখা) ডাকনাম <code>username</code> ব্যবহার হয়।</p>
+</div>
+<p>alias সংজ্ঞায়িত করার তিনটি উপায় আছে:</p>
+<ul>
+<li><code>Field(alias='foo')</code></li>
+<li><code>Field(validation_alias='foo')</code></li>
+<li><code>Field(serialization_alias='foo')</code></li>
+</ul>
+<p><code>alias</code> প্যারামিটার যাচাই <em>এবং</em> সিরিয়ালাইজেশন দুটোর জন্যই ব্যবহার হয়। যদি যাচাই আর সিরিয়ালাইজেশনের জন্য
+<em>ভিন্ন</em> alias ব্যবহার করতে চান, তাহলে <code>validation_alias</code>
+আর <code>serialization_alias</code> প্যারামিটার ব্যবহার করতে পারেন, যেগুলো শুধু তাদের নিজ নিজ ক্ষেত্রে প্রযোজ্য।</p>
+<p><code>alias</code> প্যারামিটার ব্যবহারের একটি উদাহরণ:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">alias</span><span class="o">=</span><span class="s1">'username'</span><span class="p">)</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">username</span><span class="o">=</span><span class="s1">'johndoe'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="c1">#&gt; name='johndoe'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">by_alias</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>  <span class="c1"># (2)!</span>
+<span class="c1">#&gt; {'username': 'johndoe'}</span>
+</code></pre></div>
+<ol>
+<li>alias <code>'username'</code> ইনস্ট্যান্স তৈরি আর যাচাইয়ে ব্যবহার হয়।</li>
+<li>
+<p>মডেলকে সিরিয়ালাইজযোগ্য রূপে রূপান্তর করতে আমরা <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump"><code>model_dump()</code></a> ব্যবহার করছি।</p>
+<p>লক্ষ্য করুন, <code>by_alias</code> keyword argument-এর ডিফল্ট <code>False</code>, আর ফিল্ডের (সিরিয়ালাইজেশন) alias ব্যবহার করে মডেল dump করতে
+এটি স্পষ্টভাবে দিতে হবে।</p>
+<p>মডেল স্তরে এই আচরণ কনফিগার করতে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict.serialize_by_alias"><code>ConfigDict.serialize_by_alias</code></a>-ও
+ব্যবহার করতে পারেন।</p>
+<p>যখন <code>by_alias=True</code>, তখন সিরিয়ালাইজেশনে alias <code>'username'</code> ব্যবহার হয়।</p>
+</li>
+</ol>
+<p>যদি alias <em>শুধু</em> যাচাইয়ের জন্য ব্যবহার করতে চান, তাহলে <code>validation_alias</code> প্যারামিটার ব্যবহার করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">validation_alias</span><span class="o">=</span><span class="s1">'username'</span><span class="p">)</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">username</span><span class="o">=</span><span class="s1">'johndoe'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="c1">#&gt; name='johndoe'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">by_alias</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>  <span class="c1"># (2)!</span>
+<span class="c1">#&gt; {'name': 'johndoe'}</span>
+</code></pre></div>
+<ol>
+<li>যাচাইয়ের সময় validation alias <code>'username'</code> ব্যবহার হয়।</li>
+<li>সিরিয়ালাইজেশনের সময় ফিল্ডের নাম <code>'name'</code> ব্যবহার হয়।</li>
+</ol>
+<p>যদি শুধু <em>সিরিয়ালাইজেশনের</em> জন্য একটি alias সংজ্ঞায়িত করতে চান, তাহলে <code>serialization_alias</code> প্যারামিটার ব্যবহার করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">serialization_alias</span><span class="o">=</span><span class="s1">'username'</span><span class="p">)</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'johndoe'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="c1">#&gt; name='johndoe'</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">by_alias</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>  <span class="c1"># (2)!</span>
+<span class="c1">#&gt; {'username': 'johndoe'}</span>
+</code></pre></div>
+<ol>
+<li>যাচাইয়ের জন্য ফিল্ডের নাম <code>'name'</code> ব্যবহার হয়।</li>
+<li>সিরিয়ালাইজেশনের জন্য serialization alias <code>'username'</code> ব্যবহার হয়।</li>
+</ol>
+<div class="admonition note">
+<p class="admonition-title">alias-এর অগ্রাধিকার</p>
+<p>যদি <code>alias</code> একই সাথে <code>validation_alias</code> বা <code>serialization_alias</code>-এর সাথে ব্যবহার করেন,
+তাহলে যাচাইয়ের জন্য <code>validation_alias</code> <code>alias</code>-এর চেয়ে অগ্রাধিকার পাবে, আর সিরিয়ালাইজেশনের জন্য <code>serialization_alias</code>
+<code>alias</code>-এর চেয়ে অগ্রাধিকার পাবে।</p>
+<p>যদি <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict.alias_generator"><code>alias_generator</code></a> মডেল সেটিংয়ে একটি মান দেন, তাহলে <code>alias_priority</code> ফিল্ড প্যারামিটার দিয়ে ফিল্ডের alias আর তৈরি হওয়া alias-এর অগ্রাধিকারের ক্রম নিয়ন্ত্রণ করতে পারেন। alias-এর অগ্রাধিকার নিয়ে আরও পড়তে পারেন <a href="/blog/pydantic/concepts/alias#alias-precedence">এখানে</a>।</p>
+</div>
+<details class="tip">
+<summary>স্ট্যাটিক টাইপ চেকিং/IDE সাপোর্ট</summary>
+<p>যদি <code>alias</code> ফিল্ড প্যারামিটারে একটি মান দেন, তাহলে স্ট্যাটিক টাইপ চেকার <code>__init__</code> মেথড তৈরিতে আসল ফিল্ডের নামের বদলে
+এই alias ব্যবহার করবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">alias</span><span class="o">=</span><span class="s1">'username'</span><span class="p">)</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">username</span><span class="o">=</span><span class="s1">'johndoe'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+</code></pre></div>
+<ol>
+<li>টাইপ চেকার গ্রহণ করে।</li>
+</ol>
+<p>এর মানে, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/config#pydantic.config.ConfigDict.validate_by_name"><code>validate_by_name</code></a> মডেল সেটিং ব্যবহার করলে (যা মডেল যাচাইয়ের সময় ফিল্ডের নাম আর alias দুটোই ব্যবহারের অনুমতি দেয়), আসল ফিল্ডের নাম ব্যবহার করলে টাইপ চেকার এরর দেবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">validate_by_name</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">alias</span><span class="o">=</span><span class="s1">'username'</span><span class="p">)</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'johndoe'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+</code></pre></div>
+<ol>
+<li>টাইপ চেকার গ্রহণ <em>করে না</em>।</li>
+</ol>
+<p>যদি তবুও চান টাইপ চেকার alias নয়, ফিল্ডের নাম ব্যবহার করুক, তাহলে <a href="#the-annotated-pattern">Annotated প্যাটার্ন</a>
+ব্যবহার করা যায় (যা শুধু Pydantic বোঝে):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ConfigDict</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">model_config</span> <span class="o">=</span> <span class="n">ConfigDict</span><span class="p">(</span><span class="n">validate_by_name</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">validate_by_alias</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">alias</span><span class="o">=</span><span class="s1">'username'</span><span class="p">)]</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'johndoe'</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">username</span><span class="o">=</span><span class="s1">'johndoe'</span><span class="p">)</span>  <span class="c1"># (2)!</span>
+</code></pre></div>
+<ol>
+<li>টাইপ চেকার গ্রহণ করে।</li>
+<li>টাইপ চেকার গ্রহণ <em>করে না</em>।</li>
+</ol>
+<h3>Validation Alias</h3>
+<p>মডেল ইনস্ট্যান্স তৈরির সময় Pydantic <code>alias</code> আর <code>validation_alias</code>-কে একইভাবে গণ্য করলেও, টাইপ চেকার
+শুধু <code>alias</code> ফিল্ড প্যারামিটার বোঝে। বিকল্প হিসেবে, এর বদলে একটি <code>alias</code> আর একটি
+<code>serialization_alias</code> (ফিল্ডের নামের সমান) দুটোই দিতে পারেন, কারণ সিরিয়ালাইজেশনের সময় <code>serialization_alias</code> <code>alias</code>-কে
+ওভাররাইড করবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_field</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">validation_alias</span><span class="o">=</span><span class="s1">'myValidationAlias'</span><span class="p">)</span>
+</code></pre></div>
+<p>এটি দিয়ে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MyModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">my_field</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">alias</span><span class="o">=</span><span class="s1">'myValidationAlias'</span><span class="p">,</span>
+        <span class="n">serialization_alias</span><span class="o">=</span><span class="s1">'my_field'</span><span class="p">,</span>
+    <span class="p">)</span>
+<span class="n">m</span> <span class="o">=</span> <span class="n">MyModel</span><span class="p">(</span><span class="n">myValidationAlias</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">by_alias</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="c1">#&gt; {'my_field': 1}</span>
+</code></pre></div>
+</details>
+<p><a href="" id="numeric-constraints"></a></p>
+<p><a href="" id="string-constraints"></a></p>
+<p><a href="" id="decimal-constraints"></a></p>
+<h2 id="field-constraints">ফিল্ডের শর্ত (Field constraints)</h2>
+<p>নির্দিষ্ট টাইপে শর্ত যোগ করতেও <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশন ব্যবহার করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">positive</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">short_str</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_length</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+    <span class="n">precise_decimal</span><span class="p">:</span> <span class="n">Decimal</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">max_digits</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">decimal_places</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>gt=0</code>: ০-এর চেয়ে বড় (greater than)। এর আত্মীয়: <code>ge</code> (বড় বা সমান), <code>lt</code> (ছোট), <code>le</code> (ছোট বা সমান)।</li>
+<li><code>max_length=3</code>: স্ট্রিং সর্বোচ্চ ৩ অক্ষরের; এর জোড়া <code>min_length</code>।</li>
+<li><code>max_digits=5, decimal_places=2</code>: <code>Decimal</code> মোট সর্বোচ্চ ৫ অঙ্কের, দশমিকের পরে সর্বোচ্চ ২ ঘর (যেমন <code>123.45</code>)।</li>
+</ul>
+</div>
+<p>প্রতিটি টাইপের জন্য উপলব্ধ শর্ত (আর সেগুলো JSON Schema-কে কীভাবে প্রভাবিত করে) বর্ণনা করা আছে
+<a href="/blog/pydantic/api/standard_library_types">স্ট্যান্ডার্ড লাইব্রেরি টাইপ</a> ডকুমেন্টেশনে।</p>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>একটি union টাইপে শর্ত যোগ করার সময়, union-এর কোনো সদস্য যদি <code>None</code> বা <a href="/blog/pydantic/concepts/types#missing-sentinel"><code>MISSING</code> sentinel</a> হয়,
+তাহলে শর্তগুলো স্বয়ংক্রিয়ভাবে union-এর বাকি টাইপ(গুলো)তে প্রয়োগ হবে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">positive</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">gt</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+    <span class="c1"># Also works with the annotated pattern:</span>
+    <span class="n">negative</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">lt</span><span class="o">=</span><span class="mi">0</span><span class="p">)]</span>
+</code></pre></div>
+</div>
+<p><a href="" id="strict-mode"></a></p>
+<h2 id="strict-fields">Strict ফিল্ড</h2>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশনের <code>strict</code> প্যারামিটার নির্দিষ্ট করে ফিল্ডটি
+<a href="/blog/pydantic/concepts/strict_mode">strict মোডে</a> যাচাই হবে কিনা।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'John'</span><span class="p">,</span> <span class="n">age</span><span class="o">=</span><span class="s1">'42'</span><span class="p">)</span>  <span class="c1"># (2)!</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="c1">#&gt; name='John' age=42</span>
+</code></pre></div>
+<ol>
+<li>এটি ডিফল্ট মান।</li>
+<li><code>age</code> ফিল্ড lax মোডে যাচাই হয়। তাই এতে একটি স্ট্রিং দেওয়া যায় (<code>'42'</code> → <code>42</code>)।</li>
+</ol>
+<p><a href="/blog/pydantic/api/standard_library_types">স্ট্যান্ডার্ড লাইব্রেরি টাইপ</a> ডকুমেন্টেশন প্রতিটি টাইপের strict আচরণ বর্ণনা করে।</p>
+<p><a href="" id="dataclass-constraints"></a></p>
+<h2 id="dataclass-fields">Dataclass ফিল্ড</h2>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.Field"><code>Field()</code></a> ফাংশনের কিছু প্যারামিটার <a href="/blog/pydantic/concepts/dataclasses">dataclass</a>-এ ব্যবহার করা যায়:</p>
+<ul>
+<li><code>init</code>: dataclass-এর তৈরি হওয়া <code>__init__()</code> মেথডে ফিল্ডটি অন্তর্ভুক্ত হবে কিনা।</li>
+<li><code>init_var</code>: dataclass-এ ফিল্ডটি [init-only][dataclasses-init-only-variables] (শুধু তৈরির সময় দেওয়া, পরে রাখা হয় না) হবে কিনা।</li>
+<li><code>kw_only</code>: dataclass-এর constructor-এ ফিল্ডটি শুধু keyword argument হিসেবে দেওয়া যাবে কিনা।</li>
+</ul>
+<p>একটি উদাহরণ:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic.dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Foo</span><span class="p">:</span>
+    <span class="n">bar</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">baz</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">init_var</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">qux</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">kw_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">foo</span><span class="p">:</span> <span class="n">Foo</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">foo</span><span class="o">=</span><span class="n">Foo</span><span class="p">(</span><span class="s1">'bar'</span><span class="p">,</span> <span class="n">baz</span><span class="o">=</span><span class="s1">'baz'</span><span class="p">,</span> <span class="n">qux</span><span class="o">=</span><span class="s1">'qux'</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>  <span class="c1"># (1)!</span>
+<span class="c1">#&gt; {'foo': {'bar': 'bar', 'qux': 'qux'}}</span>
+</code></pre></div>
+<ol>
+<li><code>baz</code> ফিল্ড সিরিয়ালাইজ করা আউটপুটে নেই, কারণ এটি একটি init-only ফিল্ড।</li>
+</ol>
+<h2 id="field-representation">ফিল্ডের উপস্থাপন (Representation)</h2>
+<p>মডেলের স্ট্রিং রূপে (যেমন <code>print(user)</code>) ফিল্ডটি অন্তর্ভুক্ত হবে কিনা তা নিয়ন্ত্রণ করতে <code>repr</code> প্যারামিটার
+ব্যবহার করা যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="nb">repr</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># (1)!</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="nb">repr</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'John'</span><span class="p">,</span> <span class="n">age</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="c1">#&gt; name='John'</span>
+</code></pre></div>
+<ol>
+<li>এটি ডিফল্ট মান।</li>
+</ol>
+<p>(পাসওয়ার্ড বা টোকেনের মতো সংবেদনশীল ফিল্ড লগে ছাপা এড়াতে <code>repr=False</code> কাজের।)</p>
+<h2 id="discriminator">Discriminator</h2>
+<p>একটি union-এ ভিন্ন ভিন্ন মডেলের মধ্যে পার্থক্য করতে কোন ফিল্ড ব্যবহার হবে, তা নিয়ন্ত্রণ করতে <code>discriminator</code> প্যারামিটার ব্যবহার করা যায়।
+এটি হয় একটি ফিল্ডের নাম, নয়তো একটি <code>Discriminator</code> ইনস্ট্যান্স নেয়। যখন union-এর সব মডেলে discriminator ফিল্ড একই নয়,
+তখন <code>Discriminator</code> পদ্ধতি কাজে লাগতে পারে।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি পোষা প্রাণীর ডেটা বিড়াল নাকি কুকুরের, তা <code>pet_type</code> ঘরটি দেখেই বলা যায়। discriminator হলো সেই "লেবেল" ঘর: Pydantic আগে লেবেলটি পড়ে, তারপর সরাসরি সঠিক মডেল দিয়ে যাচাই করে। সব মডেল একে একে চেষ্টা করতে হয় না, তাই এটি দ্রুত আর এরর বার্তাও পরিষ্কার হয়।</p>
+</div>
+<p>নিচের উদাহরণে একটি ফিল্ডের নাম দিয়ে <code>discriminator</code> ব্যবহার দেখানো হয়েছে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet</span><span class="p">:</span> <span class="n">Cat</span> <span class="o">|</span> <span class="n">Dog</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">discriminator</span><span class="o">=</span><span class="s1">'pet_type'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'pet'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'cat'</span><span class="p">,</span> <span class="s1">'age'</span><span class="p">:</span> <span class="mi">12</span><span class="p">}}))</span>  <span class="c1"># (1)!</span>
+<span class="c1">#&gt; pet=Cat(pet_type='cat', age=12)</span>
+</code></pre></div>
+<ol>
+<li><code>model_validate()</code> নিয়ে আরও দেখুন <a href="/blog/pydantic/concepts/models#validating-data">ডেটা যাচাই</a> ডকুমেন্টেশনে।</li>
+</ol>
+<p>নিচের উদাহরণে একটি <code>Discriminator</code> ইনস্ট্যান্সসহ <code>discriminator</code> keyword argument ব্যবহার দেখানো হয়েছে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Discriminator</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">Tag</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Cat</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'cat'</span><span class="p">]</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Dog</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet_kind</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'dog'</span><span class="p">]</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">pet_discriminator</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">v</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'pet_type'</span><span class="p">,</span> <span class="n">v</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'pet_kind'</span><span class="p">))</span>
+    <span class="k">return</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="s1">'pet_type'</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="s1">'pet_kind'</span><span class="p">,</span> <span class="kc">None</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">pet</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">Cat</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'cat'</span><span class="p">)]</span> <span class="o">|</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">Dog</span><span class="p">,</span> <span class="n">Tag</span><span class="p">(</span><span class="s1">'dog'</span><span class="p">)]</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">discriminator</span><span class="o">=</span><span class="n">Discriminator</span><span class="p">(</span><span class="n">pet_discriminator</span><span class="p">)</span>
+    <span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'pet'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'pet_type'</span><span class="p">:</span> <span class="s1">'cat'</span><span class="p">,</span> <span class="s1">'age'</span><span class="p">:</span> <span class="mi">12</span><span class="p">}})))</span>
+<span class="c1">#&gt; Model(pet=Cat(pet_type='cat', age=12))</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'pet'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'pet_kind'</span><span class="p">:</span> <span class="s1">'dog'</span><span class="p">,</span> <span class="s1">'age'</span><span class="p">:</span> <span class="mi">12</span><span class="p">}})))</span>
+<span class="c1">#&gt; Model(pet=Dog(pet_kind='dog', age=12))</span>
+</code></pre></div>
+<p>(এখানে বিড়ালের লেবেল ঘরের নাম <code>pet_type</code>, কুকুরের <code>pet_kind</code>; তাই নিজস্ব ফাংশন <code>pet_discriminator</code> দুটোর যেকোনোটি পড়ে <code>'cat'</code> বা <code>'dog'</code> ফেরত দেয়, আর <code>Tag</code> দিয়ে বলা থাকে কোন লেবেলে কোন মডেল।)</p>
+<p>discriminated union সংজ্ঞায়িত করতে <code>Annotated</code>-এর সুবিধাও নিতে পারেন।
+আরও বিস্তারিত দেখুন <a href="/blog/pydantic/concepts/unions#discriminated-unions">Discriminated Union</a> ডকুমেন্টেশনে।</p>
+<h2 id="immutability">অপরিবর্তনীয়তা (Immutability)</h2>
+<p>frozen dataclass-এর আচরণ অনুকরণ করতে <code>frozen</code> প্যারামিটার ব্যবহার হয়। মডেল তৈরির পরে ফিল্ডে নতুন মান বসানো
+আটকাতে (অপরিবর্তনীয়তা) এটি ব্যবহার হয়।</p>
+<p>আরও বিস্তারিত জানতে <a href="https://docs.python.org/3/library/dataclasses.html#frozen-instances" rel="noopener noreferrer" target="_blank">frozen dataclass-এর ডকুমেন্টেশন</a> দেখুন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'John'</span><span class="p">,</span> <span class="n">age</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">user</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s1">'Jane'</span>  <span class="c1"># (1)!</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for User</span>
+<span class="sd">    name</span>
+<span class="sd">      Field is frozen [type=frozen_field, input_value='Jane', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<ol>
+<li>যেহেতু <code>name</code> ফিল্ড frozen, তাই মান বসানো অনুমোদিত নয়।</li>
+</ol>
+<p><a href="" id="exclude"></a></p>
+<h2 id="excluding-fields">ফিল্ড বাদ দেওয়া</h2>
+<p>মডেল এক্সপোর্ট করার সময় কোন ফিল্ডগুলো বাদ যাবে তা নিয়ন্ত্রণ করতে <code>exclude</code> আর <code>exclude_if</code> প্যারামিটার ব্যবহার করা যায়।</p>
+<p>নিচের উদাহরণ দেখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">age</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">exclude</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s1">'John'</span><span class="p">,</span> <span class="n">age</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>  <span class="c1"># (1)!</span>
+<span class="c1">#&gt; {'name': 'John'}</span>
+</code></pre></div>
+<ol>
+<li><code>age</code> ফিল্ড <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump"><code>model_dump()</code></a>-এর আউটপুটে নেই, কারণ এটি বাদ দেওয়া হয়েছে।</li>
+</ol>
+<p>আরও বিস্তারিত জানতে নির্দিষ্ট <a href="/blog/pydantic/concepts/serialization#field-inclusion-and-exclusion">সিরিয়ালাইজেশন অংশ</a> দেখুন।</p>
+<div class="admonition info">
+<p class="admonition-title">v2.12-এ যোগ হয়েছে</p>
+<p><code>exclude_if</code> প্যারামিটার (একটি শর্ত সত্য হলেই শুধু বাদ দেওয়া, যেমন মান খালি হলে)।</p>
+</div>
+<h2 id="deprecated-fields">Deprecated ফিল্ড</h2>
+<div class="admonition info">
+<p class="admonition-title">v2.7.0-এ যোগ হয়েছে</p>
+</div>
+<p>একটি ফিল্ডকে deprecated (পুরনো, শীঘ্রই সরানো হবে) হিসেবে চিহ্নিত করতে <code>deprecated</code> প্যারামিটার ব্যবহার করা যায়। এতে:</p>
+<ul>
+<li>ফিল্ডটি ব্যবহার করলে চলমান অবস্থায় একটি deprecation সতর্কবার্তা দেখাবে।</li>
+<li>তৈরি হওয়া JSON schema-তে <a href="https://json-schema.org/draft/2020-12/json-schema-validation#section-9.3" rel="noopener noreferrer" target="_blank">deprecated</a> keyword
+  সেট হবে (ফলে FastAPI-র <code>/docs</code>-এ ফিল্ডটি কাটা দাগসহ দেখাবে)।</li>
+</ul>
+<p>এই প্যারামিটার বিভিন্ন টাইপ গ্রহণ করে, যা নিচে বর্ণনা করা হলো।</p>
+<h3 id="deprecated-as-a-string">স্ট্রিং হিসেবে <code>deprecated</code></h3>
+<p>মানটি deprecation বার্তা হিসেবে ব্যবহার হবে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">deprecated_field</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">deprecated</span><span class="o">=</span><span class="s1">'This is deprecated'</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">()[</span><span class="s1">'properties'</span><span class="p">][</span><span class="s1">'deprecated_field'</span><span class="p">])</span>
+<span class="c1">#&gt; {'deprecated': True, 'title': 'Deprecated Field', 'type': 'integer'}</span>
+</code></pre></div>
+<h3 id="deprecated-via-the-warningsdeprecated-decorator"><code>@warnings.deprecated</code> ডেকোরেটর দিয়ে <code>deprecated</code></h3>
+<p><a class="autorefs autorefs-external" href="https://docs.python.org/3/library/warnings.html#warnings.deprecated" rel="noopener noreferrer" target="_blank"><code>@warnings.deprecated</code></a> ডেকোরেটর (অথবা Python 3.12 আর তার আগের সংস্করণে
+<a class="autorefs autorefs-external" href="https://typing-extensions.readthedocs.io/en/latest/index.html#typing_extensions.deprecated" rel="noopener noreferrer" target="_blank"><code>typing_extensions</code>-এর backport</a>) একটি ইনস্ট্যান্স হিসেবে
+ব্যবহার করা যায়।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><input id="__tabbed_1_2" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10 ও তার পরে</label><label for="__tabbed_1_2">Python 3.13 ও তার পরে</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">deprecated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">deprecated_field</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">deprecated</span><span class="p">(</span><span class="s1">'This is deprecated'</span><span class="p">)]</span>
+    <span class="c1"># Or explicitly using `Field`:</span>
+    <span class="n">alt_form</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">deprecated</span><span class="o">=</span><span class="n">deprecated</span><span class="p">(</span><span class="s1">'This is deprecated'</span><span class="p">))]</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">warnings</span><span class="w"> </span><span class="kn">import</span> <span class="n">deprecated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">deprecated_field</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">deprecated</span><span class="p">(</span><span class="s1">'This is deprecated'</span><span class="p">)]</span>
+    <span class="c1"># Or explicitly using `Field`:</span>
+    <span class="n">alt_form</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">deprecated</span><span class="o">=</span><span class="n">deprecated</span><span class="p">(</span><span class="s1">'This is deprecated'</span><span class="p">))]</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition note">
+<p class="admonition-title"><code>category</code> আর <code>stacklevel</code>-এর সমর্থন</p>
+<p>এই ফিচারের বর্তমান বাস্তবায়ন <code>deprecated</code> ডেকোরেটরের <code>category</code> আর <code>stacklevel</code>
+আর্গুমেন্ট বিবেচনা করে না। এটি Pydantic-এর ভবিষ্যৎ কোনো সংস্করণে আসতে পারে।</p>
+</div>
+<h3 id="deprecated-as-a-boolean">বুলিয়ান হিসেবে <code>deprecated</code></h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">deprecated_field</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Field</span><span class="p">(</span><span class="n">deprecated</span><span class="o">=</span><span class="kc">True</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Model</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">()[</span><span class="s1">'properties'</span><span class="p">][</span><span class="s1">'deprecated_field'</span><span class="p">])</span>
+<span class="c1">#&gt; {'deprecated': True, 'title': 'Deprecated Field', 'type': 'integer'}</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">validator-এর ভেতরে একটি deprecated ফিল্ড ব্যবহার করা</p>
+<p>একটি validator-এর ভেতরে একটি deprecated ফিল্ড ব্যবহার করলে deprecation সতর্কবার্তা দেখাবে। এটি স্পষ্টভাবে উপেক্ষা করতে
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/warnings.html#warnings.catch_warnings" rel="noopener noreferrer" target="_blank"><code>catch_warnings</code></a> ব্যবহার করতে পারেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span><span class="p">,</span> <span class="n">model_validator</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">deprecated_field</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">deprecated</span><span class="o">=</span><span class="s1">'This is deprecated'</span><span class="p">)</span>
+    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'after'</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">validate_model</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">():</span>
+            <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s1">'ignore'</span><span class="p">,</span> <span class="ne">DeprecationWarning</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">deprecated_field</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">deprecated_field</span> <span class="o">*</span> <span class="mi">2</span>
+</code></pre></div>
+</div>
+<h2 id="customizing-json-schema">JSON Schema নিজের মতো করা</h2>
+<p>কিছু ফিল্ড প্যারামিটার শুধু তৈরি হওয়া JSON schema নিজের মতো করতে ব্যবহার হয়। প্যারামিটারগুলো হলো:</p>
+<ul>
+<li><code>title</code> (শিরোনাম)</li>
+<li><code>description</code> (বর্ণনা)</li>
+<li><code>examples</code> (উদাহরণ)</li>
+<li><code>json_schema_extra</code> (বাড়তি তথ্য)</li>
+</ul>
+<p>ফিল্ড দিয়ে JSON schema নিজের মতো করা / বদলানো নিয়ে আরও পড়ুন JSON schema ডকসের <a href="/blog/pydantic/concepts/json_schema#field-level-customization">ফিল্ড-স্তরের কাস্টমাইজেশন</a> অংশে।</p>
+<p>(FastAPI-র <code>/docs</code>-এ ফিল্ডের পাশে যে বর্ণনা আর উদাহরণ দেখা যায়, সেগুলো এই প্যারামিটারগুলো থেকেই আসে।)</p>
+<h2 id="the-computed_field-decorator"><code>computed_field</code> ডেকোরেটর</h2>
+<details class="info">
+<summary>API ডকুমেন্টেশন</summary>
+<p><a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.computed_field"><code>@computed_field</code></a><br/></p>
+</details>
+<div class="admonition info">
+<p class="admonition-title">v2.13-এ যোগ হয়েছে</p>
+<p>ডেকোরেটরের <code>exclude_if</code> প্যারামিটার ব্যবহার করে computed ফিল্ডকে শর্তসাপেক্ষে সিরিয়ালাইজেশনের আউটপুট থেকে বাদ দেওয়া যায়।</p>
+</div>
+<p>একটি মডেল বা dataclass সিরিয়ালাইজ করার সময় <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#property" rel="noopener noreferrer" target="_blank">property</a> (বা
+<a class="autorefs autorefs-external" href="https://docs.python.org/3/library/functools.html#functools.cached_property" rel="noopener noreferrer" target="_blank">cached property</a>) অন্তর্ভুক্ত করতে <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.computed_field"><code>@computed_field</code></a> ডেকোরেটর ব্যবহার করা যায়।
+property-টি JSON Schema-তেও (সিরিয়ালাইজেশন মোডে) অন্তর্ভুক্ত হবে।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি বাক্সের দৈর্ঘ্য, প্রস্থ আর উচ্চতা জানা থাকলে আয়তন আলাদা করে লেখার দরকার নেই, হিসাব করে নেওয়া যায়। <code>@computed_field</code> ঠিক এটাই: ইনপুট হিসেবে নেওয়া হয় না, কিন্তু আউটপুটে (<code>model_dump()</code>, JSON) অন্য ফিল্ডগুলোর সাথে দেখা যায়।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>অন্য ফিল্ড থেকে হিসাব করা ফিল্ডের জন্য, অথবা হিসাব করতে ব্যয়বহুল এমন ফিল্ডের জন্য
+(যেগুলো <a class="autorefs autorefs-external" href="https://docs.python.org/3/library/functools.html#functools.cached_property" rel="noopener noreferrer" target="_blank"><code>@cached_property</code></a> ব্যবহার করলে cache হয়) property কাজের হতে পারে।</p>
+<p>তবে লক্ষ্য করুন, মোড়ানো property-র ওপর Pydantic কোনো বাড়তি যুক্তি প্রয়োগ <em>করবে না</em>
+(যাচাই, cache বাতিল করা ইত্যাদি)।</p>
+</div>
+<p>একটি computed ফিল্ডসহ মডেলের জন্য (সিরিয়ালাইজেশন মোডে) তৈরি হওয়া JSON schema-র একটি উদাহরণ:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">computed_field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Box</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">width</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">height</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">depth</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="nd">@computed_field</span>
+    <span class="nd">@property</span>  <span class="c1"># (1)!</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">volume</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">width</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">height</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">depth</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Box</span><span class="o">.</span><span class="n">model_json_schema</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s1">'serialization'</span><span class="p">))</span>
+<span class="sd">"""</span>
+<span class="sd">{</span>
+<span class="sd">    'properties': {</span>
+<span class="sd">        'width': {'title': 'Width', 'type': 'number'},</span>
+<span class="sd">        'height': {'title': 'Height', 'type': 'number'},</span>
+<span class="sd">        'depth': {'title': 'Depth', 'type': 'number'},</span>
+<span class="sd">        'volume': {'readOnly': True, 'title': 'Volume', 'type': 'number'},</span>
+<span class="sd">    },</span>
+<span class="sd">    'required': ['width', 'height', 'depth', 'volume'],</span>
+<span class="sd">    'title': 'Box',</span>
+<span class="sd">    'type': 'object',</span>
+<span class="sd">}</span>
+<span class="sd">"""</span>
+</code></pre></div>
+<ol>
+<li>নির্দিষ্ট না করলে, <a class="autorefs autorefs-internal" href="/blog/pydantic/api/fields#pydantic.fields.computed_field"><code>@computed_field</code></a> অন্তর্নিহিতভাবে মেথডটিকে
+   একটি <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#property" rel="noopener noreferrer" target="_blank"><code>@property</code></a>-তে রূপান্তর করবে। তবে টাইপ চেকিংয়ের জন্য স্পষ্টভাবে <a class="autorefs autorefs-external" href="https://docs.python.org/3/builtins/functions.html#property" rel="noopener noreferrer" target="_blank"><code>@property</code></a> ডেকোরেটর
+   ব্যবহার করাই ভালো।</li>
+</ol>
+<p>একটি computed ফিল্ডসহ <a class="autorefs autorefs-internal" href="/blog/pydantic/api/base_model#pydantic.BaseModel.model_dump"><code>model_dump()</code></a> মেথড ব্যবহারের একটি উদাহরণ:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">computed_field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Box</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">width</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">height</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">depth</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="nd">@computed_field</span>
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">volume</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">width</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">height</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">depth</span>
+<span class="n">b</span> <span class="o">=</span> <span class="n">Box</span><span class="p">(</span><span class="n">width</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">height</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">depth</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">model_dump</span><span class="p">())</span>
+<span class="c1">#&gt; {'width': 1.0, 'height': 2.0, 'depth': 3.0, 'volume': 6.0}</span>
+</code></pre></div>
+<p>সাধারণ ফিল্ডের মতোই, computed ফিল্ডকেও deprecated হিসেবে চিহ্নিত করা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">deprecated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">computed_field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Box</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">width</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">height</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">depth</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="nd">@computed_field</span>
+    <span class="nd">@property</span>
+    <span class="nd">@deprecated</span><span class="p">(</span><span class="s2">"'volume' is deprecated"</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">volume</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">width</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">height</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">depth</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>Field(...)</code> বা <code>Annotated[T, Field(...)]</code> দিয়ে ফিল্ডে ডিফল্ট, শর্ত (<code>gt</code>, <code>max_length</code> ...), alias, <code>strict</code>, <code>frozen</code>, <code>exclude</code> ইত্যাদি যোগ করুন।</li>
+<li>প্রতিবার নতুন ডিফল্ট লাগলে <code>default_factory</code>।</li>
+<li>ভিন্ন নামে JSON পড়তে/লিখতে <code>alias</code>, <code>validation_alias</code>, <code>serialization_alias</code>; লেখার সময় <code>by_alias=True</code> মনে রাখবেন।</li>
+<li>হিসাব করা মান আউটপুটে দেখাতে <code>@computed_field</code> + <code>@property</code>।</li>
+</ul>
+</div>

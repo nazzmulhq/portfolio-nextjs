@@ -1,0 +1,205 @@
+<div class="admonition note">
+<p class="admonition-title">কীভাবে পড়বেন</p>
+<p>SQLAlchemy-র অনেক এরর মেসেজের শেষে একটা লিংক থাকে, যেমন <code>(Background on this error at: https://sqlalche.me/e/21/3o7r)</code>। শেষের চার অক্ষরের কোডটাই অফিসিয়াল <a href="https://docs.sqlalchemy.org/en/21/errors.html" target="_blank" rel="noopener noreferrer">Error Messages</a> পাতার anchor। এই পোস্টে প্রতিটি এরর একই ক্রমে আছে, কোডসহ: কেন হয়, আর কী করবেন।</p>
+</div>
+
+<h2 id="connections">১. সংযোগ আর ট্রানজ্যাকশন</h2>
+<h3 id="queuepool-limit">১.১ QueuePool limit of size X overflow Y reached, connection timed out <small>(3o7r)</small></h3>
+<p>Pool-এর সব সংযোগ ব্যস্ত, আর <code>pool_timeout</code> (ডিফল্ট 30 সেকেন্ড) পর্যন্ত অপেক্ষা করেও কোনোটি ফেরত আসেনি। ডিফল্টে <code>pool_size=5</code> আর <code>max_overflow=10</code>, অর্থাৎ একসাথে সর্বোচ্চ 15টি। সাধারণ কারণ:</p>
+<ol>
+<li><strong>Pool-এর সীমার চেয়ে বেশি থ্রেড/টাস্ক</strong> একসাথে ডেটাবেস চাইছে।</li>
+<li><strong>সংযোগ ফেরত দেওয়া হচ্ছে না</strong>: <code>Session</code> বা <code>Connection</code> বন্ধ না করা, বা রেজাল্ট পুরো না পড়া। সবচেয়ে প্রচলিত কারণ।</li>
+<li><strong>লম্বা ট্রানজ্যাকশন</strong> বা ধীর কুয়েরি অনেকক্ষণ সংযোগ ধরে রাখে।</li>
+<li><strong>Deadlock</strong>: একটি থ্রেড এক সংযোগ ধরে রেখে আরেকটি চাইছে।</li>
+</ol>
+<p>আরেকটা কারণ <strong>থ্রেড-অনাহার</strong>: অনেক থ্রেড প্রতিযোগিতা করলে, সংযোগ খালি থাকলেও কোনো থ্রেড সময়মতো CPU না পেয়ে timeout হতে পারে।</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># ভুল: Session কখনো বন্ধ হয় না</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">):</span>
+    <span class="n">session</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Book</span><span class="p">,</span> <span class="n">book_id</span><span class="p">)</span>
+
+<span class="c1"># ঠিক: context manager সংযোগ ফেরত দেয়</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_book</span><span class="p">(</span><span class="n">book_id</span><span class="p">):</span>
+    <span class="k">with</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Book</span><span class="p">,</span> <span class="n">book_id</span><span class="p">)</span>
+
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">max_overflow</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">pool_timeout</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+</code></pre></div>
+<p>সমাধান: আগে লিক খুঁজুন; তারপর দরকার হলে pool বড় করুন। <code>max_overflow=-1</code> (সীমাহীন) দিয়ে সমস্যা ঢাকা উচিত নয়, তাতে ডেটাবেস নিজেই সংযোগের চাপে পড়ে। (দেখুন <a href="/blog/sqlalchemy/api/pool">Pool</a>।)</p>
+<h3 id="pool-asyncio">১.২ Pool class cannot be used with asyncio engine (বা উল্টো) <small>(pcls)</small></h3>
+<p><code>create_async_engine()</code>-এ সাধারণ <code>QueuePool</code> দেওয়া চলে না; async engine নিজে <code>AsyncAdaptedQueuePool</code> নেয়। দরকার হলে <code>NullPool</code> বা <code>StaticPool</code> দুটোতেই চলে। উল্টো দিকে sync engine-এ async pool দেওয়া যায় না।</p>
+<h3 id="invalid-transaction">১.৩ Can't reconnect until invalid transaction is rolled back <small>(8s2b)</small></h3>
+<p>ট্রানজ্যাকশন চলার মাঝে সংযোগ ভেঙে গেছে (ডেটাবেস রিস্টার্ট, নেটওয়ার্ক)। SQLAlchemy নিজে চুপচাপ নতুন সংযোগে চলে যায় না, কারণ আগের ট্রানজ্যাকশনের কাজ হারিয়ে গেছে। আগে <code>conn.rollback()</code> (বা <code>session.rollback()</code>), তারপর আবার চেষ্টা করুন।</p>
+<h3 id="sqlite-memory-pool">১.৪ SQLite <code>mode=memory</code>-এ pool বাছাই deprecated</h3>
+<p>URI-তে <code>mode=memory</code> দিয়ে শেয়ার করা মেমরি ডেটাবেসের জন্য আগে নিজে বিশেষ pool বেছে নিত; এখন সতর্কবার্তা দেয়। স্পষ্ট দিন: <code>create_engine("sqlite:///file:db1?mode=memory&amp;cache=shared&amp;uri=true", poolclass=QueuePool)</code>।</p>
+<h3 id="pysqlite-args">১.৫ pysqlite-এ URL query আর্গুমেন্ট উপেক্ষিত</h3>
+<p><code>sqlite:///app.db?timeout=30</code>-এর মতো query key ড্রাইভারে যায় না, যদি না <code>uri=true</code> থাকে। ড্রাইভারের আর্গুমেন্ট <code>connect_args={"timeout": 30}</code> দিয়ে দিন।</p>
+
+<h2 id="dbapi">২. DBAPI এরর: ড্রাইভার থেকে আসা</h2>
+<p>এগুলো ডেটাবেস ড্রাইভারের (PEP 249) এরর, SQLAlchemy একই নামের নিজের ক্লাসে মুড়ে দেয় (<code>sqlalchemy.exc.IntegrityError</code> …)। আসল এরর পাবেন <code>err.orig</code>-এ।</p>
+<table>
+<thead><tr><th>এরর</th><th>সাধারণত মানে</th></tr></thead>
+<tbody>
+<tr><td><code>InterfaceError</code> <small>(rvf5)</small></td><td>ড্রাইভারের নিজের ইন্টারফেসের সমস্যা, প্রায়ই সংযোগ বন্ধ</td></tr>
+<tr><td><code>DatabaseError</code> <small>(4xp6)</small></td><td>ডেটাবেস-সম্পর্কিত সাধারণ এরর (নিচেরগুলোর base)</td></tr>
+<tr><td><code>DataError</code> <small>(9h9h)</small></td><td>ডেটার সমস্যা: ভাগে শূন্য, মান সীমার বাইরে, স্ট্রিং খুব লম্বা</td></tr>
+<tr><td><code>OperationalError</code> <small>(e3q8)</small></td><td>ডেটাবেস চালানোয় সমস্যা: সংযোগ বিচ্ছিন্ন, ডেটাবেস নেই, মেমরি শেষ, lock timeout</td></tr>
+<tr><td><code>IntegrityError</code> <small>(gkpj)</small></td><td>constraint ভাঙা: ডুপ্লিকেট unique, FK নেই, NOT NULL-এ NULL</td></tr>
+<tr><td><code>InternalError</code> <small>(2j85)</small></td><td>ডেটাবেসের ভেতরের অবস্থা: cursor আর বৈধ নয়, ট্রানজ্যাকশন বেমিল</td></tr>
+<tr><td><code>ProgrammingError</code> <small>(f405)</small></td><td>SQL ভুল: টেবিল নেই, সিনট্যাক্স ভুল, প্যারামিটার-সংখ্যা ভুল</td></tr>
+<tr><td><code>NotSupportedError</code> <small>(tw8g)</small></td><td>ডেটাবেস ফিচারটি সমর্থন করে না</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">IntegrityError</span>
+
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="s2">"rahim@example.com"</span><span class="p">))</span>
+<span class="k">except</span> <span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"ইমেইলটি আগেই আছে:"</span><span class="p">,</span> <span class="n">err</span><span class="o">.</span><span class="n">orig</span><span class="p">)</span>
+</code></pre></div>
+
+<h2 id="sql-expression">৩. SQL এক্সপ্রেশন ভাষা</h2>
+<h3 id="cache-key">৩.১ Object will not produce a cache key… <small>(cprf)</small></h3>
+<p>SQLAlchemy কম্পাইল-করা SQL cache করে। নিজের বানানো construct বা type cache-এ নিরাপদ কি না না জানালে এই সতর্কবার্তা আসে, আর ক্যাশিং বন্ধ থাকে (ধীর হয়)। যেখানে যা দিতে হয়:</p>
+<ul>
+<li>নিজের <code>TypeDecorator</code>/<code>UserDefinedType</code>: <code>cache_ok = True</code> (যদি <code>__init__</code>-এর মানগুলো hashable হয় আর একই মানে একই SQL হয়)।</li>
+<li>নিজের <code>ClauseElement</code>/<code>FunctionElement</code> সাবক্লাস: <code>inherit_cache = True</code>।</li>
+<li>থার্ড-পার্টি ডায়ালেক্ট: <code>supports_statement_cache = True</code>।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">LowerString</span><span class="p">(</span><span class="n">TypeDecorator</span><span class="p">):</span>
+    <span class="n">impl</span> <span class="o">=</span> <span class="n">String</span>
+    <span class="n">cache_ok</span> <span class="o">=</span> <span class="kc">True</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_bind_param</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">dialect</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+</code></pre></div>
+<h3 id="strsqlcompiler">৩.২ Compiler StrSQLCompiler can't render element of type X <small>(l7de)</small></h3>
+<p>ডায়ালেক্ট-নির্দিষ্ট construct (যেমন PostgreSQL-এর <code>insert().on_conflict_do_update()</code>) <code>str(stmt)</code> দিয়ে প্রিন্ট করতে গেলে হয়। ডায়ালেক্ট বলে দিন: <code>print(stmt.compile(dialect=postgresql.dialect()))</code>।</p>
+<h3 id="column-property-typeerror">৩.৩ TypeError: &lt;operator&gt; not supported between ColumnProperty and …</h3>
+<p>Declarative ক্লাস তৈরির সময় অন্য <code>column_property()</code>-কে এক্সপ্রেশনে ব্যবহার করলে হয়, কারণ তখনো সেটা SQL এক্সপ্রেশন নয়। <code>.expression</code> দিয়ে ভেতরের এক্সপ্রেশন নিন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Product</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"product"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">price</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+    <span class="n">vat</span> <span class="o">=</span> <span class="n">column_property</span><span class="p">(</span><span class="n">price</span> <span class="o">*</span> <span class="mf">0.15</span><span class="p">)</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="n">column_property</span><span class="p">(</span><span class="n">price</span> <span class="o">+</span> <span class="n">vat</span><span class="o">.</span><span class="n">expression</span><span class="p">)</span>     <span class="c1"># vat নয়, vat.expression</span>
+</code></pre></div>
+<h3 id="bind-param-value">৩.৪ A value is required for bind parameter X <small>(cd3x)</small></h3>
+<p><code>bindparam()</code> বা <code>text()</code>-এর <code>:name</code>-এর মান দেওয়া হয়নি। executemany-তে প্রথম dict-এ যে key থাকে, বাকি সবগুলোতেও তা থাকতে হয়, কারণ স্টেটমেন্ট প্রথম সেট দেখে কম্পাইল হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"UPDATE book SET price = :price WHERE id = :id"</span><span class="p">),</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">3</span><span class="p">})</span>   <span class="c1"># price নেই → এরর</span>
+<span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">book</span><span class="o">.</span><span class="n">insert</span><span class="p">(),</span> <span class="p">[{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"A"</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">:</span> <span class="mi">100</span><span class="p">},</span> <span class="p">{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"B"</span><span class="p">}])</span>     <span class="c1"># দ্বিতীয়টিতে price নেই</span>
+</code></pre></div>
+<h3 id="expected-from">৩.৫ Expected FROM clause, got Select. To create a FROM clause, use .subquery() <small>(89ve)</small></h3>
+<div class="highlight"><pre><span></span><code><span class="n">cheap</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Book</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Book</span><span class="o">.</span><span class="n">price</span> <span class="o">&lt;</span> <span class="mi">200</span><span class="p">)</span>
+<span class="n">select</span><span class="p">(</span><span class="n">cheap</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">title</span><span class="p">)</span>                          <span class="c1"># ভুল: Select থেকে সরাসরি .c নেই</span>
+<span class="n">cheap_sq</span> <span class="o">=</span> <span class="n">cheap</span><span class="o">.</span><span class="n">subquery</span><span class="p">()</span>
+<span class="n">select</span><span class="p">(</span><span class="n">cheap_sq</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">title</span><span class="p">)</span>                       <span class="c1"># ঠিক</span>
+</code></pre></div>
+<h3 id="auto-alias-raw">৩.৬ An alias is being generated automatically for raw clauseelement <small>(xaj1)</small></h3>
+<p>ORM <code>join()</code>-এ subquery দিলে SQLAlchemy নিজে alias বানায় আর সতর্ক করে। স্পষ্ট লিখুন: <code>aliased(Entity, subq)</code>, আর relationship-এ <code>.of_type()</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="n">subq</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Address</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Address</span><span class="o">.</span><span class="n">city</span> <span class="o">==</span> <span class="s2">"Dhaka"</span><span class="p">)</span><span class="o">.</span><span class="n">subquery</span><span class="p">()</span>
+<span class="n">dhaka</span> <span class="o">=</span> <span class="n">aliased</span><span class="p">(</span><span class="n">Address</span><span class="p">,</span> <span class="n">subq</span><span class="p">)</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="o">.</span><span class="n">of_type</span><span class="p">(</span><span class="n">dhaka</span><span class="p">))</span>
+</code></pre></div>
+<h3 id="auto-alias-overlap">৩.৭ An alias is being generated automatically due to overlapping tables <small>(xaj2)</small></h3>
+<p>Joined inheritance-এ একই টেবিল দুবার JOIN-এ এলে (যেমন <code>Manager</code> থেকে <code>Engineer</code>, দুটোই <code>employee</code> টেবিলে) এই সতর্কবার্তা আসে। সমাধান: <code>aliased(Engineer, flat=True)</code> নিয়ে সেটায় join করুন।</p>
+
+<h2 id="orm">৪. Object Relational Mapping</h2>
+<h3 id="illegal-state">৪.১ IllegalStateChangeError ও কনকারেন্সি <small>(isce)</small></h3>
+<p>একই <code>Session</code> একাধিক থ্রেড বা asyncio task-এ একসাথে ব্যবহার হচ্ছে। Session থ্রেড-নিরাপদ নয়: প্রতিটি থ্রেড/টাস্ক/রিকোয়েস্টের নিজের Session দিন। (<a href="/blog/sqlalchemy/concurrency">কনকারেন্সি</a>)</p>
+<h3 id="detached">৪.২ Parent instance is not bound to a Session; lazy load cannot proceed <small>(bhk3)</small></h3>
+<p>অবজেক্ট Session থেকে বিচ্ছিন্ন (detached) হওয়ার পর কোনো relationship বা expired অ্যাট্রিবিউট পড়লে হয়। FastAPI-তে খুব প্রচলিত: রিকোয়েস্ট শেষে Session বন্ধ, তারপর রেসপন্স তৈরির সময় <code>user.posts</code> পড়া।</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># সমাধান ১: দরকারি relationship আগেই লোড</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">posts</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="n">uid</span><span class="p">)</span>
+<span class="c1"># সমাধান ২: commit-এর পর অ্যাট্রিবিউট expire না করা</span>
+<span class="n">SessionLocal</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="c1"># সমাধান ৩: Session বন্ধের আগেই কাজ শেষ করা / অবজেক্ট আবার attach (session.add / merge)</span>
+</code></pre></div>
+<h3 id="rolled-back-flush">৪.৩ This Session's transaction has been rolled back due to a previous exception during flush <small>(7s2a)</small></h3>
+<p>flush ব্যর্থ হয়েছে (যেমন IntegrityError), Session ভেতরে rollback করেছে, কিন্তু আপনার কোড <code>session.rollback()</code> না ডেকে আবার Session ব্যবহার করছে। নিয়ম: এক্সেপশন ধরলে <code>rollback()</code> ডাকুন, অথবা <code>with session.begin():</code> ব্লক ব্যবহার করুন যা নিজে সামলায়। (FAQ-তে বিস্তারিত: <a href="/blog/sqlalchemy/guide/faq#faq-rollback">কেন rollback লাগে</a>।)</p>
+<h3 id="delete-orphan-many">৪.৪ For relationship X, delete-orphan cascade is normally configured only on the "one" side <small>(bbf0)</small></h3>
+<p>many-to-one বা many-to-many-তে <code>delete-orphan</code> দিলে এই এরর, কারণ "অনাথ" ধারণাটা one-to-many-র সন্তানের জন্য। সত্যিই একক মালিকানা চাইলে (one-to-one ধাঁচ) <code>single_parent=True</code> দিন; নইলে cascade-টা উল্টো দিকে (one-to-many-তে) সরান।</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"invoice"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">address_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"address.id"</span><span class="p">))</span>
+    <span class="c1"># প্রতিটি ইনভয়েসের নিজস্ব ঠিকানা-রো: ইনভয়েস মুছলে ঠিকানাও মুছবে</span>
+    <span class="n">billing_address</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"Address"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span>
+        <span class="n">cascade</span><span class="o">=</span><span class="s2">"all, delete-orphan"</span><span class="p">,</span> <span class="n">single_parent</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+</code></pre></div>
+<h3 id="single-parent">৪.৫ Instance is already associated with an instance of X via its Y attribute, and is only allowed a single parent <small>(bbf1)</small></h3>
+<p><code>single_parent=True</code> (বা delete-orphan) থাকা অবস্থায় একই সন্তান-অবজেক্ট দ্বিতীয় parent-এ দেওয়া হয়েছে। আগে প্রথম parent থেকে সরান, অথবা মডেলে একক মালিকানার শর্তটা আসলে দরকার কি না ভাবুন।</p>
+<h3 id="relationship-overlaps">৪.৬ relationship X will copy column Q to column P, which conflicts with relationship(s) Y <small>(qzyx)</small></h3>
+<p>একই FK কলাম দুটি relationship লিখছে, কিন্তু তারা একে অপরকে চেনে না। সাধারণ কারণ: দুই দিকে দুটি আলাদা relationship, অথচ <code>back_populates</code> নেই। সমাধান, প্রয়োজন অনুযায়ী:</p>
+<ul>
+<li>জোড়া relationship হলে দুই দিকে <code>back_populates</code>।</li>
+<li>একটি শুধু পড়ার জন্য হলে সেটায় <code>viewonly=True</code>।</li>
+<li>ইচ্ছাকৃত ওভারল্যাপ হলে <code>overlaps="other_rel"</code> দিয়ে সতর্কবার্তা বন্ধ।</li>
+</ul>
+<h3 id="prebuffer">৪.৭ Object cannot be converted to 'persistent' state, as this identity map is no longer valid <small>(lkrp)</small></h3>
+<p>ORM রেজাল্ট Session বন্ধের পরে iterate করা হচ্ছে (লেজি ফলাফল, যেমন <code>yield_per</code>)। ফলাফল আগেই পুরো পড়ুন (<code>.all()</code>), অথবা <code>execution_options(prebuffer_rows=True)</code> দিন।</p>
+<h3 id="annotation-not-mapped">৪.৮ Type annotation can't be correctly interpreted for Annotated Declarative Table form <small>(zlpr)</small></h3>
+<p><code>Mapped[...]</code> ছাড়া annotation (যেমন <code>books: List["Book"] = relationship()</code>)। <code>Mapped[List["Book"]]</code> লিখুন, অথবা সাময়িকভাবে base-এ <code>__allow_unmapped__ = True</code>। (<a href="/blog/sqlalchemy/guide/migration-20#step-6">মাইগ্রেশন ধাপ ৬</a>)</p>
+<h3 id="dataclass-superclass">৪.৯ When transforming X to a dataclass, attribute(s) originate from superclass Y which is not a dataclass <small>(dcmx)</small></h3>
+<p>dataclass-mapped ক্লাসের এমন এক mixin/superclass থেকে mapped field আসছে, যেটা নিজে dataclass নয়। সমাধান: সেই mixin-কেও <code>MappedAsDataclass</code> থেকে উত্তরাধিকার দিন (mapping ছাড়াই dataclass বানাতে 2.1-এ আছে <code>unmapped_dataclass</code>), অথবা field-টা mixin থেকে সরিয়ে আনুন।</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">TimestampMixin</span><span class="p">(</span><span class="n">MappedAsDataclass</span><span class="p">):</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">,</span> <span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">(</span><span class="n">MappedAsDataclass</span><span class="p">,</span> <span class="n">DeclarativeBase</span><span class="p">):</span>
+    <span class="k">pass</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Note</span><span class="p">(</span><span class="n">TimestampMixin</span><span class="p">,</span> <span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"note"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">body</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+<h3 id="python-dataclass-error">৪.১০ Python dataclasses error encountered when creating dataclass for X <small>(dcte)</small></h3>
+<p>Python-এর <code>dataclasses</code> নিজেই আপত্তি তুলেছে। সবচেয়ে প্রচলিত: default-যুক্ত field-এর পরে default-হীন field ("non-default argument follows default argument")। default-হীন field আগে রাখুন, বা পরেরগুলোতে <code>kw_only=True</code>।</p>
+<h3 id="bulk-update-pk">৪.১১ Per-row ORM Bulk UPDATE by Primary Key requires that records contain primary key values <small>(bupq)</small></h3>
+<p><code>session.execute(update(Book), [{...}, ...])</code> (PK ধরে bulk update)-এ প্রতিটি dict-এ PK থাকতে হবে। আসলে WHERE-ভিত্তিক executemany চাইলে Core পথে যান: <code>session.connection().execute(update(book_table).where(...), rows)</code>।</p>
+
+<h2 id="asyncio">৫. AsyncIO এক্সটেনশন</h2>
+<h3 id="await-required">৫.১ AwaitRequired <small>(xd1r)</small></h3>
+<p>async ড্রাইভার (asyncpg …) sync <code>create_engine()</code>-এ ব্যবহার করা হয়েছে। <code>create_async_engine()</code> ব্যবহার করুন।</p>
+<h3 id="missing-greenlet">৫.২ MissingGreenlet: greenlet_spawn has not been called <small>(xd2s)</small></h3>
+<p>async পরিবেশে কোনো IO অপ্রত্যাশিতভাবে sync পথে হচ্ছে। সবচেয়ে প্রচলিত কারণ <strong>lazy load</strong>: <code>await session.get(User, 1)</code>-এর পর <code>user.posts</code> পড়া। সমাধান:</p>
+<ul>
+<li>আগেই লোড করুন: <code>selectinload()</code>/<code>joinedload()</code>।</li>
+<li>relationship-এ <code>lazy="raise"</code> দিয়ে ভুল আগেই ধরুন, বা <code>AsyncAttrs</code> mixin দিয়ে <code>await user.awaitable_attrs.posts</code>।</li>
+<li>expire হওয়া অ্যাট্রিবিউট এড়াতে <code>async_sessionmaker(engine, expire_on_commit=False)</code>।</li>
+<li>পুরো sync কোড চালাতে <code>await session.run_sync(fn)</code>।</li>
+</ul>
+<p>এ ছাড়া <code>greenlet</code> প্যাকেজ না থাকলেও এটা হতে পারে: <code>pip install "sqlalchemy[asyncio]"</code>। (<a href="/blog/sqlalchemy/api/async">Async API</a>)</p>
+<h3 id="no-inspection">৫.৩ No Inspection Available <small>(xd3s)</small></h3>
+<p><code>inspect(async_engine)</code> সরাসরি চলে না। sync সংযোগে চালান:</p>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">with</span> <span class="n">aengine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">tables</span> <span class="o">=</span> <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">run_sync</span><span class="p">(</span><span class="k">lambda</span> <span class="n">sync_conn</span><span class="p">:</span> <span class="n">inspect</span><span class="p">(</span><span class="n">sync_conn</span><span class="p">)</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">())</span>
+</code></pre></div>
+
+<h2 id="core-exceptions">৬. Core exception ক্লাস আর ORM exception ক্লাস</h2>
+<p>সব exception-এর তালিকা, উত্তরাধিকারসহ: <a href="/blog/sqlalchemy/api/exceptions">Exceptions API</a>।</p>
+
+<h2 id="legacy">৭. পুরোনো (legacy) এরর: 1.x → 2.0 মাইগ্রেশনের সময়</h2>
+<ul>
+<li><strong>The &lt;some function&gt; in SQLAlchemy 2.0 will no longer &lt;something&gt;</strong> <small>(b8d9)</small>: <code>RemovedIn20Warning</code>; পুরোনো API-র ব্যবহার। দেখুন <a href="/blog/sqlalchemy/guide/migration-20">মাইগ্রেশন গাইড</a>।</li>
+<li><strong>Object is being merged into a Session along the backref cascade</strong> <small>(s9r1)</small>: 1.x-এ backref দিয়ে অবজেক্ট নিজে Session-এ চলে আসত (<code>cascade_backrefs</code>); 2.0-এ আসে না। স্পষ্ট <code>session.add()</code> করুন।</li>
+<li><strong>select() construct created in "legacy" mode</strong> <small>(c9ae)</small>: <code>select([...])</code> লিস্ট বা keyword আর্গুমেন্ট; <code>select(a, b).where(...)</code> লিখুন।</li>
+<li><strong>A bind was located via legacy bound metadata, but since future=True is set, it's ignored</strong> <small>(2o7m)</small>: bound <code>MetaData</code>; Engine স্পষ্ট দিন।</li>
+<li><strong>This Compiled object is not bound to any Engine or Connection</strong> <small>(2afi)</small>: সংযোগহীন "implicit" execution; <code>conn.execute(stmt)</code> লিখুন।</li>
+<li><strong>This connection is on an inactive transaction. Please rollback() fully before proceeding</strong> <small>(8s2a)</small>: 1.x-এর নেস্টেড "subtransaction" ব্যর্থ হয়েছে; সবচেয়ে বাইরের স্তরে rollback করুন, আর subtransaction প্যাটার্ন বাদ দিন।</li>
+</ul>
+
+<div class="admonition check">
+<p class="admonition-title">সবচেয়ে বেশি দেখা পাঁচটি আর এক লাইনের সমাধান</p>
+<ul>
+<li>QueuePool limit → Session/Connection বন্ধ করুন (<code>with</code>)।</li>
+<li>Parent instance not bound → eager load অথবা <code>expire_on_commit=False</code>।</li>
+<li>Rolled back due to previous exception → এক্সেপশনে <code>session.rollback()</code>।</li>
+<li>MissingGreenlet → async-এ lazy load নয়, <code>selectinload()</code>।</li>
+<li>will copy column … conflicts → <code>back_populates</code> / <code>viewonly</code> / <code>overlaps</code>।</li>
+</ul>
+</div>

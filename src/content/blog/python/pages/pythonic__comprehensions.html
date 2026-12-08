@@ -1,0 +1,272 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>comprehension Python-এর সবচেয়ে "Pythonic" জিনিসগুলোর একটা: একটা collection থেকে আরেকটা বানানোর কাজ এক লাইনে, পড়ার মতো করে। <a href="/blog/python/tutorial/data-structures#list-comprehensions">টিউটোরিয়ালে</a> প্রথম দেখা হয়েছিল; এখানে সব রূপ, ভেতরের কাজ, আর ফাঁদগুলো। তথ্যসূত্র: Language Reference-এর <a href="https://docs.python.org/3.15/reference/expressions.html#displays-for-lists-sets-and-dictionaries" target="_blank" rel="noopener noreferrer">Displays</a> অংশ, PEP 709 (inline comprehension) আর PEP 798 (comprehension-এ unpacking)।</p>
+</div>
+
+<h2 id="what">১. comprehension আসলে কোন লুপ</h2>
+<p>প্রতিটা comprehension একটা নির্দিষ্ট লুপের সংক্ষিপ্ত রূপ। নিয়মটা মুখস্থ রাখুন: <strong>for আর if ক্লজগুলো বাম থেকে ডানে পড়লে ঠিক নেস্টেড লুপের ক্রম, আর শুরুর এক্সপ্রেশনটা সবচেয়ে ভেতরে।</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="p">[</span><span class="n">EXPR</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">A</span> <span class="k">if</span> <span class="n">COND</span> <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="n">B</span><span class="p">]</span>
+
+<span class="c1"># ঠিক এই লুপের সমান:</span>
+<span class="n">result</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">A</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">COND</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="n">B</span><span class="p">:</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">EXPR</span><span class="p">)</span>
+</code></pre></div>
+<p>চার রকম comprehension, একই কাঠামো, শুধু বন্ধনী আর ফলাফল আলাদা:</p>
+<table>
+<thead><tr><th>রূপ</th><th>লেখা</th><th>ফল</th></tr></thead>
+<tbody>
+<tr><td>list</td><td><code>[x * 2 for x in xs]</code></td><td>নতুন list, ক্রম রক্ষিত, পুনরাবৃত্তি চলে</td></tr>
+<tr><td>set</td><td><code>{x % 3 for x in xs}</code></td><td>নতুন set, অনন্য মান, ক্রম নেই</td></tr>
+<tr><td>dict</td><td><code>{k: len(k) for k in words}</code></td><td>নতুন dict; একই key আবার এলে শেষেরটা টেকে</td></tr>
+<tr><td>generator expression</td><td><code>(x * 2 for x in xs)</code></td><td>একটা generator: কিছুই হিসাব হয়নি, চাইলে একটা একটা করে দেয়</td></tr>
+</tbody>
+</table>
+<p>tuple comprehension বলে কিছু নেই: <code>(… for …)</code> সবসময় generator। tuple চাইলে <code>tuple(x for x in xs)</code>।</p>
+
+<h2 id="execution">২. চলার সময় কী হয়</h2>
+<h3 id="inlined">list/set/dict comprehension: inline (3.12+)</h3>
+<p>3.11 পর্যন্ত প্রতিটা comprehension ভেতরে একটা লুকানো ফাংশন ছিল, যেটা বানিয়ে সঙ্গে সঙ্গে ডাকা হতো। 3.12 থেকে (PEP 709) list, set আর dict comprehension সরাসরি চারপাশের কোডে "inline" বসানো হয়: কোনো নতুন ফাংশন বা frame নেই, তাই আগের চেয়ে দ্রুত।</p>
+<div class="highlight"><pre><span></span><code>def f(xs):
+    return [x * 2 for x in xs if x]
+
+  LOAD_FAST                0 (xs)
+  LOAD_FAST_AND_CLEAR      1 (x)       ← বাইরের x থাকলে সরিয়ে রাখা
+  SWAP                     2
+  BUILD_LIST               0           ← খালি list
+  SWAP                     2
+  GET_ITER                 0           ← iter(xs)
+L2: FOR_ITER              21 (to L5)
+  STORE_FAST_LOAD_FAST    17 (x, x)
+  TO_BOOL                              ← if x
+  POP_JUMP_IF_TRUE         3 (to L4)
+  ...
+L4: LOAD_FAST_BORROW       1 (x)
+  LOAD_SMALL_INT           2
+  BINARY_OP                5 (*)       ← x * 2
+  LIST_APPEND              3           ← list.append, কিন্তু মেথড কল ছাড়াই
+  JUMP_BACKWARD           23 (to L2)
+L5: ...
+  STORE_FAST               1 (x)       ← বাইরের x ফিরিয়ে দেওয়া
+</code></pre></div>
+<p>দুটো জিনিস লক্ষ করুন। এক, <code>LIST_APPEND</code> একটা আলাদা নির্দেশ: লুপে <code>result.append(x)</code> লিখলে প্রতিবার মেথড খোঁজা আর ডাকা লাগে, comprehension-এ লাগে না। এটাই গতির মূল উৎস। দুই, <code>LOAD_FAST_AND_CLEAR</code> আর শেষের <code>STORE_FAST</code> মিলে নিশ্চিত করে যে comprehension-এর <code>x</code> বাইরের <code>x</code>-কে ছোঁয় না:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">x</span> <span class="o">=</span> <span class="s2">"বাইরের"</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">squares</span> <span class="o">=</span> <span class="p">[</span><span class="n">x</span> <span class="o">*</span> <span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">x</span>                                <span class="c1"># লুপ ভেরিয়েবল বাইরে "ফুটো" হয় না (Python 2-তে হতো)</span>
+<span class="s1">'বাইরের'</span>
+</code></pre></div>
+<h3 id="genexp-frame">generator expression: আলাদা frame, তবে প্রথম iterable এখনই</h3>
+<p>generator expression এখনো একটা ছোট generator ফাংশন, কারণ তাকে থেমে থেমে চলতে হয়। কিন্তু একটা গুরুত্বপূর্ণ ব্যতিক্রম: <strong>প্রথম <code>for</code>-এর iterable তখনই হিসাব হয়, আর তার ওপর <code>iter()</code>-ও তখনই ডাকা হয়</strong>, generator তৈরির মুহূর্তে। বাকি সবকিছু (শর্ত, পরের for, এক্সপ্রেশন) চাওয়ার সময়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">source</span><span class="p">():</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"source হিসাব হলো"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">gen</span> <span class="o">=</span> <span class="p">(</span><span class="n">a</span> <span class="o">*</span> <span class="mi">10</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">source</span><span class="p">())</span>      <span class="c1"># এখনই source() চলে</span>
+<span class="n">source</span> <span class="n">হিসাব</span> <span class="n">হলো</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">print</span><span class="p">(</span><span class="s2">"generator তৈরি, এখনো কিছু হিসাব হয়নি"</span><span class="p">)</span>
+<span class="n">generator</span> <span class="n">তৈরি</span><span class="p">,</span> <span class="n">এখনো</span> <span class="n">কিছু</span> <span class="n">হিসাব</span> <span class="n">হয়নি</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">(</span><span class="n">gen</span><span class="p">)</span>
+<span class="mi">10</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">bad</span> <span class="o">=</span> <span class="p">(</span><span class="n">a</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="mi">1</span><span class="p">)</span>                  <span class="c1"># ভুলটা এখনই ধরা পড়ে, পরে নয়</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="s1">'int'</span> <span class="nb">object</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">iterable</span>
+</code></pre></div>
+<p>কেন এই নকশা? যাতে iterable-এর ভুল সেই লাইনেই ধরা পড়ে যেখানে লেখা হয়েছে, অনেক পরে অন্য কোথাও নয়। আর প্রথম iterable চারপাশের scope-এ হিসাব হয় বলে <a href="#class-scope">class scope-এর ফাঁদে</a> এটা একমাত্র অংশ যা ক্লাস ভেরিয়েবল দেখতে পায়।</p>
+
+<h2 id="filter-vs-ternary">৩. শর্ত দুই জায়গায়: ছাঁকা বনাম রূপান্তর</h2>
+<p>নতুনদের সবচেয়ে বড় বিভ্রান্তি। <code>if</code> কোথায় বসছে তার ওপর অর্থ পুরো বদলে যায়:</p>
+<table>
+<thead><tr><th>লেখা</th><th>অর্থ</th><th>ফলের দৈর্ঘ্য</th></tr></thead>
+<tbody>
+<tr><td><code>[x for x in xs if x &gt; 0]</code></td><td><strong>ছাঁকা</strong>: শুধু ধনাত্মকগুলো রাখো</td><td>কম হতে পারে</td></tr>
+<tr><td><code>[x if x &gt; 0 else 0 for x in xs]</code></td><td><strong>রূপান্তর</strong>: প্রতিটার জন্য একটা মান বাছো</td><td>সবসময় সমান</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">xs</span> <span class="o">=</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="o">-</span><span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">xs</span> <span class="k">if</span> <span class="n">x</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span>                  <span class="c1"># for-এর পরে if: ছাঁকনি, else চলে না</span>
+<span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">x</span> <span class="k">if</span> <span class="n">x</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">xs</span><span class="p">]</span>           <span class="c1"># for-এর আগে if-else: conditional expression</span>
+<span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">x</span> <span class="k">if</span> <span class="n">x</span> <span class="o">%</span> <span class="mi">2</span> <span class="k">else</span> <span class="o">-</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">5</span><span class="p">)]</span>    <span class="c1"># জোড় হলে উল্টো চিহ্ন</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="o">-</span><span class="mi">4</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span> <span class="k">if</span> <span class="n">x</span> <span class="o">%</span> <span class="mi">2</span> <span class="k">if</span> <span class="n">x</span> <span class="o">%</span> <span class="mi">3</span><span class="p">]</span>  <span class="c1"># একাধিক if = and</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="mi">11</span><span class="p">,</span> <span class="mi">13</span><span class="p">,</span> <span class="mi">17</span><span class="p">,</span> <span class="mi">19</span><span class="p">]</span>
+</code></pre></div>
+<p>মনে রাখার কৌশল: ছাঁকনির <code>if</code>-এর <code>else</code> হয় না (বাদ মানে বাদ)। <code>else</code> লাগলে সেটা মান বাছাই, তাই শুরুতে যায়।</p>
+
+<h2 id="multiple-for">৪. একাধিক <code>for</code>: ক্রম নেস্টেড লুপের মতোই</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="p">[(</span><span class="n">i</span><span class="p">,</span> <span class="n">j</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">i</span><span class="p">)]</span>       <span class="c1"># পরের for আগেরটার নাম দেখতে পায়</span>
+<span class="p">[(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">matrix</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="p">[</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">matrix</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">row</span><span class="p">]</span>                 <span class="c1"># flatten: "প্রতিটা row-এর প্রতিটা n"</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">c</span><span class="si">}{</span><span class="n">n</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">"ab"</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)]</span>          <span class="c1"># কার্টেসিয়ান গুণফল</span>
+<span class="p">[</span><span class="s1">'a1'</span><span class="p">,</span> <span class="s1">'a2'</span><span class="p">,</span> <span class="s1">'b1'</span><span class="p">,</span> <span class="s1">'b2'</span><span class="p">]</span>
+</code></pre></div>
+<p>flatten লেখার সময় সবচেয়ে সাধারণ ভুল ক্রম উল্টে ফেলা: <code>[n for n in row for row in matrix]</code> হয় NameError দেয়, নয়তো (row আগে থেকে থাকলে) ভুল ফল। নিয়ম: যেভাবে নেস্টেড লুপ লিখতেন, সেই ক্রমেই।</p>
+<h3 id="nested">নেস্টেড comprehension: comprehension-এর ভেতরে comprehension</h3>
+<p>একাধিক for একটা সমতল list দেয়। ভেতরে আরেকটা comprehension রাখলে list-এর list হয়। matrix transpose-এ এটা লাগে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="p">[[</span><span class="n">row</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">matrix</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)]</span>      <span class="c1"># বাইরেরটা কলাম, ভেতরেরটা সারি</span>
+<span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">6</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">col</span><span class="p">)</span> <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="o">*</span><span class="n">matrix</span><span class="p">)]</span>                <span class="c1"># একই কাজ, Pythonic রূপ</span>
+<span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">6</span><span class="p">]]</span>
+</code></pre></div>
+
+<h2 id="unpacking-315">৫. নতুন 3.15: comprehension-এ <code>*</code> আর <code>**</code> (PEP 798)</h2>
+<p>3.15 থেকে comprehension-এর এক্সপ্রেশনে সরাসরি unpacking চলে। flatten আর অনেক dict মেশানো এখন সবচেয়ে সরল রূপে লেখা যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">lists</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">],</span> <span class="p">[]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="o">*</span><span class="n">xs</span> <span class="k">for</span> <span class="n">xs</span> <span class="ow">in</span> <span class="n">lists</span><span class="p">]</span>                         <span class="c1"># = [n for xs in lists for n in xs]</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="o">*</span><span class="n">xs</span> <span class="k">for</span> <span class="n">xs</span> <span class="ow">in</span> <span class="n">lists</span><span class="p">}</span>                         <span class="c1"># set-এ</span>
+<span class="p">{</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">dicts</span> <span class="o">=</span> <span class="p">[{</span><span class="s2">"a"</span><span class="p">:</span> <span class="mi">1</span><span class="p">},</span> <span class="p">{</span><span class="s2">"b"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"a"</span><span class="p">:</span> <span class="mi">3</span><span class="p">}]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="o">**</span><span class="n">d</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">dicts</span><span class="p">}</span>                          <span class="c1"># সব dict মেশানো; পরেরটা জেতে</span>
+<span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">:</span> <span class="mi">2</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">gen</span> <span class="o">=</span> <span class="p">(</span><span class="o">*</span><span class="n">xs</span> <span class="k">for</span> <span class="n">xs</span> <span class="ow">in</span> <span class="n">lists</span><span class="p">)</span>                   <span class="c1"># generator-এ: yield from-এর মতো</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">gen</span><span class="p">)</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+</code></pre></div>
+<p>আগে একই কাজে লাগত দুই-for comprehension, <code>itertools.chain.from_iterable(lists)</code>, বা dict-এর জন্য লুপে <code>update()</code>। নতুন রূপটা <code>[*a, *b]</code> লেখার সাথে মিলে যায় বলে পড়াও সহজ। পুরোনো Python-এ চালাতে হবে এমন কোডে এটা ব্যবহার করবেন না (SyntaxError)।</p>
+
+<h2 id="walrus">৬. comprehension-এ <code>:=</code></h2>
+<p>একটা দামি হিসাব একবার করে ছাঁকনি আর ফল দুই জায়গাতেই ব্যবহার করতে walrus কাজের:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">data</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">y</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">data</span> <span class="k">if</span> <span class="p">(</span><span class="n">y</span> <span class="o">:=</span> <span class="n">v</span> <span class="o">*</span> <span class="mi">10</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">20</span><span class="p">]</span>     <span class="c1"># v * 10 একবারই হিসাব</span>
+<span class="p">[</span><span class="mi">50</span><span class="p">,</span> <span class="mi">30</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">y</span>                                            <span class="c1"># walrus-এর নাম বাইরের scope-এ বসে!</span>
+<span class="mi">30</span>
+</code></pre></div>
+<p>এটা ইচ্ছাকৃত: লুপের ভেরিয়েবল ফুটো হয় না, কিন্তু <code>:=</code>-এর নাম চারপাশের ফাংশনে বসে, যাতে "শেষ যেটা পাওয়া গেল" ধরনের কাজ করা যায় (যেমন <code>any((hit := x) &gt; 10 for x in xs)</code>-এর পরে <code>hit</code>)। লুপ ভেরিয়েবলকেই walrus দিয়ে বদলানো নিষেধ: <code>[i := 0 for i in range(3)]</code> SyntaxError ("cannot rebind comprehension iteration variable")।</p>
+
+<h2 id="dict-set">৭. dict আর set comprehension: কাজের নকশাগুলো</h2>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">prices</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"চা"</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span> <span class="s2">"কফি"</span><span class="p">:</span> <span class="mi">50</span><span class="p">,</span> <span class="s2">"জুস"</span><span class="p">:</span> <span class="mi">30</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="n">item</span><span class="p">:</span> <span class="n">p</span> <span class="k">for</span> <span class="n">item</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">prices</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">p</span> <span class="o">&gt;=</span> <span class="mi">30</span><span class="p">}</span>       <span class="c1"># ছাঁকা</span>
+<span class="p">{</span><span class="s1">'কফি'</span><span class="p">:</span> <span class="mi">50</span><span class="p">,</span> <span class="s1">'জুস'</span><span class="p">:</span> <span class="mi">30</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="n">item</span><span class="p">:</span> <span class="n">p</span> <span class="o">+</span> <span class="mi">5</span> <span class="k">for</span> <span class="n">item</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">prices</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>              <span class="c1"># মান বদলানো</span>
+<span class="p">{</span><span class="s1">'চা'</span><span class="p">:</span> <span class="mi">15</span><span class="p">,</span> <span class="s1">'কফি'</span><span class="p">:</span> <span class="mi">55</span><span class="p">,</span> <span class="s1">'জুস'</span><span class="p">:</span> <span class="mi">35</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="n">p</span><span class="p">:</span> <span class="n">item</span> <span class="k">for</span> <span class="n">item</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">prices</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>                  <span class="c1"># উল্টানো (মান অনন্য হলে)</span>
+<span class="p">{</span><span class="mi">10</span><span class="p">:</span> <span class="s1">'চা'</span><span class="p">,</span> <span class="mi">50</span><span class="p">:</span> <span class="s1">'কফি'</span><span class="p">,</span> <span class="mi">30</span><span class="p">:</span> <span class="s1">'জুস'</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">names</span><span class="p">,</span> <span class="n">ages</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"রহিম"</span><span class="p">,</span> <span class="s2">"করিম"</span><span class="p">],</span> <span class="p">[</span><span class="mi">30</span><span class="p">,</span> <span class="mi">25</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="n">n</span><span class="p">:</span> <span class="n">a</span> <span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">a</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">names</span><span class="p">,</span> <span class="n">ages</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)}</span>         <span class="c1"># দুটো list থেকে</span>
+<span class="p">{</span><span class="s1">'রহিম'</span><span class="p">:</span> <span class="mi">30</span><span class="p">,</span> <span class="s1">'করিম'</span><span class="p">:</span> <span class="mi">25</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="nb">len</span><span class="p">(</span><span class="n">w</span><span class="p">):</span> <span class="n">w</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"ab"</span><span class="p">,</span> <span class="s2">"cd"</span><span class="p">,</span> <span class="s2">"efg"</span><span class="p">]}</span>                 <span class="c1"># একই key: শেষেরটা টেকে</span>
+<span class="p">{</span><span class="mi">2</span><span class="p">:</span> <span class="s1">'cd'</span><span class="p">,</span> <span class="mi">3</span><span class="p">:</span> <span class="s1">'efg'</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">sorted</span><span class="p">({</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">"mississippi"</span><span class="p">})</span>                       <span class="c1"># set: অনন্য অক্ষর</span>
+<span class="p">[</span><span class="s1">'i'</span><span class="p">,</span> <span class="s1">'m'</span><span class="p">,</span> <span class="s1">'p'</span><span class="p">,</span> <span class="s1">'s'</span><span class="p">]</span>
+</code></pre></div>
+<p>শুধু দুটো list জোড়া দিতে <code>dict(zip(names, ages))</code> আরও ছোট। আর সব key-তে একই মান দিতে <code>dict.fromkeys(keys, 0)</code> (কিন্তু মান mutable হলে নয়: সবাই একই অবজেক্ট পাবে; তখন <code>{k: [] for k in keys}</code>)।</p>
+
+<h2 id="genexp">৮. generator expression: অলস হওয়ার সুবিধা</h2>
+<p>list comprehension পুরো ফল মেমরিতে বানায়; generator expression একটা একটা করে দেয়। দশ লাখ উপাদানে পার্থক্য:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">([</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1_000_000</span><span class="p">)])</span>
+<span class="go">8448728                     # ~8 MB, শুধু list-এর পয়েন্টারগুলো</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">((</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1_000_000</span><span class="p">)))</span>
+<span class="go">216                         # উপাদান যত খুশি হোক, আকার একই</span>
+</code></pre></div>
+<ul>
+<li><strong>একমাত্র আর্গুমেন্ট হলে বাড়তি বন্ধনী লাগে না</strong>: <code>sum(x * x for x in xs)</code>। অন্য আর্গুমেন্ট থাকলে লাগে: <code>sorted((x for x in xs), reverse=True)</code>। না দিলে SyntaxError "Generator expression must be parenthesized"।</li>
+<li><code>any()</code>/<code>all()</code>/<code>next()</code>-এর সাথে short-circuit: উত্তর পেলেই থামে, বাকিগুলো হিসাবই হয় না।</li>
+<li><strong>একবারই চলে।</strong> শেষ হয়ে গেলে আবার ঘোরালে খালি।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="nb">sum</span><span class="p">(</span><span class="n">x</span> <span class="o">*</span> <span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+<span class="mi">14</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">any</span><span class="p">(</span><span class="n">x</span> <span class="o">&gt;</span> <span class="mi">3</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">2</span><span class="p">]),</span> <span class="nb">all</span><span class="p">(</span><span class="n">x</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">2</span><span class="p">])</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">next</span><span class="p">((</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">6</span><span class="p">]</span> <span class="k">if</span> <span class="n">x</span> <span class="o">%</span> <span class="mi">2</span> <span class="o">==</span> <span class="mi">0</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>        <span class="c1"># প্রথম জোড়, না পেলে None</span>
+<span class="mi">4</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">ge</span> <span class="o">=</span> <span class="p">(</span><span class="n">x</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">ge</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">ge</span><span class="p">)</span>                                      <span class="c1"># দ্বিতীয়বার খালি!</span>
+<span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[])</span>
+</code></pre></div>
+<p>কখন কোনটা: ফল একাধিকবার লাগবে, index দরকার, বা <code>len()</code> চাই: list। শুধু একবার ঘুরে কোনো ফাংশনে (<code>sum</code>, <code>max</code>, <code>"".join</code>, <code>any</code>) পাঠাবেন: generator। ফাইলের লাইনের মতো বিশাল বা অসীম ডেটা: অবশ্যই generator (<a href="/blog/python/types/iterators-generators#pipeline">generator pipeline</a>)।</p>
+
+<h2 id="async-comp">৯. async comprehension</h2>
+<p>async ফাংশনের ভেতরে <code>[x async for x in aiter()]</code> async iterator থেকে সংগ্রহ করে, আর <code>[await f(x) for x in xs]</code> প্রতিটা coroutine-এর জন্য একে একে অপেক্ষা করে। দ্বিতীয়টা ক্রমানুসারে চলে, একসাথে নয়; একসাথে চালাতে <code>asyncio.gather(*(f(x) for x in xs))</code> বা <code>TaskGroup</code> (দেখুন <a href="/blog/python/howto/asyncio">asyncio পোস্ট</a>)।</p>
+
+<h2 id="pitfalls">১০. ফাঁদগুলো</h2>
+<h3 id="class-scope">class body-তে comprehension ক্লাস ভেরিয়েবল দেখে না</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">C</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">factor</span> <span class="o">=</span> <span class="mi">10</span>
+<span class="o">...</span>     <span class="n">items</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">...</span>     <span class="n">ok</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">items</span><span class="p">]</span>                <span class="c1"># প্রথম iterable: ক্লাস scope-এ হিসাব, চলে</span>
+<span class="o">...</span>     <span class="k">try</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">bad</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="o">*</span> <span class="n">factor</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">items</span><span class="p">]</span>  <span class="c1"># factor: comprehension-এর ভেতর থেকে দেখা যায় না</span>
+<span class="o">...</span>     <span class="k">except</span> <span class="ne">NameError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+<span class="o">...</span>         <span class="n">err</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">C</span><span class="o">.</span><span class="n">ok</span><span class="p">,</span> <span class="n">C</span><span class="o">.</span><span class="n">err</span>
+<span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="s2">"name 'factor' is not defined"</span><span class="p">)</span>
+</code></pre></div>
+<p>inline হওয়ার পরেও এই নিয়ম বদলায়নি (ইচ্ছাকৃতভাবে, যাতে পুরোনো কোডের আচরণ না বদলায়)। ক্লাস scope কেন ভেতরের scope-কে নাম দেখায় না, তা <a href="/blog/python/reference/execution-model#class-scope">execution model পোস্টে</a>। প্রতিকার: হিসাবটা মেথডে বা ক্লাসের বাইরে করুন, অথবা <code>factor</code>-কে প্রথম iterable-এর অংশ বানান: <code>[i * f for f in [factor] for i in items]</code> (চলে, কিন্তু অস্বস্তিকর)।</p>
+<h3 id="late-binding">lambda-র late binding</h3>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">fs</span> <span class="o">=</span> <span class="p">[</span><span class="k">lambda</span><span class="p">:</span> <span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">f</span><span class="p">()</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">fs</span><span class="p">]</span>                           <span class="c1"># সবাই একই i দেখে, তার শেষ মান</span>
+<span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">fs</span> <span class="o">=</span> <span class="p">[</span><span class="k">lambda</span> <span class="n">i</span><span class="o">=</span><span class="n">i</span><span class="p">:</span> <span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)]</span>       <span class="c1"># default দিয়ে এখনকার মান ধরে রাখা</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="n">f</span><span class="p">()</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">fs</span><span class="p">]</span>
+<span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+</code></pre></div>
+<p>lambda মান নয়, <em>ভেরিয়েবলটা</em> মনে রাখে (closure cell), আর ডাকার সময় পড়ে। পূর্ণ ব্যাখ্যা <a href="/blog/python/reference/execution-model#late-binding">execution model পোস্টে</a>; বিকল্প <code>functools.partial</code>।</p>
+<h3 id="side-effects">পার্শ্বপ্রতিক্রিয়ার জন্য comprehension নয়</h3>
+<p><code>[print(x) for x in xs]</code> কাজ করে, কিন্তু একটা অপ্রয়োজনীয় <code>[None, None, …]</code> list বানিয়ে ফেলে দেয়, আর পাঠককে বিভ্রান্ত করে ("এই list কোথায় ব্যবহার হচ্ছে?")। comprehension মানে "একটা নতুন collection বানাও"। কাজ করানো (print, লেখা, পাঠানো) হলে সাধারণ <code>for</code> লুপ লিখুন।</p>
+
+<h2 id="speed">১১. গতি: মেপে দেখা</h2>
+<p>১০,০০০ সংখ্যা থেকে জোড়গুলোর বর্গ, এই মেশিনে <code>python -m timeit</code> দিয়ে (সংখ্যা মেশিনভেদে বদলাবে, তুলনাটা গুরুত্বপূর্ণ):</p>
+<table>
+<thead><tr><th>উপায়</th><th>সময় (প্রতি লুপ)</th></tr></thead>
+<tbody>
+<tr><td><code>[x * x for x in data if x % 2 == 0]</code></td><td>~273 µs (সবচেয়ে দ্রুত)</td></tr>
+<tr><td>for লুপ + <code>r.append(x * x)</code></td><td>~307 µs</td></tr>
+<tr><td><code>list(x * x for x in data if …)</code></td><td>~339 µs (generator-এর থেমে থেমে চলার খরচ)</td></tr>
+<tr><td><code>list(map(lambda …, filter(lambda …, data)))</code></td><td>~516 µs (প্রতি উপাদানে দুটো Python ফাংশন কল)</td></tr>
+</tbody>
+</table>
+<p>শিক্ষা: comprehension দ্রুত, কিন্তু পার্থক্য সাধারণত সামান্য; পড়ার সুবিধাই এর মূল কারণ। <code>map</code> lambda-র সাথে ধীর, কিন্তু আগে থেকে থাকা built-in ফাংশনের সাথে (<code>map(str, nums)</code>, <code>map(int, parts)</code>) দ্রুত আর পরিষ্কার।</p>
+
+<h2 id="when-not">১২. কখন comprehension নয়</h2>
+<ul>
+<li><strong>দুটোর বেশি for বা জটিল শর্ত</strong>: এক লাইনে পড়া কঠিন হলে লুপ বা একটা সাহায্যকারী ফাংশন (<code>[normalize(r) for r in rows if is_valid(r)]</code>) লিখুন।</li>
+<li><strong>এক্সেপশন সামলাতে হবে</strong>: comprehension-এ try লেখা যায় না; প্রতিটা উপাদানের জন্য try লাগলে ফাংশনে মুড়ে নিন বা লুপ লিখুন।</li>
+<li><strong>আগের ফলের ওপর নির্ভর</strong> (চলমান যোগফল): <code>itertools.accumulate</code> বা লুপ।</li>
+<li><strong>শুধু রূপান্তর, কোনো ছাঁকনি নেই, আর ফাংশন আগে থেকেই আছে</strong>: <code>list(map(str, nums))</code>-ও সমান Pythonic।</li>
+</ul>
+
+<h2 id="many-ways">১৩. একই কাজ, অনেক উপায়: শব্দের দৈর্ঘ্য অনুযায়ী দল</h2>
+<p>লক্ষ্য: <code>["আম", "জাম", "কলা", "লিচু", "তাল"]</code> থেকে দৈর্ঘ্য → শব্দের তালিকা।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">words</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"আম"</span><span class="p">,</span> <span class="s2">"জাম"</span><span class="p">,</span> <span class="s2">"কলা"</span><span class="p">,</span> <span class="s2">"লিচু"</span><span class="p">,</span> <span class="s2">"তাল"</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g1</span> <span class="o">=</span> <span class="p">{}</span>                                               <span class="c1"># ১. সাধারণ লুপ</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">words</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">g1</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">w</span><span class="p">),</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">w</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">defaultdict</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g2</span> <span class="o">=</span> <span class="n">defaultdict</span><span class="p">(</span><span class="nb">list</span><span class="p">)</span>                                <span class="c1"># ২. defaultdict</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">words</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">g2</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">w</span><span class="p">)]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">w</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g3</span> <span class="o">=</span> <span class="p">{</span><span class="n">n</span><span class="p">:</span> <span class="p">[</span><span class="n">w</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">words</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">w</span><span class="p">)</span> <span class="o">==</span> <span class="n">n</span><span class="p">]</span>            <span class="c1"># ৩. নেস্টেড comprehension</span>
+<span class="o">...</span>       <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">({</span><span class="nb">len</span><span class="p">(</span><span class="n">w</span><span class="p">)</span> <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">words</span><span class="p">})}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">groupby</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g4</span> <span class="o">=</span> <span class="p">{</span><span class="n">n</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">grp</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">grp</span> <span class="ow">in</span>                     <span class="c1"># ৪. groupby (আগে sort জরুরি)</span>
+<span class="o">...</span>       <span class="n">groupby</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">words</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">len</span><span class="p">),</span> <span class="n">key</span><span class="o">=</span><span class="nb">len</span><span class="p">)}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">g3</span>
+<span class="p">{</span><span class="mi">2</span><span class="p">:</span> <span class="p">[</span><span class="s1">'আম'</span><span class="p">],</span> <span class="mi">3</span><span class="p">:</span> <span class="p">[</span><span class="s1">'জাম'</span><span class="p">,</span> <span class="s1">'কলা'</span><span class="p">,</span> <span class="s1">'তাল'</span><span class="p">],</span> <span class="mi">4</span><span class="p">:</span> <span class="p">[</span><span class="s1">'লিচু'</span><span class="p">]}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">dict</span><span class="p">(</span><span class="n">g1</span><span class="p">)</span> <span class="o">==</span> <span class="nb">dict</span><span class="p">(</span><span class="n">g2</span><span class="p">)</span> <span class="o">==</span> <span class="n">g3</span> <span class="o">==</span> <span class="n">g4</span>
+<span class="kc">True</span>
+</code></pre></div>
+<p>কোনটা ভালো: ২ (defaultdict) একবার ঘুরেই কাজ শেষ করে, O(n), আর সবচেয়ে স্পষ্ট। ৩ দেখতে সুন্দর কিন্তু প্রতিটা দৈর্ঘ্যের জন্য পুরো list আবার ঘোরে (O(n·k))। ৪ sort-এর কারণে O(n log n), তবে ডেটা আগে থেকে sorted থাকলে চমৎকার। "comprehension সবসময় সেরা" নয়: সঠিক টুল বাছাইও Pythonic চিন্তার অংশ।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>for/if ক্লজ = নেস্টেড লুপের ক্রম; এক্সপ্রেশন সবচেয়ে ভেতরে।</li>
+<li><code>(… for …)</code> generator, tuple নয়।</li>
+<li>for-এর পরে <code>if</code> = ছাঁকা; for-এর আগে <code>if/else</code> = মান বাছা।</li>
+<li>লুপ ভেরিয়েবল বাইরে যায় না; <code>:=</code>-এর নাম যায়।</li>
+<li>generator-এর প্রথম iterable তখনই হিসাব হয়, বাকি সব পরে; আর generator একবারই চলে।</li>
+<li>3.15: <code>[*xs for xs in lists]</code>, <code>{**d for d in dicts}</code>।</li>
+<li>class body-র comprehension ক্লাস ভেরিয়েবল দেখে না।</li>
+<li>পার্শ্বপ্রতিক্রিয়ার জন্য লুপ; নতুন collection বানাতে comprehension।</li>
+<li>দুটোর বেশি for হলে ভাঙুন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/pythonic/one-liners">এক লাইনের Python: কাজের one-liner আর তাদের সীমা</a>।</p>

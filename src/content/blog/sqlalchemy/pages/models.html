@@ -1,0 +1,1215 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><code>DeclarativeBase</code> দিয়ে সব মডেলের বেস ক্লাস, আর কনস্ট্রেইন্টের নামের নিয়ম (naming convention)।</li>
+<li><code>Mapped[]</code> টাইপ হিন্ট থেকে SQLAlchemy কীভাবে কলামের টাইপ ও NULL-যোগ্যতা বোঝে।</li>
+<li><code>mapped_column()</code>-এর সব প্যারামিটার, Python টাইপ ↔ SQL টাইপের পুরো তালিকা।</li>
+<li><code>default</code>, <code>server_default</code>, <code>onupdate</code>-এর পার্থক্য; primary key ও composite key।</li>
+<li><code>__table_args__</code>, <code>__mapper_args__</code>, mixin, <code>declared_attr</code>, dataclass মডেল ও Core <code>Table</code>।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>স্কুলে ভর্তির একটি <strong>ফর্ম</strong> কল্পনা করুন। ফর্মে কী কী ঘর থাকবে (নাম, রোল, জন্মতারিখ), কোন ঘর বাধ্যতামূলক, কোনটা ফাঁকা রাখা যায়, সব আগে থেকে ঠিক করা। <strong>মডেল ক্লাস</strong> হলো সেই ফর্মের নকশা, <strong>টেবিল</strong> হলো পূরণ করা সব ফর্মের ফাইল, আর <strong>প্রতিটি অবজেক্ট</strong> হলো একজন ছাত্রের পূরণ করা একটি ফর্ম।</p>
+</div>
+<h2 id="s3">3. DeclarativeBase, Base ও MetaData Naming Convention</h2>
+<p>2.0-তে প্রতিটি মডেল <code>DeclarativeBase</code> থেকে তৈরি একটি ক্লাসকে inherit করে শুরু হয়।</p>
+<h3 id="s3-a"><code>app/core/database.py</code></h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">MetaData</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">DeclarativeBase</span>
+<span class="c1"># Constraint naming convention — PostgreSQL ও Alembic-এর জন্য অত্যন্ত গুরুত্বপূর্ণ</span>
+<span class="n">NAMING_CONVENTION</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"ix"</span><span class="p">:</span> <span class="s2">"ix_</span><span class="si">%(column_0_label)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"uq"</span><span class="p">:</span> <span class="s2">"uq_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(column_0_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"ck"</span><span class="p">:</span> <span class="s2">"ck_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(constraint_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"fk"</span><span class="p">:</span> <span class="s2">"fk_</span><span class="si">%(table_name)s</span><span class="s2">_</span><span class="si">%(column_0_name)s</span><span class="s2">_</span><span class="si">%(referred_table_name)s</span><span class="s2">"</span><span class="p">,</span>
+    <span class="s2">"pk"</span><span class="p">:</span> <span class="s2">"pk_</span><span class="si">%(table_name)s</span><span class="s2">"</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span>
+    <span class="n">metadata</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">(</span><span class="n">naming_convention</span><span class="o">=</span><span class="n">NAMING_CONVENTION</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>class Base(DeclarativeBase)</code>: আপনার সব মডেল এই ক্লাস থেকে তৈরি হবে। প্রজেক্টে সাধারণত <strong>একটিই</strong> <code>Base</code> থাকে।</li>
+<li><code>metadata = MetaData(naming_convention=...)</code>: ডেটাবেস যত কনস্ট্রেইন্ট বানাবে, সবার নাম কোন নিয়মে হবে তা বলে দেওয়া হলো।</li>
+<li>নিয়মের প্রতিটি লাইনের মানে, <code>orders</code> টেবিলের উদাহরণে:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">key</th>
+<th style="text-align: left;">কিসের নাম</th>
+<th style="text-align: left;">উদাহরণ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>ix</code></td>
+<td style="text-align: left;">সাধারণ ইনডেক্স</td>
+<td style="text-align: left;"><code>ix_orders_customer_id</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>uq</code></td>
+<td style="text-align: left;">ইউনিক কনস্ট্রেইন্ট</td>
+<td style="text-align: left;"><code>uq_orders_order_code</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>ck</code></td>
+<td style="text-align: left;">চেক কনস্ট্রেইন্ট</td>
+<td style="text-align: left;"><code>ck_orders_positive_total</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>fk</code></td>
+<td style="text-align: left;">ফরেন কি</td>
+<td style="text-align: left;"><code>fk_orders_customer_id_customers</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pk</code></td>
+<td style="text-align: left;">প্রাইমারি কী</td>
+<td style="text-align: left;"><code>pk_orders</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="s3-b">মডেল তৈরি</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">mapped_column</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.database</span><span class="w"> </span><span class="kn">import</span> <span class="n">Base</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>এই ছোট মডেল থেকে SQLAlchemy এই SQL বানায় (PostgreSQL):</p>
+<div class="highlight"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="n">id</span><span class="w"> </span><span class="nb">SERIAL</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">name</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">pk_users</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">)</span>
+<span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>__tablename__ = "users"</code>: ডেটাবেসে টেবিলের নাম।</li>
+<li><code>id: Mapped[int] = mapped_column(primary_key=True)</code>: ইন্টিজার প্রাইমারি কী, মান ডেটাবেস নিজে বাড়িয়ে বসায়।</li>
+<li><code>name: Mapped[str]</code>: শুধু টাইপ হিন্ট দিলেই কলাম হয়ে যায়। <code>str</code> মানে <code>VARCHAR</code>, আর <code>| None</code> না থাকায় <code>NOT NULL</code>।</li>
+<li><code>pk_users</code>: naming convention-এর <code>pk</code> নিয়ম অনুযায়ী নামটি এসেছে।</li>
+</ul>
+</div>
+<h3 id="s3-c"><code>Base</code> কী দায়িত্ব পালন করে</h3>
+<ol>
+<li><strong>Model Registry</strong> — সব ম্যাপ করা ক্লাস কেন্দ্রীয়ভাবে রেজিস্টার রাখে (এ কারণেই <code>relationship("Order")</code>-এর মতো স্ট্রিং রেফারেন্স খুঁজে পাওয়া যায়)।</li>
+<li><strong>Metadata Holder (<code>Base.metadata</code>)</strong> — সব টেবিল, কলাম, ইনডেক্স, কনস্ট্রেইন্ট ও ফরেন কি সংগ্রহ করে রাখে।</li>
+<li><strong>Alembic-এর ভিত্তি</strong> — Alembic <code>Base.metadata</code>-কে লাইভ ডেটাবেসের সাথে তুলনা করে স্বয়ংক্রিয় মাইগ্রেশন তৈরি করে।</li>
+</ol>
+<h3 id="s3-d">Naming convention কেন জরুরি</h3>
+<p>Convention না দিলে PostgreSQL নিজে থেকে কনস্ট্রেইন্টের নাম দেয় (যেমন <code>orders_customer_id_fkey</code>), আর অন্য ডেটাবেস দেয় অন্য নাম। ফলে Alembic নির্ভরযোগ্যভাবে কনস্ট্রেইন্ট খুঁজে drop/alter করতে পারে না এবং বিভিন্ন environment-এ ভিন্ন মাইগ্রেশন তৈরি হয়। উপরের convention থাকলে প্রতিটি কনস্ট্রেইন্টের নাম নির্দিষ্ট হয়, যেমন <code>fk_orders_customer_id_customers</code>।</p>
+<div class="admonition warning">
+<p class="admonition-title">গুরুত্বপূর্ণ</p>
+<p>প্রোডাকশনে কখনোই <code>Base.metadata.create_all()</code>-কে মাইগ্রেশন টুল হিসেবে ব্যবহার করবেন না। এটি কেবল লোকাল টেস্ট ও প্রোটোটাইপের জন্য। প্রোডাকশনে স্কিমা ভার্সন নিয়ন্ত্রণ করুন <strong>Alembic</strong> দিয়ে।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>প্রজেক্টের <strong>প্রথম দিনেই</strong> naming convention দিন। পরে যোগ করলে পুরোনো আর নতুন কনস্ট্রেইন্টের নাম আলাদা নিয়মে থাকবে, আর Alembic মাইগ্রেশনে ঝামেলা হবে।</p>
+</div>
+<h2 id="s4">4. <code>Mapped[]</code> ও স্বয়ংক্রিয় Nullability</h2>
+<p><code>Mapped[]</code> হলো SQLAlchemy 2.0-এর টাইপিং জেনেরিক। এটি টাইপ চেকার (Mypy, Pyright, Pylance) <strong>এবং</strong> SQLAlchemy mapper—উভয়কে জানায় যে অ্যাট্রিবিউটটি সাধারণ ক্লাস ভ্যারিয়েবল নয়, বরং ORM-নিয়ন্ত্রিত কলাম বা রিলেশনশিপ।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">String</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">mapped_column</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>
+    <span class="n">nickname</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>name: Mapped[str]</code> → <code>name VARCHAR(100) NOT NULL</code>: নাম দিতেই হবে।</li>
+<li><code>nickname: Mapped[str | None]</code> → <code>nickname VARCHAR(100)</code> (NULL চলবে): ডাকনাম না থাকলেও চলবে।</li>
+</ul>
+<p>অর্থাৎ শুধু টাইপ হিন্ট দেখেই SQLAlchemy বুঝে যায় কলামটি বাধ্যতামূলক কি না। Python-এ <code>None</code> মানে ডেটাবেসে <code>NULL</code>।</p>
+</div>
+<h3 id="s4-a">অ্যানোটেশন থেকে কী অনুমান করা হয়</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">অ্যানোটেশন</th>
+<th style="text-align: left;">অর্থ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>Mapped[str]</code></td>
+<td style="text-align: left;">কলাম <strong>NOT NULL</strong> (<code>nullable=False</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Mapped[str \| None]</code> / <code>Mapped[Optional[str]]</code></td>
+<td style="text-align: left;">কলামে <strong>NULL অনুমোদিত</strong> (<code>nullable=True</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Mapped[list["Order"]]</code></td>
+<td style="text-align: left;">কালেকশন রিলেশনশিপ (1:N বা N:M)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>Mapped["Profile"]</code> / <code>Mapped["Profile \| None"]</code></td>
+<td style="text-align: left;">স্কেলার রিলেশনশিপ (N:1 বা 1:1)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>mapped_column()</code> ছাড়া <code>Mapped[int]</code></td>
+<td style="text-align: left;"><code>Integer</code> টাইপের NOT NULL কলাম</td>
+</tr>
+</tbody>
+</table>
+<p><code>mapped_column()</code>-এ স্পষ্টভাবে <code>nullable=</code> দিলে তা সবসময় অ্যানোটেশনের অনুমানকে override করে।</p>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<p><code>Mapped[str]</code> লিখে <code>nullable=True</code> দিলে ডেটাবেসে NULL ঢুকতে পারবে, কিন্তু টাইপ চেকার ভাববে মান সবসময় <code>str</code>। ফলে কোডে <code>None</code> আসলে অবাক হবেন। টাইপ হিন্ট আর <code>nullable</code> মিলিয়ে লিখুন: ফাঁকা রাখা গেলে <code>Mapped[str | None]</code>।</p>
+</div>
+<h2 id="s5">5. <code>mapped_column()</code> — সিনট্যাক্স, টাইপ ম্যাপিং ও সম্পূর্ণ প্যারামিটার রেফারেন্স</h2>
+<p>Declarative ক্লাসের ভেতরে <code>mapped_column()</code> হলো 1.x-এর <code>Column()</code>-এর 2.0 বিকল্প। এটি একটি Core <code>Column</code> তৈরি করে এবং <code>Mapped[]</code> অ্যানোটেশনের সাথে মিলে SQL টাইপ ও nullability অনুমান করে।</p>
+<h3 id="s5-1">5.1 সাধারণ সিনট্যাক্স</h3>
+<div class="highlight"><pre><span></span><code><span class="n">attribute_name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">PythonType</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+    <span class="n">SQLType</span><span class="p">,</span>              <span class="c1"># অ্যানোটেশন থেকে অনুমান করা গেলে ঐচ্ছিক</span>
+    <span class="n">primary_key</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">nullable</span><span class="o">=...</span><span class="p">,</span>
+    <span class="n">default</span><span class="o">=...</span><span class="p">,</span>
+    <span class="n">server_default</span><span class="o">=...</span><span class="p">,</span>
+    <span class="n">unique</span><span class="o">=...</span><span class="p">,</span>
+    <span class="n">index</span><span class="o">=...</span><span class="p">,</span>
+    <span class="o">...</span>
+<span class="p">)</span>
+</code></pre></div>
+<h3 id="s5-2">5.2 কলাম টাইপ ম্যাপিং (Python ↔ SQLAlchemy ↔ PostgreSQL)</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">ক্যাটাগরি</th>
+<th style="text-align: left;">Python টাইপ</th>
+<th style="text-align: left;">SQLAlchemy টাইপ</th>
+<th style="text-align: left;">টার্গেট SQL টাইপ</th>
+<th style="text-align: left;"><code>mapped_column()</code> উদাহরণ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Small Integer</strong></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;"><code>SmallInteger</code></td>
+<td style="text-align: left;"><code>SMALLINT</code></td>
+<td style="text-align: left;"><code>mapped_column(SmallInteger)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Integer</strong></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;"><code>Integer</code></td>
+<td style="text-align: left;"><code>INTEGER</code></td>
+<td style="text-align: left;"><code>mapped_column(Integer)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Big Integer</strong></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;"><code>BigInteger</code></td>
+<td style="text-align: left;"><code>BIGINT</code></td>
+<td style="text-align: left;"><code>mapped_column(BigInteger)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Auto-increment PK</strong></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;"><code>Integer</code> / <code>BigInteger</code></td>
+<td style="text-align: left;"><code>SERIAL</code> / <code>BIGSERIAL</code> / <code>IDENTITY</code></td>
+<td style="text-align: left;"><code>mapped_column(primary_key=True)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Float</strong></td>
+<td style="text-align: left;"><code>float</code></td>
+<td style="text-align: left;"><code>Float</code></td>
+<td style="text-align: left;"><code>REAL</code> / <code>FLOAT</code></td>
+<td style="text-align: left;"><code>mapped_column(Float)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Double</strong></td>
+<td style="text-align: left;"><code>float</code></td>
+<td style="text-align: left;"><code>Double</code></td>
+<td style="text-align: left;"><code>DOUBLE PRECISION</code></td>
+<td style="text-align: left;"><code>mapped_column(Double)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Fixed decimal</strong></td>
+<td style="text-align: left;"><code>decimal.Decimal</code></td>
+<td style="text-align: left;"><code>Numeric(p, s)</code></td>
+<td style="text-align: left;"><code>NUMERIC(p, s)</code></td>
+<td style="text-align: left;"><code>mapped_column(Numeric(14, 2))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>নির্দিষ্ট দৈর্ঘ্যের string</strong></td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;"><code>CHAR(n)</code></td>
+<td style="text-align: left;"><code>CHAR(n)</code></td>
+<td style="text-align: left;"><code>mapped_column(CHAR(10))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>পরিবর্তনশীল string</strong></td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;"><code>String(n)</code></td>
+<td style="text-align: left;"><code>VARCHAR(n)</code></td>
+<td style="text-align: left;"><code>mapped_column(String(255))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>সীমাহীন text</strong></td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;"><code>Text</code></td>
+<td style="text-align: left;"><code>TEXT</code></td>
+<td style="text-align: left;"><code>mapped_column(Text)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Boolean</strong></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>Boolean</code></td>
+<td style="text-align: left;"><code>BOOLEAN</code></td>
+<td style="text-align: left;"><code>mapped_column(Boolean, default=True)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Timestamp + TZ</strong></td>
+<td style="text-align: left;"><code>datetime.datetime</code></td>
+<td style="text-align: left;"><code>DateTime(timezone=True)</code></td>
+<td style="text-align: left;"><code>TIMESTAMP WITH TIME ZONE</code></td>
+<td style="text-align: left;"><code>mapped_column(DateTime(timezone=True))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Naive timestamp</strong></td>
+<td style="text-align: left;"><code>datetime.datetime</code></td>
+<td style="text-align: left;"><code>DateTime</code></td>
+<td style="text-align: left;"><code>TIMESTAMP WITHOUT TIME ZONE</code></td>
+<td style="text-align: left;"><code>mapped_column(DateTime)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Date</strong></td>
+<td style="text-align: left;"><code>datetime.date</code></td>
+<td style="text-align: left;"><code>Date</code></td>
+<td style="text-align: left;"><code>DATE</code></td>
+<td style="text-align: left;"><code>mapped_column(Date)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Time</strong></td>
+<td style="text-align: left;"><code>datetime.time</code></td>
+<td style="text-align: left;"><code>Time</code></td>
+<td style="text-align: left;"><code>TIME</code></td>
+<td style="text-align: left;"><code>mapped_column(Time)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Interval</strong></td>
+<td style="text-align: left;"><code>datetime.timedelta</code></td>
+<td style="text-align: left;"><code>Interval</code></td>
+<td style="text-align: left;"><code>INTERVAL</code></td>
+<td style="text-align: left;"><code>mapped_column(Interval)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Binary / BLOB</strong></td>
+<td style="text-align: left;"><code>bytes</code></td>
+<td style="text-align: left;"><code>LargeBinary</code></td>
+<td style="text-align: left;"><code>BYTEA</code> / <code>BLOB</code></td>
+<td style="text-align: left;"><code>mapped_column(LargeBinary)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>UUID</strong></td>
+<td style="text-align: left;"><code>uuid.UUID</code></td>
+<td style="text-align: left;"><code>Uuid</code></td>
+<td style="text-align: left;"><code>UUID</code></td>
+<td style="text-align: left;"><code>mapped_column(Uuid, default=uuid.uuid4)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>JSON</strong></td>
+<td style="text-align: left;"><code>dict</code> / <code>list</code></td>
+<td style="text-align: left;"><code>JSON</code></td>
+<td style="text-align: left;"><code>JSON</code></td>
+<td style="text-align: left;"><code>mapped_column(JSON)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>JSONB (PG)</strong></td>
+<td style="text-align: left;"><code>dict</code> / <code>list</code></td>
+<td style="text-align: left;"><code>JSONB</code></td>
+<td style="text-align: left;"><code>JSONB</code></td>
+<td style="text-align: left;"><code>mapped_column(JSONB)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Enum</strong></td>
+<td style="text-align: left;"><code>enum.Enum</code></td>
+<td style="text-align: left;"><code>Enum(PyEnum)</code></td>
+<td style="text-align: left;"><code>ENUM</code> / <code>VARCHAR</code></td>
+<td style="text-align: left;"><code>mapped_column(Enum(StatusEnum))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Array (PG)</strong></td>
+<td style="text-align: left;"><code>list[T]</code></td>
+<td style="text-align: left;"><code>ARRAY(T)</code></td>
+<td style="text-align: left;"><code>T[]</code> (যেমন <code>INTEGER[]</code>)</td>
+<td style="text-align: left;"><code>mapped_column(ARRAY(Integer))</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>INET (PG)</strong></td>
+<td style="text-align: left;"><code>str</code> / <code>ipaddress</code></td>
+<td style="text-align: left;"><code>INET</code></td>
+<td style="text-align: left;"><code>INET</code></td>
+<td style="text-align: left;"><code>mapped_column(INET)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>MAC address (PG)</strong></td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;"><code>MACADDR</code></td>
+<td style="text-align: left;"><code>MACADDR</code></td>
+<td style="text-align: left;"><code>mapped_column(MACADDR)</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition warning">
+<p class="admonition-title">সতর্কতা</p>
+<p>টাকা-পয়সার হিসাবে কখনোই <code>Float</code> ব্যবহার করবেন না। বাইনারি ফ্লোটিং পয়েন্ট <code>0.10</code>-কে সঠিকভাবে প্রকাশ করতে পারে না। <code>Decimal</code>-সহ <code>Numeric(p, s)</code> ব্যবহার করুন।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">কোন টাইপ কখন</p>
+<ul>
+<li><strong>id</strong>: সাধারণ ক্ষেত্রে <code>int</code> (অটো-ইনক্রিমেন্ট)। বাইরে দেখানো বা অনুমান-অযোগ্য id চাইলে <code>uuid.UUID</code>।</li>
+<li><strong>নাম, ইমেইল, কোড</strong>: <code>String(n)</code>, যেখানে <code>n</code> হলো সর্বোচ্চ দৈর্ঘ্য।</li>
+<li><strong>লম্বা লেখা</strong> (বিবরণ, ব্লগ পোস্ট): <code>Text</code>।</li>
+<li><strong>টাকা, দাম, পরিমাণ</strong>: <code>Numeric(p, s)</code> + <code>Decimal</code>। যেমন <code>Numeric(12, 2)</code> মানে মোট ১২ অঙ্ক, তার মধ্যে দশমিকের পর ২।</li>
+<li><strong>সময়</strong>: <code>DateTime(timezone=True)</code>, আর সবসময় UTC-তে রাখুন।</li>
+<li><strong>হ্যাঁ/না</strong>: <code>bool</code>।</li>
+<li><strong>নির্দিষ্ট কয়েকটি মানের একটি</strong> (যেমন অর্ডারের অবস্থা): <code>enum.Enum</code> অথবা <code>String</code> + <code>CheckConstraint</code>।</li>
+</ul>
+</div>
+<h3 id="s5-3">5.3 সম্পূর্ণ প্যারামিটার রেফারেন্স</h3>
+<div class="admonition note">
+<p class="admonition-title">সব মুখস্থ করার দরকার নেই</p>
+<p>এই টেবিলটি রেফারেন্সের জন্য। দৈনন্দিন কাজে সবচেয়ে বেশি লাগে মাত্র কয়েকটি: <code>primary_key</code>, <code>nullable</code>, <code>unique</code>, <code>index</code>, <code>default</code>, <code>server_default</code>, <code>onupdate</code>। বাকিগুলো দরকার হলে এখানে এসে দেখে নেবেন।</p>
+</div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;">Type / Signature</th>
+<th style="text-align: left;">Default</th>
+<th style="text-align: left;">Category</th>
+<th style="text-align: left;">কাজ ও ব্যবহারবিধি</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>__name</code></td>
+<td style="text-align: left;"><code>str \| None</code></td>
+<td style="text-align: left;"><code>None</code> (পজিশনাল)</td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;">ডেটাবেসে কলামের নাম, যদি Python অ্যাট্রিবিউটের নাম থেকে ভিন্ন হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>__type</code></td>
+<td style="text-align: left;"><code>TypeEngine \| None</code></td>
+<td style="text-align: left;"><code>Mapped[]</code> থেকে অনুমিত</td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;">SQL টাইপ (<code>String(100)</code>, <code>Integer()</code> …)। অনুমান করা না গেলে দিতে হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>*args</code></td>
+<td style="text-align: left;"><code>ForeignKey</code>, <code>Constraint</code>, <code>Identity</code>, …</td>
+<td style="text-align: left;">— (পজিশনাল)</td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;">অতিরিক্ত স্কিমা কনস্ট্রাক্ট, যেমন <code>ForeignKey("users.id")</code>, <code>CheckConstraint(...)</code>, <code>Identity()</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>primary_key</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;">কলামকে primary key (বা তার অংশ) করে; স্বয়ংক্রিয়ভাবে <code>NOT NULL</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>nullable</code></td>
+<td style="text-align: left;"><code>bool \| None</code></td>
+<td style="text-align: left;">অ্যানোটেশন থেকে অনুমিত</td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;"><code>NULL</code> অনুমোদিত কি না। <code>Mapped[X \| None]</code> → <code>True</code>, নতুবা <code>False</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>unique</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;"><code>UNIQUE</code> কনস্ট্রেইন্ট / ইউনিক ইনডেক্স তৈরি করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>index</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;">কলামে (B-tree) ইনডেক্স তৈরি করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>autoincrement</code></td>
+<td style="text-align: left;"><code>bool \| "auto" \| "ignore_fk"</code></td>
+<td style="text-align: left;"><code>"auto"</code></td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;">ইন্টিজার PK-তে SERIAL / IDENTITY / AUTO_INCREMENT নিয়ন্ত্রণ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>quote</code></td>
+<td style="text-align: left;"><code>bool \| None</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;">SQL-এ কলাম নাম বাধ্যতামূলক উদ্ধৃত (বা অনুদ্ধৃত) করবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>system</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Core / Schema</td>
+<td style="text-align: left;">ডেটাবেসের সিস্টেম কলাম (যেমন PostgreSQL <code>xmin</code>, <code>ctid</code>) — DDL-এ কখনো তৈরি হয় না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>comment</code></td>
+<td style="text-align: left;"><code>str \| None</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Documentation</td>
+<td style="text-align: left;">ডেটাবেসে <code>COMMENT ON COLUMN</code> হিসেবে সংরক্ষিত হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>doc</code></td>
+<td style="text-align: left;"><code>str \| None</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Documentation</td>
+<td style="text-align: left;">ORM অ্যাট্রিবিউটের Python docstring (IDE / Sphinx)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;"><code>str \| None</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">ORM / Core</td>
+<td style="text-align: left;"><code>Table.c</code>-তে কলামটি যে বিকল্প key নামে রেফার হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;"><code>dict \| None</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Metadata</td>
+<td style="text-align: left;">অ্যাপ্লিকেশন-লেভেলের মুক্ত মেটাডেটা (UI লেবেল, ভ্যালিডেশন হিন্ট …)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>default</code></td>
+<td style="text-align: left;">scalar | callable | SQL expr</td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Value generation</td>
+<td style="text-align: left;">INSERT-এর সময় SQLAlchemy যে ক্লায়েন্ট-সাইড ডিফল্ট বসায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>server_default</code></td>
+<td style="text-align: left;"><code>str \| TextClause \| FetchedValue</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Value generation</td>
+<td style="text-align: left;">DDL-এর <code>DEFAULT</code> ক্লজ; ডেটাবেস নিজে মান দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>insert_default</code></td>
+<td style="text-align: left;"><code>Any</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Value generation</td>
+<td style="text-align: left;"><code>default</code>-এর মতোই, তবে dataclass-এর <code>default</code> এড়িয়ে যায় (<code>MappedAsDataclass</code>-এ কাজের)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>onupdate</code></td>
+<td style="text-align: left;">scalar | callable | SQL expr</td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Value generation</td>
+<td style="text-align: left;">UPDATE-এর সময় SQLAlchemy যে ক্লায়েন্ট-সাইড মান বসায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>server_onupdate</code></td>
+<td style="text-align: left;"><code>FetchedValue</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Value generation</td>
+<td style="text-align: left;">জানায় যে UPDATE-এ ডেটাবেস (trigger ইত্যাদি) মান বদলায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferred</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">ORM loading</td>
+<td style="text-align: left;">প্রথম SELECT-এ লোড হবে না; প্রথম অ্যাক্সেসে লোড হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferred_group</code></td>
+<td style="text-align: left;"><code>str \| None</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">ORM loading</td>
+<td style="text-align: left;">একই গ্রুপের deferred কলামগুলো একসাথে এক কুয়েরিতে লোড হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>deferred_raiseload</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">ORM loading</td>
+<td style="text-align: left;">লোড না হওয়া deferred কলাম অ্যাক্সেস করলে lazy-load না করে এরর দেয় (async-এর জন্য চমৎকার)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>use_existing_column</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">ORM inheritance</td>
+<td style="text-align: left;">সুপারক্লাসে একই নামে ঘোষিত কলাম পুনর্ব্যবহার করে (Single Table Inheritance)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>active_history</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">ORM tracking</td>
+<td style="text-align: left;">মান বদলালে আগের মান লোড করে যাতে history/event তা দেখতে পায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>sort_order</code></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;"><code>0</code></td>
+<td style="text-align: left;">ORM DDL</td>
+<td style="text-align: left;">তৈরি হওয়া <code>CREATE TABLE</code>-এ কলামের ক্রম নিয়ন্ত্রণ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>init</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>True</code></td>
+<td style="text-align: left;">Dataclass</td>
+<td style="text-align: left;">তৈরি হওয়া <code>__init__()</code>-এ ফিল্ডটি থাকবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>repr</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>True</code></td>
+<td style="text-align: left;">Dataclass</td>
+<td style="text-align: left;"><code>__repr__()</code>-এ ফিল্ডটি থাকবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>default_factory</code></td>
+<td style="text-align: left;"><code>Callable[[], Any]</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Dataclass</td>
+<td style="text-align: left;">মিউটেবল ডিফল্টের ফ্যাক্টরি (<code>list</code>, <code>dict</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>compare</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>True</code></td>
+<td style="text-align: left;">Dataclass</td>
+<td style="text-align: left;"><code>__eq__</code> তুলনায় অন্তর্ভুক্ত হবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw_only</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Dataclass</td>
+<td style="text-align: left;"><code>__init__()</code>-এ ফিল্ডটিকে keyword-only করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>hash</code></td>
+<td style="text-align: left;"><code>bool \| None</code></td>
+<td style="text-align: left;"><code>None</code></td>
+<td style="text-align: left;">Dataclass</td>
+<td style="text-align: left;"><code>__hash__()</code>-এ অন্তর্ভুক্ত হবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>**kw</code></td>
+<td style="text-align: left;">kwargs</td>
+<td style="text-align: left;">—</td>
+<td style="text-align: left;">Core passthrough</td>
+<td style="text-align: left;">ভেতরের Core <code>Column</code>-এ পাঠানো হয় (dialect-নির্দিষ্ট অপশন)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="s5-4">5.4 ক্যাটাগরি অনুযায়ী প্যারামিটার, উদাহরণসহ</h3>
+<h4 id="s5-4-a">ক) Core ও DDL কনস্ট্রেইন্ট</h4>
+<div class="highlight"><pre><span></span><code><span class="c1"># পজিশনাল নাম + টাইপ: DB কলাম "usr_email_address", Python অ্যাট্রিবিউট "email"</span>
+<span class="n">email</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="s2">"usr_email_address"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">255</span><span class="p">),</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="c1"># primary_key, nullable, unique, index</span>
+<span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">autoincrement</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">slug</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">),</span> <span class="n">unique</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">bio</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="c1"># quote ও comment</span>
+<span class="n">status_code</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+    <span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span>
+    <span class="n">quote</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">comment</span><span class="o">=</span><span class="s2">"অ্যাকাউন্টের বর্তমান স্ট্যাটাস কোড (ACTIVE, SUSPENDED)"</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>প্রথম লাইনে প্রথম আর্গুমেন্ট <code>"usr_email_address"</code> হলো ডেটাবেসের কলামের নাম, কিন্তু Python-এ আপনি লিখবেন <code>user.email</code>। পুরোনো ডেটাবেসের অদ্ভুত নামের সাথে কাজ করতে এটা কাজে লাগে।</li>
+<li><code>unique=True</code>: একই ইমেইল দুবার ঢোকানো যাবে না।</li>
+<li><code>index=True</code>: এই কলাম দিয়ে খোঁজা দ্রুত হবে, বইয়ের শেষের সূচিপত্রের মতো।</li>
+<li><code>comment=...</code>: ডেটাবেসের ভেতরে কলামের বিবরণ হিসেবে জমা থাকে।</li>
+</ul>
+</div>
+<ul>
+<li><code>primary_key=True</code> Identity Map-এর পরিচয় নির্ধারণ করে এবং PK কনস্ট্রেইন্ট তৈরি করে।</li>
+<li><code>unique=True</code> ডেটাবেসে <code>UNIQUE</code> কনস্ট্রেইন্ট তৈরি করে।</li>
+<li><code>index=True</code> দ্রুত ফিল্টার/সর্টের জন্য B-tree ইনডেক্স তৈরি করে।</li>
+</ul>
+<h4 id="s5-4-b">খ) মান তৈরি (<code>default</code>, <code>server_default</code>, <code>onupdate</code>)</h4>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">uuid</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timezone</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">Uuid</span><span class="p">,</span> <span class="n">func</span><span class="p">,</span> <span class="n">text</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">AuditRecord</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"audit_records"</span>
+    <span class="c1"># Python-side default: অ্যাপ্লিকেশন UUID তৈরি করে</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">uuid</span><span class="o">.</span><span class="n">UUID</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Uuid</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">uuid</span><span class="o">.</span><span class="n">uuid4</span><span class="p">)</span>
+    <span class="c1"># Python-side স্কেলার ডিফল্ট</span>
+    <span class="n">status</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="s2">"pending"</span><span class="p">)</span>
+    <span class="c1"># Server-side default: DDL-এর অংশ, ডেটাবেস নিজে মান দেয়</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+        <span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+        <span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">(),</span>          <span class="c1"># অথবা text("CURRENT_TIMESTAMP")</span>
+    <span class="p">)</span>
+    <span class="c1"># onupdate: ORM যতবার এই রো UPDATE করবে ততবার নতুন সময় বসবে</span>
+    <span class="n">updated_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+        <span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+        <span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">(),</span>
+        <span class="n">onupdate</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">),</span>
+    <span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>default=uuid.uuid4</code>: খেয়াল করুন, <code>uuid.uuid4()</code> নয়, শুধু <code>uuid.uuid4</code>। ফাংশনটি দেওয়া হয়েছে, তাই <strong>প্রতিটি নতুন রো-র জন্য</strong> নতুন UUID তৈরি হবে। <code>()</code> দিলে সব রো একই UUID পেত।</li>
+<li><code>default="pending"</code>: মান না দিলে Python নিজে <code>"pending"</code> বসাবে।</li>
+<li><code>server_default=func.now()</code>: টেবিল তৈরির SQL-এ <code>DEFAULT now()</code> লেখা হয়, তাই সময়টা বসায় ডেটাবেস।</li>
+<li><code>onupdate=lambda: datetime.now(timezone.utc)</code>: ORM দিয়ে রো আপডেট করলেই নতুন সময় বসবে।</li>
+</ul>
+</div>
+<h4 id="s5-4-c">গ) ORM loading directive (<code>deferred</code>, <code>deferred_group</code>, <code>deferred_raiseload</code>)</h4>
+<p>বড় টেক্সট বা বাইনারি কলাম প্রতিটি SELECT-এ টানলে মেমরি ও নেটওয়ার্কের অপচয় হয়। এগুলো defer করুন:
+</p><div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Article</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"articles"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">title</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">200</span><span class="p">))</span>
+    <span class="c1"># সাধারণ SELECT-এ আসবে না; প্রথম অ্যাক্সেসে দুটো একসাথে লোড হবে</span>
+    <span class="n">content</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">deferred</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">deferred_group</span><span class="o">=</span><span class="s2">"full_text"</span><span class="p">)</span>
+    <span class="n">rendered_html</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Text</span><span class="p">,</span> <span class="n">deferred</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">deferred_group</span><span class="o">=</span><span class="s2">"full_text"</span><span class="p">)</span>
+    <span class="c1"># Deferred এবং lazy-load নিষিদ্ধ: লুকানো I/O না করে এরর দেবে (async-এ আদর্শ)</span>
+    <span class="n">attachment_blob</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+        <span class="n">LargeBinary</span><span class="p">,</span> <span class="n">deferred</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">deferred_raiseload</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>সাধারণ <code>select(Article)</code> শুধু <code>id</code> আর <code>title</code> আনবে। বড় <code>content</code> আর <code>rendered_html</code> তখনই আসবে যখন দরকার।</li>
+<li>একই <code>deferred_group</code> থাকায় দুটির একটি ছুঁলেই দুটোই একসাথে এক কুয়েরিতে আসে।</li>
+<li><code>deferred_raiseload=True</code>: লোড না করে ছুঁলে সরাসরি এরর দেবে, লুকিয়ে কুয়েরি চালাবে না।</li>
+</ul>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">async-এ সাবধান</p>
+<p>async কোডে deferred কলাম লোড না করে পড়লে (<code>article.content</code>) <code>MissingGreenlet</code> এরর আসে। দরকার হলে কুয়েরিতেই বলে দিন: <code>select(Article).options(undefer_group("full_text"))</code>।</p>
+</div>
+<p>Async কোডে deferred কলাম স্পষ্টভাবে লোড করুন: <code>select(Article).options(undefer(Article.content))</code> অথবা <code>undefer_group("full_text")</code>।</p>
+<h4 id="s5-4-d">ঘ) Dataclass ইন্টিগ্রেশন (<code>MappedAsDataclass</code>)</h4>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">JSON</span><span class="p">,</span> <span class="n">String</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">DeclarativeBase</span><span class="p">,</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">MappedAsDataclass</span><span class="p">,</span> <span class="n">mapped_column</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DataclassBase</span><span class="p">(</span><span class="n">MappedAsDataclass</span><span class="p">,</span> <span class="n">DeclarativeBase</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Customer</span><span class="p">(</span><span class="n">DataclassBase</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"customers"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>          <span class="c1"># __init__-এ দিতে হবে না</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">150</span><span class="p">),</span> <span class="n">kw_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>          <span class="c1"># keyword-only আর্গুমেন্ট</span>
+    <span class="n">password_hash</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">255</span><span class="p">),</span> <span class="nb">repr</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>    <span class="c1"># repr-এ গোপন থাকবে</span>
+    <span class="n">tags</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">JSON</span><span class="p">,</span> <span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>    <span class="c1"># মিউটেবল ডিফল্ট</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>MappedAsDataclass</code> থাকলে মডেলটি একটি আসল Python dataclass হয়ে যায়। ফলে <code>__init__</code>, <code>__repr__</code>, <code>__eq__</code> নিজে থেকে তৈরি হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="n">customer</span> <span class="o">=</span> <span class="n">Customer</span><span class="p">(</span><span class="s2">"রহিম"</span><span class="p">,</span> <span class="n">email</span><span class="o">=</span><span class="s2">"rahim@example.com"</span><span class="p">,</span> <span class="n">password_hash</span><span class="o">=</span><span class="s2">"..."</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">customer</span><span class="p">)</span>
+<span class="c1"># Customer(id=None, name='রহিম', email='rahim@example.com', tags=[])</span>
+</code></pre></div>
+<ul>
+<li><code>init=False</code>: <code>id</code> কনস্ট্রাক্টরে দিতে হয় না, ডেটাবেস বসাবে।</li>
+<li><code>kw_only=True</code>: <code>email</code> নাম দিয়েই দিতে হবে (<code>email=...</code>)।</li>
+<li><code>repr=False</code>: পাসওয়ার্ড হ্যাশ প্রিন্ট বা লগে দেখা যাবে না।</li>
+<li><code>default_factory=list</code>: প্রতিটি অবজেক্ট নিজের আলাদা খালি তালিকা পাবে।</li>
+</ul>
+</div>
+<h2 id="s6">6. <code>default</code> বনাম <code>server_default</code> বনাম <code>onupdate</code> বনাম <code>server_onupdate</code></h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি রেজিস্টার খাতার কথা ভাবুন। <strong><code>default</code></strong> মানে দোকানদার নিজে হাতে ঘরটি পূরণ করে দেন, কিন্তু শুধু তিনি লিখলেই। অন্য কেউ খাতায় লিখলে ঘরটা ফাঁকা থেকে যায়। <strong><code>server_default</code></strong> মানে খাতার ঘরে আগে থেকেই ছাপা আছে। যে-ই লিখুক, ঘরটা কখনো ফাঁকা থাকে না।</p>
+</div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">ফিচার</th>
+<th style="text-align: left;">কোথায় চলে</th>
+<th style="text-align: left;">কখন ব্যবহার করবেন</th>
+<th style="text-align: left;">উদাহরণ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>default</code></strong></td>
+<td style="text-align: left;">Python, SQLAlchemy-র ভেতরে</td>
+<td style="text-align: left;">মান অ্যাপ্লিকেশনের লজিক থেকে আসে</td>
+<td style="text-align: left;"><code>default=uuid.uuid4</code>, <code>default="active"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>server_default</code></strong></td>
+<td style="text-align: left;">ডেটাবেস সার্ভার (DDL-এ)</td>
+<td style="text-align: left;">অন্য ক্লায়েন্ট রো ঢোকালেও মান থাকা চাই</td>
+<td style="text-align: left;"><code>server_default=text("now()")</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>onupdate</code></strong></td>
+<td style="text-align: left;">Python, SQLAlchemy-র ভেতরে</td>
+<td style="text-align: left;">ORM রো আপডেট করলেই মান স্বয়ংক্রিয়ভাবে রিফ্রেশ</td>
+<td style="text-align: left;"><code>onupdate=func.now()</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>server_onupdate</code></strong></td>
+<td style="text-align: left;">ডেটাবেস trigger / মেকানিজম</td>
+<td style="text-align: left;">ডেটাবেস মান বদলায়; ORM-কে জানাতে হয় যে আবার আনতে হবে</td>
+<td style="text-align: left;"><code>server_onupdate=FetchedValue()</code></td>
+</tr>
+</tbody>
+</table>
+<p>গুরুত্বপূর্ণ ফলাফল:
+- Raw SQL বা অন্য অ্যাপ্লিকেশন যে রো লেখে, সেখানে <code>default</code> / <code>onupdate</code> কাজ <strong>করে না</strong>; <code>server_default</code> করে।
+- <code>onupdate</code> কেবল তখনই চলে যখন ORM সেই রো-র জন্য UPDATE পাঠায় (অথবা বাল্ক <code>update()</code> যদি ওই কলাম স্পষ্টভাবে সেট না করে)।
+- INSERT-এর পর সার্ভারে তৈরি মান রিফ্রেশ না করা পর্যন্ত Python অবজেক্টে থাকে না। <code>await session.refresh(obj)</code>, <code>__mapper_args__ = {"eager_defaults": True}</code>, অথবা <code>RETURNING</code> ব্যবহার করুন।</p>
+<h2 id="s7">7. Primary Key ও Composite Primary Key</h2>
+<h3 id="s7-a">একক primary key</h3>
+<div class="highlight"><pre><span></span><code><span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="s7-b">Composite primary key</h3>
+<p>যখন দুই বা ততোধিক কলাম মিলে একটি রো-র পরিচয় গড়ে (junction টেবিল এবং OFBiz-ধাঁচের চাইল্ড টেবিলে সাধারণ, যেমন <code>(order_id, order_item_seq_id)</code>):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">,</span> <span class="n">PrimaryKeyConstraint</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">mapped_column</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Enrollment</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"enrollments"</span>
+    <span class="n">__table_args__</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">PrimaryKeyConstraint</span><span class="p">(</span><span class="s2">"student_id"</span><span class="p">,</span> <span class="s2">"course_id"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"pk_enrollments"</span><span class="p">),</span>
+        <span class="p">{</span><span class="s2">"schema"</span><span class="p">:</span> <span class="s2">"core"</span><span class="p">},</span>
+    <span class="p">)</span>
+    <span class="n">student_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"core.students.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">course_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"core.courses.id"</span><span class="p">),</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">enrolled_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি স্কুলে শুধু রোল নম্বর দিয়ে ছাত্র চেনা যায় না, কারণ প্রতিটি ক্লাসেই রোল ১ আছে। কিন্তু <strong>(ক্লাস, রোল)</strong> জোড়া একসাথে নিলে প্রত্যেকে অনন্য। এটাই <strong>composite primary key</strong>। এখানে একজন ছাত্র একটি কোর্সে একবারই ভর্তি হতে পারে, তাই <code>(student_id, course_id)</code> জোড়াই পরিচয়।</p>
+</div>
+<p>Composite-key রো খুঁজতে কলামের ক্রম অনুযায়ী tuple দিন: <code>await session.get(Enrollment, (student_id, course_id))</code>।</p>
+<h2 id="s8">8. Model Class Directives: <code>__tablename__</code>, <code>__table_args__</code>, <code>__mapper_args__</code>, Mixin, <code>declared_attr</code>, Dataclass</h2>
+<p>Declarative মডেলে কয়েকটি ক্লাস-লেভেল directive আছে যা ডেটাবেস স্কিমা এবং ORM ম্যাপিং আচরণ—দুটোই নিয়ন্ত্রণ করে।</p>
+<h3 id="s8-1">8.1 <code>__tablename__</code></h3>
+<p></p><div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Product</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"products"</span>   <span class="c1"># স্ট্যাটিক নাম</span>
+</code></pre></div>
+Mixin-এ <code>@declared_attr.directive</code> দিয়ে ডায়নামিকভাবে তৈরি করা যায়:
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">declared_attr</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TablenameMixin</span><span class="p">:</span>
+    <span class="nd">@declared_attr</span><span class="o">.</span><span class="n">directive</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__tablename__</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="o">+</span> <span class="s2">"s"</span>   <span class="c1"># যেমন Product -&gt; "products"</span>
+</code></pre></div>
+<h3 id="s8-2">8.2 <code>__table_args__</code> — কনস্ট্রেইন্ট, ইনডেক্স, স্কিমা ও dialect অপশন</h3>
+<p><code>__table_args__</code> হয় একটি <strong>tuple</strong> (পজিশনাল কনস্ট্রেইন্ট/ইনডেক্স, এবং ঐচ্ছিকভাবে <strong>সবার শেষে</strong> একটি dict), অথবা শুধু একটি <strong>dict</strong>।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">CheckConstraint</span><span class="p">,</span> <span class="n">Index</span><span class="p">,</span> <span class="n">Numeric</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">UniqueConstraint</span><span class="p">,</span> <span class="n">text</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">mapped_column</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TenantAccount</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"tenant_accounts"</span>
+    <span class="n">__table_args__</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="c1"># মাল্টি-টেন্যান্ট ইউনিকনেস: প্রতিটি টেন্যান্টের মধ্যে username ইউনিক</span>
+        <span class="n">UniqueConstraint</span><span class="p">(</span><span class="s2">"tenant_id"</span><span class="p">,</span> <span class="s2">"username"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"uq_tenant_username"</span><span class="p">),</span>
+        <span class="c1"># ব্যালেন্স ঋণাত্মক হতে পারবে না</span>
+        <span class="n">CheckConstraint</span><span class="p">(</span><span class="s2">"balance &gt;= 0"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"positive_balance"</span><span class="p">),</span>   <span class="c1"># convention-এ নাম হবে ck_tenant_accounts_positive_balance</span>
+        <span class="c1"># সবচেয়ে বেশি ব্যবহৃত ফিল্টারের জন্য কম্পোজিট ইনডেক্স</span>
+        <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_tenant_status"</span><span class="p">,</span> <span class="s2">"tenant_id"</span><span class="p">,</span> <span class="s2">"status"</span><span class="p">),</span>
+        <span class="c1"># Partial index (PostgreSQL): শুধু সক্রিয় অ্যাকাউন্ট ইনডেক্স হবে</span>
+        <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_tenant_active"</span><span class="p">,</span> <span class="s2">"tenant_id"</span><span class="p">,</span> <span class="n">postgresql_where</span><span class="o">=</span><span class="n">text</span><span class="p">(</span><span class="s2">"status = 'ACTIVE'"</span><span class="p">)),</span>
+        <span class="c1"># অপশন dict — সবসময় tuple-এর সবার শেষে</span>
+        <span class="p">{</span>
+            <span class="s2">"schema"</span><span class="p">:</span> <span class="s2">"core"</span><span class="p">,</span>
+            <span class="s2">"comment"</span><span class="p">:</span> <span class="s2">"প্রতি টেন্যান্টের লগইন অ্যাকাউন্ট"</span><span class="p">,</span>
+        <span class="p">},</span>
+    <span class="p">)</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">tenant_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+    <span class="n">username</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+    <span class="n">balance</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">Decimal</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">Numeric</span><span class="p">(</span><span class="mi">14</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="n">status</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">))</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>UniqueConstraint("tenant_id", "username")</code>: একই টেন্যান্টে একই username দুবার নয়, কিন্তু আলাদা টেন্যান্টে একই username চলবে।</li>
+<li><code>CheckConstraint("balance &gt;= 0")</code>: ডেটাবেস নিজেই ঋণাত্মক ব্যালেন্স প্রত্যাখ্যান করবে, অ্যাপে বাগ থাকলেও।</li>
+<li><code>Index("ix_tenant_status", "tenant_id", "status")</code>: দুই কলাম একসাথে দিয়ে খোঁজা দ্রুত হবে।</li>
+<li><code>postgresql_where=...</code>: শুধু সক্রিয় রো ইনডেক্সে থাকবে, তাই ইনডেক্স ছোট ও দ্রুত।</li>
+<li>শেষের dict: <code>{"schema": "core", ...}</code> সবসময় tuple-এর <strong>একদম শেষে</strong>।</li>
+</ul>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">কনস্ট্রেইন্টের নাম আর naming convention</p>
+<p>§3-এর convention-এ <code>ck</code> নিয়মটি <code>ck_%(table_name)s_%(constraint_name)s</code>। তাই <code>CheckConstraint</code>-এ নাম দিন <strong>উপসর্গ ছাড়া</strong>, যেমন <code>name="positive_balance"</code>। তাহলে আসল নাম হবে <code>ck_tenant_accounts_positive_balance</code>। <code>name="ck_positive_balance"</code> লিখলে নাম হয়ে যায় <code>ck_tenant_accounts_ck_positive_balance</code>, মানে উপসর্গ দুবার।</p>
+</div>
+<p>অপশন dict-এর বহুল ব্যবহৃত key:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Key</th>
+<th style="text-align: left;">উদ্দেশ্য</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>"schema"</code></td>
+<td style="text-align: left;">টেবিলটি কোন ডেটাবেস স্কিমায় থাকবে (<code>"core"</code>, <code>"sales"</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>"comment"</code></td>
+<td style="text-align: left;">টেবিল-লেভেলের <code>COMMENT ON TABLE</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>"postgresql_partition_by"</code></td>
+<td style="text-align: left;">যেমন <code>"RANGE (created_at)"</code> — declarative partitioning</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>"postgresql_tablespace"</code></td>
+<td style="text-align: left;">টেবিলস্পেসের নাম</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>"mysql_engine"</code> / <code>"mysql_charset"</code></td>
+<td style="text-align: left;"><code>"InnoDB"</code>, <code>"utf8mb4"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>"sqlite_autoincrement"</code></td>
+<td style="text-align: left;">SQLite <code>AUTOINCREMENT</code> ব্যবহার</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>"extend_existing"</code></td>
+<td style="text-align: left;"><code>MetaData</code>-তে আগে থেকে থাকা টেবিল পুনঃসংজ্ঞায়নের অনুমতি (reflection-এ)</td>
+</tr>
+</tbody>
+</table>
+<p>OFBiz-ধাঁচের মডেলগুলোও (<a href="/blog/sqlalchemy/querying#s25">§25</a>) এভাবেই ফরেন কি ঘোষণা করে — <code>__table_args__</code>-এর ভেতরে <code>ForeignKeyConstraint([...], [...], name=...)</code>। <strong>Composite</strong> ফরেন কি-র জন্য এটি বাধ্যতামূলক।</p>
+<h3 id="s8-3">8.3 <code>__mapper_args__</code> — ORM mapper কনফিগারেশন</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Mapper directive</th>
+<th style="text-align: left;">কাজ</th>
+<th style="text-align: left;">উদাহরণ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>polymorphic_on</code></td>
+<td style="text-align: left;">Inheritance-এর discriminator কলাম</td>
+<td style="text-align: left;"><code>{"polymorphic_on": "type"}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>polymorphic_identity</code></td>
+<td style="text-align: left;">এই ক্লাসকে চিহ্নিত করার মান</td>
+<td style="text-align: left;"><code>{"polymorphic_identity": "manager"}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>polymorphic_abstract</code></td>
+<td style="text-align: left;">মধ্যবর্তী ক্লাস যা কখনো instantiate হবে না (2.0)</td>
+<td style="text-align: left;"><code>{"polymorphic_abstract": True}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>concrete</code></td>
+<td style="text-align: left;">Concrete table inheritance</td>
+<td style="text-align: left;"><code>{"concrete": True}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>with_polymorphic</code></td>
+<td style="text-align: left;">বেস-ক্লাস কুয়েরিতে সাবক্লাসের কলাম স্বয়ংক্রিয় লোড</td>
+<td style="text-align: left;"><code>{"with_polymorphic": "*"}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>polymorphic_load</code></td>
+<td style="text-align: left;">সাবক্লাস লোডিং ধরন (<code>"inline"</code> / <code>"selectin"</code>)</td>
+<td style="text-align: left;"><code>{"polymorphic_load": "selectin"}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>version_id_col</code></td>
+<td style="text-align: left;"><strong>Optimistic locking</strong>-এর ভার্সন কলাম</td>
+<td style="text-align: left;"><code>{"version_id_col": version}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>version_id_generator</code></td>
+<td style="text-align: left;">কাস্টম ভার্সন জেনারেটর (সার্ভার-সাইডের জন্য <code>False</code>)</td>
+<td style="text-align: left;"><code>{"version_id_generator": lambda v: (v or 0) + 1}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>eager_defaults</code></td>
+<td style="text-align: left;">INSERT/UPDATE-এর পরপরই সার্ভারে তৈরি ডিফল্ট আনা</td>
+<td style="text-align: left;"><code>{"eager_defaults": True}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>primary_key</code></td>
+<td style="text-align: left;">PK ছাড়া view/টেবিল ম্যাপ করতে PK ঘোষণা</td>
+<td style="text-align: left;"><code>{"primary_key": [col1, col2]}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>confirm_deleted_rows</code></td>
+<td style="text-align: left;">DELETE রো-কাউন্ট না মিললে সতর্কতা (<code>False</code> দিলে এড়িয়ে যায়)</td>
+<td style="text-align: left;"><code>{"confirm_deleted_rows": False}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>column_prefix</code></td>
+<td style="text-align: left;">স্বয়ংক্রিয় ম্যাপ হওয়া অ্যাট্রিবিউট নামের আগে প্রিফিক্স</td>
+<td style="text-align: left;"><code>{"column_prefix": "_"}</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>1.x-এর mapper অপশন <code>order_by</code> 2.0-তে <strong>সরিয়ে ফেলা হয়েছে</strong>। অর্ডারিং প্রতিটি <code>select()</code>-এ (অথবা <code>relationship(order_by=...)</code>-এ) দিন।</p>
+</div>
+<h4 id="s8-3-a">উদাহরণ: inheritance + optimistic locking</h4>
+<p><code>version_id_col</code>-এ কলাম অবজেক্টটি দিতে হয়, তাই কলামটি <code>__mapper_args__</code>-এর <strong>আগে</strong> ঘোষণা করুন (শুধু <code>polymorphic_on</code> স্ট্রিং নাম গ্রহণ করে):</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Employee</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"employees"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>
+    <span class="n">role</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+    <span class="n">version_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"polymorphic_on"</span><span class="p">:</span> <span class="s2">"role"</span><span class="p">,</span>
+        <span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"employee"</span><span class="p">,</span>
+        <span class="s2">"version_id_col"</span><span class="p">:</span> <span class="n">version_id</span><span class="p">,</span>      <span class="c1"># উপরে ঘোষিত কলাম অবজেক্ট</span>
+        <span class="s2">"eager_defaults"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Manager</span><span class="p">(</span><span class="n">Employee</span><span class="p">):</span>
+    <span class="n">department_managed</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">100</span><span class="p">))</span>
+    <span class="n">__mapper_args__</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"polymorphic_identity"</span><span class="p">:</span> <span class="s2">"manager"</span><span class="p">}</span>
+</code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">ক্রম জরুরি</p>
+<p><code>"version_id_col": version_id</code> লাইনে <code>version_id</code> একটি Python ভেরিয়েবল, যা ঠিক ওপরে কলাম হিসেবে ঘোষণা করা হয়েছে। তাই <code>__mapper_args__</code> সবসময় কলামগুলোর <strong>নিচে</strong> লিখুন। ওপরে লিখলে <code>NameError</code> আসবে। optimistic locking কী, তা বিস্তারিত পাবেন <a href="/blog/sqlalchemy/concurrency#s47-4">Concurrency</a> অধ্যায়ে।</p>
+</div>
+<h3 id="s8-4">8.4 Mixin ও <code>__abstract__ = True</code></h3>
+<ul>
+<li>একটি <strong>সাধারণ mixin</strong> (যে ক্লাস <code>Base</code> inherit করে <em>না</em>) কেবল কলাম যোগ করে; এর জন্য বিশেষ কিছু লাগে না।</li>
+<li><code>__abstract__ = True</code> সেই ক্লাসের জন্য যা <code>Base</code> inherit <strong>করে</strong> কিন্তু নিজের কোনো টেবিল চায় না — যেমন শেয়ার্ড কলামসহ একটি মধ্যবর্তী বেস।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">func</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">mapped_column</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TimestampMixin</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""যেকোনো মডেলের জন্য স্বয়ংক্রিয় টাইমস্ট্যাম্প কলাম।"""</span>
+    <span class="n">created_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+        <span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">()</span>
+    <span class="p">)</span>
+    <span class="n">updated_at</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span>
+        <span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">(),</span> <span class="n">onupdate</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">()</span>
+    <span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">AuditedBase</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__abstract__</span> <span class="o">=</span> <span class="kc">True</span>                       <span class="c1"># AuditedBase-এর নিজের কোনো টেবিল নেই</span>
+    <span class="n">created_by</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">64</span><span class="p">))</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">TimestampMixin</span><span class="p">,</span> <span class="n">AuditedBase</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">username</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>Mixin</strong> হলো রেডিমেড স্টিকারের মতো। প্রায় প্রতিটি টেবিলে <code>created_at</code> আর <code>updated_at</code> লাগে। প্রতিবার লেখার বদলে একবার <code>TimestampMixin</code> বানিয়ে যেকোনো মডেলে "লাগিয়ে" দিন: <code>class User(TimestampMixin, Base)</code>।</p>
+<p><code>AuditedBase</code>-এ <code>__abstract__ = True</code> থাকায় এর নিজের কোনো টেবিল হয় না, শুধু এর সন্তানদের (<code>User</code>) টেবিল হয়, যেখানে <code>created_by</code> কলামটিও থাকে।</p>
+</div>
+<h3 id="s8-5">8.5 <code>__table__</code> — imperative টেবিল ম্যাপিং</h3>
+<p>বিদ্যমান Core <code>Table</code>-এর (যেমন লিগ্যাসি টেবিল বা view) উপর ক্লাস ম্যাপ করতে:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Column</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">Table</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">LegacyUser</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__table__</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span>
+        <span class="s2">"legacy_users"</span><span class="p">,</span>
+        <span class="n">Base</span><span class="o">.</span><span class="n">metadata</span><span class="p">,</span>
+        <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+        <span class="n">Column</span><span class="p">(</span><span class="s2">"username"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">)),</span>
+    <span class="p">)</span>
+</code></pre></div>
+<h3 id="s8-6">8.6 <code>@declared_attr</code> — mixin-এ প্রতি-সাবক্লাস অ্যাট্রিবিউট</h3>
+<p><code>ForeignKey</code>-যুক্ত কলাম এবং রিলেশনশিপ প্রতিটি সাবক্লাসের জন্য <strong>আলাদাভাবে</strong> তৈরি হতে হয়; <code>@declared_attr</code> mixin অ্যাট্রিবিউটকে একটি ফ্যাক্টরিতে পরিণত করে:
+- <code>@declared_attr</code> — ডায়নামিক কলাম, ফরেন কি, রিলেশনশিপ।
+- <code>@declared_attr.directive</code> — মেথড থেকে <code>__tablename__</code>, <code>__table_args__</code>, <code>__mapper_args__</code> রিটার্ন করতে।
+- <code>@declared_attr.cascading</code> — inheritance চেইনের প্রতিটি ক্লাসে আবার মূল্যায়ন করতে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">ForeignKey</span><span class="p">,</span> <span class="n">Index</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">declared_attr</span><span class="p">,</span> <span class="n">mapped_column</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TenantMixin</span><span class="p">:</span>
+    <span class="nd">@declared_attr</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">tenant_id</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"core.tenants.id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">),</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="nd">@declared_attr</span><span class="o">.</span><span class="n">directive</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__table_args__</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">(</span>
+            <span class="n">Index</span><span class="p">(</span><span class="sa">f</span><span class="s2">"ix_</span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="n">__tablename__</span><span class="si">}</span><span class="s2">_tenant"</span><span class="p">,</span> <span class="s2">"tenant_id"</span><span class="p">),</span>
+            <span class="p">{</span><span class="s2">"schema"</span><span class="p">:</span> <span class="s2">"core"</span><span class="p">},</span>
+        <span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>সাধারণ mixin-এ <code>ForeignKey</code>-যুক্ত কলাম সরাসরি লেখা যায় না, কারণ প্রতিটি মডেলের জন্য আলাদা কলাম অবজেক্ট লাগে। <code>@declared_attr</code> এই সমস্যা মেটায়: প্রতিটি সাবক্লাসের জন্য ফাংশনটি আবার চালিয়ে নতুন কলাম বানায়।</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Invoice</span><span class="p">(</span><span class="n">TenantMixin</span><span class="p">,</span> <span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"invoices"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="c1"># ফলাফল: core.invoices টেবিলে tenant_id (FK → core.tenants.id) + ix_invoices_tenant ইনডেক্স</span>
+</code></pre></div>
+</div>
+<h3 id="s8-7">8.7 <code>MappedAsDataclass</code>-এর ক্লাস-লেভেল অপশন</h3>
+<p>বেস যখন dataclass বেস (<code>class DataclassBase(MappedAsDataclass, DeclarativeBase)</code>), তখন প্রতিটি মডেল ক্লাস-কীওয়ার্ড হিসেবে স্ট্যান্ডার্ড dataclass অপশন দিতে পারে:
+</p><div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">DataclassBase</span><span class="p">,</span> <span class="n">unsafe_hash</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">kw_only</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+</code></pre></div>
+উপলব্ধ অপশন: <code>init</code>, <code>repr</code>, <code>eq</code>, <code>order</code>, <code>unsafe_hash</code>, <code>match_args</code>, <code>kw_only</code>, <code>slots</code> (সতর্কতা: অনেক সেটআপে <code>slots=True</code> SQLAlchemy instrumentation-এর সাথে দ্বন্দ্ব করে — টেস্ট না করে ব্যবহার করবেন না), এবং <code>dataclass_callable</code>।
+<h3 id="s8-8">8.8 মডেল docstring</h3>
+<p>ক্লাসের docstring IDE, Sphinx ও inspection টুলের জন্য মডেলের ডকুমেন্টেশন হিসেবে কাজ করে:
+</p><div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Customer</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    গ্রাহক তথ্য সংরক্ষণের মাস্টার মডেল।</span>
+<span class="sd">    বিলিং ও শিপিং তথ্য এই টেবিলের সাথে সম্পর্কিত।</span>
+<span class="sd">    """</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"customers"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="s8-9">8.9 এক নজরে সামারি টেবিল</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Directive / Option</th>
+<th style="text-align: left;">Type</th>
+<th style="text-align: left;">উদ্দেশ্য</th>
+<th style="text-align: left;">সাধারণ ব্যবহার</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>__tablename__</code></td>
+<td style="text-align: left;"><code>str</code> / directive</td>
+<td style="text-align: left;">টেবিলের নাম</td>
+<td style="text-align: left;"><code>__tablename__ = "orders"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>__table_args__</code></td>
+<td style="text-align: left;"><code>tuple \| dict</code></td>
+<td style="text-align: left;">কনস্ট্রেইন্ট, ইনডেক্স, স্কিমা, dialect অপশন</td>
+<td style="text-align: left;"><code>(UniqueConstraint(...), {"schema": "core"})</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>__mapper_args__</code></td>
+<td style="text-align: left;"><code>dict</code></td>
+<td style="text-align: left;">Polymorphism, optimistic locking, eager defaults</td>
+<td style="text-align: left;"><code>{"polymorphic_on": "role", "version_id_col": version_id}</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>__abstract__</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;">নিজের টেবিল ছাড়া <code>Base</code> সাবক্লাস</td>
+<td style="text-align: left;"><code>__abstract__ = True</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>__table__</code></td>
+<td style="text-align: left;"><code>Table</code></td>
+<td style="text-align: left;">বিদ্যমান Core টেবিলে ম্যাপ</td>
+<td style="text-align: left;"><code>__table__ = legacy_table</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>@declared_attr</code></td>
+<td style="text-align: left;">decorator</td>
+<td style="text-align: left;">Mixin-এ প্রতি-সাবক্লাস কলাম/রিলেশনশিপ</td>
+<td style="text-align: left;"><code>@declared_attr def tenant_id(cls): ...</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>MappedAsDataclass</code></td>
+<td style="text-align: left;">base mixin</td>
+<td style="text-align: left;">মডেলকে আসল dataclass বানায়</td>
+<td style="text-align: left;"><code>class Base(MappedAsDataclass, DeclarativeBase)</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">docstring</td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;">মডেলের ডকুমেন্টেশন</td>
+<td style="text-align: left;"><code>"""বিবরণ"""</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="s9">9. Core <code>Table</code> সংজ্ঞা, Reflection ও Inspection</h2>
+<p>ORM-এর নিচে Core আছে। ক্লাস ছাড়াই টেবিল সংজ্ঞায়িত করা যায় — association টেবিল, রিপোর্টিং টেবিল বা হাই-থ্রুপুট Core-only কোডে কাজে লাগে।</p>
+<h3 id="s9-1">9.1 অ্যাডভান্সড কনস্ট্রেইন্টসহ বিশুদ্ধ Core টেবিল</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">Boolean</span><span class="p">,</span> <span class="n">CheckConstraint</span><span class="p">,</span> <span class="n">Column</span><span class="p">,</span> <span class="n">DateTime</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">,</span> <span class="n">Index</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span>
+    <span class="n">MetaData</span><span class="p">,</span> <span class="n">Numeric</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">Table</span><span class="p">,</span> <span class="n">UniqueConstraint</span><span class="p">,</span> <span class="n">func</span><span class="p">,</span> <span class="n">text</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">metadata</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">(</span><span class="n">naming_convention</span><span class="o">=</span><span class="n">NAMING_CONVENTION</span><span class="p">)</span>
+<span class="n">orders_table</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span>
+    <span class="s2">"orders"</span><span class="p">,</span>
+    <span class="n">metadata</span><span class="p">,</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"order_id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">autoincrement</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"customer_id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"customers.customer_id"</span><span class="p">,</span> <span class="n">ondelete</span><span class="o">=</span><span class="s2">"CASCADE"</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"order_code"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">32</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"total_amount"</span><span class="p">,</span> <span class="n">Numeric</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"status"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">server_default</span><span class="o">=</span><span class="s2">"PENDING"</span><span class="p">),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"is_active"</span><span class="p">,</span> <span class="n">Boolean</span><span class="p">,</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">server_default</span><span class="o">=</span><span class="n">text</span><span class="p">(</span><span class="s2">"true"</span><span class="p">)),</span>
+    <span class="n">Column</span><span class="p">(</span><span class="s2">"created_at"</span><span class="p">,</span> <span class="n">DateTime</span><span class="p">(</span><span class="n">timezone</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">server_default</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">(),</span> <span class="n">nullable</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+    <span class="c1"># টেবিল-লেভেল কনস্ট্রেইন্ট</span>
+    <span class="n">CheckConstraint</span><span class="p">(</span><span class="s2">"total_amount &gt;= 0"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"positive_total_amount"</span><span class="p">),</span>
+    <span class="n">UniqueConstraint</span><span class="p">(</span><span class="s2">"order_code"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"uq_orders_order_code"</span><span class="p">),</span>
+    <span class="c1"># Partial index: শুধু সক্রিয় অর্ডার ইনডেক্স হবে</span>
+    <span class="n">Index</span><span class="p">(</span><span class="s2">"ix_orders_active_created"</span><span class="p">,</span> <span class="s2">"created_at"</span><span class="p">,</span> <span class="n">postgresql_where</span><span class="o">=</span><span class="n">text</span><span class="p">(</span><span class="s2">"is_active"</span><span class="p">)),</span>
+<span class="p">)</span>
+</code></pre></div>
+<h3 id="s9-2">9.2 Reflection ও রানটাইম inspection</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Table</span><span class="p">,</span> <span class="n">inspect</span>
+<span class="n">inspector</span> <span class="o">=</span> <span class="n">inspect</span><span class="p">(</span><span class="n">sync_engine</span><span class="p">)</span>
+<span class="n">table_names</span> <span class="o">=</span> <span class="n">inspector</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="s2">"public"</span><span class="p">)</span>
+<span class="n">columns</span> <span class="o">=</span> <span class="n">inspector</span><span class="o">.</span><span class="n">get_columns</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)</span>
+<span class="n">foreign_keys</span> <span class="o">=</span> <span class="n">inspector</span><span class="o">.</span><span class="n">get_foreign_keys</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)</span>
+<span class="n">indexes</span> <span class="o">=</span> <span class="n">inspector</span><span class="o">.</span><span class="n">get_indexes</span><span class="p">(</span><span class="s2">"orders"</span><span class="p">)</span>
+<span class="c1"># বিদ্যমান টেবিলকে Core Table অবজেক্টে reflect করা</span>
+<span class="n">reflected_users</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">,</span> <span class="n">metadata</span><span class="p">,</span> <span class="n">autoload_with</span><span class="o">=</span><span class="n">sync_engine</span><span class="p">)</span>
+</code></pre></div>
+<p><code>AsyncEngine</code>-এ inspection কানেকশনের sync দিকে চালাতে হয়:
+</p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">with</span> <span class="n">async_engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">tables</span> <span class="o">=</span> <span class="k">await</span> <span class="n">conn</span><span class="o">.</span><span class="n">run_sync</span><span class="p">(</span><span class="k">lambda</span> <span class="n">sync_conn</span><span class="p">:</span> <span class="n">inspect</span><span class="p">(</span><span class="n">sync_conn</span><span class="p">)</span><span class="o">.</span><span class="n">get_table_names</span><span class="p">())</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">Reflection কখন কাজে লাগে</p>
+<ul>
+<li>পুরোনো (legacy) ডেটাবেস, যার মডেল আপনার কাছে নেই।</li>
+<li>অ্যাডমিন বা রিপোর্টিং টুল, যা যেকোনো টেবিল দেখাতে পারে।</li>
+<li>মাইগ্রেশনের পর যাচাই করা যে টেবিলে ঠিক কলামগুলো আছে।</li>
+</ul>
+<p>নতুন প্রজেক্টে সাধারণত reflection লাগে না। সেখানে মডেলই হলো স্কিমার আসল উৎস।</p>
+</div>
+<h2 id="bn-models-mistakes">সাধারণ ভুল</h2>
+<div class="admonition warning">
+<p class="admonition-title">সাধারণ ভুল</p>
+<ul>
+<li><strong>টাকার কলামে <code>Float</code></strong>: <code>0.1 + 0.2</code> হয়ে যায় <code>0.30000000000000004</code>। সবসময় <code>Numeric</code> + <code>Decimal</code>।</li>
+<li><strong><code>default=datetime.now()</code></strong>: <code>()</code> দিলে অ্যাপ চালুর মুহূর্তের সময় সব রো-তে বসে যায়। লিখুন <code>default=datetime.now</code> অথবা <code>server_default=func.now()</code>।</li>
+<li><strong><code>default=[]</code> বা <code>default={}</code></strong>: সব অবজেক্ট একই তালিকা শেয়ার করে। লিখুন <code>default=list</code> বা <code>default_factory=list</code>।</li>
+<li><strong>টাইমজোন ছাড়া <code>DateTime</code></strong>: সার্ভার বদলালে বা বিভিন্ন দেশের ইউজার এলে সময় গোলমাল হয়। <code>DateTime(timezone=True)</code> + UTC।</li>
+<li><strong>naming convention পরে যোগ করা</strong>: প্রথম দিনেই দিন।</li>
+</ul>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>সব মডেল একটি <code>Base(DeclarativeBase)</code> থেকে; <code>Base.metadata</code>-তে naming convention।</li>
+<li><code>Mapped[X]</code> = NOT NULL, <code>Mapped[X | None]</code> = NULL চলবে।</li>
+<li><code>mapped_column()</code>-এ টাইপ, <code>primary_key</code>, <code>unique</code>, <code>index</code>, <code>default</code>, <code>server_default</code>।</li>
+<li><code>default</code> চলে Python-এ, <code>server_default</code> চলে ডেটাবেসে।</li>
+<li>কনস্ট্রেইন্ট ও ইনডেক্স <code>__table_args__</code>-এ, ORM আচরণ <code>__mapper_args__</code>-এ।</li>
+<li>বারবার লাগা কলাম mixin-এ রাখুন।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> টেবিলগুলোর মধ্যে সম্পর্ক তৈরি করুন <a href="/blog/sqlalchemy/relationships">Relationship</a> অধ্যায়ে।</p>

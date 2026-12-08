@@ -1,0 +1,1761 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><code>Session</code>-এর <strong>প্রতিটি</strong> মেথড, প্রপার্টি ও কনস্ট্রাক্টর প্যারামিটার, সহজ বাংলায় আর উদাহরণসহ।</li>
+<li><code>sessionmaker</code>, <code>SessionTransaction</code>, <code>scoped_session</code> আর সেশন-সম্পর্কিত ফাংশনগুলো।</li>
+<li>তালিকাটি সরাসরি SQLAlchemy <strong>2.1</strong>-এর সোর্স থেকে তৈরি, তাই কোনো সদস্য বাদ পড়েনি।</li>
+</ul>
+</div>
+<p><code>Session</code> হলো ORM-এর কেন্দ্র। অবজেক্ট যোগ, খোঁজা, বদলানো, মোছা আর ট্রানজ্যাকশন, সব এর মাধ্যমেই। ধারণাগুলো সহজ ভাষায় বুঝতে আগে <a href="/blog/sqlalchemy/transactions">Transaction ও Session-এর ভেতরের কাজ</a> অধ্যায়টি পড়ে নিতে পারেন। এই পেজটি হলো "অভিধান": কোন মেথড ঠিক কী করে, তা খুঁজে দেখার জায়গা।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<p>এই পেজের সব উদাহরণ নিচের মডেল আর ডেটা ধরে লেখা, আর আমরা PostgreSQL 16-এ প্রতিটি উদাহরণ আলাদা করে চালিয়ে দেখেছি। ডেটাবেসে আগে থেকে তিনজন ইউজার আছেন: id ১ "রহিম" (একটি ঠিকানাসহ), id ২ "করিম", id ৩ "সুমি"।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">ForeignKey</span><span class="p">,</span> <span class="n">String</span><span class="p">,</span> <span class="n">create_engine</span><span class="p">,</span> <span class="n">func</span><span class="p">,</span> <span class="n">insert</span><span class="p">,</span> <span class="n">select</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">,</span> <span class="n">Mapped</span><span class="p">,</span> <span class="n">Session</span><span class="p">,</span> <span class="n">mapped_column</span><span class="p">,</span>
+                            <span class="n">relationship</span><span class="p">,</span> <span class="n">selectinload</span><span class="p">,</span> <span class="n">sessionmaker</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">(</span><span class="n">DeclarativeBase</span><span class="p">):</span>
+    <span class="k">pass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"users"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">name</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">))</span>
+    <span class="n">addresses</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="s2">"Address"</span><span class="p">]]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"user"</span><span class="p">,</span> <span class="n">cascade</span><span class="o">=</span><span class="s2">"all, delete-orphan"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Address</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+    <span class="n">__tablename__</span> <span class="o">=</span> <span class="s2">"addresses"</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">email</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">user_id</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">ForeignKey</span><span class="p">(</span><span class="s2">"users.id"</span><span class="p">))</span>
+    <span class="n">user</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="s2">"User"</span><span class="p">]</span> <span class="o">=</span> <span class="n">relationship</span><span class="p">(</span><span class="n">back_populates</span><span class="o">=</span><span class="s2">"addresses"</span><span class="p">)</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"postgresql+psycopg2://user:pass@localhost/shop"</span><span class="p">)</span>
+<span class="n">session</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+</code></pre></div>
+</div>
+<p>এখানে sync <code>Session</code> দেখানো হয়েছে। async কোডে প্রায় সব মেথড একই, শুধু সামনে <code>await</code> বসে। বিস্তারিত দেখুন <a href="/blog/sqlalchemy/api/async">Async API</a> পেজে।</p>
+<h2 id="session"><code>Session</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Session</span>
+</code></pre></div>
+<p>ORM-এর মাধ্যমে ডেটাবেসে সব কাজ (persistence) পরিচালনা করে। একটি <code>Session</code> একটি "কাজের খাতা" (unit of work): আপনি কোন অবজেক্ট যোগ করলেন, কোনটা বদলালেন, কোনটা মুছলেন, সব মনে রাখে, আর <code>flush()</code> বা <code>commit()</code>-এর সময় সঠিক ক্রমে SQL পাঠায়। ভেতরে একটি <strong>identity map</strong> রাখে, যাতে একই রো-র জন্য মেমরিতে একটাই অবজেক্ট থাকে।</p>
+<p>সাধারণ নিয়ম: একটি কাজ (যেমন একটি HTTP রিকোয়েস্ট) = একটি সেশন। কাজ শেষে বন্ধ করুন। <code>with Session(engine) as session:</code> লিখলে ব্লক শেষে নিজেই বন্ধ হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"নতুন ইউজার"</span><span class="p">))</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>
+</code></pre></div>
+<h3 id="session-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">future</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">autobegin</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">twophase</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">binds</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">enable_baked_queries</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">query_cls</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">join_transaction_mode</span><span class="o">=</span><span class="s1">'conditional_savepoint'</span><span class="p">,</span> <span class="n">close_resets_only</span><span class="o">=</span><span class="n">_NoArg</span><span class="o">.</span><span class="n">NO_ARG</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{})</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>bind</code></td>
+<td style="text-align: left;">যে <code>Engine</code> বা <code>Connection</code>-এর মাধ্যমে সেশন ডেটাবেসে যাবে। সাধারণত <code>Session(engine)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>autoflush</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট) হলে প্রতিটি কুয়েরির আগে সেশন নিজে থেকেই জমা পরিবর্তন <code>flush()</code> করে, যাতে কুয়েরি সেগুলো দেখতে পায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>future</code></td>
+<td style="text-align: left;">2.0 থেকে অর্থহীন, শুধু পুরোনো কোডের সাথে মিল রাখার জন্য আছে। সবসময় <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expire_on_commit</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট) হলে <code>commit()</code>-এর পর সব অবজেক্টের মান মুছে যায় (expire), পরে পড়লে আবার ডেটাবেস থেকে আসে। async-এ সাধারণত <code>False</code> দিন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>autobegin</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট) হলে প্রথম কাজের সময় ট্রানজ্যাকশন নিজে শুরু হয়। <code>False</code> দিলে আগে <code>session.begin()</code> না ডাকলে এরর।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>twophase</code></td>
+<td style="text-align: left;"><code>True</code> দিলে commit দুই ধাপে হয় (two-phase commit), একাধিক ডেটাবেসে একসাথে নিশ্চিতভাবে commit করার জন্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>binds</code></td>
+<td style="text-align: left;">মডেল বা টেবিল অনুযায়ী আলাদা Engine-এর একটি dict, যেমন <code>{User: engine1, Order: engine2}</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>enable_baked_queries</code></td>
+<td style="text-align: left;">পুরোনো "baked query" ক্যাশ চালু রাখবে কি না (legacy, শুধু <code>session.query()</code>-এ প্রভাব ফেলে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নিজের যেকোনো তথ্য রাখার জন্য একটি dict, পরে <code>session.info</code> দিয়ে পাওয়া যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>query_cls</code></td>
+<td style="text-align: left;">legacy <code>session.query()</code> কোন <code>Query</code> ক্লাস ব্যবহার করবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>autocommit</code></td>
+<td style="text-align: left;">1.x-এর পুরোনো autocommit মোড। 2.0-তে সরানো হয়েছে; শুধু <code>False</code> গ্রহণযোগ্য।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>join_transaction_mode</code></td>
+<td style="text-align: left;">বাইরে থেকে দেওয়া <code>Connection</code>-এ আগেই ট্রানজ্যাকশন চললে সেশন কীভাবে যোগ দেবে: <code>"conservative_savepoint"</code> (ডিফল্ট), <code>"create_savepoint"</code> (টেস্টে কাজের), <code>"rollback_only"</code>, <code>"control_fully"</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>close_resets_only</code></td>
+<td style="text-align: left;"><code>True</code> (ডিফল্ট) হলে <code>close()</code>-এর পরও সেশনটি আবার ব্যবহার করা যায়। <code>False</code> দিলে <code>close()</code> মানে চিরতরে বন্ধ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>execution_options</code></td>
+<td style="text-align: left;">(২.১-এ নতুন) এই সেশনের প্রতিটি <code>execute()</code>-এ প্রযোজ্য ডিফল্ট execution option-এর dict, যেমন <code>{"populate_existing": True}</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="session-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#session-add"><code>add()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টকে সেশনে যোগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-add-all"><code>add_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অনেকগুলো অবজেক্ট একসাথে সেশনে যোগ করে, প্রতিটির জন্য <code>add()</code> ডাকার সমান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-begin"><code>begin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্পষ্টভাবে একটি ট্রানজ্যাকশন শুরু করে আর একটি <code>SessionTransaction</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-begin-nested"><code>begin_nested()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চলমান ট্রানজ্যাকশনের ভেতরে একটি "নেস্টেড" ট্রানজ্যাকশন, মানে ডেটাবেসে <code>SAVEPOINT</code>, শুরু করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-bind-mapper"><code>bind_mapper()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি নির্দিষ্ট মডেলের সব কাজ কোন <code>Engine</code>-এ যাবে তা ঠিক করে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-bind-table"><code>bind_table()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>bind_mapper()</code>-এর মতো, তবে মডেলের বদলে একটি <code>Table</code>-এর জন্য Engine ঠিক করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-bulk-insert-mappings"><code>bulk_insert_mappings()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">dict-এর তালিকা দিয়ে অনেক রো দ্রুত <code>INSERT</code> করে, ORM অবজেক্ট না বানিয়ে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-bulk-save-objects"><code>bulk_save_objects()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">অনেক অবজেক্ট একসাথে INSERT/UPDATE করে, unit of work-এর অনেক হিসাব (event, relationship cascade) বাদ দিয়ে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-bulk-update-mappings"><code>bulk_update_mappings()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">primary key-সহ dict-এর তালিকা দিয়ে অনেক রো আপডেট করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-close"><code>close()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনের ট্রানজ্যাকশন শেষ (rollback) করে, কানেকশন পুলে ফেরত দেয়, আর সব অবজেক্টকে সেশন থেকে বিচ্ছিন্ন (detached) করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-commit"><code>commit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">জমা থাকা সব পরিবর্তন <code>flush()</code> করে, তারপর ডেটাবেসে <code>COMMIT</code> পাঠায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-connection"><code>connection()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনের চলমান ট্রানজ্যাকশনের সাথে যুক্ত Core <code>Connection</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-connection-callable"><code>connection_callable</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">ভেতরের একটি হুক, যা সাধারণত <code>None</code> থাকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-delete"><code>delete()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টকে মোছার জন্য চিহ্নিত করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-delete-all"><code>delete_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) অনেকগুলো অবজেক্ট একসাথে মোছার জন্য চিহ্নিত করে, প্রতিটিতে <code>delete()</code> ডাকার সমান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-deleted"><code>deleted</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">যে অবজেক্টগুলো <code>delete()</code> দিয়ে মোছার জন্য চিহ্নিত কিন্তু এখনো flush হয়নি, সেগুলোর সেট (set-এর মতো একটি কালেকশন)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-dirty"><code>dirty</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">যে persistent অবজেক্টগুলোর কোনো অ্যাট্রিবিউট বদলানো হয়েছে, সেগুলোর সেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-enable-relationship-loading"><code>enable_relationship_loading()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টকে সেশনে যোগ না করেই তার relationship লোড করার সুবিধা দেয়, ফরেন কি-র বর্তমান মান দিয়ে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-execute"><code>execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">যেকোনো স্টেটমেন্ট (<code>select</code>, <code>insert</code>, <code>update</code>, <code>delete</code>, <code>text</code>) চালায় আর একটি <code>Result</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-execution-options"><code>execution_options</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">(২.১-এ নতুন) কনস্ট্রাক্টরে দেওয়া ডিফল্ট execution option-গুলো, যা এই সেশনের প্রতিটি <code>execute()</code>-এ প্রয়োগ হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-expire"><code>expire()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টের সব (বা নির্দিষ্ট) অ্যাট্রিবিউটের মেমরিতে থাকা মান মুছে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-expire-all"><code>expire_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনের সব persistent অবজেক্টকে expire করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-expunge"><code>expunge()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টকে সেশন থেকে সরিয়ে দেয় (detached করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-expunge-all"><code>expunge_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনের সব অবজেক্ট সরিয়ে identity map খালি করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-flush"><code>flush()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">জমা থাকা সব পরিবর্তনের SQL (INSERT/UPDATE/DELETE) এখনই ডেটাবেসে পাঠায়, কিন্তু commit করে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-get"><code>get()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">primary key দিয়ে একটি অবজেক্ট দেয়, না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-get-bind"><code>get_bind()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি কুয়েরি বা মডেলের জন্য সেশন কোন <code>Engine</code>/<code>Connection</code> ব্যবহার করবে তা বের করে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-get-nested-transaction"><code>get_nested_transaction()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এখন কোনো নেস্টেড (SAVEPOINT) ট্রানজ্যাকশন চললে সেটার <code>SessionTransaction</code> দেয়, নইলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-get-one"><code>get_one()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>get()</code>-এর মতোই, কিন্তু রো না পেলে <code>None</code> না দিয়ে <code>NoResultFound</code> এরর দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-get-transaction"><code>get_transaction()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এখন যে মূল (root) ট্রানজ্যাকশন চলছে সেটার <code>SessionTransaction</code> দেয়, না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-identity-key"><code>identity_key()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টের identity map-এর key, মানে <code>(ক্লাস, primary key-র tuple, identity_token)</code> বানিয়ে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-in-nested-transaction"><code>in_nested_transaction()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এখন কোনো SAVEPOINT চললে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-in-transaction"><code>in_transaction()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এখন কোনো ট্রানজ্যাকশন চললে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">নিজের তথ্য রাখার একটি dict, যেমন রিকোয়েস্ট id বা বর্তমান ইউজার।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-invalidate"><code>invalidate()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশন বন্ধ করে, আর ব্যবহৃত DBAPI কানেকশনগুলো "অকেজো" ঘোষণা করে পুলে ফেরত না দিয়ে ফেলে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-is-active"><code>is_active</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">সেশন "আংশিক rollback" অবস্থায় না থাকলে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-is-modified"><code>is_modified()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্টের কোনো অ্যাট্রিবিউটের মান আসলেই বদলেছে কি না দেখে <code>True</code>/<code>False</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-merge"><code>merge()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বাইরের একটি অবজেক্টের অবস্থা সেশনের ভেতরের সংশ্লিষ্ট অবজেক্টে কপি করে, আর সেই ভেতরের অবজেক্টটি ফেরত দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-merge-all"><code>merge_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) অনেক অবজেক্টে একসাথে <code>merge()</code> চালায় আর merge করা অবজেক্টগুলোর তালিকা দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-new"><code>new</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">যে নতুন অবজেক্টগুলো <code>add()</code> করা হয়েছে কিন্তু এখনো flush হয়নি (pending), সেগুলোর সেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-no-autoflush"><code>no_autoflush</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">একটি context manager, যার ভেতরে সাময়িকভাবে autoflush বন্ধ থাকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-object-session"><code>object_session()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড</td>
+<td style="text-align: left;">একটি অবজেক্ট কোন সেশনের সাথে যুক্ত তা দেয়, না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-prepare"><code>prepare()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">two-phase commit-এর প্রথম ধাপ: চলমান ট্রানজ্যাকশন "প্রস্তুত" করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-query"><code>query()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">1.x যুগের <code>Query</code> অবজেক্ট দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-refresh"><code>refresh()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্টের মানগুলো এখনই ডেটাবেস থেকে আবার পড়ে আনে (একটি SELECT)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-reset"><code>reset()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনকে একদম শুরুর অবস্থায় ফিরিয়ে নেয়: ট্রানজ্যাকশন বাতিল, সব অবজেক্ট বিচ্ছিন্ন, কানেকশন ফেরত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-rollback"><code>rollback()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চলমান ট্রানজ্যাকশন বাতিল করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-scalar"><code>scalar()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি স্টেটমেন্ট চালিয়ে প্রথম রো-র প্রথম কলামের মানটি দেয় (না থাকলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#session-scalars"><code>scalars()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি স্টেটমেন্ট চালিয়ে প্রতিটি রো-র প্রথম কলাম দিয়ে একটি <code>ScalarResult</code> দেয়।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="session-add"><code>Session.add()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্টকে সেশনে যোগ করে। নতুন (transient) অবজেক্ট হলে পরের flush-এ <code>INSERT</code> হবে। অন্য সেশন থেকে আসা (detached) অবজেক্ট হলে আবার এই সেশনের সাথে যুক্ত হয়। <code>add()</code> নিজে কোনো SQL পাঠায় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"তানিয়া"</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>          <span class="c1"># এখন INSERT হলো</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>            <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="session-add-all"><code>Session.add_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">add_all</span><span class="p">(</span><span class="n">instances</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অনেকগুলো অবজেক্ট একসাথে সেশনে যোগ করে, প্রতিটির জন্য <code>add()</code> ডাকার সমান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">add_all</span><span class="p">([</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"অনু"</span><span class="p">),</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"বিনু"</span><span class="p">)])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-begin"><code>Session.begin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">begin</span><span class="p">(</span><span class="n">nested</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্পষ্টভাবে একটি ট্রানজ্যাকশন শুরু করে আর একটি <code>SessionTransaction</code> দেয়। সাধারণত <code>with session.begin():</code> আকারে ব্যবহার হয়: ব্লক ঠিকঠাক শেষ হলে নিজেই commit, এরর হলে rollback। আগে থেকেই ট্রানজ্যাকশন চললে এরর দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"নিরাপদ"</span><span class="p">))</span>
+<span class="c1"># এখানে নিজেই COMMIT হয়ে গেছে</span>
+</code></pre></div>
+<h3 id="session-begin-nested"><code>Session.begin_nested()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চলমান ট্রানজ্যাকশনের ভেতরে একটি "নেস্টেড" ট্রানজ্যাকশন, মানে ডেটাবেসে <code>SAVEPOINT</code>, শুরু করে। ভেতরের অংশ ব্যর্থ হলে শুধু সেটুকু বাতিল হয়, বাইরের কাজ থেকে যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"টিকে থাকবে"</span><span class="p">))</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">():</span>          <span class="c1"># SAVEPOINT</span>
+            <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"বাতিল হবে"</span><span class="p">))</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"সমস্যা"</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+        <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">3</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['টিকে থাকবে']</span>
+</code></pre></div>
+<h3 id="session-bind-mapper"><code>Session.bind_mapper()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">bind_mapper</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">bind</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি নির্দিষ্ট মডেলের সব কাজ কোন <code>Engine</code>-এ যাবে তা ঠিক করে দেয়। একাধিক ডেটাবেস ব্যবহার করলে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">bind_mapper</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get_bind</span><span class="p">(</span><span class="n">User</span><span class="p">)</span> <span class="ow">is</span> <span class="n">engine</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-bind-table"><code>Session.bind_table()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">bind_table</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">bind</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>bind_mapper()</code>-এর মতো, তবে মডেলের বদলে একটি <code>Table</code>-এর জন্য Engine ঠিক করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">bind_table</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="p">,</span> <span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get_bind</span><span class="p">(</span><span class="n">clause</span><span class="o">=</span><span class="n">User</span><span class="o">.</span><span class="n">__table__</span><span class="o">.</span><span class="n">select</span><span class="p">())</span> <span class="ow">is</span> <span class="n">engine</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-bulk-insert-mappings"><code>Session.bulk_insert_mappings()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">bulk_insert_mappings</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">mappings</span><span class="p">,</span> <span class="n">return_defaults</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">render_nulls</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>dict-এর তালিকা দিয়ে অনেক রো দ্রুত <code>INSERT</code> করে, ORM অবজেক্ট না বানিয়ে। আধুনিক বিকল্প: <code>session.execute(insert(User), [{...}, {...}])</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">bulk_insert_mappings</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="p">[{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"ক"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"খ"</span><span class="p">}])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="c1"># আধুনিক রূপ:</span>
+<span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">User</span><span class="p">),</span> <span class="p">[{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"গ"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"ঘ"</span><span class="p">}])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-bulk-save-objects"><code>Session.bulk_save_objects()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">bulk_save_objects</span><span class="p">(</span><span class="n">objects</span><span class="p">,</span> <span class="n">return_defaults</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">update_changed_only</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">preserve_order</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>অনেক অবজেক্ট একসাথে INSERT/UPDATE করে, unit of work-এর অনেক হিসাব (event, relationship cascade) বাদ দিয়ে। আধুনিক বিকল্প: <code>insert(Model)</code> / <code>update(Model)</code> স্টেটমেন্টে dict-এর তালিকা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">bulk_save_objects</span><span class="p">([</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"চ"</span><span class="p">),</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ছ"</span><span class="p">)])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-bulk-update-mappings"><code>Session.bulk_update_mappings()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">bulk_update_mappings</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">mappings</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>primary key-সহ dict-এর তালিকা দিয়ে অনেক রো আপডেট করে। আধুনিক বিকল্প: <code>session.execute(update(User), [{"id": 1, "name": "..."}])</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">bulk_update_mappings</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="p">[{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"করিম মিয়া"</span><span class="p">}])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="c1"># আধুনিক রূপ:</span>
+<span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">update</span><span class="p">(</span><span class="n">User</span><span class="p">),</span> <span class="p">[{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"সুমি আক্তার"</span><span class="p">}])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-close"><code>Session.close()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেশনের ট্রানজ্যাকশন শেষ (rollback) করে, কানেকশন পুলে ফেরত দেয়, আর সব অবজেক্টকে সেশন থেকে বিচ্ছিন্ন (detached) করে। ডিফল্টে (<code>close_resets_only=True</code>) এরপরও সেশনটি আবার ব্যবহার করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span> <span class="ow">in</span> <span class="n">session</span><span class="p">)</span>   <span class="c1"># False — এখন detached</span>
+</code></pre></div>
+<h3 id="session-commit"><code>Session.commit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>জমা থাকা সব পরিবর্তন <code>flush()</code> করে, তারপর ডেটাবেসে <code>COMMIT</code> পাঠায়। ডিফল্টে এরপর সব অবজেক্ট expire হয় (<code>expire_on_commit</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">user</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"করিম উদ্দিন"</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-connection"><code>Session.connection()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">connection</span><span class="p">(</span><span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেশনের চলমান ট্রানজ্যাকশনের সাথে যুক্ত Core <code>Connection</code> দেয়। একই ট্রানজ্যাকশনে raw SQL বা Core কাজ করতে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">conn</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">connection</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT count(*) FROM users"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="session-connection-callable"><code>Session.connection_callable</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের একটি হুক, যা সাধারণত <code>None</code> থাকে। horizontal sharding-এর মতো এক্সটেনশন এটি ব্যবহার করে ঠিক করে কোন কানেকশন লাগবে।</p>
+<h3 id="session-delete"><code>Session.delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্টকে মোছার জন্য চিহ্নিত করে। পরের flush-এ <code>DELETE</code> হয়। relationship-এ cascade থাকলে চাইল্ডও মোছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-delete-all"><code>Session.delete_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">delete_all</span><span class="p">(</span><span class="n">instances</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.১-এ নতুন) অনেকগুলো অবজেক্ট একসাথে মোছার জন্য চিহ্নিত করে, প্রতিটিতে <code>delete()</code> ডাকার সমান।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete_all</span><span class="p">(</span><span class="n">users</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-deleted"><code>Session.deleted</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>যে অবজেক্টগুলো <code>delete()</code> দিয়ে মোছার জন্য চিহ্নিত কিন্তু এখনো flush হয়নি, সেগুলোর সেট (set-এর মতো একটি কালেকশন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">deleted</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-dirty"><code>Session.dirty</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>যে persistent অবজেক্টগুলোর কোনো অ্যাট্রিবিউট বদলানো হয়েছে, সেগুলোর সেট। মান আসলে বদলেছে কি না নিশ্চিত হতে <code>is_modified()</code> দেখুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">user</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"রহিম উদ্দিন"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">dirty</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-enable-relationship-loading"><code>Session.enable_relationship_loading()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">enable_relationship_loading</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্টকে সেশনে যোগ না করেই তার relationship লোড করার সুবিধা দেয়, ফরেন কি-র বর্তমান মান দিয়ে। বিরল ক্ষেত্রে কাজে লাগে, যেমন ফর্মের ডেটা থেকে বানানো অবজেক্টের সম্পর্কিত অবজেক্ট দেখা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">addr</span> <span class="o">=</span> <span class="n">Address</span><span class="p">(</span><span class="n">email</span><span class="o">=</span><span class="s2">"new@example.com"</span><span class="p">,</span> <span class="n">user_id</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">enable_relationship_loading</span><span class="p">(</span><span class="n">addr</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">addr</span><span class="o">.</span><span class="n">user</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># রহিম — অথচ addr সেশনে add করা হয়নি</span>
+</code></pre></div>
+<h3 id="session-execute"><code>Session.execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>যেকোনো স্টেটমেন্ট (<code>select</code>, <code>insert</code>, <code>update</code>, <code>delete</code>, <code>text</code>) চালায় আর একটি <code>Result</code> দেয়। ORM ও Core দুই ধরনের কুয়েরিই এখানে চলে। প্যারামিটার হিসেবে dict বা dict-এর তালিকা (বাল্ক) দেওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">User</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">result</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">row</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="session-execution-options"><code>Session.execution_options</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>(২.১-এ নতুন) কনস্ট্রাক্টরে দেওয়া ডিফল্ট execution option-গুলো, যা এই সেশনের প্রতিটি <code>execute()</code>-এ প্রয়োগ হয়। শুধু পড়ার জন্য একটি dict।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{</span><span class="s2">"populate_existing"</span><span class="p">:</span> <span class="kc">True</span><span class="p">})</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">execution_options</span><span class="p">))</span>   <span class="c1"># {'populate_existing': True}</span>
+<span class="n">s</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-expire"><code>Session.expire()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">expire</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">attribute_names</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্টের সব (বা নির্দিষ্ট) অ্যাট্রিবিউটের মেমরিতে থাকা মান মুছে দেয়। পরের বার পড়লে ডেটাবেস থেকে নতুন করে আসে। async-এ expire করা মান পড়তে গেলে <code>MissingGreenlet</code> হয়, তাই সেখানে <code>refresh()</code> ভালো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">expire</span><span class="p">(</span><span class="n">user</span><span class="p">,</span> <span class="p">[</span><span class="s2">"name"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># আবার SELECT চালিয়ে আনে</span>
+</code></pre></div>
+<h3 id="session-expire-all"><code>Session.expire_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">expire_all</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেশনের সব persistent অবজেক্টকে expire করে। অন্য কেউ ডেটাবেস বদলেছে জানলে সব নতুন করে পড়তে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">expire_all</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-expunge"><code>Session.expunge()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">expunge</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি অবজেক্টকে সেশন থেকে সরিয়ে দেয় (detached করে)। ডেটাবেসে কিছু হয় না, শুধু সেশন আর এটাকে ট্র্যাক করে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">expunge</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span> <span class="ow">in</span> <span class="n">session</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="session-expunge-all"><code>Session.expunge_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">expunge_all</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেশনের সব অবজেক্ট সরিয়ে identity map খালি করে। লম্বা লুপে মেমরি খালি রাখতে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="n">session</span><span class="o">.</span><span class="n">expunge_all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">identity_map</span><span class="p">))</span>   <span class="c1"># 0</span>
+</code></pre></div>
+<h3 id="session-flush"><code>Session.flush()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">flush</span><span class="p">(</span><span class="n">objects</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>জমা থাকা সব পরিবর্তনের SQL (INSERT/UPDATE/DELETE) এখনই ডেটাবেসে পাঠায়, কিন্তু commit করে না। ট্রানজ্যাকশন খোলাই থাকে। নতুন রো-র id দরকার হলে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ফ্লাশ"</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>     <span class="c1"># None</span>
+<span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>     <span class="c1"># 4 — কিন্তু এখনো commit হয়নি</span>
+</code></pre></div>
+<h3 id="session-get"><code>Session.get()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">entity</span><span class="p">,</span> <span class="n">ident</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">populate_existing</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_for_update</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">identity_token</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>primary key দিয়ে একটি অবজেক্ট দেয়, না থাকলে <code>None</code>। আগে identity map দেখে, সেখানে থাকলে ডেটাবেসে যায়ই না। composite key হলে tuple দিন। <code>options=</code>, <code>with_for_update=</code>, <code>populate_existing=</code> দেওয়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="p">[</span><span class="n">selectinload</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">addresses</span><span class="p">)])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="p">[</span><span class="n">a</span><span class="o">.</span><span class="n">email</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">user</span><span class="o">.</span><span class="n">addresses</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">999</span><span class="p">))</span>   <span class="c1"># None</span>
+</code></pre></div>
+<h3 id="session-get-bind"><code>Session.get_bind()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">get_bind</span><span class="p">(</span><span class="n">mapper</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">clause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি কুয়েরি বা মডেলের জন্য সেশন কোন <code>Engine</code>/<code>Connection</code> ব্যবহার করবে তা বের করে দেয়। একাধিক ডেটাবেসের রাউটিং কাস্টমাইজ করতে সাবক্লাসে override করা হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get_bind</span><span class="p">())</span>   <span class="c1"># Engine(postgresql+psycopg2://...)</span>
+</code></pre></div>
+<h3 id="session-get-nested-transaction"><code>Session.get_nested_transaction()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">get_nested_transaction</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এখন কোনো নেস্টেড (SAVEPOINT) ট্রানজ্যাকশন চললে সেটার <code>SessionTransaction</code> দেয়, নইলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get_nested_transaction</span><span class="p">())</span>        <span class="c1"># None</span>
+    <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">():</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get_nested_transaction</span><span class="p">()</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-get-one"><code>Session.get_one()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">get_one</span><span class="p">(</span><span class="n">entity</span><span class="p">,</span> <span class="n">ident</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">populate_existing</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_for_update</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">identity_token</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>get()</code>-এর মতোই, কিন্তু রো না পেলে <code>None</code> না দিয়ে <code>NoResultFound</code> এরর দেয়। "অবশ্যই থাকবে" এমন ক্ষেত্রে কোড পরিষ্কার রাখে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoResultFound</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get_one</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">get_one</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">999</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">NoResultFound</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"পাওয়া যায়নি"</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="session-get-transaction"><code>Session.get_transaction()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">get_transaction</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এখন যে মূল (root) ট্রানজ্যাকশন চলছে সেটার <code>SessionTransaction</code> দেয়, না থাকলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get_transaction</span><span class="p">())</span>       <span class="c1"># None — এখনো কিছু করা হয়নি</span>
+<span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>                   <span class="c1"># autobegin</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">get_transaction</span><span class="p">()</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-identity-key"><code>Session.identity_key()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">identity_key</span><span class="p">(</span><span class="n">class_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">ident</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">instance</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">row</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">identity_token</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<p>একটি অবজেক্টের identity map-এর key, মানে <code>(ক্লাস, primary key-র tuple, identity_token)</code> বানিয়ে দেয়। ক্লাস মেথড, তাই সেশন ছাড়াও ডাকা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">Session</span><span class="o">.</span><span class="n">identity_key</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>   <span class="c1"># (&lt;class '...User'&gt;, (1,), None)</span>
+</code></pre></div>
+<h3 id="session-in-nested-transaction"><code>Session.in_nested_transaction()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">in_nested_transaction</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এখন কোনো SAVEPOINT চললে <code>True</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+    <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">():</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">in_nested_transaction</span><span class="p">())</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-in-transaction"><code>Session.in_transaction()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এখন কোনো ট্রানজ্যাকশন চললে <code>True</code>। প্রথম কুয়েরির পর autobegin হলেও <code>True</code> হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">())</span>   <span class="c1"># False</span>
+<span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">())</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-info"><code>Session.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>নিজের তথ্য রাখার একটি dict, যেমন রিকোয়েস্ট id বা বর্তমান ইউজার। event hook-এ এই তথ্য পড়া যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"request_id"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"req-42"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"request_id"</span><span class="p">])</span>
+</code></pre></div>
+<h3 id="session-invalidate"><code>Session.invalidate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">invalidate</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেশন বন্ধ করে, আর ব্যবহৃত DBAPI কানেকশনগুলো "অকেজো" ঘোষণা করে পুলে ফেরত না দিয়ে ফেলে দেয়। কানেকশন নষ্ট হয়ে গেছে সন্দেহ হলে (যেমন টাইমআউট বা বাতিল হওয়া কাজের পর) ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">invalidate</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-is-active"><code>Session.is_active</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>সেশন "আংশিক rollback" অবস্থায় না থাকলে <code>True</code>। flush-এ এরর হওয়ার পর <code>rollback()</code> না ডাকা পর্যন্ত এটি <code>False</code> থাকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">is_active</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-is-modified"><code>Session.is_modified()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">is_modified</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">include_collections</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্টের কোনো অ্যাট্রিবিউটের মান আসলেই বদলেছে কি না দেখে <code>True</code>/<code>False</code> দেয়। একই মান আবার বসালে <code>dirty</code>-তে থাকলেও এখানে <code>False</code> আসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">user</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"রহিম"</span>                 <span class="c1"># একই মান</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">is_modified</span><span class="p">(</span><span class="n">user</span><span class="p">))</span>   <span class="c1"># False</span>
+<span class="n">user</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"রহিম খান"</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">is_modified</span><span class="p">(</span><span class="n">user</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-merge"><code>Session.merge()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">load</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বাইরের একটি অবজেক্টের অবস্থা সেশনের ভেতরের সংশ্লিষ্ট অবজেক্টে কপি করে, আর সেই ভেতরের অবজেক্টটি ফেরত দেয়। একই primary key-এর অবজেক্ট না থাকলে ডেটাবেস থেকে লোড করে, তাও না পেলে নতুন বানায়। দেওয়া অবজেক্টটি নিজে সেশনে যুক্ত হয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">outside</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"করিম (নতুন নাম)"</span><span class="p">)</span>
+<span class="n">merged</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">outside</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">merged</span> <span class="ow">is</span> <span class="n">outside</span><span class="p">,</span> <span class="n">merged</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># False করিম (নতুন নাম)</span>
+</code></pre></div>
+<h3 id="session-merge-all"><code>Session.merge_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">merge_all</span><span class="p">(</span><span class="n">instances</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">load</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.১-এ নতুন) অনেক অবজেক্টে একসাথে <code>merge()</code> চালায় আর merge করা অবজেক্টগুলোর তালিকা দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">merged</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">merge_all</span><span class="p">([</span><span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ক২"</span><span class="p">),</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"স৩"</span><span class="p">)])</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">merged</span><span class="p">])</span>
+</code></pre></div>
+<h3 id="session-new"><code>Session.new</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>যে নতুন অবজেক্টগুলো <code>add()</code> করা হয়েছে কিন্তু এখনো flush হয়নি (pending), সেগুলোর সেট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"নতুন"</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span> <span class="ow">in</span> <span class="n">session</span><span class="o">.</span><span class="n">new</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-no-autoflush"><code>Session.no_autoflush</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>একটি context manager, যার ভেতরে সাময়িকভাবে autoflush বন্ধ থাকে। অর্ধেক তৈরি অবজেক্ট নিয়ে কুয়েরি চালাতে হলে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="p">()</span>                     <span class="c1"># name এখনো নেই (NOT NULL)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">no_autoflush</span><span class="p">:</span>
+    <span class="n">count</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">User</span><span class="p">))</span>   <span class="c1"># flush হবে না</span>
+<span class="n">user</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"পরে নাম দিলাম"</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">)</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="session-object-session"><code>Session.object_session()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">object_session</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<p>একটি অবজেক্ট কোন সেশনের সাথে যুক্ত তা দেয়, না থাকলে <code>None</code>। ক্লাস মেথড।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Session</span><span class="o">.</span><span class="n">object_session</span><span class="p">(</span><span class="n">user</span><span class="p">)</span> <span class="ow">is</span> <span class="n">session</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-prepare"><code>Session.prepare()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">prepare</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>two-phase commit-এর প্রথম ধাপ: চলমান ট্রানজ্যাকশন "প্রস্তুত" করে। শুধু <code>twophase=True</code> সেশনে চলে। PostgreSQL-এ এর জন্য সার্ভারে <code>max_prepared_transactions</code> শূন্যের বেশি হতে হয় (ডিফল্ট শূন্য, তাই উদাহরণটি আমাদের টেস্ট সার্ভারে চালানো হয়নি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">twophase</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+    <span class="n">s</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"দুই ধাপ"</span><span class="p">))</span>
+    <span class="n">s</span><span class="o">.</span><span class="n">prepare</span><span class="p">()</span>
+    <span class="n">s</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="session-query"><code>Session.query()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="o">*</span><span class="n">entities</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>1.x যুগের <code>Query</code> অবজেক্ট দেয়। এখনো চলে, কিন্তু নতুন কোডে <code>select()</code> + <code>session.scalars()</code> / <code>session.execute()</code> ব্যবহার করুন। <code>Query</code>-এর সব মেথড আর তাদের ২.০ বিকল্প: <a href="/blog/sqlalchemy/api/query">Legacy Query API</a>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">old</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="n">new</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"রহিম"</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">old</span> <span class="o">==</span> <span class="n">new</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="session-refresh"><code>Session.refresh()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">attribute_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_for_update</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>অবজেক্টের মানগুলো এখনই ডেটাবেস থেকে আবার পড়ে আনে (একটি SELECT)। ডেটাবেসে তৈরি মান (server_default, trigger) পেতে, বা অন্য কারো পরিবর্তন দেখতে ব্যবহার হয়। <code>attribute_names=</code> দিয়ে নির্দিষ্ট অ্যাট্রিবিউট বা relationship-ও রিফ্রেশ করা যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">other</span><span class="p">:</span>      <span class="c1"># অন্য কানেকশন থেকে কেউ নাম বদলাল</span>
+    <span class="n">other</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">update</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"বাইরে বদলানো"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>          <span class="c1"># রহিম — মেমরিতে পুরোনো মান</span>
+<span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>          <span class="c1"># বাইরে বদলানো</span>
+</code></pre></div>
+<h3 id="session-reset"><code>Session.reset()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">reset</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেশনকে একদম শুরুর অবস্থায় ফিরিয়ে নেয়: ট্রানজ্যাকশন বাতিল, সব অবজেক্ট বিচ্ছিন্ন, কানেকশন ফেরত। <code>close()</code>-এর মতোই, তবে <code>close_resets_only=False</code> থাকলেও সেশনটি আবার ব্যবহারযোগ্য রাখে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">reset</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">identity_map</span><span class="p">))</span>   <span class="c1"># 0</span>
+</code></pre></div>
+<h3 id="session-rollback"><code>Session.rollback()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চলমান ট্রানজ্যাকশন বাতিল করে। নতুন (pending) অবজেক্ট বাদ পড়ে, আর বাকি অবজেক্ট expire হয়। কোনো এরর ধরার পর সেশন আবার ব্যবহার করতে হলে অবশ্যই <code>rollback()</code> লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"বাতিল"</span><span class="p">))</span>
+<span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">User</span><span class="p">)))</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="session-scalar"><code>Session.scalar()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি স্টেটমেন্ট চালিয়ে প্রথম রো-র প্রথম কলামের মানটি দেয় (না থাকলে <code>None</code>)। গণনা, সর্বোচ্চ মান, বা একটি অবজেক্ট আনতে সুবিধাজনক।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">total</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">User</span><span class="p">))</span>
+<span class="n">first</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">total</span><span class="p">,</span> <span class="n">first</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># 3 রহিম</span>
+</code></pre></div>
+<h3 id="session-scalars"><code>Session.scalars()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি স্টেটমেন্ট চালিয়ে প্রতিটি রো-র প্রথম কলাম দিয়ে একটি <code>ScalarResult</code> দেয়। ORM অবজেক্টের তালিকা আনার সবচেয়ে প্রচলিত উপায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">users</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">User</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">&lt;</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">u</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">users</span><span class="p">])</span>   <span class="c1"># ['রহিম', 'করিম']</span>
+</code></pre></div>
+<h2 id="sessionmaker"><code>sessionmaker</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">sessionmaker</span>
+</code></pre></div>
+<p>একটি <strong>সেশন কারখানা</strong>। একবার কনফিগার করে রাখুন (engine, <code>expire_on_commit</code> ইত্যাদি), তারপর যতবার দরকার <code>SessionLocal()</code> ডেকে একই সেটিংয়ের নতুন সেশন বানান। অ্যাপে সাধারণত মডিউল লেভেলে একটি sessionmaker থাকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">SessionLocal</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">SessionLocal</span><span class="p">()</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="sessionmaker-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">sessionmaker</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">class_</span><span class="o">=</span><span class="n">Session</span><span class="p">,</span> <span class="n">autoflush</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">info</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>bind</code></td>
+<td style="text-align: left;">নতুন সেশনগুলো কোন <code>Engine</code>-এ যুক্ত হবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>class_</code></td>
+<td style="text-align: left;">কোন সেশন ক্লাস বানাবে, ডিফল্ট <code>Session</code>। নিজের সাবক্লাস দিতে পারেন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>autoflush</code></td>
+<td style="text-align: left;">নতুন সেশনের <code>autoflush</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>expire_on_commit</code></td>
+<td style="text-align: left;">নতুন সেশনের <code>expire_on_commit</code> সেটিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>info</code></td>
+<td style="text-align: left;">নতুন প্রতিটি সেশনের <code>info</code> dict-এ যা থাকবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;">বাকি যেকোনো <code>Session</code> কনস্ট্রাক্টর প্যারামিটার (যেমন <code>autobegin</code>, <code>join_transaction_mode</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sessionmaker-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#sessionmaker-begin"><code>begin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নতুন সেশন বানিয়ে সাথে সাথে একটি ট্রানজ্যাকশনও শুরু করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionmaker-configure"><code>configure()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">sessionmaker-এর সেটিং পরে বদলায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionmaker-identity-key"><code>identity_key()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টের identity map-এর key, মানে <code>(ক্লাস, primary key-র tuple, identity_token)</code> বানিয়ে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessionmaker-object-session"><code>object_session()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড</td>
+<td style="text-align: left;">একটি অবজেক্ট কোন সেশনের সাথে যুক্ত তা দেয়, না থাকলে <code>None</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sessionmaker-begin"><code>sessionmaker.begin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">sessionmaker</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নতুন সেশন বানিয়ে সাথে সাথে একটি ট্রানজ্যাকশনও শুরু করে। <code>with</code> ব্লক শেষে commit হয়, তারপর সেশন বন্ধ হয়। এরর হলে rollback।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">SessionLocal</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">SessionLocal</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+    <span class="n">s</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"এক লাইনে"</span><span class="p">))</span>
+<span class="c1"># এখানে commit + close দুটোই হয়ে গেছে</span>
+</code></pre></div>
+<h3 id="sessionmaker-configure"><code>sessionmaker.configure()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">sessionmaker</span><span class="o">.</span><span class="n">configure</span><span class="p">(</span><span class="o">**</span><span class="n">new_kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>sessionmaker-এর সেটিং পরে বদলায়। এরপর থেকে বানানো সেশনে নতুন সেটিং প্রযোজ্য। শুরুতে engine জানা না থাকলে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">SessionLocal</span> <span class="o">=</span> <span class="n">sessionmaker</span><span class="p">()</span>
+<span class="n">SessionLocal</span><span class="o">.</span><span class="n">configure</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">SessionLocal</span><span class="p">()</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="sessionmaker-identity-key"><code>sessionmaker.identity_key()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">sessionmaker</span><span class="o">.</span><span class="n">identity_key</span><span class="p">(</span><span class="n">class_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">ident</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">instance</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">row</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">identity_token</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<p>কাজ হুবহু <a href="#session-identity-key"><code>Session.identity_key</code></a>-এর মতো।</p>
+<h3 id="sessionmaker-object-session"><code>sessionmaker.object_session()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">sessionmaker</span><span class="o">.</span><span class="n">object_session</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<p>কাজ হুবহু <a href="#session-object-session"><code>Session.object_session</code></a>-এর মতো।</p>
+<h2 id="sessiontransaction"><code>SessionTransaction</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">SessionTransaction</span>
+</code></pre></div>
+<p>সেশন লেভেলের একটি ট্রানজ্যাকশন। <code>session.begin()</code> বা <code>session.begin_nested()</code> এটি ফেরত দেয়। সাধারণত সরাসরি ব্যবহার করতে হয় না; <code>with session.begin():</code> লিখলেই যথেষ্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">trans</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ট্রানজ্যাকশনে"</span><span class="p">))</span>
+<span class="n">trans</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="sessiontransaction-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-bound-connection"><code>bound_connection()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) এই ট্রানজ্যাকশন একটি নির্দিষ্ট bind-এর (engine/মডেল) জন্য যে <code>Connection</code> আগেই নিয়েছে সেটি দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-close"><code>close()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশনটি বন্ধ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-commit"><code>commit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই ট্রানজ্যাকশন commit করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-connection"><code>connection()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি bind key-র (যেমন মডেলের mapper) জন্য এই ট্রানজ্যাকশনের <code>Connection</code> দেয়, দরকার হলে নতুন নেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-connections"><code>connections</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">এই ট্রানজ্যাকশন এ পর্যন্ত যেসব <code>Connection</code> নিয়েছে সেগুলোর dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-declare-states"><code>declare_states()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড (internal)</td>
+<td style="text-align: left;">ভেতরের একটি ডেকোরেটর, যা ঠিক করে কোন অবস্থায় কোন মেথড ডাকা বৈধ (যেমন বন্ধ ট্রানজ্যাকশনে commit নয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-is-active"><code>is_active</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">ট্রানজ্যাকশনটি এখনো চালু থাকলে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-nested"><code>nested</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">এটি SAVEPOINT (নেস্টেড) ট্রানজ্যাকশন হলে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-parent"><code>parent</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">এই ট্রানজ্যাকশনের প্যারেন্ট <code>SessionTransaction</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-prepare"><code>prepare()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">two-phase commit-এর প্রস্তুতি ধাপ; <code>Session.prepare()</code>-এর মতো (twophase সেশন ও ডেটাবেসে সাপোর্ট লাগে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#sessiontransaction-rollback"><code>rollback()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই ট্রানজ্যাকশন বাতিল করে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sessiontransaction-bound-connection"><code>SessionTransaction.bound_connection()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionTransaction</span><span class="o">.</span><span class="n">bound_connection</span><span class="p">(</span><span class="n">bindkey</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(২.১-এ নতুন) এই ট্রানজ্যাকশন একটি নির্দিষ্ট bind-এর (engine/মডেল) জন্য যে <code>Connection</code> আগেই নিয়েছে সেটি দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">trans</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">trans</span><span class="o">.</span><span class="n">bound_connection</span><span class="p">(</span><span class="n">User</span><span class="p">))</span>   <span class="c1"># &lt;sqlalchemy.engine.base.Connection ...&gt;</span>
+</code></pre></div>
+<h3 id="sessiontransaction-close"><code>SessionTransaction.close()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionTransaction</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">invalidate</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশনটি বন্ধ করে। commit না হয়ে থাকলে rollback হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">trans</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+<span class="n">trans</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">())</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="sessiontransaction-commit"><code>SessionTransaction.commit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionTransaction</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই ট্রানজ্যাকশন commit করে। নেস্টেড হলে SAVEPOINT release হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">trans</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"কমিট"</span><span class="p">))</span>
+<span class="n">trans</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="sessiontransaction-connection"><code>SessionTransaction.connection()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionTransaction</span><span class="o">.</span><span class="n">connection</span><span class="p">(</span><span class="n">bindkey</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি bind key-র (যেমন মডেলের mapper) জন্য এই ট্রানজ্যাকশনের <code>Connection</code> দেয়, দরকার হলে নতুন নেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">trans</span><span class="p">:</span>
+    <span class="n">conn</span> <span class="o">=</span> <span class="n">trans</span><span class="o">.</span><span class="n">connection</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="sessiontransaction-connections"><code>SessionTransaction.connections</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>এই ট্রানজ্যাকশন এ পর্যন্ত যেসব <code>Connection</code> নিয়েছে সেগুলোর dict।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">trans</span><span class="p">:</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">trans</span><span class="o">.</span><span class="n">connections</span><span class="p">))</span>   <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="sessiontransaction-declare-states"><code>SessionTransaction.declare_states()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionTransaction</span><span class="o">.</span><span class="n">declare_states</span><span class="p">(</span><span class="n">prerequisite_states</span><span class="p">,</span> <span class="n">moves_to</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>ভেতরের একটি ডেকোরেটর, যা ঠিক করে কোন অবস্থায় কোন মেথড ডাকা বৈধ (যেমন বন্ধ ট্রানজ্যাকশনে commit নয়)। অ্যাপ কোডে দরকার হয় না।</p>
+<h3 id="sessiontransaction-is-active"><code>SessionTransaction.is_active</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>ট্রানজ্যাকশনটি এখনো চালু থাকলে <code>True</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">trans</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">trans</span><span class="o">.</span><span class="n">is_active</span><span class="p">)</span>   <span class="c1"># True</span>
+<span class="n">trans</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">trans</span><span class="o">.</span><span class="n">is_active</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="sessiontransaction-nested"><code>SessionTransaction.nested</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>এটি SAVEPOINT (নেস্টেড) ট্রানজ্যাকশন হলে <code>True</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">outer</span><span class="p">:</span>
+    <span class="n">inner</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">outer</span><span class="o">.</span><span class="n">nested</span><span class="p">,</span> <span class="n">inner</span><span class="o">.</span><span class="n">nested</span><span class="p">)</span>   <span class="c1"># False True</span>
+    <span class="n">inner</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="sessiontransaction-parent"><code>SessionTransaction.parent</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>এই ট্রানজ্যাকশনের প্যারেন্ট <code>SessionTransaction</code>। মূল ট্রানজ্যাকশনের জন্য <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">outer</span><span class="p">:</span>
+    <span class="n">inner</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">inner</span><span class="o">.</span><span class="n">parent</span> <span class="ow">is</span> <span class="n">outer</span><span class="p">)</span>   <span class="c1"># True</span>
+    <span class="n">inner</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="sessiontransaction-prepare"><code>SessionTransaction.prepare()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionTransaction</span><span class="o">.</span><span class="n">prepare</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>two-phase commit-এর প্রস্তুতি ধাপ; <code>Session.prepare()</code>-এর মতো (twophase সেশন ও ডেটাবেসে সাপোর্ট লাগে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">trans</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">twophase</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+<span class="n">trans</span><span class="o">.</span><span class="n">prepare</span><span class="p">()</span>
+<span class="n">trans</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="sessiontransaction-rollback"><code>SessionTransaction.rollback()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">SessionTransaction</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই ট্রানজ্যাকশন বাতিল করে। নেস্টেড হলে শুধু SAVEPOINT পর্যন্ত ফেরে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">trans</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"বাতিল"</span><span class="p">))</span>
+<span class="n">trans</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="scoped-session"><code>scoped_session</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">scoped_session</span>
+</code></pre></div>
+<p>একটি "রেজিস্ট্রি", যা প্রতি থ্রেডে (বা আপনার ঠিক করা scope-এ) একটি করে সেশন রাখে। <code>Session()</code> না বানিয়ে সরাসরি <code>db_session.add(...)</code> লিখলে সে নিজেই বর্তমান থ্রেডের সেশন খুঁজে কাজটি করে। Flask-এর মতো থ্রেড-ভিত্তিক অ্যাপে প্রচলিত। FastAPI-তে সাধারণত দরকার নেই, সেখানে <code>Depends(get_db)</code> ভালো। এর প্রায় সব মেথড <code>Session</code>-এর মেথডের proxy।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">db_session</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">User</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"থ্রেড সেশন"</span><span class="p">))</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">db_session</span><span class="p">()</span> <span class="ow">is</span> <span class="n">db_session</span><span class="p">())</span>   <span class="c1"># True — একই থ্রেডে একই সেশন</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="scoped-session-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="p">(</span><span class="n">session_factory</span><span class="p">,</span> <span class="n">scopefunc</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>session_factory</code></td>
+<td style="text-align: left;">নতুন সেশন বানানোর কারখানা, সাধারণত একটি <code>sessionmaker</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>scopefunc</code></td>
+<td style="text-align: left;">একটি ফাংশন, যা বর্তমান "scope"-এর key দেয় (যেমন রিকোয়েস্ট id)। না দিলে প্রতি থ্রেডে একটি সেশন।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="scoped-session-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-add"><code>add()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টকে সেশনে যোগ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-add-all"><code>add_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অনেকগুলো অবজেক্ট একসাথে সেশনে যোগ করে, প্রতিটির জন্য <code>add()</code> ডাকার সমান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-autoflush"><code>autoflush</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বর্তমান সেশনের <code>autoflush</code> সেটিং পড়া বা বদলানোর proxy।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-begin"><code>begin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্পষ্টভাবে একটি ট্রানজ্যাকশন শুরু করে আর একটি <code>SessionTransaction</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-begin-nested"><code>begin_nested()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চলমান ট্রানজ্যাকশনের ভেতরে একটি "নেস্টেড" ট্রানজ্যাকশন, মানে ডেটাবেসে <code>SAVEPOINT</code>, শুরু করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-bind"><code>bind</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বর্তমান সেশন কোন <code>Engine</code>-এ যুক্ত তা দেয় (proxy)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-binds"><code>binds</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বর্তমান সেশনের মডেল/টেবিল-ভিত্তিক bind-এর dict (proxy)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-bulk-insert-mappings"><code>bulk_insert_mappings()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">dict-এর তালিকা দিয়ে অনেক রো দ্রুত <code>INSERT</code> করে, ORM অবজেক্ট না বানিয়ে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-bulk-save-objects"><code>bulk_save_objects()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অনেক অবজেক্ট একসাথে INSERT/UPDATE করে, unit of work-এর অনেক হিসাব (event, relationship cascade) বাদ দিয়ে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-bulk-update-mappings"><code>bulk_update_mappings()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">primary key-সহ dict-এর তালিকা দিয়ে অনেক রো আপডেট করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-close"><code>close()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনের ট্রানজ্যাকশন শেষ (rollback) করে, কানেকশন পুলে ফেরত দেয়, আর সব অবজেক্টকে সেশন থেকে বিচ্ছিন্ন (detached) করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-commit"><code>commit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">জমা থাকা সব পরিবর্তন <code>flush()</code> করে, তারপর ডেটাবেসে <code>COMMIT</code> পাঠায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-configure"><code>configure()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ভেতরের <code>sessionmaker</code>-এর সেটিং বদলায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-connection"><code>connection()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনের চলমান ট্রানজ্যাকশনের সাথে যুক্ত Core <code>Connection</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-delete"><code>delete()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টকে মোছার জন্য চিহ্নিত করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-delete-all"><code>delete_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) অনেকগুলো অবজেক্ট একসাথে মোছার জন্য চিহ্নিত করে, প্রতিটিতে <code>delete()</code> ডাকার সমান।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-deleted"><code>deleted</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">যে অবজেক্টগুলো <code>delete()</code> দিয়ে মোছার জন্য চিহ্নিত কিন্তু এখনো flush হয়নি, সেগুলোর সেট (set-এর মতো একটি কালেকশন)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-dirty"><code>dirty</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">যে persistent অবজেক্টগুলোর কোনো অ্যাট্রিবিউট বদলানো হয়েছে, সেগুলোর সেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-execute"><code>execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">যেকোনো স্টেটমেন্ট (<code>select</code>, <code>insert</code>, <code>update</code>, <code>delete</code>, <code>text</code>) চালায় আর একটি <code>Result</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-execution-options"><code>execution_options</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">(২.১-এ নতুন) কনস্ট্রাক্টরে দেওয়া ডিফল্ট execution option-গুলো, যা এই সেশনের প্রতিটি <code>execute()</code>-এ প্রয়োগ হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-expire"><code>expire()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টের সব (বা নির্দিষ্ট) অ্যাট্রিবিউটের মেমরিতে থাকা মান মুছে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-expire-all"><code>expire_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনের সব persistent অবজেক্টকে expire করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-expunge"><code>expunge()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টকে সেশন থেকে সরিয়ে দেয় (detached করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-expunge-all"><code>expunge_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনের সব অবজেক্ট সরিয়ে identity map খালি করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-flush"><code>flush()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">জমা থাকা সব পরিবর্তনের SQL (INSERT/UPDATE/DELETE) এখনই ডেটাবেসে পাঠায়, কিন্তু commit করে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-get"><code>get()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">primary key দিয়ে একটি অবজেক্ট দেয়, না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-get-bind"><code>get_bind()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি কুয়েরি বা মডেলের জন্য সেশন কোন <code>Engine</code>/<code>Connection</code> ব্যবহার করবে তা বের করে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-get-one"><code>get_one()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>get()</code>-এর মতোই, কিন্তু রো না পেলে <code>None</code> না দিয়ে <code>NoResultFound</code> এরর দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-identity-key"><code>identity_key()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড</td>
+<td style="text-align: left;">একটি অবজেক্টের identity map-এর key, মানে <code>(ক্লাস, primary key-র tuple, identity_token)</code> বানিয়ে দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-identity-map"><code>identity_map</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">বর্তমান সেশনের identity map (proxy)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">নিজের তথ্য রাখার একটি dict, যেমন রিকোয়েস্ট id বা বর্তমান ইউজার।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-is-active"><code>is_active</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">সেশন "আংশিক rollback" অবস্থায় না থাকলে <code>True</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-is-modified"><code>is_modified()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্টের কোনো অ্যাট্রিবিউটের মান আসলেই বদলেছে কি না দেখে <code>True</code>/<code>False</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-merge"><code>merge()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বাইরের একটি অবজেক্টের অবস্থা সেশনের ভেতরের সংশ্লিষ্ট অবজেক্টে কপি করে, আর সেই ভেতরের অবজেক্টটি ফেরত দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-merge-all"><code>merge_all()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(২.১-এ নতুন) অনেক অবজেক্টে একসাথে <code>merge()</code> চালায় আর merge করা অবজেক্টগুলোর তালিকা দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-new"><code>new</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">যে নতুন অবজেক্টগুলো <code>add()</code> করা হয়েছে কিন্তু এখনো flush হয়নি (pending), সেগুলোর সেট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-no-autoflush"><code>no_autoflush</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">একটি context manager, যার ভেতরে সাময়িকভাবে autoflush বন্ধ থাকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-object-session"><code>object_session()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড</td>
+<td style="text-align: left;">একটি অবজেক্ট কোন সেশনের সাথে যুক্ত তা দেয়, না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-query"><code>query()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">1.x যুগের <code>Query</code> অবজেক্ট দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-query-property"><code>query_property()</code></a></td>
+<td style="text-align: left;">মেথড (legacy)</td>
+<td style="text-align: left;">মডেল ক্লাসে একটি <code>query</code> প্রপার্টি বানায়, যাতে <code>User.query.filter(...)</code> লেখা যায় (Flask-SQLAlchemy ধাঁচ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-refresh"><code>refresh()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">অবজেক্টের মানগুলো এখনই ডেটাবেস থেকে আবার পড়ে আনে (একটি SELECT)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-remove"><code>remove()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বর্তমান scope-এর সেশন বন্ধ করে রেজিস্ট্রি থেকে সরায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-reset"><code>reset()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেশনকে একদম শুরুর অবস্থায় ফিরিয়ে নেয়: ট্রানজ্যাকশন বাতিল, সব অবজেক্ট বিচ্ছিন্ন, কানেকশন ফেরত।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-rollback"><code>rollback()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চলমান ট্রানজ্যাকশন বাতিল করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-scalar"><code>scalar()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি স্টেটমেন্ট চালিয়ে প্রথম রো-র প্রথম কলামের মানটি দেয় (না থাকলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#scoped-session-scalars"><code>scalars()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি স্টেটমেন্ট চালিয়ে প্রতিটি রো-র প্রথম কলাম দিয়ে একটি <code>ScalarResult</code> দেয়।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="scoped-session-add"><code>scoped_session.add()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-add"><code>Session.add</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-add-all"><code>scoped_session.add_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">add_all</span><span class="p">(</span><span class="n">instances</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-add-all"><code>Session.add_all</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-autoflush"><code>scoped_session.autoflush</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বর্তমান সেশনের <code>autoflush</code> সেটিং পড়া বা বদলানোর proxy।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">db_session</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">db_session</span><span class="o">.</span><span class="n">autoflush</span><span class="p">)</span>   <span class="c1"># True</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="scoped-session-begin"><code>scoped_session.begin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">begin</span><span class="p">(</span><span class="n">nested</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-begin"><code>Session.begin</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-begin-nested"><code>scoped_session.begin_nested()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-begin-nested"><code>Session.begin_nested</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-bind"><code>scoped_session.bind</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বর্তমান সেশন কোন <code>Engine</code>-এ যুক্ত তা দেয় (proxy)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">db_session</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">db_session</span><span class="o">.</span><span class="n">bind</span> <span class="ow">is</span> <span class="n">engine</span><span class="p">)</span>   <span class="c1"># True</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="scoped-session-binds"><code>scoped_session.binds</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বর্তমান সেশনের মডেল/টেবিল-ভিত্তিক bind-এর dict (proxy)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">db_session</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">db_session</span><span class="o">.</span><span class="n">binds</span><span class="p">)</span>   <span class="c1"># immutabledict({})</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="scoped-session-bulk-insert-mappings"><code>scoped_session.bulk_insert_mappings()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">bulk_insert_mappings</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">mappings</span><span class="p">,</span> <span class="n">return_defaults</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">render_nulls</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-bulk-insert-mappings"><code>Session.bulk_insert_mappings</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-bulk-save-objects"><code>scoped_session.bulk_save_objects()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">bulk_save_objects</span><span class="p">(</span><span class="n">objects</span><span class="p">,</span> <span class="n">return_defaults</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">update_changed_only</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">preserve_order</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-bulk-save-objects"><code>Session.bulk_save_objects</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-bulk-update-mappings"><code>scoped_session.bulk_update_mappings()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">bulk_update_mappings</span><span class="p">(</span><span class="n">mapper</span><span class="p">,</span> <span class="n">mappings</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-bulk-update-mappings"><code>Session.bulk_update_mappings</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-close"><code>scoped_session.close()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-close"><code>Session.close</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-commit"><code>scoped_session.commit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-commit"><code>Session.commit</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-configure"><code>scoped_session.configure()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">configure</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ভেতরের <code>sessionmaker</code>-এর সেটিং বদলায়। বর্তমান scope-এ আগেই সেশন থাকলে সতর্কবার্তা দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">db_session</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">())</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">configure</span><span class="p">(</span><span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">db_session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="scoped-session-connection"><code>scoped_session.connection()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">connection</span><span class="p">(</span><span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-connection"><code>Session.connection</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-delete"><code>scoped_session.delete()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-delete"><code>Session.delete</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-delete-all"><code>scoped_session.delete_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">delete_all</span><span class="p">(</span><span class="n">instances</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-delete-all"><code>Session.delete_all</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-deleted"><code>scoped_session.deleted</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কাজ হুবহু <a href="#session-deleted"><code>Session.deleted</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-dirty"><code>scoped_session.dirty</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কাজ হুবহু <a href="#session-dirty"><code>Session.dirty</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-execute"><code>scoped_session.execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-execute"><code>Session.execute</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-execution-options"><code>scoped_session.execution_options</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কাজ হুবহু <a href="#session-execution-options"><code>Session.execution_options</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-expire"><code>scoped_session.expire()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">expire</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">attribute_names</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-expire"><code>Session.expire</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-expire-all"><code>scoped_session.expire_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">expire_all</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-expire-all"><code>Session.expire_all</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-expunge"><code>scoped_session.expunge()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">expunge</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-expunge"><code>Session.expunge</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-expunge-all"><code>scoped_session.expunge_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">expunge_all</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-expunge-all"><code>Session.expunge_all</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-flush"><code>scoped_session.flush()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">flush</span><span class="p">(</span><span class="n">objects</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-flush"><code>Session.flush</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-get"><code>scoped_session.get()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">entity</span><span class="p">,</span> <span class="n">ident</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">populate_existing</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_for_update</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">identity_token</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-get"><code>Session.get</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-get-bind"><code>scoped_session.get_bind()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">get_bind</span><span class="p">(</span><span class="n">mapper</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">clause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bind</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-get-bind"><code>Session.get_bind</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-get-one"><code>scoped_session.get_one()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">get_one</span><span class="p">(</span><span class="n">entity</span><span class="p">,</span> <span class="n">ident</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">populate_existing</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_for_update</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">identity_token</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-get-one"><code>Session.get_one</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-identity-key"><code>scoped_session.identity_key()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">identity_key</span><span class="p">(</span><span class="n">class_</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">ident</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">instance</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">row</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">identity_token</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<p>কাজ হুবহু <a href="#session-identity-key"><code>Session.identity_key</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-identity-map"><code>scoped_session.identity_map</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>বর্তমান সেশনের identity map (proxy)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">db_session</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">db_session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>          <span class="c1"># রেফারেন্স রাখুন: identity map অবজেক্ট weak-ভাবে রাখে</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">db_session</span><span class="o">.</span><span class="n">identity_map</span><span class="p">))</span>   <span class="c1"># 1</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="scoped-session-info"><code>scoped_session.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কাজ হুবহু <a href="#session-info"><code>Session.info</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-is-active"><code>scoped_session.is_active</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কাজ হুবহু <a href="#session-is-active"><code>Session.is_active</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-is-modified"><code>scoped_session.is_modified()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">is_modified</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">include_collections</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-is-modified"><code>Session.is_modified</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-merge"><code>scoped_session.merge()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">load</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-merge"><code>Session.merge</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-merge-all"><code>scoped_session.merge_all()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">merge_all</span><span class="p">(</span><span class="n">instances</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">load</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-merge-all"><code>Session.merge_all</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-new"><code>scoped_session.new</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কাজ হুবহু <a href="#session-new"><code>Session.new</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-no-autoflush"><code>scoped_session.no_autoflush</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কাজ হুবহু <a href="#session-no-autoflush"><code>Session.no_autoflush</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-object-session"><code>scoped_session.object_session()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">object_session</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<p>কাজ হুবহু <a href="#session-object-session"><code>Session.object_session</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-query"><code>scoped_session.query()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="o">*</span><span class="n">entities</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-query"><code>Session.query</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-query-property"><code>scoped_session.query_property()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">query_property</span><span class="p">(</span><span class="n">query_cls</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition warning">
+<p class="admonition-title">পুরোনো (legacy) API</p>
+<p>নতুন কোডে এটি এড়িয়ে চলুন; বিকল্প নিচে বলা আছে।</p>
+</div>
+<p>মডেল ক্লাসে একটি <code>query</code> প্রপার্টি বানায়, যাতে <code>User.query.filter(...)</code> লেখা যায় (Flask-SQLAlchemy ধাঁচ)। নতুন কোডে <code>select()</code> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">db_session</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>
+<span class="n">User</span><span class="o">.</span><span class="n">query</span> <span class="o">=</span> <span class="n">db_session</span><span class="o">.</span><span class="n">query_property</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">User</span><span class="o">.</span><span class="n">id</span> <span class="o">==</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">one</span><span class="p">()</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="scoped-session-refresh"><code>scoped_session.refresh()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">instance</span><span class="p">,</span> <span class="n">attribute_names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">with_for_update</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-refresh"><code>Session.refresh</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-remove"><code>scoped_session.remove()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বর্তমান scope-এর সেশন বন্ধ করে রেজিস্ট্রি থেকে সরায়। প্রতিটি রিকোয়েস্ট বা থ্রেড শেষে অবশ্যই ডাকুন, নইলে কানেকশন আটকে থাকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">db_session</span> <span class="o">=</span> <span class="n">scoped_session</span><span class="p">(</span><span class="n">sessionmaker</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">db_session</span><span class="o">.</span><span class="n">remove</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="scoped-session-reset"><code>scoped_session.reset()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">reset</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-reset"><code>Session.reset</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-rollback"><code>scoped_session.rollback()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-rollback"><code>Session.rollback</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-scalar"><code>scoped_session.scalar()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-scalar"><code>Session.scalar</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h3 id="scoped-session-scalars"><code>scoped_session.scalars()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">scoped_session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="p">{},</span> <span class="n">bind_arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কাজ হুবহু <a href="#session-scalars"><code>Session.scalars</code></a>-এর মতো। এখানে কাজটি বর্তমান scope-এর সেশনের ওপর হয়।</p>
+<h2 id="close-all-sessions"><code>close_all_sessions()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">close_all_sessions</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">close_all_sessions</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>মেমরিতে থাকা <strong>সব</strong> <code>Session</code> বন্ধ করে। অ্যাপ বন্ধের সময় বা টেস্টের শেষে পরিষ্কার করতে কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">s1</span><span class="p">,</span> <span class="n">s2</span> <span class="o">=</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">),</span> <span class="n">Session</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+<span class="n">s1</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">);</span> <span class="n">s2</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">close_all_sessions</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="make-transient"><code>make_transient()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">make_transient</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">make_transient</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি অবজেক্টকে আবার "transient" (একদম নতুন, কোনো সেশনের অজানা) অবস্থায় নিয়ে যায়। primary key মান থেকে যায়। অবজেক্ট কপি করে নতুন রো বানাতে কাজে লাগে (id <code>None</code> করে আবার add)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">make_transient</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="n">user</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">user</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>   <span class="c1"># 4 — একই নামে নতুন রো</span>
+</code></pre></div>
+<h2 id="make-transient-to-detached"><code>make_transient_to_detached()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">make_transient_to_detached</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">make_transient_to_detached</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি transient অবজেক্টকে "detached" বানায়, যেন এটি আগে কোনো সেশনে লোড হয়েছিল। ক্যাশ থেকে বানানো অবজেক্টকে <code>add()</code> দিয়ে INSERT ছাড়াই সেশনে ফেরাতে কাজে লাগে। primary key সেট থাকতে হবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">cached</span> <span class="o">=</span> <span class="n">User</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"করিম"</span><span class="p">)</span>
+<span class="n">make_transient_to_detached</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>          <span class="c1"># INSERT নয়, persistent হিসেবে যুক্ত</span>
+<span class="n">cached</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"করিম (ক্যাশ থেকে)"</span>
+<span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>             <span class="c1"># UPDATE হয়</span>
+</code></pre></div>
+<h2 id="object-session"><code>object_session()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">object_session</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">object_session</span><span class="p">(</span><span class="n">instance</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি অবজেক্ট কোন সেশনের সাথে যুক্ত তা দেয়, না থাকলে <code>None</code>। <code>Session.object_session()</code>-এর মতোই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">object_session</span><span class="p">(</span><span class="n">user</span><span class="p">)</span> <span class="ow">is</span> <span class="n">session</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="was-deleted"><code>was_deleted()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">was_deleted</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">was_deleted</span><span class="p">(</span><span class="n">object_</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>অবজেক্টটি কোনো flush-এ ডেটাবেস থেকে মুছে গেছে কি না জানায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">user</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">User</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
+<span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">was_deleted</span><span class="p">(</span><span class="n">user</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>লেখা: <code>add()</code> / <code>add_all()</code> → <code>flush()</code> (ঐচ্ছিক) → <code>commit()</code>। মোছা: <code>delete()</code> / <code>delete_all()</code>।</li>
+<li>পড়া: primary key-তে <code>get()</code> / <code>get_one()</code>, বাকি সব <code>scalars()</code> / <code>execute()</code> / <code>scalar()</code>।</li>
+<li>ট্রানজ্যাকশন: <code>with session.begin():</code>, ভেতরে আংশিক বাতিলের জন্য <code>begin_nested()</code>।</li>
+<li>মেমরির অবস্থা: <code>new</code>, <code>dirty</code>, <code>deleted</code>, <code>is_modified()</code>; নতুন করে পড়া <code>refresh()</code> / <code>expire()</code>।</li>
+<li>পুরোনো API (<code>query()</code>, <code>bulk_*</code>) চলে, কিন্তু নতুন কোডে <code>select()</code> আর <code>insert()</code>/<code>update()</code> স্টেটমেন্ট।</li>
+</ul>
+</div>

@@ -1,0 +1,952 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li>পুলের ধরন: <code>Pool</code> (মূল), <code>QueuePool</code> (ডিফল্ট), <code>AsyncAdaptedQueuePool</code> (async ডিফল্ট), <code>NullPool</code>, <code>StaticPool</code>, <code>SingletonThreadPool</code>, <code>AssertionPool</code>; প্রতিটির <strong>সব</strong> সদস্য ও প্যারামিটার।</li>
+<li>পুলের কানেকশন-অবজেক্ট: <code>PoolProxiedConnection</code>, <code>ConnectionPoolEntry</code>, <code>ManagesConnection</code>, <code>PoolResetState</code>, আর <code>reset_rollback</code> / <code>reset_commit</code> / <code>reset_none</code>।</li>
+</ul>
+</div>
+<p>প্রতিটি নতুন ডেটাবেস কানেকশন খোলা ব্যয়বহুল (নেটওয়ার্ক, লগইন, TLS)। <strong>পুল</strong> কয়েকটি কানেকশন খোলা রেখে বারবার ধার দেয়: <code>engine.connect()</code> পুল থেকে নেয়, <code>close()</code> পুলে ফেরত দেয় (আসলে বন্ধ করে না)। সাধারণত <code>create_engine(pool_size=..., max_overflow=..., pool_pre_ping=True)</code> দিয়েই কনফিগার হয়, পুলের ক্লাস সরাসরি লাগে না।</p>
+<div class="admonition tip">
+<p class="admonition-title">কোন পুল কখন</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">অবস্থা</th>
+<th style="text-align: left;">পুল</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">সাধারণ ওয়েব অ্যাপ (ডিফল্ট)</td>
+<td style="text-align: left;"><code>QueuePool</code> / async-এ <code>AsyncAdaptedQueuePool</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">PgBouncer-এর মতো বাইরের পুলার, serverless, বা প্রতি টেস্টে নতুন কানেকশন</td>
+<td style="text-align: left;"><code>NullPool</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">SQLite <code>:memory:</code> টেস্ট (সব জায়গায় একই কানেকশন লাগবে)</td>
+<td style="text-align: left;"><code>StaticPool</code></td>
+</tr>
+<tr>
+<td style="text-align: left;">পুলে কানেকশন লিক খুঁজতে (ডিবাগ)</td>
+<td style="text-align: left;"><code>AssertionPool</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<p><code>URL_STR = "postgresql+psycopg2://postgres@127.0.0.1/apiref"</code>; প্রতিটি উদাহরণ নিজের engine/পুল বানায়। PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="pool"><code>Pool</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pool</span>
+</code></pre></div>
+<p>সব পুলের মূল ক্লাস। Engine-এর পুল পাওয়া যায় <code>engine.pool</code> দিয়ে। নিজে বানাতে একটি <code>creator</code> (DBAPI কানেকশন ফেরত দেওয়া ফাংশন) লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">eng</span><span class="o">.</span><span class="n">pool</span><span class="p">,</span> <span class="n">Pool</span><span class="p">),</span> <span class="nb">type</span><span class="p">(</span><span class="n">eng</span><span class="o">.</span><span class="n">pool</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># True QueuePool</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="pool-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">Pool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">recycle</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">echo</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">logging_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">reset_on_return</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">events</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">pre_ping</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>creator</code></td>
+<td style="text-align: left;">নতুন DBAPI কানেকশন বানানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>recycle</code></td>
+<td style="text-align: left;">এত সেকেন্ডের বেশি পুরোনো কানেকশন ধার দেওয়ার আগে বন্ধ করে নতুন খোলে (<code>-1</code> = কখনো নয়)। <code>create_engine(pool_recycle=...)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>echo</code></td>
+<td style="text-align: left;"><code>True</code>/<code>"debug"</code> দিলে পুলের কার্যক্রম লগ করে (<code>echo_pool</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>logging_name</code></td>
+<td style="text-align: left;">লগে পুলের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>reset_on_return</code></td>
+<td style="text-align: left;">কানেকশন পুলে ফেরার সময় কী করবে: <code>"rollback"</code> (ডিফল্ট, অসমাপ্ত ট্রানজ্যাকশন বাতিল), <code>"commit"</code>, বা <code>None</code> (কিছু না; শুধু autocommit-এ নিরাপদ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>events</code></td>
+<td style="text-align: left;"><code>[(fn, event_name), ...]</code>: পুল বানানোর সময়েই event listener।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect</code></td>
+<td style="text-align: left;">ডায়ালেক্ট (rollback/ping-এর ডেটাবেস-নির্দিষ্ট রূপের জন্য)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pre_ping</code></td>
+<td style="text-align: left;"><code>True</code> দিলে ধার দেওয়ার আগে একটি হালকা কুয়েরি দিয়ে কানেকশন বেঁচে আছে কি না দেখে; মরা হলে নিঃশব্দে নতুন খোলে। প্রোডাকশনে সুপারিশকৃত (<code>pool_pre_ping=True</code>)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="pool-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#pool-connect"><code>connect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুল থেকে একটি DBAPI কানেকশন (মোড়ানো <code>PoolProxiedConnection</code>) দেয়; <code>close()</code> করলে পুলে ফেরে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#pool-dispose"><code>dispose()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুলে বসে থাকা (checked-in) সব কানেকশন বন্ধ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#pool-logging-name"><code>logging_name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">লগে পুলের নাম (না দিলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#pool-recreate"><code>recreate()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একই সেটিংসে নতুন একটি খালি পুল দেয় (<code>engine.dispose()</code> ভেতরে এটি ব্যবহার করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#pool-status"><code>status()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুলের অবস্থার এক লাইনের বর্ণনা (মনিটরিং/ডিবাগে কাজে লাগে)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="pool-connect"><code>Pool.connect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুল থেকে একটি DBAPI কানেকশন (মোড়ানো <code>PoolProxiedConnection</code>) দেয়; <code>close()</code> করলে পুলে ফেরে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedout</span><span class="p">());</span> <span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedout</span><span class="p">())</span>
+<span class="c1"># 1</span>
+<span class="c1"># 0</span>
+<span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="pool-dispose"><code>Pool.dispose()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুলে বসে থাকা (checked-in) সব কানেকশন বন্ধ করে। ধার দেওয়া কানেকশনগুলো ফেরার সময় বন্ধ হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">)</span>
+<span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedin</span><span class="p">());</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">();</span> <span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedin</span><span class="p">())</span>
+<span class="c1"># 1</span>
+<span class="c1"># 0</span>
+</code></pre></div>
+<h3 id="pool-logging-name"><code>Pool.logging_name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>লগে পুলের নাম (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">logging_name</span><span class="o">=</span><span class="s2">"main"</span><span class="p">)</span><span class="o">.</span><span class="n">logging_name</span><span class="p">)</span>   <span class="c1"># main</span>
+</code></pre></div>
+<h3 id="pool-recreate"><code>Pool.recreate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Pool</span><span class="o">.</span><span class="n">recreate</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একই সেটিংসে নতুন একটি খালি পুল দেয় (<code>engine.dispose()</code> ভেতরে এটি ব্যবহার করে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">p1</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">p2</span> <span class="o">=</span> <span class="n">p1</span><span class="o">.</span><span class="n">recreate</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">p2</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">p1</span><span class="p">,</span> <span class="n">p2</span><span class="o">.</span><span class="n">size</span><span class="p">())</span>   <span class="c1"># True 3</span>
+</code></pre></div>
+<h3 id="pool-status"><code>Pool.status()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Pool</span><span class="o">.</span><span class="n">status</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুলের অবস্থার এক লাইনের বর্ণনা (মনিটরিং/ডিবাগে কাজে লাগে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">status</span><span class="p">())</span>   <span class="c1"># Pool size: 2  Connections in pool: 0 Current Overflow: -1 Current Checked out connections: 1</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="queuepool"><code>QueuePool</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">QueuePool</span>
+</code></pre></div>
+<p>Engine-এর <strong>ডিফল্ট</strong> পুল: সর্বোচ্চ <code>pool_size</code> টি কানেকশন খোলা রাখে, চাপের সময় আরও <code>max_overflow</code> টি পর্যন্ত বাড়তি খোলে (ফেরত এলে সেগুলো বন্ধ হয়)। সব ব্যস্ত থাকলে <code>timeout</code> সেকেন্ড অপেক্ষা করে, তারপর <code>TimeoutError</code>। মোট সর্বোচ্চ কানেকশন = <code>pool_size + max_overflow</code> (প্রতি প্রসেসে; কয়েকটি worker থাকলে গুণ করুন, আর ডেটাবেসের <code>max_connections</code>-এর নিচে রাখুন)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_overflow</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">(),</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>               <span class="c1"># ১টি স্থায়ী + ১টি overflow</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">TimeoutError</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"পুল ভর্তি, ০.৫ সেকেন্ড পর TimeoutError"</span><span class="p">)</span>   <span class="c1"># পুল ভর্তি, ০.৫ সেকেন্ড পর TimeoutError</span>
+<span class="n">a</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">b</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="queuepool-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">max_overflow</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span> <span class="n">use_lifo</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>creator</code></td>
+<td style="text-align: left;">কানেকশন বানানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pool_size</code></td>
+<td style="text-align: left;">পুলে স্থায়ীভাবে রাখা কানেকশনের সংখ্যা (ডিফল্ট ৫; ০ = সীমাহীন)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>max_overflow</code></td>
+<td style="text-align: left;"><code>pool_size</code>-এর ওপরে সাময়িক বাড়তি কানেকশন (ডিফল্ট ১০; <code>-1</code> = সীমাহীন)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>timeout</code></td>
+<td style="text-align: left;">খালি কানেকশনের জন্য সর্বোচ্চ অপেক্ষা, সেকেন্ডে (ডিফল্ট ৩০)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>use_lifo</code></td>
+<td style="text-align: left;"><code>True</code> দিলে সবচেয়ে সাম্প্রতিক ফেরত আসা কানেকশন আগে দেয় (কম চাপে অতিরিক্ত কানেকশনগুলো অলস থেকে বন্ধ হতে পারে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>Pool</code>-এর অপশন (<code>recycle</code>, <code>pre_ping</code>, <code>reset_on_return</code> …)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="queuepool-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#queuepool-checkedin"><code>checkedin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এখন পুলে অলস বসে থাকা কানেকশনের সংখ্যা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queuepool-checkedout"><code>checkedout()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এখন ধার দেওয়া (ব্যবহৃত) কানেকশনের সংখ্যা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queuepool-overflow"><code>overflow()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">বর্তমান overflow: <code>pool_size</code>-এর তুলনায় কতটি বেশি/কম কানেকশন খোলা (ঋণাত্মক = এখনো পুল পূর্ণ হয়নি)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queuepool-size"><code>size()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কনফিগার করা <code>pool_size</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#queuepool-timeout"><code>timeout()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কনফিগার করা অপেক্ষার সময়।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>QueuePool</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Pool</code> থেকে:</strong> <a href="#pool-connect"><code>connect()</code></a> · <a href="#pool-dispose"><code>dispose()</code></a> · <a href="#pool-logging-name"><code>logging_name</code></a> · <a href="#pool-recreate"><code>recreate()</code></a> · <a href="#pool-status"><code>status()</code></a></p>
+</details>
+<h3 id="queuepool-checkedin"><code>QueuePool.checkedin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueuePool</span><span class="o">.</span><span class="n">checkedin</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এখন পুলে অলস বসে থাকা কানেকশনের সংখ্যা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">);</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedin</span><span class="p">())</span>   <span class="c1"># 1</span>
+<span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="queuepool-checkedout"><code>QueuePool.checkedout()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueuePool</span><span class="o">.</span><span class="n">checkedout</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এখন ধার দেওয়া (ব্যবহৃত) কানেকশনের সংখ্যা। সবসময় উঁচু থাকলে কোথাও কানেকশন ফেরত দেওয়া হচ্ছে না (লিক)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">);</span> <span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedout</span><span class="p">())</span>   <span class="c1"># 1</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="queuepool-overflow"><code>QueuePool.overflow()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueuePool</span><span class="o">.</span><span class="n">overflow</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>বর্তমান overflow: <code>pool_size</code>-এর তুলনায় কতটি বেশি/কম কানেকশন খোলা (ঋণাত্মক = এখনো পুল পূর্ণ হয়নি)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_overflow</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">(),</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">overflow</span><span class="p">())</span>   <span class="c1"># 1</span>
+<span class="n">a</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">b</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="queuepool-size"><code>QueuePool.size()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueuePool</span><span class="o">.</span><span class="n">size</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কনফিগার করা <code>pool_size</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">7</span><span class="p">)</span><span class="o">.</span><span class="n">size</span><span class="p">())</span>   <span class="c1"># 7</span>
+</code></pre></div>
+<h3 id="queuepool-timeout"><code>QueuePool.timeout()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">QueuePool</span><span class="o">.</span><span class="n">timeout</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কনফিগার করা অপেক্ষার সময়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span><span class="o">.</span><span class="n">timeout</span><span class="p">())</span>   <span class="c1"># 5</span>
+</code></pre></div>
+<h2 id="asyncadaptedqueuepool"><code>AsyncAdaptedQueuePool</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncAdaptedQueuePool</span>
+</code></pre></div>
+<p><code>QueuePool</code>-এর asyncio সংস্করণ: <code>create_async_engine()</code>-এর ডিফল্ট পুল। অপেক্ষার সারিটি asyncio-বান্ধব; সেটিং একই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_async_engine</span>
+<span class="n">aeng</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span><span class="s2">"postgresql+asyncpg://postgres@127.0.0.1/apiref"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">aeng</span><span class="o">.</span><span class="n">sync_engine</span><span class="o">.</span><span class="n">pool</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># AsyncAdaptedQueuePool</span>
+</code></pre></div>
+<h3 id="asyncadaptedqueuepool-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">AsyncAdaptedQueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">max_overflow</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span> <span class="n">use_lifo</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>creator</code></td>
+<td style="text-align: left;">কানেকশন বানানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pool_size</code></td>
+<td style="text-align: left;">স্থায়ী কানেকশনের সংখ্যা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>max_overflow</code></td>
+<td style="text-align: left;">বাড়তি কানেকশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>timeout</code></td>
+<td style="text-align: left;">অপেক্ষার সর্বোচ্চ সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>use_lifo</code></td>
+<td style="text-align: left;">LIFO ক্রম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>Pool</code>-এর অপশন।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#queuepool-summary"><code>QueuePool</code></a>-এর মতো।</p>
+<h2 id="nullpool"><code>NullPool</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">NullPool</span>
+</code></pre></div>
+<p><strong>কোনো পুলিং নয়:</strong> প্রতিটি <code>connect()</code>-এ নতুন কানেকশন খোলে, <code>close()</code>-এ সত্যিই বন্ধ করে। কখন: PgBouncer/RDS Proxy-র মতো বাইরের পুলার আছে, serverless (Lambda), multiprocessing, বা টেস্টে প্রতিবার পরিষ্কার কানেকশন চাই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">,</span> <span class="n">poolclass</span><span class="o">=</span><span class="n">NullPool</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">pid1</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT pg_backend_pid()"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">()</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">pid2</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT pg_backend_pid()"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pid1</span> <span class="o">!=</span> <span class="n">pid2</span><span class="p">)</span>   <span class="c1"># True  (প্রতিবার নতুন সার্ভার-প্রসেস, মানে নতুন কানেকশন)</span>
+</code></pre></div>
+<h3 id="nullpool-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">NullPool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">recycle</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">echo</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">logging_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">reset_on_return</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">events</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">pre_ping</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>creator</code></td>
+<td style="text-align: left;">কানেকশন বানানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>recycle</code></td>
+<td style="text-align: left;">(অর্থহীন; কানেকশন রাখা হয় না)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>echo</code></td>
+<td style="text-align: left;">লগিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>logging_name</code></td>
+<td style="text-align: left;">লগে নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>reset_on_return</code></td>
+<td style="text-align: left;">ফেরার সময়ের reset নিয়ম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>events</code></td>
+<td style="text-align: left;">event listener-এর তালিকা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect</code></td>
+<td style="text-align: left;">ডায়ালেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pre_ping</code></td>
+<td style="text-align: left;">ping (নতুন কানেকশনে কার্যত অপ্রয়োজনীয়)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#pool-summary"><code>Pool</code></a>-এর মতো।</p>
+<h2 id="staticpool"><code>StaticPool</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">StaticPool</span>
+</code></pre></div>
+<p><strong>ঠিক একটি</strong> কানেকশন রাখে আর সবাইকে সেটাই দেয়। প্রধান ব্যবহার: SQLite in-memory ডেটাবেসের টেস্ট (<code>sqlite://</code> + <code>connect_args={"check_same_thread": False}</code>), যাতে সব কানেকশন একই মেমরি-ডেটাবেস দেখে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"sqlite://"</span><span class="p">,</span> <span class="n">poolclass</span><span class="o">=</span><span class="n">StaticPool</span><span class="p">,</span> <span class="n">connect_args</span><span class="o">=</span><span class="p">{</span><span class="s2">"check_same_thread"</span><span class="p">:</span> <span class="kc">False</span><span class="p">})</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"CREATE TABLE t (x INTEGER)"</span><span class="p">);</span> <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"INSERT INTO t VALUES (1)"</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>                       <span class="c1"># অন্য "কানেকশনেও" একই ডেটাবেস</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT count(*) FROM t"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 1</span>
+</code></pre></div>
+<h3 id="staticpool-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">StaticPool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">recycle</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">echo</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">logging_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">reset_on_return</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">events</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">pre_ping</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>creator</code></td>
+<td style="text-align: left;">কানেকশন বানানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>recycle</code></td>
+<td style="text-align: left;">recycle সময়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>echo</code></td>
+<td style="text-align: left;">লগিং।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>logging_name</code></td>
+<td style="text-align: left;">লগে নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>reset_on_return</code></td>
+<td style="text-align: left;">reset নিয়ম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>events</code></td>
+<td style="text-align: left;">event listener।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>dialect</code></td>
+<td style="text-align: left;">ডায়ালেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pre_ping</code></td>
+<td style="text-align: left;">ping।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="staticpool-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#staticpool-connection"><code>connection</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">পুলের একমাত্র কানেকশন-রেকর্ড।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৫টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>StaticPool</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Pool</code> থেকে:</strong> <a href="#pool-connect"><code>connect()</code></a> · <a href="#pool-dispose"><code>dispose()</code></a> · <a href="#pool-logging-name"><code>logging_name</code></a> · <a href="#pool-recreate"><code>recreate()</code></a> · <a href="#pool-status"><code>status()</code></a></p>
+</details>
+<h3 id="staticpool-connection"><code>StaticPool.connection</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>পুলের একমাত্র কানেকশন-রেকর্ড।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="s2">"sqlite://"</span><span class="p">,</span> <span class="n">poolclass</span><span class="o">=</span><span class="n">StaticPool</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">eng</span><span class="o">.</span><span class="n">pool</span><span class="o">.</span><span class="n">connection</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># _ConnectionRecord</span>
+</code></pre></div>
+<h2 id="singletonthreadpool"><code>SingletonThreadPool</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">SingletonThreadPool</span>
+</code></pre></div>
+<p>প্রতি <strong>thread</strong>-এ একটি কানেকশন রাখে (একই thread বারবার একই কানেকশন পায়)। মূলত পুরোনো SQLite in-memory ব্যবহারের জন্য; সাধারণ অ্যাপে নয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">SingletonThreadPool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<span class="n">a</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">();</span> <span class="n">a_dbapi</span> <span class="o">=</span> <span class="n">a</span><span class="o">.</span><span class="n">dbapi_connection</span><span class="p">;</span> <span class="n">a</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="n">b</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">dbapi_connection</span> <span class="ow">is</span> <span class="n">a_dbapi</span><span class="p">)</span>   <span class="c1"># True  (একই thread → একই কানেকশন)</span>
+<span class="n">b</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="singletonthreadpool-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">SingletonThreadPool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>creator</code></td>
+<td style="text-align: left;">কানেকশন বানানোর ফাংশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>pool_size</code></td>
+<td style="text-align: left;">সর্বোচ্চ কয়টি thread-এর কানেকশন রাখবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>Pool</code>-এর অপশন।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#pool-summary"><code>Pool</code></a>-এর মতো।</p>
+<h2 id="assertionpool"><code>AssertionPool</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">AssertionPool</span>
+</code></pre></div>
+<p>ডিবাগ-পুল: একসাথে <strong>একটির বেশি</strong> কানেকশন ধার দিলে সাথে সাথে এরর দেয়। কোড অজান্তে দুটি কানেকশন খুলছে কি না (বা ফেরত দিচ্ছে না) ধরতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">AssertionPool</span><span class="p">(</span><span class="n">creator</span><span class="p">)</span>
+<span class="n">a</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="k">except</span> <span class="ne">AssertionError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># AssertionError</span>
+<span class="n">a</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="assertionpool-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">AssertionPool</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>args</code></td>
+<td style="text-align: left;"><code>Pool</code>-এর পজিশনাল আর্গুমেন্ট (<code>creator</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;"><code>Pool</code>-এর অপশন।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#pool-summary"><code>Pool</code></a>-এর মতো।</p>
+<h2 id="managesconnection-group">পুলের কানেকশন-অবজেক্ট</h2>
+<h2 id="managesconnection"><code>ManagesConnection</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">ManagesConnection</span>
+</code></pre></div>
+<p>পুলের কানেকশন-ধারকদের (<code>PoolProxiedConnection</code>, <code>ConnectionPoolEntry</code>) সাধারণ ইন্টারফেস: আসল DBAPI কানেকশন, তথ্য-dict, আর invalidate।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">)</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">c</span><span class="p">,</span> <span class="n">ManagesConnection</span><span class="p">),</span> <span class="nb">type</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">dbapi_connection</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="p">)</span>   <span class="c1"># True psycopg2.extensions</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="managesconnection-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#managesconnection-dbapi-connection"><code>dbapi_connection</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">আসল DBAPI কানেকশন অবজেক্ট (যেমন psycopg2-এর <code>connection</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#managesconnection-driver-connection"><code>driver_connection</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ড্রাইভারের "নিজস্ব" কানেকশন: সাধারণ ড্রাইভারে <code>dbapi_connection</code>-এর সমান; asyncpg-এর মতো async ড্রাইভারে মোড়কের ভেতরের আসল asyncpg কানেকশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#managesconnection-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">DBAPI কানেকশনের সাথে যুক্ত dict; কানেকশন যতদিন বাঁচে ততদিন থাকে (invalidate হলে মুছে যায়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#managesconnection-invalidate"><code>invalidate()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশনকে বাতিল চিহ্নিত করে: পুল এটি বন্ধ করে পরের বার নতুন খুলবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#managesconnection-record-info"><code>record_info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">কানেকশন-<strong>রেকর্ডের</strong> (পুলের স্লটের) সাথে যুক্ত dict: invalidate হয়ে নতুন DBAPI কানেকশন এলেও থেকে যায়।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="managesconnection-dbapi-connection"><code>ManagesConnection.dbapi_connection</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>আসল DBAPI কানেকশন অবজেক্ট (যেমন psycopg2-এর <code>connection</code>)। invalidate হলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">);</span> <span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">dbapi_connection</span><span class="o">.</span><span class="n">closed</span><span class="p">)</span>   <span class="c1"># 0</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="managesconnection-driver-connection"><code>ManagesConnection.driver_connection</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ড্রাইভারের "নিজস্ব" কানেকশন: সাধারণ ড্রাইভারে <code>dbapi_connection</code>-এর সমান; asyncpg-এর মতো async ড্রাইভারে মোড়কের ভেতরের আসল asyncpg কানেকশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">);</span> <span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">driver_connection</span> <span class="ow">is</span> <span class="n">c</span><span class="o">.</span><span class="n">dbapi_connection</span><span class="p">)</span>   <span class="c1"># True</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="managesconnection-info"><code>ManagesConnection.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>DBAPI কানেকশনের সাথে যুক্ত dict; কানেকশন যতদিন বাঁচে ততদিন থাকে (invalidate হলে মুছে যায়)। কানেকশন-ভিত্তিক ক্যাশ রাখতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">();</span> <span class="n">c</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"seen"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span><span class="p">;</span> <span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"seen"</span><span class="p">))</span>   <span class="c1"># True</span>
+<span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="managesconnection-invalidate"><code>ManagesConnection.invalidate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ManagesConnection</span><span class="o">.</span><span class="n">invalidate</span><span class="p">(</span><span class="n">e</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">soft</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশনকে বাতিল চিহ্নিত করে: পুল এটি বন্ধ করে পরের বার নতুন খুলবে। <code>soft=True</code> দিলে এখন বন্ধ করে না, শুধু পরের checkout-এ বদলায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">();</span> <span class="n">old</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">dbapi_connection</span><span class="p">;</span> <span class="n">c</span><span class="o">.</span><span class="n">invalidate</span><span class="p">();</span> <span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span><span class="o">.</span><span class="n">dbapi_connection</span> <span class="ow">is</span> <span class="n">old</span><span class="p">)</span>   <span class="c1"># False</span>
+<span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="managesconnection-record-info"><code>ManagesConnection.record_info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কানেকশন-<strong>রেকর্ডের</strong> (পুলের স্লটের) সাথে যুক্ত dict: invalidate হয়ে নতুন DBAPI কানেকশন এলেও থেকে যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">();</span> <span class="n">c</span><span class="o">.</span><span class="n">record_info</span><span class="p">[</span><span class="s2">"n"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span><span class="p">;</span> <span class="n">c</span><span class="o">.</span><span class="n">invalidate</span><span class="p">();</span> <span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span><span class="o">.</span><span class="n">record_info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"n"</span><span class="p">))</span>   <span class="c1"># 1</span>
+<span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="poolproxiedconnection"><code>PoolProxiedConnection</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">PoolProxiedConnection</span>
+</code></pre></div>
+<p><code>pool.connect()</code> / <code>engine.raw_connection()</code> থেকে পাওয়া DBAPI কানেকশনের মোড়ক। DBAPI কানেকশনের মতোই ব্যবহার করা যায় (<code>cursor()</code>, <code>commit()</code>), পার্থক্য: <code>close()</code> পুলে ফেরত দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">)</span>
+<span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="n">cur</span> <span class="o">=</span> <span class="n">c</span><span class="o">.</span><span class="n">cursor</span><span class="p">();</span> <span class="n">cur</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SELECT 41 + 1"</span><span class="p">);</span> <span class="nb">print</span><span class="p">(</span><span class="n">cur</span><span class="o">.</span><span class="n">fetchone</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># 42</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="poolproxiedconnection-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#poolproxiedconnection-close"><code>close()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশন পুলে ফেরত দেয় (detach হলে আসলেই বন্ধ করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolproxiedconnection-detach"><code>detach()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশনকে পুল থেকে আলাদা করে: <code>close()</code>-এ পুলে না ফিরে বন্ধ হয়, আর পুল তার জায়গায় নতুন খুলতে পারে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolproxiedconnection-is-detached"><code>is_detached</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">detach হয়েছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolproxiedconnection-is-valid"><code>is_valid</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">এখনো একটি সক্রিয় DBAPI কানেকশন ধরে আছে কি না (invalidate হলে <code>False</code>)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>PoolProxiedConnection</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ManagesConnection</code> থেকে:</strong> <a href="#managesconnection-info"><code>info</code></a> · <a href="#managesconnection-invalidate"><code>invalidate()</code></a> · <a href="#managesconnection-record-info"><code>record_info</code></a></p>
+</details>
+<h3 id="poolproxiedconnection-close"><code>PoolProxiedConnection.close()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolProxiedConnection</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশন পুলে ফেরত দেয় (detach হলে আসলেই বন্ধ করে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">);</span> <span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">();</span> <span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedin</span><span class="p">())</span>   <span class="c1"># 1</span>
+<span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="poolproxiedconnection-detach"><code>PoolProxiedConnection.detach()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolProxiedConnection</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশনকে পুল থেকে আলাদা করে: <code>close()</code>-এ পুলে না ফিরে বন্ধ হয়, আর পুল তার জায়গায় নতুন খুলতে পারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">);</span> <span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">();</span> <span class="n">c</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">is_detached</span><span class="p">,</span> <span class="n">pool</span><span class="o">.</span><span class="n">checkedout</span><span class="p">())</span>   <span class="c1"># True 0</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="poolproxiedconnection-is-detached"><code>PoolProxiedConnection.is_detached</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>detach হয়েছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">);</span> <span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">is_detached</span><span class="p">)</span>   <span class="c1"># False</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="poolproxiedconnection-is-valid"><code>PoolProxiedConnection.is_valid</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>এখনো একটি সক্রিয় DBAPI কানেকশন ধরে আছে কি না (invalidate হলে <code>False</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">QueuePool</span><span class="p">(</span><span class="n">creator</span><span class="p">);</span> <span class="n">c</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">is_valid</span><span class="p">);</span> <span class="n">c</span><span class="o">.</span><span class="n">invalidate</span><span class="p">();</span> <span class="nb">print</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">is_valid</span><span class="p">)</span>
+<span class="c1"># True</span>
+<span class="c1"># False</span>
+<span class="n">c</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="connectionpoolentry"><code>ConnectionPoolEntry</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConnectionPoolEntry</span>
+</code></pre></div>
+<p>পুলের ভেতরের একটি "স্লট" (কানেকশন-রেকর্ড)। পুল event-এ (<code>connect</code>, <code>checkout</code>) দ্বিতীয় আর্গুমেন্ট হিসেবে আসে; এক স্লটের DBAPI কানেকশন invalidate হয়ে বদলালেও রেকর্ড একই থাকে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">seen</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">eng</span><span class="p">,</span> <span class="s2">"connect"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">on_connect</span><span class="p">(</span><span class="n">dbapi_conn</span><span class="p">,</span> <span class="n">record</span><span class="p">):</span>
+    <span class="n">seen</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">ConnectionPoolEntry</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">seen</span><span class="p">)</span>   <span class="c1"># [True]</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="connectionpoolentry-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#connectionpoolentry-close"><code>close()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই রেকর্ডের DBAPI কানেকশন বন্ধ করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connectionpoolentry-in-use"><code>in_use</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">এখন ধার দেওয়া আছে কি না।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৩টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>ConnectionPoolEntry</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>ManagesConnection</code> থেকে:</strong> <a href="#managesconnection-info"><code>info</code></a> · <a href="#managesconnection-invalidate"><code>invalidate()</code></a> · <a href="#managesconnection-record-info"><code>record_info</code></a></p>
+</details>
+<h3 id="connectionpoolentry-close"><code>ConnectionPoolEntry.close()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">ConnectionPoolEntry</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই রেকর্ডের DBAPI কানেকশন বন্ধ করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">);</span> <span class="n">recs</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">eng</span><span class="p">,</span> <span class="s2">"checkout"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">,</span> <span class="n">proxy</span><span class="p">:</span> <span class="n">recs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">rec</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="n">recs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">recs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">dbapi_connection</span><span class="p">)</span>   <span class="c1"># None</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="connectionpoolentry-in-use"><code>ConnectionPoolEntry.in_use</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>এখন ধার দেওয়া আছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">);</span> <span class="n">recs</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">event</span><span class="o">.</span><span class="n">listen</span><span class="p">(</span><span class="n">eng</span><span class="p">,</span> <span class="s2">"checkout"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">dbapi</span><span class="p">,</span> <span class="n">rec</span><span class="p">,</span> <span class="n">proxy</span><span class="p">:</span> <span class="n">recs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">rec</span><span class="p">))</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">recs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">in_use</span><span class="p">)</span>   <span class="c1"># True</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">recs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">in_use</span><span class="p">)</span>       <span class="c1"># False</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="poolresetstate"><code>PoolResetState</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">PoolResetState</span>
+</code></pre></div>
+<p>(২.০.০) কানেকশন পুলে ফেরার সময়ের <code>reset</code> event-এ পাওয়া তথ্য: ট্রানজ্যাকশন আগেই শেষ হয়েছিল কি না, কানেকশন বন্ধ হচ্ছে কি না, asyncio-নিরাপদ কি না। নিজের reset-যুক্তি (যেমন <code>DISCARD ALL</code>) লিখতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">states</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">eng</span><span class="p">,</span> <span class="s2">"reset"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">on_reset</span><span class="p">(</span><span class="n">dbapi_conn</span><span class="p">,</span> <span class="n">record</span><span class="p">,</span> <span class="n">reset_state</span><span class="p">):</span>
+    <span class="n">states</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">reset_state</span><span class="o">.</span><span class="n">transaction_was_reset</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">c</span><span class="p">:</span>
+    <span class="n">c</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">states</span><span class="p">)</span>   <span class="c1"># [True]  (Connection নিজেই rollback করে ফেলেছিল, তাই পুলের আর rollback লাগেনি)</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="poolresetstate-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">PoolResetState</span><span class="p">(</span><span class="n">transaction_was_reset</span><span class="p">,</span> <span class="n">terminate_only</span><span class="p">,</span> <span class="n">asyncio_safe</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>transaction_was_reset</code></td>
+<td style="text-align: left;">Connection নিজেই ট্রানজ্যাকশন শেষ করেছিল কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>terminate_only</code></td>
+<td style="text-align: left;">কানেকশন পুলে না ফিরে বন্ধ হচ্ছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>asyncio_safe</code></td>
+<td style="text-align: left;">asyncio কানেকশনে await-যোগ্য কাজ নিরাপদ কি না।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="poolresetstate-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#poolresetstate-asyncio-safe"><code>asyncio_safe</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">reset-এর সময় asyncio কাজ (await) নিরাপদ কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolresetstate-terminate-only"><code>terminate_only</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কানেকশন বন্ধ হতে যাচ্ছে (reset অর্থহীন) কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#poolresetstate-transaction-was-reset"><code>transaction_was_reset</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>Connection</code> আগেই commit/rollback করে ট্রানজ্যাকশন শেষ করেছিল কি না (তাহলে আবার rollback লাগে না)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="poolresetstate-asyncio-safe"><code>PoolResetState.asyncio_safe</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>reset-এর সময় asyncio কাজ (await) নিরাপদ কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">PoolResetState</span><span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">asyncio_safe</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="poolresetstate-terminate-only"><code>PoolResetState.terminate_only</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কানেকশন বন্ধ হতে যাচ্ছে (reset অর্থহীন) কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">PoolResetState</span><span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">terminate_only</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="poolresetstate-transaction-was-reset"><code>PoolResetState.transaction_was_reset</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>Connection</code> আগেই commit/rollback করে ট্রানজ্যাকশন শেষ করেছিল কি না (তাহলে আবার rollback লাগে না)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">PoolResetState</span><span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">transaction_was_reset</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="reset-rollback"><code>reset_rollback()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">reset_rollback</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ধ্রুবক (enum সদস্য)</p>
+<p><code>reset_on_return</code>-এর ধ্রুবক: ফেরার সময় <code>rollback()</code> (ডিফল্ট)। <code>"rollback"</code> স্ট্রিং দিলেও একই। এগুলো একটি enum (<code>ResetStyle</code>)-এর সদস্য, তাই আলাদা সদস্য-তালিকা নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">reset_rollback</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># reset_rollback</span>
+</code></pre></div>
+<h2 id="reset-commit"><code>reset_commit()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">reset_commit</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ধ্রুবক (enum সদস্য)</p>
+<p><code>reset_on_return</code>-এর ধ্রুবক: ফেরার সময় <code>commit()</code>। খুব বিশেষ ক্ষেত্র ছাড়া ব্যবহার করবেন না (ভুলে যাওয়া কাজ নিঃশব্দে সেভ হয়ে যায়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">,</span> <span class="n">pool_reset_on_return</span><span class="o">=</span><span class="s2">"commit"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">reset_commit</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># reset_commit</span>
+</code></pre></div>
+<h2 id="reset-none"><code>reset_none()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">reset_none</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ধ্রুবক (enum সদস্য)</p>
+<p><code>reset_on_return</code>-এর ধ্রুবক: ফেরার সময় কিছুই না। শুধু তখন নিরাপদ যখন কানেকশনগুলো autocommit মোডে, বা নিজের <code>reset</code> event দিয়ে পরিষ্কার করছেন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">reset_none</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># reset_none</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>সাধারণ অ্যাপ: ডিফল্ট <code>QueuePool</code> + <code>pool_pre_ping=True</code>; <code>pool_size + max_overflow</code> × worker সংখ্যা &lt; ডেটাবেসের <code>max_connections</code>।</li>
+<li>PgBouncer/serverless: <code>poolclass=NullPool</code>।</li>
+<li>SQLite in-memory টেস্ট: <code>StaticPool</code> + <code>check_same_thread=False</code>।</li>
+<li>লিক সন্দেহ হলে: <code>engine.pool.status()</code> দেখুন, বা টেস্টে <code>AssertionPool</code>।</li>
+<li>কানেকশন খোলার সময় কিছু সেট করতে (timezone, search_path): পুলের <code>connect</code> event।</li>
+</ul>
+</div>

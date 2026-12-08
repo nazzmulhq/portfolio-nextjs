@@ -1,0 +1,361 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><strong>Update</strong>: PUT (পুরোটা) বনাম PATCH (আংশিক), বাল্ক আপডেট, atomic increment।</li>
+<li>optimistic concurrency (<code>version_id_col</code>) দিয়ে একসাথে দুজনের এডিট সামলানো।</li>
+<li>প্যারেন্টের চাইল্ড-তালিকা সিঙ্ক করা: পুরো বদলানো বনাম মিলিয়ে বদলানো (reconcile)।</li>
+<li><strong>Delete</strong>: একক, বাল্ক, cascade, আর soft delete (মুছে না ফেলে লুকিয়ে রাখা)।</li>
+</ul>
+</div>
+<p>এই পেজও <a href="/blog/sqlalchemy/crud#s33">CRUD ১-এর</a> <code>Order</code> / <code>OrderItem</code> মডেল আর স্কিমা ব্যবহার করে।</p>
+<h2 id="s36">36. UPDATE: PUT, PATCH, Bulk, Atomic, Versioned, Nested Sync</h2>
+<h3 id="s36-1">36.1 পূর্ণ আপডেট (PUT)</h3>
+<p>প্রতিটি পরিবর্তনযোগ্য ফিল্ড প্রতিস্থাপিত হয়:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">app.schemas.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderUpdateFull</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_order_full</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">OrderUpdateFull</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Order</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">order</span> <span class="ow">or</span> <span class="n">order</span><span class="o">.</span><span class="n">is_deleted</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">order</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">status</span>
+    <span class="n">order</span><span class="o">.</span><span class="n">total_amount</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">total_amount</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>            <span class="c1"># শুধু পরিবর্তিত কলাম UPDATE হয় (dirty tracking)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>কোথাও <code>UPDATE</code> লেখা নেই, অথচ ডেটাবেসে আপডেট হয়। কারণ সেশন প্রতিটি লোড করা অবজেক্টের মূল মান মনে রাখে। commit-এর সময় দেখে কোন অ্যাট্রিবিউট বদলেছে (<strong>dirty tracking</strong>), শুধু সেগুলোর জন্য SQL বানায়:</p>
+<div class="highlight"><pre><span></span><code><span class="k">UPDATE</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">status</span><span class="o">=</span><span class="err">$</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="n">total_amount</span><span class="o">=</span><span class="err">$</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="k">version</span><span class="o">=</span><span class="err">$</span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="n">updated_at</span><span class="o">=</span><span class="n">now</span><span class="p">()</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">orders</span><span class="p">.</span><span class="n">order_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="err">$</span><span class="mi">4</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">orders</span><span class="p">.</span><span class="k">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="err">$</span><span class="mi">5</span>
+<span class="n">RETURNING</span><span class="w"> </span><span class="n">orders</span><span class="p">.</span><span class="n">updated_at</span>
+</code></pre></div>
+<p><code>version</code> মেলানো আর <code>RETURNING updated_at</code> এসেছে মডেলের <code>version_id_col</code> ও <code>eager_defaults</code>-এর কারণে।</p>
+</div>
+<h3 id="s36-2">36.2 আংশিক আপডেট (PATCH) — <code>exclude_unset=True</code></h3>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<ul>
+<li><strong>PUT</strong> = পুরো ফর্ম নতুন করে জমা দেওয়া। কোনো ঘর ফাঁকা রাখলে সেটা ফাঁকাই হয়ে যাবে।</li>
+<li><strong>PATCH</strong> = শুধু একটা ঘরে কাটাকুটি করে সংশোধন। বাকি সব যেমন ছিল।</li>
+</ul>
+<p>FastAPI টিউটোরিয়ালের <a href="/blog/fastapi/tutorial/body-updates">বডি - আপডেট</a> পেজেও এ নিয়ে আলোচনা আছে।</p>
+</div>
+<p>ক্লায়েন্ট আসলে যে ফিল্ডগুলো পাঠিয়েছে শুধু সেগুলোই বদলায়:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">app.schemas.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderUpdatePartial</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_order_partial</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">OrderUpdatePartial</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Order</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">order</span> <span class="ow">or</span> <span class="n">order</span><span class="o">.</span><span class="n">is_deleted</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="c1"># exclude_unset=True রিকোয়েস্ট বডিতে না থাকা ফিল্ড বাদ দেয়</span>
+    <span class="c1"># (স্পষ্টভাবে পাঠানো "status": null রাখা হয় এবং NULL সেট করে)</span>
+    <span class="k">for</span> <span class="n">field</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="nb">setattr</span><span class="p">(</span><span class="n">order</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title"><code>exclude_unset</code> উদাহরণসহ</p>
+<p>ক্লায়েন্ট পাঠাল <code>{"status": "PAID"}</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="n">data</span><span class="o">.</span><span class="n">model_dump</span><span class="p">()</span>                    <span class="c1"># {"status": "PAID", "total_amount": None, "is_deleted": None}  ❌ বাকিগুলো None হয়ে যেত</span>
+<span class="n">data</span><span class="o">.</span><span class="n">model_dump</span><span class="p">(</span><span class="n">exclude_unset</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># {"status": "PAID"}                                           ✅ শুধু পাঠানোটা</span>
+</code></pre></div>
+<p>আর ক্লায়েন্ট যদি সত্যিই <code>{"total_amount": null}</code> পাঠায়, তাহলে সেটা "set" হিসেবে গণ্য হবে, আর <code>total_amount</code> NULL করার চেষ্টা হবে। কলামটি NOT NULL হলে ডেটাবেস প্রত্যাখ্যান করবে, তাই এমন ফিল্ডে স্কিমাতেই <code>None</code> নিষেধ করুন।</p>
+</div>
+<p>ক্লায়েন্ট কোন ফিল্ড PATCH করতে পারবে তা হোয়াইটলিস্ট করুন (এখানে schema সেটা করছে) — ইউজার ইনপুটের যেকোনো key-তে কখনো <code>setattr</code> করবেন না।</p>
+<h3 id="s36-3">36.3 স্টেটমেন্ট-ভিত্তিক বাল্ক UPDATE</h3>
+<p>অনেক রো লোড না করেই বদলায়:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">update</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">bulk_cancel_stale_orders</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">cutoff_date</span><span class="p">:</span> <span class="n">datetime</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">update</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span>
+            <span class="n">Order</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="s2">"PENDING"</span><span class="p">,</span>
+            <span class="n">Order</span><span class="o">.</span><span class="n">created_at</span> <span class="o">&lt;</span> <span class="n">cutoff_date</span><span class="p">,</span>
+            <span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">status</span><span class="o">=</span><span class="s2">"CANCELLED"</span><span class="p">,</span> <span class="n">updated_at</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+        <span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">synchronize_session</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>   <span class="c1"># এই অবজেক্টগুলো আমরা ধরে রাখিনি</span>
+    <span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">rowcount</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>একটি মাত্র SQL, যত রো-ই হোক:</p>
+<div class="highlight"><pre><span></span><code><span class="k">UPDATE</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">status</span><span class="o">=</span><span class="s1">'CANCELLED'</span><span class="p">,</span><span class="w"> </span><span class="n">updated_at</span><span class="o">=</span><span class="n">now</span><span class="p">()</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">orders</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'PENDING'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">orders</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="err">$</span><span class="mi">1</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">orders</span><span class="p">.</span><span class="n">is_deleted</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">false</span>
+</code></pre></div>
+<p>কোনো অবজেক্ট Python-এ লোড হয় না। <code>result.rowcount</code> বলে দেয় কয়টি রো বদলেছে।</p>
+</div>
+<p><code>synchronize_session</code> সেশনে আগে থেকে লোড থাকা মেমরির অবজেক্ট নিয়ন্ত্রণ করে:
+| মান | আচরণ |
+| :--- | :--- |
+| <code>"auto"</code> (ডিফল্ট) | সম্ভব হলে <code>"evaluate"</code>, নইলে <code>"fetch"</code> |
+| <code>"evaluate"</code> | লোড করা অবজেক্টে Python-এ WHERE/SET প্রয়োগ |
+| <code>"fetch"</code> | <code>RETURNING</code>/SELECT দিয়ে প্রভাবিত রো খুঁজে সেগুলো আপডেট |
+| <code>False</code> | কিছুই করে না — দ্রুততম; লোড করা অবজেক্ট পুরোনো থাকতে পারে |</p>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>বাল্ক <code>update()</code> <code>version_id_col</code> বাড়ায় <strong>না</strong> এবং ORM ইভেন্ট চালায় না। ভার্সনিং দরকার হলে নিজে <code>version=Order.version + 1</code> সেট করুন।</p>
+</div>
+<h3 id="s36-4">36.4 Atomic increment / decrement</h3>
+<p>একসাথে বহু রিকোয়েস্টে কাউন্টার কখনো Python-এ read-modify-write করবেন না (<code>order.total_amount += delta</code>) — দুটি রিকোয়েস্ট একই পুরোনো মান পড়তে পারে। হিসাবটা SQL-কে করতে দিন:
+</p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">adjust_order_total_atomic</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">adjustment</span><span class="p">:</span> <span class="n">Decimal</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">update</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">total_amount</span><span class="o">=</span><span class="n">Order</span><span class="o">.</span><span class="n">total_amount</span> <span class="o">+</span> <span class="n">adjustment</span><span class="p">,</span> <span class="n">updated_at</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">কেন <code>order.total_amount += delta</code> নয়?</p>
+<p>দুটি রিকোয়েস্ট প্রায় একসাথে মোট ১০০-তে ৫ যোগ করতে চাইল:</p>
+<ol>
+<li>রিকোয়েস্ট A পড়ল ১০০, রিকোয়েস্ট B-ও পড়ল ১০০।</li>
+<li>A লিখল ১০৫, B-ও লিখল ১০৫।</li>
+<li>ফল ১০৫, হওয়া উচিত ছিল ১১০। একটি যোগ <strong>হারিয়ে গেল</strong>।</li>
+</ol>
+<p><code>total_amount = Order.total_amount + adjustment</code> লিখলে হিসাবটা হয় ডেটাবেসের ভেতরে (<code>SET total_amount = total_amount + 5</code>), তাই দুটোই ঠিকঠাক যোগ হয়। বিস্তারিত পাবেন <a href="/blog/sqlalchemy/concurrency">Concurrency</a> অধ্যায়ে।</p>
+</div>
+<p>আরও concurrency কৌশল <a href="/blog/sqlalchemy/concurrency#s47">§47</a>-এ।</p>
+<h3 id="s36-5">36.5 <code>version_id_col</code> দিয়ে optimistic concurrency</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">StaleDataError</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_order_concurrency_safe</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">new_status</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Order</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">order</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Order not found"</span><span class="p">)</span>
+    <span class="n">order</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">new_status</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>       <span class="c1"># UPDATE ... WHERE order_id = ? AND version = ?</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">order</span>
+    <span class="k">except</span> <span class="n">StaleDataError</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Conflict: order modified by another request — please retry."</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>দুজন কর্মী একই অর্ডারের ফাইল খুললেন। দুজনের ফাইলেই লেখা "ভার্সন ৫"। প্রথমজন সংশোধন করে জমা দিলেন, ফাইল হলো "ভার্সন ৬"। দ্বিতীয়জন জমা দিতে গেলে অফিস বলল, "আপনার হাতের কপিটা ভার্সন ৫-এর, এখন চলছে ৬। আগে নতুনটা দেখে নিন।"</p>
+<p>এটাই <strong>optimistic locking</strong>: কাউকে আটকায় না, শুধু জমার সময় মিলিয়ে দেখে। মিল না হলে <code>StaleDataError</code>, যা API-তে <code>409 Conflict</code> হিসেবে ফেরত দিন। আমরা দুটি সেশন দিয়ে চালিয়ে দেখেছি: দ্বিতীয় commit-এ সত্যিই <code>StaleDataError</code> আসে।</p>
+</div>
+<p>HTTP API-তে রেসপন্সে <code>version</code> দিন এবং তা ফেরত চান (অথবা <code>If-Match</code> ETag), যাতে চেকটি শুধু রিকোয়েস্ট নয়, ইউজারের ভাবনার সময়টুকুও কভার করে।</p>
+<h3 id="s36-6">36.6 নেস্টেড কালেকশন সিঙ্ক</h3>
+<p>সব চাইল্ড <strong>প্রতিস্থাপন</strong>:
+</p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">replace_order_items</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">new_items</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">OrderItemCreate</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">items</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one</span><span class="p">()</span>
+    <span class="n">order</span><span class="o">.</span><span class="n">items</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>          <span class="c1"># delete-orphan → flush-এ পুরোনো রো DELETE হয়</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">new_items</span><span class="p">:</span>
+        <span class="n">order</span><span class="o">.</span><span class="n">items</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">OrderItem</span><span class="p">(</span><span class="n">product_sku</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">product_sku</span><span class="p">,</span> <span class="n">quantity</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">quantity</span><span class="p">,</span> <span class="n">unit_price</span><span class="o">=</span><span class="n">i</span><span class="o">.</span><span class="n">unit_price</span><span class="p">))</span>
+    <span class="n">order</span><span class="o">.</span><span class="n">total_amount</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">it</span><span class="o">.</span><span class="n">quantity</span> <span class="o">*</span> <span class="n">it</span><span class="o">.</span><span class="n">unit_price</span> <span class="k">for</span> <span class="n">it</span> <span class="ow">in</span> <span class="n">order</span><span class="o">.</span><span class="n">items</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">order</span>
+</code></pre></div>
+<p><strong>Reconcile</strong> (diff) — মিলে যাওয়া রো রেখে আপডেট, নতুন ইনসার্ট, অনুপস্থিত ডিলিট। ID সংরক্ষিত থাকে, অপ্রয়োজনীয় পরিবর্তন হয় না:
+</p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sync_order_items</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">incoming</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">OrderItemCreate</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">items</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one</span><span class="p">()</span>
+    <span class="n">existing</span> <span class="o">=</span> <span class="p">{</span><span class="n">item</span><span class="o">.</span><span class="n">product_sku</span><span class="p">:</span> <span class="n">item</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">order</span><span class="o">.</span><span class="n">items</span><span class="p">}</span>
+    <span class="n">incoming_by_sku</span> <span class="o">=</span> <span class="p">{</span><span class="n">i</span><span class="o">.</span><span class="n">product_sku</span><span class="p">:</span> <span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">incoming</span><span class="p">}</span>
+    <span class="c1"># ১. যেগুলো আর নেই সেগুলো ডিলিট</span>
+    <span class="k">for</span> <span class="n">sku</span><span class="p">,</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">existing</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="n">sku</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">incoming_by_sku</span><span class="p">:</span>
+            <span class="n">order</span><span class="o">.</span><span class="n">items</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>                 <span class="c1"># delete-orphan</span>
+    <span class="c1"># ২. বিদ্যমানগুলো আপডেট / নতুনগুলো ইনসার্ট</span>
+    <span class="k">for</span> <span class="n">sku</span><span class="p">,</span> <span class="n">data</span> <span class="ow">in</span> <span class="n">incoming_by_sku</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="n">sku</span> <span class="ow">in</span> <span class="n">existing</span><span class="p">:</span>
+            <span class="n">existing</span><span class="p">[</span><span class="n">sku</span><span class="p">]</span><span class="o">.</span><span class="n">quantity</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">quantity</span>
+            <span class="n">existing</span><span class="p">[</span><span class="n">sku</span><span class="p">]</span><span class="o">.</span><span class="n">unit_price</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">unit_price</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">order</span><span class="o">.</span><span class="n">items</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">OrderItem</span><span class="p">(</span><span class="n">product_sku</span><span class="o">=</span><span class="n">sku</span><span class="p">,</span> <span class="n">quantity</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">quantity</span><span class="p">,</span> <span class="n">unit_price</span><span class="o">=</span><span class="n">data</span><span class="o">.</span><span class="n">unit_price</span><span class="p">))</span>
+    <span class="n">order</span><span class="o">.</span><span class="n">total_amount</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">it</span><span class="o">.</span><span class="n">quantity</span> <span class="o">*</span> <span class="n">it</span><span class="o">.</span><span class="n">unit_price</span> <span class="k">for</span> <span class="n">it</span> <span class="ow">in</span> <span class="n">order</span><span class="o">.</span><span class="n">items</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">দুই পদ্ধতির পার্থক্য</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;"></th>
+<th style="text-align: left;"><code>replace_order_items</code></th>
+<th style="text-align: left;"><code>sync_order_items</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">পদ্ধতি</td>
+<td style="text-align: left;">সব পুরোনো মুছে সব নতুন ঢোকানো</td>
+<td style="text-align: left;">মিলিয়ে দেখা: থাকলে বদলাও, নতুন হলে যোগ, না থাকলে মোছো</td>
+</tr>
+<tr>
+<td style="text-align: left;">আইটেমের <code>item_id</code></td>
+<td style="text-align: left;">বদলে যায়</td>
+<td style="text-align: left;">যেগুলো আছে সেগুলোর একই থাকে</td>
+</tr>
+<tr>
+<td style="text-align: left;">SQL সংখ্যা</td>
+<td style="text-align: left;">সবসময় বেশি</td>
+<td style="text-align: left;">শুধু যা বদলেছে</td>
+</tr>
+<tr>
+<td style="text-align: left;">কখন</td>
+<td style="text-align: left;">ছোট তালিকা, id-র গুরুত্ব নেই</td>
+<td style="text-align: left;">অন্য টেবিল <code>item_id</code> রেফার করে, অথবা অডিট লগ আছে</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="s36-7">36.7 <code>RETURNING</code>-সহ বাল্ক UPDATE</h3>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">bulk_discount_orders</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">customer_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">discount_pct</span><span class="p">:</span> <span class="n">Decimal</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+    <span class="n">multiplier</span> <span class="o">=</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"1.00"</span><span class="p">)</span> <span class="o">-</span> <span class="p">(</span><span class="n">discount_pct</span> <span class="o">/</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"100.00"</span><span class="p">))</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">update</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">customer_id</span> <span class="o">==</span> <span class="n">customer_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="s2">"PENDING"</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">total_amount</span><span class="o">=</span><span class="n">Order</span><span class="o">.</span><span class="n">total_amount</span> <span class="o">*</span> <span class="n">multiplier</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">returning</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">total_amount</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="p">[{</span><span class="s2">"order_id"</span><span class="p">:</span> <span class="n">r</span><span class="o">.</span><span class="n">order_id</span><span class="p">,</span> <span class="s2">"new_total"</span><span class="p">:</span> <span class="n">r</span><span class="o">.</span><span class="n">total_amount</span><span class="p">}</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">]</span>
+</code></pre></div>
+<h3 id="s36-8">36.8 Primary key ধরে বাল্ক UPDATE (প্রতি রো-তে আলাদা মান)</h3>
+<div class="highlight"><pre><span></span><code><span class="c1"># ORM "bulk update by primary key": প্রতিটি dict-এ PK থাকতে হবে</span>
+<span class="c1"># Order-এ version_id_col আছে, তাই বর্তমান version-ও দিতে হবে (না দিলে KeyError: 'version')</span>
+<span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+    <span class="n">update</span><span class="p">(</span><span class="n">Order</span><span class="p">),</span>
+    <span class="p">[</span>
+        <span class="p">{</span><span class="s2">"order_id"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"status"</span><span class="p">:</span> <span class="s2">"SHIPPED"</span><span class="p">,</span> <span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">},</span>
+        <span class="p">{</span><span class="s2">"order_id"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"status"</span><span class="p">:</span> <span class="s2">"CANCELLED"</span><span class="p">,</span> <span class="s2">"version"</span><span class="p">:</span> <span class="mi">3</span><span class="p">},</span>
+    <span class="p">],</span>
+<span class="p">)</span>
+<span class="c1"># ফলাফল: WHERE order_id = ? AND version = ? — মিললে version এক বাড়ে, না মিললে StaleDataError</span>
+</code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">ভার্সনসহ মডেলে বাল্ক আপডেট</p>
+<p><code>Order</code>-এ <code>version_id_col</code> থাকায় প্রতিটি dict-এ বর্তমান <code>version</code>-ও দিতে হয়। না দিলে <code>KeyError: 'version'</code> আসে (আমরা আসলে চালিয়ে পেয়েছি)। দিলে SQLAlchemy প্রতিটি রো-তে ভার্সন মিলিয়ে দেখে, আর এক বাড়ায়। ভার্সন ছাড়া মডেলে শুধু primary key আর বদলানোর মানই যথেষ্ট।</p>
+</div>
+<h2 id="s37">37. DELETE: Hard, Bulk, Cascade ও Soft Delete</h2>
+<h3 id="s37-1">37.1 একক hard delete</h3>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">hard_delete_order</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Order</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">order</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>      <span class="c1"># ORM cascade প্রযোজ্য (+ passive_deletes-এ DB cascade)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="kc">True</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>session.delete(order)</code> তখনই কাজ করে যখন অবজেক্টটি লোড করা থাকে। মডেলে <code>cascade="all, delete-orphan"</code> আর <code>passive_deletes=True</code> আছে, তাই:</p>
+<ul>
+<li>আইটেমগুলো সেশনে <strong>লোড করা না থাকলে</strong> SQLAlchemy সেগুলো আনতে যায় না। শুধু <code>DELETE FROM orders WHERE order_id = ... AND version = ...</code> পাঠায়, আর আইটেমগুলো ডেটাবেস নিজে মোছে (<code>ON DELETE CASCADE</code>)।</li>
+<li>আইটেমগুলো <strong>আগে থেকেই লোড থাকলে</strong> ORM নিজেও প্রতিটির জন্য <code>DELETE FROM order_items ...</code> পাঠায়, তারপর অর্ডার মোছে। ফল একই, শুধু SQL বেশি।</li>
+</ul>
+</div>
+<h3 id="s37-2">37.2 স্টেটমেন্ট-ভিত্তিক বাল্ক delete</h3>
+<p></p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">delete</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">bulk_delete_cancelled_orders</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">cutoff_date</span><span class="p">:</span> <span class="n">datetime</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">delete</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="s2">"CANCELLED"</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">created_at</span> <span class="o">&lt;</span> <span class="n">cutoff_date</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">rowcount</span>
+</code></pre></div>
+বাল্ক <code>delete()</code> ORM cascade এড়িয়ে যায় — চাইল্ড মোছে কেবল ডেটাবেসের <code>ON DELETE CASCADE</code> (অথবা আপনি আগে চাইল্ড, পরে প্যারেন্ট মুছবেন, যেমন <a href="/blog/sqlalchemy/related-crud#s38-3">§38.3</a>-এ)।
+<h3 id="s37-3">37.3 ORM বনাম ডেটাবেস cascade</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">কনফিগারেশন</th>
+<th style="text-align: left;">মেকানিজম</th>
+<th style="text-align: left;">পারফরম্যান্স</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>cascade="all, delete-orphan"</code></td>
+<td style="text-align: left;">ORM সব চাইল্ড SELECT করে, আলাদা আলাদা DELETE পাঠায়</td>
+<td style="text-align: left;">বড় কালেকশনে ধীর</td>
+</tr>
+<tr>
+<td style="text-align: left;">+ <code>passive_deletes=True</code> + <code>ForeignKey(..., ondelete="CASCADE")</code></td>
+<td style="text-align: left;">ORM প্যারেন্ট মোছে; PostgreSQL চাইল্ড মোছে</td>
+<td style="text-align: left;"><strong>দ্রুত (রিকমেন্ডেড)</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;">কোনো ORM cascade নেই, <code>ondelete</code> ছাড়া FK</td>
+<td style="text-align: left;">চাইল্ডসহ প্যারেন্ট মুছলে → <code>IntegrityError</code></td>
+<td style="text-align: left;">যখন ডিলিট প্রত্যাখ্যান করাই উদ্দেশ্য</td>
+</tr>
+</tbody>
+</table>
+<h3 id="s37-4">37.4 Soft delete আর্কিটেকচার</h3>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><strong>Soft delete</strong> হলো কম্পিউটারের <strong>রিসাইকেল বিন</strong>। ফাইল মুছলে আসলে হারায় না, শুধু চোখের আড়ালে যায়। দরকার হলে ফিরিয়ে আনা যায়। হিসাব, অডিট বা আইনি কারণে অনেক ব্যবসায় ডেটা আসলে কখনো মোছা হয় না।</p>
+</div>
+<p>রো না মুছে চিহ্নিত করে ইতিহাস রাখা এবং পুনরুদ্ধারের সুযোগ দেওয়া:
+</p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">soft_delete_order</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">update</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">is_deleted</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">updated_at</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">rowcount</span> <span class="o">&gt;</span> <span class="mi">0</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">restore_soft_deleted_order</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">update</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">,</span> <span class="n">Order</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">True</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">is_deleted</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">updated_at</span><span class="o">=</span><span class="n">func</span><span class="o">.</span><span class="n">now</span><span class="p">())</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">rowcount</span> <span class="o">&gt;</span> <span class="mi">0</span>
+</code></pre></div>
+<p>সব জায়গায় <code>is_deleted == False</code> মনে রাখার বদলে একটি গ্লোবাল criteria hook দিয়ে <strong>প্রতিটি</strong> কুয়েরিতে "ডিলিট হয়নি" শর্তটি ডিফল্ট করুন:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">event</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Session</span><span class="p">,</span> <span class="n">with_loader_criteria</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">SoftDeleteMixin</span><span class="p">:</span>
+    <span class="n">is_deleted</span><span class="p">:</span> <span class="n">Mapped</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="n">mapped_column</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nd">@event</span><span class="o">.</span><span class="n">listens_for</span><span class="p">(</span><span class="n">Session</span><span class="p">,</span> <span class="s2">"do_orm_execute"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_filter_soft_deleted</span><span class="p">(</span><span class="n">execute_state</span><span class="p">):</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="n">execute_state</span><span class="o">.</span><span class="n">is_select</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">execute_state</span><span class="o">.</span><span class="n">is_column_load</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">execute_state</span><span class="o">.</span><span class="n">is_relationship_load</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">execute_state</span><span class="o">.</span><span class="n">execution_options</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"include_deleted"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+    <span class="p">):</span>
+        <span class="n">execute_state</span><span class="o">.</span><span class="n">statement</span> <span class="o">=</span> <span class="n">execute_state</span><span class="o">.</span><span class="n">statement</span><span class="o">.</span><span class="n">options</span><span class="p">(</span>
+            <span class="n">with_loader_criteria</span><span class="p">(</span><span class="n">SoftDeleteMixin</span><span class="p">,</span> <span class="k">lambda</span> <span class="bp">cls</span><span class="p">:</span> <span class="bp">cls</span><span class="o">.</span><span class="n">is_deleted</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">False</span><span class="p">),</span> <span class="n">include_aliases</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="p">)</span>
+<span class="c1"># অ্যাডমিন / restore স্ক্রিনে বাদ দিতে:</span>
+<span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">Order</span><span class="p">)</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">include_deleted</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>do_orm_execute</code> event প্রতিটি ORM কুয়েরির ঠিক আগে চলে।</li>
+<li><code>with_loader_criteria(SoftDeleteMixin, ...)</code>: <code>SoftDeleteMixin</code> থেকে তৈরি <strong>সব</strong> মডেলে স্বয়ংক্রিয়ভাবে <code>WHERE is_deleted IS false</code> যোগ হয়। relationship লোডেও (<code>selectinload</code>) এটা কাজ করে।</li>
+<li><code>execution_options(include_deleted=True)</code>: অ্যাডমিন স্ক্রিনে মুছে ফেলাগুলোও দেখতে চাইলে।</li>
+</ul>
+<p>আমরা পরীক্ষা করেছি: সাধারণ কুয়েরিতে শুধু সক্রিয় অর্ডার আসে, <code>include_deleted=True</code> দিলে সব আসে, আর <code>selectinload</code> করা আইটেম থেকেও মুছে ফেলা আইটেম বাদ যায়।</p>
+<p>এটা কাজ করাতে মডেলকে mixin থেকে তৈরি করতে হবে: <code>class Order(SoftDeleteMixin, Base)</code>।</p>
+</div>
+<p>একটি <strong>partial unique index</strong>-ও বিবেচনা করুন, যাতে soft-deleted রো একই কোড দিয়ে নতুন রো তৈরিতে বাধা না দেয়: <code>Index("uq_orders_code_live", "order_code", unique=True, postgresql_where=text("NOT is_deleted"))</code>। লিংকের ক্ষেত্রে OFBiz-এ soft delete-এর সমতুল্য হলো <code>thru_date</code> সেট করা (<a href="/blog/sqlalchemy/related-crud#s39-2">§39.2</a>)।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>অবজেক্ট লোড করে অ্যাট্রিবিউট বদলান, commit করলেই শুধু বদলানো কলাম UPDATE হয়।</li>
+<li>PATCH-এ <code>model_dump(exclude_unset=True)</code>, আর ইউজার ইনপুটের যেকোনো key-তে <code>setattr</code> নয়।</li>
+<li>কাউন্টার বা ব্যালেন্সে <code>update().values(col=Model.col + n)</code>, Python-এ পড়ে-যোগ-লেখা নয়।</li>
+<li>দুজনের এডিট সামলাতে <code>version_id_col</code> + <code>StaleDataError</code> → 409।</li>
+<li>বাল্ক <code>update()</code> / <code>delete()</code> cascade, event বা version চালায় না।</li>
+<li>ইতিহাস রাখতে soft delete + গ্লোবাল ফিল্টার।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> একাধিক টেবিল একসাথে সামলান <a href="/blog/sqlalchemy/related-crud">সম্পর্কিত টেবিলে CRUD</a> অধ্যায়ে।</p>

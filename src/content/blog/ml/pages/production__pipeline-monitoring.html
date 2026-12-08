@@ -1,0 +1,159 @@
+<div class="page-meta"><span>⏱ ২৫ মিনিট</span> · <span>মূল পাতা: <a href="https://developers.google.com/machine-learning/crash-course/production-ml-systems/monitoring" rel="noopener" target="_blank">Production ML systems: Monitoring pipelines</a></span></div><h2 id="m7-p6-1">সংক্ষেপে</h2>
+<ul>
+<li>ML pipeline monitoring-এর মধ্যে আছে data আর feature যাচাই, বাস্তব জগতের metric ট্র্যাক করা, আর data slice-এ bias খোঁজা।</li>
+<li><strong>Training-serving skew</strong>, <strong>label leakage</strong>, model-এর বয়স আর সংখ্যাগত স্থিতিশীলতা (numerical stability) monitor করলে pipeline সুস্থ থাকে আর model ভালো চলে।</li>
+<li>Live model-এর মান test করতে human labeling আর পরিসংখ্যানগত বিশ্লেষণ ব্যবহার হয়।</li>
+<li><strong>Deterministic</strong> (নির্দিষ্ট) data তৈরি experiment-কে reproducible করে।</li>
+<li><strong>Invariant hashing</strong> (অপরিবর্তনীয় hash) experiment জুড়ে data split সামঞ্জস্যপূর্ণ রাখে।</li>
+</ul>
+<p>অভিনন্দন! আপনি unicorn model deploy করেছেন। Model-টার কোনো সমস্যা ছাড়া <strong>24x7</strong> (দিনরাত সারাক্ষণ) চলা উচিত। এটা যে চলছে তা নিশ্চিত করতে, আপনার machine learning (ML) pipeline <strong>monitor</strong> করতে হবে।</p>
+<h2 id="m7-p6-2">Raw data যাচাই করতে একটা data schema লিখুন</h2>
+<p>Data monitor করতে, data-কে প্রত্যাশিত পরিসংখ্যানগত মানের বিপরীতে ক্রমাগত যাচাই করুন; এর জন্য এমন নিয়ম লিখুন, যা data-কে মানতেই হবে। এই নিয়মগুলোর সমষ্টিকে বলে <strong>data schema</strong>। নিচের ধাপগুলো মেনে একটা data schema নির্ধারণ করুন:</p>
+<ol>
+<li>আপনার feature-গুলোর <strong>পরিসর (range) আর distribution</strong> বুঝুন। Categorical feature-এর ক্ষেত্রে সম্ভাব্য মানগুলোর সেট বুঝুন।</li>
+<li>আপনার বোঝাপড়াকে data schema-য় নিয়ম হিসেবে লিখুন (encode করুন)। নিয়মের উদাহরণ:
+   - ব্যবহারকারীর দেওয়া rating সবসময় <strong>1 থেকে 5</strong>-এর মধ্যে থাকবে।
+   - <strong>the</strong> শব্দটা সবচেয়ে বেশিবার আসে (একটা ইংরেজি লেখার feature-এর জন্য)।
+   - প্রতিটা categorical feature-এর মান একটা নির্দিষ্ট সম্ভাব্য মানের সেট থেকে আসবে।</li>
+<li>Data-কে data schema-র বিপরীতে test করুন। আপনার schema এই ধরনের data error ধরবে:
+   - অস্বাভাবিকতা (anomaly)
+   - Categorical variable-এর অপ্রত্যাশিত মান
+   - অপ্রত্যাশিত data distribution</li>
+</ol>
+<h2 id="m7-p6-3">Feature engineering যাচাই করতে unit test লিখুন</h2>
+<p>আপনার raw data data schema পার হলেও, আপনার model raw data-তে train হয় না। বরং আপনার model train হয় <strong>feature engineering করা</strong> data-তে। যেমন, আপনার model raw numerical data-র বদলে normalize করা numerical feature-এ train হয়। যেহেতু feature engineering করা data raw input data থেকে অনেক আলাদা হতে পারে, তাই feature engineering করা data-কে raw input data-র চেক থেকে আলাদাভাবে চেক করতে হবে।</p>
+<p>Feature engineering করা data সম্পর্কে আপনার বোঝাপড়ার ভিত্তিতে unit test লিখুন। যেমন, এই শর্তগুলো চেক করতে unit test লিখতে পারেন:</p>
+<ul>
+<li>সব numerical feature scale করা হয়েছে, যেমন <strong>0 থেকে 1</strong>-এর মধ্যে।</li>
+<li><strong>One-hot encoded</strong> vector-গুলোতে ঠিক <strong>একটা 1</strong> আর <strong>N−1টা 0</strong> আছে।</li>
+<li>Transformation-এর পর data distribution প্রত্যাশা অনুযায়ী। যেমন, যদি Z-score দিয়ে normalize করে থাকেন, Z-score-এর mean <strong>0</strong> হওয়া উচিত।</li>
+<li><strong>Outlier</strong>-গুলো সামলানো হয়েছে, যেমন <strong>scaling</strong> বা <strong>clipping</strong> দিয়ে।</li>
+</ul>
+<h2 id="m7-p6-4">গুরুত্বপূর্ণ data slice-এর metric চেক করুন</h2>
+<p>সফল সমগ্র মাঝে মাঝে ব্যর্থ একটা অংশকে আড়াল করে রাখে। অর্থাৎ, সামগ্রিকভাবে দারুণ metric-ওয়ালা একটা model-ও নির্দিষ্ট পরিস্থিতিতে ভয়ানক prediction করতে পারে। যেমন:</p>
+<blockquote class="note">
+<p>আপনার unicorn model সামগ্রিকভাবে ভালো করছে, কিন্তু <strong>সাহারা মরুভূমির</strong> জন্য prediction করতে গিয়ে খারাপ করছে।</p>
+</blockquote>
+<p>আপনি যদি এমন ইঞ্জিনিয়ার হন, যিনি শুধু সামগ্রিকভাবে দারুণ AUC নিয়েই সন্তুষ্ট, তাহলে হয়তো সাহারা মরুভূমিতে model-এর খারাপ performance খেয়াল করবেন না। প্রতিটা অঞ্চলের জন্য ভালো prediction করা যদি জরুরি হয়, তাহলে প্রতিটা অঞ্চলের performance ট্র্যাক করতে হবে। Data-র এমন উপসেট, যেমন সাহারা মরুভূমির অংশটা, তাদের বলে <strong>data slice</strong>।</p>
+<p>আগ্রহের data slice-গুলো চিহ্নিত করুন। তারপর এই data slice-গুলোর model metric-কে পুরো dataset-এর metric-এর সাথে তুলনা করুন। সব data slice-এ আপনার model ভালো করছে কি না, তা চেক করলে bias দূর করতে সাহায্য হয়। আরও জানতে দেখুন মডিউল ৮-এর <strong>Fairness: Bias মূল্যায়ন</strong>।</p>
+<figure class="figure"><svg aria-label="bar chart" class="chart" role="img" style="max-width:644px;margin:0 auto" viewbox="0 0 560 260"><line stroke="var(--grid)" x1="64" x2="544" y1="204.0" y2="204.0"></line><text fill="var(--muted)" font-size="13" text-anchor="end" x="56" y="208.0">0</text><line stroke="var(--grid)" x1="64" x2="544" y1="156.5" y2="156.5"></line><text fill="var(--muted)" font-size="13" text-anchor="end" x="56" y="160.5">0.25</text><line stroke="var(--grid)" x1="64" x2="544" y1="109.0" y2="109.0"></line><text fill="var(--muted)" font-size="13" text-anchor="end" x="56" y="113.0">0.5</text><line stroke="var(--grid)" x1="64" x2="544" y1="61.5" y2="61.5"></line><text fill="var(--muted)" font-size="13" text-anchor="end" x="56" y="65.5">0.75</text><line stroke="var(--grid)" x1="64" x2="544" y1="14.0" y2="14.0"></line><text fill="var(--muted)" font-size="13" text-anchor="end" x="56" y="18.0">1</text><rect fill="var(--accent)" height="176.7" rx="3" width="56.0" x="84.0" y="27.3"></rect><text fill="var(--ink)" font-size="12" text-anchor="middle" x="112.0" y="21.3">0.93</text><text fill="var(--ink)" font-size="12.5" text-anchor="middle" x="112.0" y="222">পুরো dataset</text><rect fill="var(--accent)" height="180.5" rx="3" width="56.0" x="180.0" y="23.5"></rect><text fill="var(--ink)" font-size="12" text-anchor="middle" x="208.0" y="17.5">0.95</text><text fill="var(--ink)" font-size="12.5" text-anchor="middle" x="208.0" y="222">বন</text><rect fill="var(--accent)" height="174.8" rx="3" width="56.0" x="276.0" y="29.2"></rect><text fill="var(--ink)" font-size="12" text-anchor="middle" x="304.0" y="23.2">0.92</text><text fill="var(--ink)" font-size="12.5" text-anchor="middle" x="304.0" y="222">পাহাড়</text><rect fill="var(--accent)" height="178.6" rx="3" width="56.0" x="372.0" y="25.4"></rect><text fill="var(--ink)" font-size="12" text-anchor="middle" x="400.0" y="19.4">0.94</text><text fill="var(--ink)" font-size="12.5" text-anchor="middle" x="400.0" y="222">তৃণভূমি</text><rect fill="var(--warn)" height="115.9" rx="3" width="56.0" x="468.0" y="88.1"></rect><text fill="var(--ink)" font-size="12" text-anchor="middle" x="496.0" y="82.1">0.61</text><text fill="var(--ink)" font-size="12.5" text-anchor="middle" x="496.0" y="222">সাহারা মরুভূমি</text><line stroke="var(--line)" x1="64" x2="544" y1="204" y2="204"></line><text fill="var(--muted)" font-size="13" text-anchor="middle" transform="translate(16 109.0) rotate(-90)">AUC</text></svg><figcaption>সামগ্রিক AUC দারুণ (0.93), কিন্তু সাহারা মরুভূমির slice-এ model খুব খারাপ (0.61)। শুধু সামগ্রিক সংখ্যা দেখলে এটা চোখে পড়ত না। (বাড়তি চিত্র, উদাহরণ সংখ্যা)</figcaption></figure>
+<h2 id="m7-p6-5">বাস্তব জগতের metric ব্যবহার করুন</h2>
+<p>Model metric অগত্যা আপনার model-এর বাস্তব জগতের প্রভাব মাপে না। যেমন, একটা hyperparameter বদলালে model-এর AUC বাড়তে পারে, কিন্তু সেই পরিবর্তন ব্যবহারকারীর অভিজ্ঞতায় কী প্রভাব ফেলল? বাস্তব প্রভাব মাপতে আলাদা metric নির্ধারণ করতে হবে। যেমন, আপনি আপনার model-এর ব্যবহারকারীদের জরিপ (survey) করে নিশ্চিত হতে পারেন যে model যখন বলেছিল তারা unicorn দেখবে, তারা সত্যিই unicorn দেখেছিল কি না।</p>
+<h2 id="m7-p6-6">Training-serving skew চেক করুন</h2>
+<p><strong>Training-serving skew</strong> মানে training-এর সময়ের input data আর serving-এর সময়ের input data আলাদা। নিচের সারণি দুটো গুরুত্বপূর্ণ ধরনের training-serving skew বর্ণনা করে:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ধরন</th>
+<th>সংজ্ঞা</th>
+<th>উদাহরণ</th>
+<th>সমাধান</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Schema skew</strong></td>
+<td>Training আর serving-এর input data একই schema মানে না।</td>
+<td>Model পুরোনো data-তে train হতে থাকার সময় serving data-র format বা distribution বদলে যায়।</td>
+<td>Training আর serving data যাচাইয়ে <strong>একই schema</strong> ব্যবহার করুন। Schema যা চেক করে না এমন পরিসংখ্যানও (যেমন অনুপস্থিত মানের অনুপাত) আলাদাভাবে চেক করতে ভুলবেন না।</td>
+</tr>
+<tr>
+<td><strong>Feature skew</strong></td>
+<td>Engineered data training আর serving-এর মধ্যে আলাদা।</td>
+<td>Training আর serving-এর feature engineering কোড আলাদা, ফলে ভিন্ন engineered data তৈরি হয়।</td>
+<td>Schema skew-এর মতোই, training আর serving-এর engineered data-তে একই পরিসংখ্যানগত নিয়ম প্রয়োগ করুন। কতগুলো skewed feature ধরা পড়ল, আর প্রতি feature-এ skewed example-এর অনুপাত, ট্র্যাক করুন।</td>
+</tr>
+</tbody>
+</table></div>
+<p>Training-serving skew-এর কারণ সূক্ষ্ম হতে পারে। সবসময় বিবেচনা করুন prediction-এর সময় আপনার model-এর কাছে কোন data থাকবে। Training-এর সময় শুধু সেই feature-গুলো ব্যবহার করুন, যেগুলো serving-এর সময় আপনার কাছে থাকবে।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> ধরুন আপনার একটা অনলাইন দোকান আছে, আর আপনি অনুমান করতে চান একটা নির্দিষ্ট দিনে কত টাকা আয় হবে। আপনার ML লক্ষ্য হলো <strong>গ্রাহকের সংখ্যা</strong>-কে feature হিসেবে ব্যবহার করে দৈনিক আয় অনুমান করা। আপনি কোন সমস্যায় পড়তে পারেন?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>সমস্যা হলো, <strong>prediction-এর সময় আপনি গ্রাহকের সংখ্যা জানেন না।</strong> সেদিনের আয় অনুমান করার কথা দিনের শুরুতে বা দিন চলাকালে, অথচ সেদিন মোট কতজন গ্রাহক এলেন, তা জানা যায় <strong>দিন শেষ হওয়ার পরে</strong>, ঠিক যখন আয়ও জানা হয়ে যায়। Training data-তে এই feature-টা পুরোপুরি ছিল, কিন্তু serving-এর সময় নেই; এটাই training-serving skew-এর একটা সূক্ষ্ম উৎস। নিয়ম মনে রাখুন: training-এ শুধু সেই feature ব্যবহার করুন, যেটা serving-এর সময় পাওয়া যাবে। (উত্তরের ব্যাখ্যা এই বইয়ের; মূল পাতায় উত্তরটা লুকানো অংশে।)</p></details></div></div>
+<h2 id="m7-p6-7">Label leakage চেক করুন</h2>
+<p><strong>Label leakage</strong> মানে আপনি যে ground truth label অনুমান করার চেষ্টা করছেন, সেটা অসাবধানতাবশত আপনার training feature-এ ঢুকে পড়েছে। Label leakage কখনো কখনো ধরা খুব কঠিন।</p>
+<div class="quiz"><div class="quiz-title">নিজেকে যাচাই করুন</div><div class="qz"><div class="qz-q"><span class="qz-n">প্রশ্ন</span> ধরুন আপনি একটা binary classification model বানালেন, যেটা অনুমান করে হাসপাতালের একজন নতুন রোগীর ক্যানসার আছে কি না। আপনার model এই feature-গুলো ব্যবহার করে: রোগীর বয়স, রোগীর লিঙ্গ, আগের চিকিৎসাগত অবস্থা, হাসপাতালের নাম, vital signs (প্রাণচিহ্ন), test-এর ফলাফল, বংশগতি। Label হলো: রোগীর ক্যানসার আছে কি না (Boolean)। আপনি data সাবধানে ভাগ করেছেন, নিশ্চিত করেছেন যে training set validation আর test set থেকে ভালোভাবে বিচ্ছিন্ন। Validation আর test set-এ model অসাধারণ ভালো করল; metric দারুণ। দুর্ভাগ্যবশত, বাস্তব জগতে নতুন রোগীদের উপর model ভয়ানক খারাপ করছে। Test set-এ এত ভালো করা model বাস্তবে এত খারাপ করল কেন?</div><details class="qz-ans"><summary>উত্তর ও ব্যাখ্যা দেখুন</summary><p>এক কথায়: <strong>label leakage</strong>, বিশেষ করে <strong>"হাসপাতালের নাম"</strong> feature-এর মাধ্যমে। কিছু হাসপাতাল ক্যানসার চিকিৎসায় বিশেষায়িত। যাদের ইতিমধ্যে ক্যানসার ধরা পড়েছে, তাদেরকেই সাধারণত ওই হাসপাতালে পাঠানো (ভর্তি) করা হয়। তাই training data-তে হাসপাতালের নাম দেখেই model প্রায় নিশ্চিতভাবে label (ক্যানসার আছে কি না) বলে দিতে পারত। Validation আর test set একই উৎস থেকে আসায় সেখানেও এই "শর্টকাট" কাজ করেছে। কিন্তু বাস্তবে একজন <strong>নতুন</strong> রোগীর prediction করার সময় তার রোগ নির্ণয় হয়নি, তাকে কোন হাসপাতালে পাঠানো হবে তাও ঠিক হয়নি; ফলে শর্টকাটটা আর থাকে না, আর model ব্যর্থ হয়। (একই কারণে কিছু test-এর ফলাফলও সন্দেহজনক হতে পারে, যদি সেই test শুধু ক্যানসার সন্দেহ হলেই করা হয়।) উদাহরণটা Kaufman, Rosset ও Perlich-এর <em>Leakage in data mining: formulation, detection, and avoidance</em> থেকে পরিবর্তিত। (উত্তরের ব্যাখ্যা এই বইয়ের।)</p></details></div></div>
+<h2 id="m7-p6-8">Pipeline জুড়ে model-এর বয়স monitor করুন</h2>
+<p>যদি serving data সময়ের সাথে বদলায়, কিন্তু আপনার model নিয়মিত retrain না হয়, তাহলে model-এর মান কমে যেতে দেখবেন। Model শেষবার নতুন data দিয়ে retrain হওয়ার পর কত সময় পেরোল, তা ট্র্যাক করুন, আর alert-এর জন্য একটা <strong>বয়সের threshold</strong> ঠিক করুন। Serving-এর সময় model-এর বয়স monitor করার পাশাপাশি, <strong>পুরো pipeline জুড়ে</strong> model-এর বয়স monitor করা উচিত, যাতে pipeline কোথাও আটকে (stall) গেলে ধরা পড়ে।</p>
+<h2 id="m7-p6-9">Model-এর weight আর output সংখ্যাগতভাবে স্থিতিশীল কি না test করুন</h2>
+<p>Model training-এর সময় আপনার weight আর layer output <strong>কখনো NaN</strong> (not a number, সংখ্যা নয়) বা <strong>Inf</strong> (infinite, অসীম) হওয়া উচিত নয়। আপনার weight আর layer output-এর NaN আর Inf মান চেক করতে test লিখুন। তাছাড়া, test করুন যে একটা layer-এর output-গুলোর <strong>অর্ধেকের বেশি শূন্য নয়</strong>।</p>
+<h2 id="m7-p6-10">Model-এর performance monitor করুন</h2>
+<p>আপনার unicorn আবির্ভাব predictor প্রত্যাশার চেয়েও বেশি জনপ্রিয় হয়েছে! আপনি প্রচুর prediction-এর অনুরোধ পাচ্ছেন, আর আরও বেশি training data পাচ্ছেন। আপনি ভাবছেন দারুণ, যতক্ষণ না খেয়াল করছেন যে model train হতে ক্রমশ বেশি memory আর সময় নিচ্ছে। আপনি সিদ্ধান্ত নিলেন এই ধাপগুলো মেনে model-এর performance monitor করবেন:</p>
+<ul>
+<li>Model-এর performance ট্র্যাক করুন <strong>কোড, model আর data-র version</strong> অনুযায়ী। এভাবে ট্র্যাক করলে performance-এর যেকোনো অবনতির সঠিক কারণ চিহ্নিত করা যায়।</li>
+<li>একটা নতুন model version-এর <strong>প্রতি সেকেন্ডে training step</strong> test করুন আগের version-এর বিপরীতে আর একটা নির্দিষ্ট threshold-এর বিপরীতে।</li>
+<li>Memory ব্যবহারের একটা threshold ঠিক করে <strong>memory leak</strong> ধরুন।</li>
+<li><strong>API response time</strong> monitor করুন আর তাদের <strong>percentile</strong> ট্র্যাক করুন। API response time আপনার নিয়ন্ত্রণের বাইরে হতে পারে, কিন্তু ধীর response বাস্তব জগতের metric খারাপ করতে পারে।</li>
+<li>প্রতি সেকেন্ডে কতগুলো <strong>query-র উত্তর</strong> দেওয়া হচ্ছে, তা monitor করুন।</li>
+</ul>
+<h2 id="m7-p6-11">Serve করা data-তে live model-এর মান test করুন</h2>
+<p>আপনি model validate করেছেন। কিন্তু validation-এর পর যদি বাস্তব জগতের পরিস্থিতি, যেমন unicorn-এর আচরণ, বদলে যায়? তাহলে serve করা model-এর মান কমে যাবে। কিন্তু serving-এর সময় মান test করা কঠিন, কারণ বাস্তব জগতের data সবসময় label-করা থাকে না। আপনার serving data label-করা না থাকলে, এই test-গুলো বিবেচনা করুন:</p>
+<ul>
+<li><strong>মানুষ rater</strong> দিয়ে label তৈরি করুন (দেখুন মডিউল ৪: Labels, মানুষের তৈরি data)।</li>
+<li>যেসব model-এর prediction-এ উল্লেখযোগ্য পরিসংখ্যানগত bias দেখা যায়, সেগুলো তদন্ত করুন (দেখুন মডিউল ২: Classification, Prediction bias)।</li>
+<li>আপনার model-এর জন্য বাস্তব জগতের metric ট্র্যাক করুন। যেমন, spam classify করলে, আপনার prediction-কে ব্যবহারকারীদের রিপোর্ট করা spam-এর সাথে মিলিয়ে দেখুন।</li>
+<li>নতুন model version দিয়ে query-গুলোর <strong>একটা অংশ</strong> serve করে training আর serving data-র মধ্যে সম্ভাব্য অমিল কমান। নতুন serving model validate করার পর, ধীরে ধীরে সব query নতুন version-এ সরিয়ে নিন।</li>
+</ul>
+<p>এই test-গুলো ব্যবহার করে prediction-এর মানের <strong>হঠাৎ</strong> আর <strong>ধীর</strong> দুই ধরনের অবনতিই monitor করতে মনে রাখবেন।</p>
+<h2 id="m7-p6-12">Randomization (এলোমেলোকরণ)</h2>
+<p>আপনার data তৈরির pipeline-কে reproducible করুন। ধরুন আপনি একটা feature যোগ করে দেখতে চান সেটা model-এর মানে কী প্রভাব ফেলে। একটা ন্যায্য experiment-এর জন্য, আপনার dataset-গুলো এই নতুন feature ছাড়া <strong>আর কোনোভাবে আলাদা হওয়া উচিত নয়</strong>। এই চেতনায়, নিশ্চিত করুন data তৈরিতে যেকোনো randomization নির্দিষ্টভাবে (deterministic) করা যায়:</p>
+<ul>
+<li><strong>Random number generator (RNG) seed করুন।</strong> Seed করলে নিশ্চিত হয় যে RNG প্রতিবার চালানোর সময় একই ক্রমে একই মান output দেয়, ফলে আপনার dataset আবার হুবহু তৈরি হয়।</li>
+<li><strong>অপরিবর্তনীয় (invariant) hash key ব্যবহার করুন।</strong> <strong>Hashing</strong> হলো data ভাগ বা sample করার একটা সাধারণ উপায়। আপনি প্রতিটা example hash করে, ফলাফল integer দিয়ে ঠিক করতে পারেন example-টা কোন split-এ যাবে। আপনার hash function-এর input-গুলো data তৈরির pipeline প্রতিবার চালানোর সময় বদলানো উচিত নয়। আপনার hash-এ <strong>বর্তমান সময় বা একটা random number</strong> ব্যবহার করবেন না, যেমন, যদি চাহিদা অনুযায়ী hash আবার তৈরি করতে চান।</li>
+</ul>
+<p>আগের পদ্ধতিগুলো আপনার data <strong>sample</strong> করা আর <strong>ভাগ (split)</strong> করা দুই ক্ষেত্রেই প্রযোজ্য।</p>
+<h3>Hashing-এর বিবেচ্য বিষয়</h3>
+<p>আবার ভাবুন একটা উদাহরণ: আপনি search query সংগ্রহ করছেন আর hashing দিয়ে query-গুলোকে অন্তর্ভুক্ত বা বাদ দিচ্ছেন। যদি hash key শুধু <strong>query</strong> ব্যবহার করে, তাহলে একাধিক দিনের data জুড়ে, আপনি হয় সেই query-টা <strong>সবসময়</strong> অন্তর্ভুক্ত করবেন, নয়তো <strong>সবসময়</strong> বাদ দেবেন। একটা query সবসময় অন্তর্ভুক্ত বা সবসময় বাদ দেওয়া খারাপ, কারণ:</p>
+<ul>
+<li>আপনার training set-এ query-র বৈচিত্র্য কম থাকবে।</li>
+<li>আপনার evaluation set কৃত্রিমভাবে কঠিন হবে, কারণ এগুলো training data-র সাথে overlap করবে না। বাস্তবে, serving-এর সময় আপনার model live traffic-এর কিছুটা আগেই দেখে ফেলবে training data-তে, তাই আপনার evaluation-এ সেটা প্রতিফলিত হওয়া উচিত।</li>
+</ul>
+<p>এর বদলে আপনি <strong>query + query-র তারিখ</strong> দিয়ে hash করতে পারেন, যাতে প্রতিদিনের জন্য hash আলাদা হয়।</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>দিন ১</th>
+<th>দিন ২</th>
+<th>দিন ৩</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>শুধু query দিয়ে hash: <code>hash("unicorn")</code></td>
+<td>Training</td>
+<td>Training</td>
+<td>Training</td>
+</tr>
+<tr>
+<td>Query + তারিখ দিয়ে hash: <code>hash("unicorn" + তারিখ)</code></td>
+<td>Training</td>
+<td>Evaluation</td>
+<td>Ignored (বাদ)</td>
+</tr>
+</tbody>
+</table></div>
+<p class="cap"><b>চিত্র ৭.</b> শুধু query দিয়ে hash বনাম query + query-র তারিখ দিয়ে hash। শুধু query দিয়ে hash করলে data প্রতিদিন একই bucket-এ যায়; query + তারিখ দিয়ে hash করলে প্রতিদিন আলাদা bucket-এ (Training, Evaluation বা Ignored) যেতে পারে। (মূল চিত্রটা একটা animation; এখানে সারণি আকারে, bucket-গুলো উদাহরণ।)</p>
+<p>খেয়াল করুন, যেহেতু hash-এ ব্যবহার হচ্ছে <strong>log করা</strong> query-র তারিখ (আজকের বর্তমান তারিখ নয়), তাই একই input-এর জন্য hash সবসময় একই থাকে; ফলে এটা deterministic। আর আপনার hashing-কে <strong>অনন্য (unique)</strong> করুন, যাতে অন্য system-এর hashing-এর সাথে সংঘাত (collision) না হয়।</p>
+<pre class="code"><code># ছোট উদাহরণ (বাড়তি): invariant hash দিয়ে deterministic split
+import hashlib
+def bucket(query: str, query_date: str) -&gt; str:
+    key = f"my-unicorn-pipeline|{query}|{query_date}"   # অনন্য prefix + query + log করা তারিখ
+    h = int(hashlib.sha256(key.encode()).hexdigest(), 16) % 100
+    if h &lt; 80:
+        return "train"        # 80%
+    elif h &lt; 90:
+        return "evaluation"   # 10%
+    return "ignored"          # 10%
+print(bucket("unicorn", "2026-03-01"))  # যতবার চালান, একই উত্তর</code></pre>
+<div class="keyterms"><div class="kt-title">মূল শব্দ (Key terms)</div>
+<ul>
+<li>AUC</li>
+<li>Clipping</li>
+<li>Data schema</li>
+<li>Data slice</li>
+<li>Ground truth</li>
+<li>Hashing</li>
+<li>Label leakage</li>
+<li>One-hot encoding</li>
+<li>Outlier</li>
+<li>Scaling</li>
+<li>Training-serving skew</li>
+</ul></div>

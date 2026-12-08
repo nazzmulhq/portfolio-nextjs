@@ -1,0 +1,449 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><code>Request</code> আর <code>APIRoute</code> ক্লাসের সাব-ক্লাস বানিয়ে রিকোয়েস্ট প্রসেসিং বদলানো।</li>
+<li>gzip দিয়ে সংকুচিত রিকোয়েস্ট বডি স্বয়ংক্রিয়ভাবে খোলা।</li>
+<li>এরর হ্যান্ডলারে রিকোয়েস্ট বডি পড়া।</li>
+<li>একটি রাউটারের সব রেসপন্সে কত সময় লাগল তা হেডারে যোগ করা।</li>
+</ul>
+</div>
+<p>কিছু ক্ষেত্রে আপনি <code>Request</code> আর <code>APIRoute</code> ক্লাসের ব্যবহৃত যুক্তি (logic) ওভাররাইড করতে চাইতে পারেন।</p>
+<p>বিশেষ করে, এটি একটি middleware-এ যুক্তি রাখার একটি ভালো বিকল্প হতে পারে।</p>
+<p>যেমন, যদি আপনার অ্যাপ্লিকেশন প্রসেস করার আগে রিকোয়েস্ট বডি পড়তে বা পরিবর্তন করতে চান।</p>
+<div class="admonition danger">
+<p class="admonition-title">বিপদ</p>
+<p>এটি একটি "অ্যাডভান্সড" ফিচার।</p>
+<p>যদি আপনি সবে <strong>FastAPI</strong> দিয়ে শুরু করে থাকেন, তাহলে এই অংশটি এড়িয়ে যেতে পারেন।</p>
+</div>
+<h2 id="use-cases">ব্যবহারের ক্ষেত্র</h2>
+<p>কিছু ব্যবহারের ক্ষেত্র:</p>
+<ul>
+<li>JSON নয় এমন রিকোয়েস্ট বডিকে JSON-এ রূপান্তর করা (যেমন <a href="https://msgpack.org/index.html" rel="noopener noreferrer" target="_blank"><code>msgpack</code></a>)।</li>
+<li>gzip দিয়ে সংকুচিত রিকোয়েস্ট বডি খোলা (decompress)।</li>
+<li>সব রিকোয়েস্ট বডি স্বয়ংক্রিয়ভাবে লগ করা।</li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p><code>APIRoute</code> হলো একটি অফিসের দরজার প্রহরী, যে প্রতিটি চিঠি (রিকোয়েস্ট) ভেতরের কর্মকর্তার (পাথ অপারেশন) কাছে পৌঁছে দেয়। কাস্টম রাউট ক্লাস মানে প্রহরীকে নতুন দায়িত্ব দেওয়া: "সিল করা প্যাকেট এলে আগে খুলে দিও" (gzip), "প্রতিটি চিঠি কখন এল আর কতক্ষণে উত্তর গেল লিখে রাখো" (সময় মাপা)। কর্মকর্তাদের নিজেদের কাজে কোনো পরিবর্তন লাগে না।</p>
+</div>
+<h2 id="handling-custom-request-body-encodings">কাস্টম রিকোয়েস্ট বডি এনকোডিং সামলানো</h2>
+<p>চলুন দেখি কীভাবে gzip রিকোয়েস্ট খুলতে একটি কাস্টম <code>Request</code> সাব-ক্লাস ব্যবহার করা যায়।</p>
+<p>আর সেই কাস্টম রিকোয়েস্ট ক্লাস ব্যবহার করতে একটি <code>APIRoute</code> সাব-ক্লাস।</p>
+<h3 id="create-a-custom-gziprequest-class">একটি কাস্টম <code>GzipRequest</code> ক্লাস তৈরি করুন</h3>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>এটি কীভাবে কাজ করে তা দেখানোর জন্য একটি খেলনা উদাহরণ। যদি Gzip সাপোর্ট দরকার হয়, তাহলে দেওয়া <a href="/blog/fastapi/advanced/middleware#gzipmiddleware"><code>GzipMiddleware</code></a> ব্যবহার করতে পারেন।</p>
+</div>
+<p>প্রথমে আমরা একটি <code>GzipRequest</code> ক্লাস তৈরি করি, যা উপযুক্ত হেডার থাকলে বডি খোলার জন্য <code>Request.body()</code> মেথডটি ওভাররাইট করবে।</p>
+<p>যদি হেডারে <code>gzip</code> না থাকে, তাহলে এটি বডি খোলার চেষ্টা করবে না।</p>
+<p>এভাবে একই রাউট ক্লাস gzip দিয়ে সংকুচিত বা অসংকুচিত দুই ধরনের রিকোয়েস্টই সামলাতে পারবে।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:1"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">gzip</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="hll"><span class="k">class</span><span class="w"> </span><span class="nc">GzipRequest</span><span class="p">(</span><span class="n">Request</span><span class="p">):</span>
+</span><span class="hll">    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">body</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
+</span><span class="hll">        <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_body"</span><span class="p">):</span>
+</span><span class="hll">            <span class="n">body</span> <span class="o">=</span> <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">body</span><span class="p">()</span>
+</span><span class="hll">            <span class="k">if</span> <span class="s2">"gzip"</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">getlist</span><span class="p">(</span><span class="s2">"Content-Encoding"</span><span class="p">):</span>
+</span><span class="hll">                <span class="n">body</span> <span class="o">=</span> <span class="n">gzip</span><span class="o">.</span><span class="n">decompress</span><span class="p">(</span><span class="n">body</span><span class="p">)</span>
+</span><span class="hll">            <span class="bp">self</span><span class="o">.</span><span class="n">_body</span> <span class="o">=</span> <span class="n">body</span>
+</span><span class="hll">        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body</span>
+</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">GzipRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+            <span class="n">request</span> <span class="o">=</span> <span class="n">GzipRequest</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">scope</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">receive</span><span class="p">)</span>
+            <span class="k">return</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">router</span><span class="o">.</span><span class="n">route_class</span> <span class="o">=</span> <span class="n">GzipRoute</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/sum"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sum_numbers</span><span class="p">(</span><span class="n">numbers</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">Body</span><span class="p">()]):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"sum"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">numbers</span><span class="p">)}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>🤓 অন্যান্য সংস্করণ ও ধরন</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">Python 3.10+ - Annotated ছাড়া</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সম্ভব হলে <code>Annotated</code> সংস্করণটি ব্যবহার করুন।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">gzip</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">GzipRequest</span><span class="p">(</span><span class="n">Request</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">body</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_body"</span><span class="p">):</span>
+            <span class="n">body</span> <span class="o">=</span> <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">body</span><span class="p">()</span>
+            <span class="k">if</span> <span class="s2">"gzip"</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">getlist</span><span class="p">(</span><span class="s2">"Content-Encoding"</span><span class="p">):</span>
+                <span class="n">body</span> <span class="o">=</span> <span class="n">gzip</span><span class="o">.</span><span class="n">decompress</span><span class="p">(</span><span class="n">body</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_body</span> <span class="o">=</span> <span class="n">body</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">GzipRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+            <span class="n">request</span> <span class="o">=</span> <span class="n">GzipRequest</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">scope</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">receive</span><span class="p">)</span>
+            <span class="k">return</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">router</span><span class="o">.</span><span class="n">route_class</span> <span class="o">=</span> <span class="n">GzipRoute</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/sum"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sum_numbers</span><span class="p">(</span><span class="n">numbers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Body</span><span class="p">()):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"sum"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">numbers</span><span class="p">)}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ৯: <code>GzipRequest</code> হলো সাধারণ <code>Request</code>-এর একটি সাব-ক্লাস।</li>
+<li>লাইন ১১: <code>_body</code> আগে থেকে না থাকলেই শুধু পড়া হবে, যাতে একই বডি বারবার পড়তে না হয়।</li>
+<li>লাইন ১২: <code>super().body()</code> দিয়ে মূল (কাঁচা) বডি পড়া।</li>
+<li>লাইন ১৩–১৪: <code>Content-Encoding</code> হেডারে <code>gzip</code> থাকলে <code>gzip.decompress</code> দিয়ে খোলা।</li>
+<li>লাইন ১৫–১৬: ফলাফল <code>_body</code>-তে রেখে ফেরত দেওয়া।</li>
+</ul>
+</div>
+<h3 id="create-a-custom-gziproute-class">একটি কাস্টম <code>GzipRoute</code> ক্লাস তৈরি করুন</h3>
+<p>এরপর, আমরা <code>fastapi.routing.APIRoute</code>-এর একটি কাস্টম সাব-ক্লাস তৈরি করি যা <code>GzipRequest</code> ব্যবহার করবে।</p>
+<p>এবার এটি <code>APIRoute.get_route_handler()</code> মেথডটি ওভাররাইট করবে।</p>
+<p>এই মেথডটি একটি ফাংশন ফেরত দেয়। আর সেই ফাংশনটিই একটি রিকোয়েস্ট গ্রহণ করে একটি রেসপন্স ফেরত দেবে।</p>
+<p>এখানে আমরা এটি ব্যবহার করে মূল রিকোয়েস্ট থেকে একটি <code>GzipRequest</code> তৈরি করি।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio"/><div class="tabbed-labels"><label for="__tabbed_3_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">gzip</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">GzipRequest</span><span class="p">(</span><span class="n">Request</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">body</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_body"</span><span class="p">):</span>
+            <span class="n">body</span> <span class="o">=</span> <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">body</span><span class="p">()</span>
+            <span class="k">if</span> <span class="s2">"gzip"</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">getlist</span><span class="p">(</span><span class="s2">"Content-Encoding"</span><span class="p">):</span>
+                <span class="n">body</span> <span class="o">=</span> <span class="n">gzip</span><span class="o">.</span><span class="n">decompress</span><span class="p">(</span><span class="n">body</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_body</span> <span class="o">=</span> <span class="n">body</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body</span>
+<span class="hll"><span class="k">class</span><span class="w"> </span><span class="nc">GzipRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+</span><span class="hll">    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+</span><span class="hll">        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+</span><span class="hll">
+</span><span class="hll">        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+</span><span class="hll">            <span class="n">request</span> <span class="o">=</span> <span class="n">GzipRequest</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">scope</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">receive</span><span class="p">)</span>
+</span><span class="hll">            <span class="k">return</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+</span><span class="hll">
+</span><span class="hll">        <span class="k">return</span> <span class="n">custom_route_handler</span>
+</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">router</span><span class="o">.</span><span class="n">route_class</span> <span class="o">=</span> <span class="n">GzipRoute</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/sum"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sum_numbers</span><span class="p">(</span><span class="n">numbers</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">Body</span><span class="p">()]):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"sum"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">numbers</span><span class="p">)}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>🤓 অন্যান্য সংস্করণ ও ধরন</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:1"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio"/><div class="tabbed-labels"><label for="__tabbed_4_1">Python 3.10+ - Annotated ছাড়া</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সম্ভব হলে <code>Annotated</code> সংস্করণটি ব্যবহার করুন।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">gzip</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">GzipRequest</span><span class="p">(</span><span class="n">Request</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">body</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_body"</span><span class="p">):</span>
+            <span class="n">body</span> <span class="o">=</span> <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">body</span><span class="p">()</span>
+            <span class="k">if</span> <span class="s2">"gzip"</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">getlist</span><span class="p">(</span><span class="s2">"Content-Encoding"</span><span class="p">):</span>
+                <span class="n">body</span> <span class="o">=</span> <span class="n">gzip</span><span class="o">.</span><span class="n">decompress</span><span class="p">(</span><span class="n">body</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_body</span> <span class="o">=</span> <span class="n">body</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_body</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">GzipRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+            <span class="n">request</span> <span class="o">=</span> <span class="n">GzipRequest</span><span class="p">(</span><span class="n">request</span><span class="o">.</span><span class="n">scope</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">receive</span><span class="p">)</span>
+            <span class="k">return</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">router</span><span class="o">.</span><span class="n">route_class</span> <span class="o">=</span> <span class="n">GzipRoute</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/sum"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sum_numbers</span><span class="p">(</span><span class="n">numbers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Body</span><span class="p">()):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"sum"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">numbers</span><span class="p">)}</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ২১: <code>super().get_route_handler()</code> দিয়ে FastAPI-এর স্বাভাবিক হ্যান্ডলারটি নেওয়া হয়।</li>
+<li>লাইন ২৩–২৫: নতুন একটি হ্যান্ডলার, যা আগে সাধারণ <code>request</code>-কে <code>GzipRequest</code>-এ মুড়ে নেয়, তারপর স্বাভাবিক হ্যান্ডলারকে দেয়।</li>
+<li>লাইন ২৭: এই নতুন হ্যান্ডলারটিই ফেরত দেওয়া হয়।</li>
+<li>লাইন ৩১ (পুরো উদাহরণে): <code>app.router.route_class = GzipRoute</code> দিয়ে অ্যাপের সব রাউটে এটি চালু করা হয়।</li>
+</ul>
+</div>
+<div class="admonition note">
+<p class="admonition-title">কারিগরি বিবরণ</p>
+<p>একটি <code>Request</code>-এর একটি <code>request.scope</code> অ্যাট্রিবিউট আছে, যা শুধু একটি Python <code>dict</code>, যাতে রিকোয়েস্ট সম্পর্কিত মেটাডেটা থাকে।</p>
+<p>একটি <code>Request</code>-এর একটি <code>request.receive</code>-ও আছে, যা রিকোয়েস্টের বডি "গ্রহণ" করার একটি ফাংশন।</p>
+<p><code>scope</code> <code>dict</code> আর <code>receive</code> ফাংশন দুটোই ASGI স্পেসিফিকেশনের অংশ।</p>
+<p>আর এই দুটি জিনিস, <code>scope</code> আর <code>receive</code>, দিয়েই একটি নতুন <code>Request</code> ইনস্ট্যান্স তৈরি করা যায়।</p>
+<p><code>Request</code> সম্পর্কে আরও জানতে <a href="https://starlette.dev/requests/" rel="noopener noreferrer" target="_blank">Starlette-এর Requests ডকস</a> দেখুন।</p>
+</div>
+<p><code>GzipRoute.get_route_handler</code>-এর ফেরত দেওয়া ফাংশনটি একমাত্র যে কাজটি ভিন্নভাবে করে তা হলো <code>Request</code>-কে একটি <code>GzipRequest</code>-এ রূপান্তর করা।</p>
+<p>এটি করার ফলে, আমাদের <code>GzipRequest</code> ডেটা আমাদের <em>পাথ অপারেশনে</em> পাঠানোর আগে (প্রয়োজন হলে) খোলার দায়িত্ব নেবে।</p>
+<p>এরপর, প্রসেসিংয়ের সব যুক্তি একই।</p>
+<p>কিন্তু <code>GzipRequest.body</code>-তে আমাদের পরিবর্তনের কারণে, দরকার হলে <strong>FastAPI</strong> যখন রিকোয়েস্ট বডি লোড করবে তখন এটি স্বয়ংক্রিয়ভাবে খোলা হবে।</p>
+<h2 id="accessing-the-request-body-in-an-exception-handler">একটি এক্সেপশন হ্যান্ডলারে রিকোয়েস্ট বডি পড়া</h2>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>এই একই সমস্যার সমাধানে, সম্ভবত <code>RequestValidationError</code>-এর জন্য একটি কাস্টম হ্যান্ডলারে <code>body</code> ব্যবহার করা অনেক সহজ (<a href="/blog/fastapi/tutorial/handling-errors#use-the-requestvalidationerror-body">এরর সামলানো</a>)।</p>
+<p>তবে এই উদাহরণটি এখনো বৈধ, আর এটি দেখায় কীভাবে অভ্যন্তরীণ কম্পোনেন্টগুলোর সাথে কাজ করতে হয়।</p>
+</div>
+<p>একটি এক্সেপশন হ্যান্ডলারে রিকোয়েস্ট বডি পড়তেও আমরা একই পদ্ধতি ব্যবহার করতে পারি।</p>
+<p>আমাদের শুধু একটি <code>try</code>/<code>except</code> ব্লকের ভেতরে রিকোয়েস্টটি সামলাতে হবে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="5:1"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio"/><div class="tabbed-labels"><label for="__tabbed_5_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">RequestValidationError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ValidationErrorLoggingRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+<span class="hll">            <span class="k">try</span><span class="p">:</span>
+</span>                <span class="k">return</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+<span class="hll">            <span class="k">except</span> <span class="n">RequestValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+</span>                <span class="n">body</span> <span class="o">=</span> <span class="k">await</span> <span class="n">request</span><span class="o">.</span><span class="n">body</span><span class="p">()</span>
+                <span class="n">detail</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"errors"</span><span class="p">:</span> <span class="n">exc</span><span class="o">.</span><span class="n">errors</span><span class="p">(),</span> <span class="s2">"body"</span><span class="p">:</span> <span class="n">body</span><span class="o">.</span><span class="n">decode</span><span class="p">()}</span>
+                <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">422</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="n">detail</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">router</span><span class="o">.</span><span class="n">route_class</span> <span class="o">=</span> <span class="n">ValidationErrorLoggingRoute</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sum_numbers</span><span class="p">(</span><span class="n">numbers</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">Body</span><span class="p">()]):</span>
+    <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="n">numbers</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>🤓 অন্যান্য সংস্করণ ও ধরন</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="6:1"><input checked="checked" id="__tabbed_6_1" name="__tabbed_6" type="radio"/><div class="tabbed-labels"><label for="__tabbed_6_1">Python 3.10+ - Annotated ছাড়া</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সম্ভব হলে <code>Annotated</code> সংস্করণটি ব্যবহার করুন।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">RequestValidationError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ValidationErrorLoggingRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">return</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">RequestValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="n">body</span> <span class="o">=</span> <span class="k">await</span> <span class="n">request</span><span class="o">.</span><span class="n">body</span><span class="p">()</span>
+                <span class="n">detail</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"errors"</span><span class="p">:</span> <span class="n">exc</span><span class="o">.</span><span class="n">errors</span><span class="p">(),</span> <span class="s2">"body"</span><span class="p">:</span> <span class="n">body</span><span class="o">.</span><span class="n">decode</span><span class="p">()}</span>
+                <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">422</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="n">detail</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">router</span><span class="o">.</span><span class="n">route_class</span> <span class="o">=</span> <span class="n">ValidationErrorLoggingRoute</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sum_numbers</span><span class="p">(</span><span class="n">numbers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Body</span><span class="p">()):</span>
+    <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="n">numbers</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<p>যদি একটি এক্সেপশন ঘটে, <code>Request</code> ইনস্ট্যান্সটি তখনো হাতের কাছে থাকবে, তাই এরর সামলানোর সময় আমরা রিকোয়েস্ট বডি পড়ে ব্যবহার করতে পারি:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="7:1"><input checked="checked" id="__tabbed_7_1" name="__tabbed_7" type="radio"/><div class="tabbed-labels"><label for="__tabbed_7_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">RequestValidationError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ValidationErrorLoggingRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">return</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">RequestValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+<span class="hll">                <span class="n">body</span> <span class="o">=</span> <span class="k">await</span> <span class="n">request</span><span class="o">.</span><span class="n">body</span><span class="p">()</span>
+</span><span class="hll">                <span class="n">detail</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"errors"</span><span class="p">:</span> <span class="n">exc</span><span class="o">.</span><span class="n">errors</span><span class="p">(),</span> <span class="s2">"body"</span><span class="p">:</span> <span class="n">body</span><span class="o">.</span><span class="n">decode</span><span class="p">()}</span>
+</span><span class="hll">                <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">422</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="n">detail</span><span class="p">)</span>
+</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">router</span><span class="o">.</span><span class="n">route_class</span> <span class="o">=</span> <span class="n">ValidationErrorLoggingRoute</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sum_numbers</span><span class="p">(</span><span class="n">numbers</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">Body</span><span class="p">()]):</span>
+    <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="n">numbers</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<details>
+<summary>🤓 অন্যান্য সংস্করণ ও ধরন</summary>
+<div class="tabbed-set tabbed-alternate" data-tabs="8:1"><input checked="checked" id="__tabbed_8_1" name="__tabbed_8" type="radio"/><div class="tabbed-labels"><label for="__tabbed_8_1">Python 3.10+ - Annotated ছাড়া</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p>সম্ভব হলে <code>Annotated</code> সংস্করণটি ব্যবহার করুন।</p>
+</div>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Body</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">RequestValidationError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ValidationErrorLoggingRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">return</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">RequestValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="n">body</span> <span class="o">=</span> <span class="k">await</span> <span class="n">request</span><span class="o">.</span><span class="n">body</span><span class="p">()</span>
+                <span class="n">detail</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"errors"</span><span class="p">:</span> <span class="n">exc</span><span class="o">.</span><span class="n">errors</span><span class="p">(),</span> <span class="s2">"body"</span><span class="p">:</span> <span class="n">body</span><span class="o">.</span><span class="n">decode</span><span class="p">()}</span>
+                <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">422</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="n">detail</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">app</span><span class="o">.</span><span class="n">router</span><span class="o">.</span><span class="n">route_class</span> <span class="o">=</span> <span class="n">ValidationErrorLoggingRoute</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">sum_numbers</span><span class="p">(</span><span class="n">numbers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">Body</span><span class="p">()):</span>
+    <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="n">numbers</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+</details>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ১৪–১৫: স্বাভাবিকভাবে রিকোয়েস্ট সামলানোর চেষ্টা।</li>
+<li>লাইন ১৬: যাচাই ব্যর্থ হলে (<code>RequestValidationError</code>) ধরা হয়।</li>
+<li>লাইন ১৭–১৯: বডি পড়ে, এররের তালিকা আর আসল বডি দুটোই <code>detail</code>-এ রেখে একটি 422 এরর ফেরত দেওয়া হয়। এতে ক্লায়েন্ট দেখতে পায় ঠিক কী পাঠিয়েছিল আর কোথায় ভুল।</li>
+</ul>
+</div>
+<h2 id="custom-apiroute-class-in-a-router">একটি রাউটারে কাস্টম <code>APIRoute</code> ক্লাস</h2>
+<p>একটি <code>APIRouter</code>-এর <code>route_class</code> প্যারামিটারও সেট করতে পারেন:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="9:1"><input checked="checked" id="__tabbed_9_1" name="__tabbed_9" type="radio"/><div class="tabbed-labels"><label for="__tabbed_9_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRouter</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TimedRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+            <span class="n">before</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+            <span class="n">response</span><span class="p">:</span> <span class="n">Response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+            <span class="n">duration</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">before</span>
+            <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"X-Response-Time"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">duration</span><span class="p">)</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"route duration: </span><span class="si">{</span><span class="n">duration</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"route response: </span><span class="si">{</span><span class="n">response</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"route response headers: </span><span class="si">{</span><span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">response</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="hll"><span class="n">router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">(</span><span class="n">route_class</span><span class="o">=</span><span class="n">TimedRoute</span><span class="p">)</span>
+</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">not_timed</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Not timed"</span><span class="p">}</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/timed"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">timed</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"It's the time of my life"</span><span class="p">}</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">router</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>এই উদাহরণে, <code>router</code>-এর অধীনের <em>পাথ অপারেশনগুলো</em> কাস্টম <code>TimedRoute</code> ক্লাস ব্যবহার করবে, আর রেসপন্সে একটি বাড়তি <code>X-Response-Time</code> হেডার থাকবে, যাতে রেসপন্স তৈরি করতে কত সময় লেগেছে তা থাকবে:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="10:1"><input checked="checked" id="__tabbed_10_1" name="__tabbed_10" type="radio"/><div class="tabbed-labels"><label for="__tabbed_10_1">Python 3.10+</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRouter</span><span class="p">,</span> <span class="n">FastAPI</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">Response</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.routing</span><span class="w"> </span><span class="kn">import</span> <span class="n">APIRoute</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TimedRoute</span><span class="p">(</span><span class="n">APIRoute</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_route_handler</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">:</span>
+        <span class="n">original_route_handler</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_route_handler</span><span class="p">()</span>
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">custom_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
+<span class="hll">            <span class="n">before</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+</span><span class="hll">            <span class="n">response</span><span class="p">:</span> <span class="n">Response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">original_route_handler</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+</span><span class="hll">            <span class="n">duration</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">before</span>
+</span><span class="hll">            <span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="p">[</span><span class="s2">"X-Response-Time"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">duration</span><span class="p">)</span>
+</span><span class="hll">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"route duration: </span><span class="si">{</span><span class="n">duration</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span class="hll">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"route response: </span><span class="si">{</span><span class="n">response</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span class="hll">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"route response headers: </span><span class="si">{</span><span class="n">response</span><span class="o">.</span><span class="n">headers</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span class="hll">            <span class="k">return</span> <span class="n">response</span>
+</span>
+        <span class="k">return</span> <span class="n">custom_route_handler</span>
+<span class="n">app</span> <span class="o">=</span> <span class="n">FastAPI</span><span class="p">()</span>
+<span class="n">router</span> <span class="o">=</span> <span class="n">APIRouter</span><span class="p">(</span><span class="n">route_class</span><span class="o">=</span><span class="n">TimedRoute</span><span class="p">)</span>
+<span class="nd">@app</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">not_timed</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"Not timed"</span><span class="p">}</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/timed"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">timed</span><span class="p">():</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"message"</span><span class="p">:</span> <span class="s2">"It's the time of my life"</span><span class="p">}</span>
+<span class="n">app</span><span class="o">.</span><span class="n">include_router</span><span class="p">(</span><span class="n">router</span><span class="p">)</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li>লাইন ১৩: শুরুর সময় নেওয়া।</li>
+<li>লাইন ১৪: আসল হ্যান্ডলার চালিয়ে রেসপন্স নেওয়া।</li>
+<li>লাইন ১৫–১৬: কত সময় লাগল হিসাব করে <code>X-Response-Time</code> হেডারে রাখা।</li>
+<li>লাইন ২৬: শুধু এই <code>router</code>-এর জন্য <code>route_class=TimedRoute</code>। তাই <code>/timed</code>-এর রেসপন্সে হেডারটি থাকবে, কিন্তু <code>/</code>-এ (যা <code>app</code>-এ সরাসরি) থাকবে না।</li>
+</ul>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li><code>Request</code>-এর সাব-ক্লাস বানিয়ে <code>body()</code> বদলালে বডি পড়ার ধরন বদলানো যায় (যেমন gzip খোলা)।</li>
+<li><code>APIRoute</code>-এর সাব-ক্লাসে <code>get_route_handler()</code> ওভাররাইড করে প্রতিটি রিকোয়েস্টের আগে-পরে কাজ যোগ করা যায়।</li>
+<li>পুরো অ্যাপে চালু করতে <code>app.router.route_class = ...</code>, শুধু একটি রাউটারে চাইলে <code>APIRouter(route_class=...)</code>।</li>
+</ul>
+</div>

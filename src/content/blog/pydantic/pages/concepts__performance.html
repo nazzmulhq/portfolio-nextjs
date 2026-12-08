@@ -1,0 +1,189 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>Pydantic-কে আরও দ্রুত চালানোর প্রমাণিত কৌশলগুলো, প্রতিটি "খারাপ" আর "ভালো" উদাহরণসহ।</li>
+<li>কোন টাইপ বেছে নিলে যাচাই দ্রুত হয় (<code>list</code> বনাম <code>Sequence</code>, <code>TypedDict</code> বনাম নেস্টেড মডেল, tagged union)।</li>
+<li>কখন যাচাই এড়িয়ে যাওয়া যায়, আর <code>FailFast</code> দিয়ে আগেভাগে থামা।</li>
+</ul>
+</div>
+<p>বেশিরভাগ ক্ষেত্রে Pydantic আপনার অ্যাপের ধীরগতির কারণ (bottleneck) হবে না; নিশ্চিত হলে তবেই এগুলো অনুসরণ করুন।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>গাড়ি ধীর চললে আগে দেখুন রাস্তায় জ্যাম (ডেটাবেস, নেটওয়ার্ক) কিনা; ইঞ্জিন টিউন (Pydantic অপ্টিমাইজ) করা শেষ ধাপ। আগে মেপে দেখুন সময় আসলে কোথায় যাচ্ছে।</p>
+</div>
+<p>চলমান অ্যাপ্লিকেশনে যাচাইয়ের সময় আসলে কোথায় যাচ্ছে তা খুঁজতে, <a href="/blog/pydantic/integrations/logfire">Logfire</a>
+প্রতিটি Pydantic যাচাইয়ের সময়কাল একটি span হিসেবে রেকর্ড করে।</p>
+<h2 id="in-general-use-model_validate_json-not-model_validatejsonloads">সাধারণভাবে, <code>model_validate(json.loads(...))</code> নয়, <code>model_validate_json()</code> ব্যবহার করুন</h2>
+<p><code>model_validate(json.loads(...))</code>-এ JSON প্রথমে Python-এ পার্স হয়, তারপর একটি dict-এ রূপান্তরিত হয়, তারপর ভেতরে ভেতরে যাচাই হয়।
+অন্যদিকে, <code>model_validate_json()</code> ভেতরেই (Rust-এ) পার্সিং আর যাচাই একসাথে করে ফেলে।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">User</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+<span class="n">raw</span> <span class="o">=</span> <span class="s1">'{"id": 1, "name": "রহিম"}'</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">model_validate_json</span><span class="p">(</span><span class="n">raw</span><span class="p">)</span>          <span class="c1"># ✅ এক ধাপে, দ্রুত</span>
+<span class="n">user</span> <span class="o">=</span> <span class="n">User</span><span class="o">.</span><span class="n">model_validate</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">raw</span><span class="p">))</span>   <span class="c1"># ধীর: আগে Python dict, তারপর যাচাই</span>
+</code></pre></div>
+<p>কিছু ক্ষেত্রে <code>model_validate(json.loads(...))</code> দ্রুততর হতে পারে। বিশেষ করে, মডেলে একটি <code>'before'</code> বা <code>'wrap'</code> validator
+ব্যবহার করলে, দুই ধাপের পদ্ধতিতে যাচাই দ্রুত হতে পারে। এই বিশেষ ক্ষেত্রগুলো নিয়ে আরও পড়তে পারেন
+<a href="https://github.com/pydantic/pydantic/discussions/6388#discussioncomment-8193105" rel="noopener noreferrer" target="_blank">এই আলোচনায়</a>।</p>
+<p><code>pydantic-core</code>-এর জন্য এখন অনেক পারফরম্যান্স উন্নতির কাজ চলছে, দেখুন
+<a href="https://github.com/pydantic/pydantic/discussions/6388#discussioncomment-8194048" rel="noopener noreferrer" target="_blank">এই আলোচনা</a>।
+এই পরিবর্তনগুলো যোগ হলে, আমাদের এমন অবস্থায় পৌঁছানোর কথা যেখানে <code>model_validate_json()</code> সবসময় <code>model_validate(json.loads(...))</code>-এর চেয়ে দ্রুত।</p>
+<h2 id="typeadapter-instantiated-once"><code>TypeAdapter</code> একবারই তৈরি করুন</h2>
+<p>এখানে মূল ভাবনা হলো প্রয়োজনের বেশি validator আর serializer তৈরি এড়ানো। প্রতিবার একটি <code>TypeAdapter</code> তৈরি হলে,
+এটি একটি নতুন validator আর serializer বানায়। একটি ফাংশনের ভেতরে <code>TypeAdapter</code> ব্যবহার করলে, প্রতিবার ফাংশন ডাকার সময়
+এটি নতুন করে তৈরি হবে। বদলে একবার তৈরি করে বারবার ব্যবহার করুন।</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"/><input id="__tabbed_1_2" name="__tabbed_1" type="radio"/><div class="tabbed-labels"><label for="__tabbed_1_1">❌ খারাপ</label><label for="__tabbed_1_2">✅ ভালো</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">my_func</span><span class="p">():</span>
+    <span class="n">adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span>
+    <span class="c1"># do something with adapter</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAdapter</span>
+<span class="n">adapter</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">my_func</span><span class="p">():</span>
+    <span class="o">...</span>
+    <span class="c1"># do something with adapter</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<h2 id="sequence-vs-list-or-tuple-with-mapping-vs-dict"><code>Sequence</code> বনাম <code>list</code> বা <code>tuple</code>, আর <code>Mapping</code> বনাম <code>dict</code></h2>
+<p><code>Sequence</code> ব্যবহার করলে, মানটি sequence কিনা পরীক্ষা করতে Pydantic <code>isinstance(value, Sequence)</code> ডাকে।
+তাছাড়া Pydantic বিভিন্ন ধরনের sequence, যেমন <code>list</code> আর <code>tuple</code>-এর বিপরীতে যাচাইয়ের চেষ্টা করবে।
+মানটি <code>list</code> বা <code>tuple</code> বলে জানা থাকলে, <code>Sequence</code>-এর বদলে <code>list</code> বা <code>tuple</code> ব্যবহার করুন।</p>
+<p><code>Mapping</code> আর <code>dict</code>-এর ক্ষেত্রেও একই কথা।
+মানটি <code>dict</code> বলে জানা থাকলে, <code>Mapping</code>-এর বদলে <code>dict</code> ব্যবহার করুন।</p>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>"যেকোনো ধরনের পাত্র" (<code>Sequence</code>) চাইলে পরিদর্শককে বালতি, মগ, গ্লাস সব পরীক্ষা করে দেখতে হয়। "শুধু বালতি" (<code>list</code>) বললে এক নজরেই কাজ শেষ।</p>
+</div>
+<h2 id="dont-do-validation-when-you-dont-have-to-use-any-to-keep-the-value-unchanged">দরকার না হলে যাচাই করবেন না, মান অপরিবর্তিত রাখতে <code>Any</code> ব্যবহার করুন</h2>
+<p>কোনো মান যাচাইয়ের দরকার না থাকলে, মানটি অপরিবর্তিত রাখতে <code>Any</code> ব্যবহার করুন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">Any</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">Model</span><span class="p">(</span><span class="n">a</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="avoid-extra-information-via-subclasses-of-primitives">primitive-এর subclass দিয়ে বাড়তি তথ্য রাখা এড়িয়ে চলুন</h2>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"/><input id="__tabbed_2_2" name="__tabbed_2" type="radio"/><div class="tabbed-labels"><label for="__tabbed_2_1">এটি করবেন না</label><label for="__tabbed_2_2">এটি করুন</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">CompletedStr</span><span class="p">(</span><span class="nb">str</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">s</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">s</span> <span class="o">=</span> <span class="n">s</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">done</span> <span class="o">=</span> <span class="kc">False</span>
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CompletedModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">s</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">done</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p><code>str</code>-এর মতো মৌলিক (primitive) টাইপের subclass বানিয়ে তাতে বাড়তি অ্যাট্রিবিউট রাখলে Pydantic তার দ্রুত পথ ব্যবহার করতে পারে না। বাড়তি তথ্য একটি ছোট মডেলের আলাদা ফিল্ডে রাখুন।</p>
+<h2 id="use-tagged-union-not-union">সাধারণ union নয়, tagged union ব্যবহার করুন</h2>
+<p>tagged union (বা discriminated union) হলো এমন একটি union যাতে একটি ফিল্ড থাকে যা বলে দেয় এটি কোন টাইপ।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Literal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">Field</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DivModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">el_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'div'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'div'</span>
+    <span class="n">class_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">children</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">SpanModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">el_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'span'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'span'</span>
+    <span class="n">class_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">contents</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ButtonModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">el_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'button'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'button'</span>
+    <span class="n">class_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">contents</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">InputModel</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">el_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'input'</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'input'</span>
+    <span class="n">class_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">value</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Html</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">contents</span><span class="p">:</span> <span class="n">DivModel</span> <span class="o">|</span> <span class="n">SpanModel</span> <span class="o">|</span> <span class="n">ButtonModel</span> <span class="o">|</span> <span class="n">InputModel</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span>
+        <span class="n">discriminator</span><span class="o">=</span><span class="s1">'el_type'</span>
+    <span class="p">)</span>
+</code></pre></div>
+<p>আরও বিস্তারিত জানতে দেখুন <a href="/blog/pydantic/concepts/unions#discriminated-unions">Discriminated Unions</a>।</p>
+<div class="admonition info">
+<p class="admonition-title">কেন দ্রুত</p>
+<p>সাধারণ union-এ Pydantic একে একে প্রতিটি মডেল দিয়ে চেষ্টা করে দেখে কোনটি মেলে। tagged union-এ সে প্রথমে শুধু <code>el_type</code> দেখে (যেমন <code>'span'</code>) আর সরাসরি <code>SpanModel</code> দিয়ে যাচাই করে; বাকিগুলো চেষ্টাই করে না। এররের বার্তাও পরিষ্কার হয়।</p>
+</div>
+<h2 id="use-typeddict-over-nested-models">নেস্টেড মডেলের বদলে <code>TypedDict</code> ব্যবহার করুন</h2>
+<p>নেস্টেড মডেল ব্যবহারের বদলে, ডেটার গঠন সংজ্ঞায়িত করতে <code>TypedDict</code> ব্যবহার করুন।</p>
+<details class="info">
+<summary>পারফরম্যান্সের তুলনা</summary>
+<p>একটি সহজ benchmark-এ, <code>TypedDict</code> নেস্টেড মডেলের চেয়ে প্রায় ~2.5 গুণ দ্রুত:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">timeit</span><span class="w"> </span><span class="kn">import</span> <span class="n">timeit</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypedDict</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">TypeAdapter</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">A</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">b</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TypedModel</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="n">A</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">B</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">a</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">b</span><span class="p">:</span> <span class="nb">int</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Model</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">b</span><span class="p">:</span> <span class="n">B</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">TypedModel</span><span class="p">)</span>
+<span class="n">result1</span> <span class="o">=</span> <span class="n">timeit</span><span class="p">(</span>
+    <span class="k">lambda</span><span class="p">:</span> <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">({</span><span class="s1">'a'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">:</span> <span class="mi">2</span><span class="p">}}),</span> <span class="n">number</span><span class="o">=</span><span class="mi">10000</span>
+<span class="p">)</span>
+<span class="n">result2</span> <span class="o">=</span> <span class="n">timeit</span><span class="p">(</span>
+    <span class="k">lambda</span><span class="p">:</span> <span class="n">Model</span><span class="o">.</span><span class="n">model_validate</span><span class="p">({</span><span class="s1">'b'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">:</span> <span class="mi">2</span><span class="p">}}),</span> <span class="n">number</span><span class="o">=</span><span class="mi">10000</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">result2</span> <span class="o">/</span> <span class="n">result1</span><span class="p">)</span>
+</code></pre></div>
+</details>
+<p>তবে মনে রাখুন, <code>TypedDict</code> থেকে পাওয়া ফল সাধারণ ডিকশনারি, মডেল নয়; তাই <code>.model_dump()</code>, মেথড বা <code>obj.a</code> এর মতো অ্যাট্রিবিউট সুবিধা থাকে না। যেখানে লাখ লাখ রেকর্ড যাচাই হয়, সেখানে এই কৌশল সবচেয়ে কাজের।</p>
+<h2 id="avoid-wrap-validators-if-you-really-care-about-performance">পারফরম্যান্স সত্যিই গুরুত্বপূর্ণ হলে wrap validator এড়িয়ে চলুন</h2>
+<p>wrap validator সাধারণত অন্য validator-এর চেয়ে ধীর। কারণ যাচাইয়ের সময় এগুলোর জন্য
+ডেটাকে Python অবজেক্টে রূপ দিতে হয়। জটিল যাচাইয়ের যুক্তির জন্য wrap validator অত্যন্ত কাজের,
+কিন্তু সেরা পারফরম্যান্স চাইলে এগুলো এড়িয়ে চলা উচিত।</p>
+<h2 id="failing-early-with-failfast"><code>FailFast</code> দিয়ে আগেভাগে ব্যর্থ হওয়া</h2>
+<p>v2.8+ থেকে, sequence টাইপে <code>FailFast</code> annotation প্রয়োগ করা যায়, যাতে sequence-এর কোনো আইটেম যাচাইয়ে ব্যর্থ হলেই সাথে সাথে থেমে যায়।
+এই annotation ব্যবহার করলে, একটি ব্যর্থ হলে sequence-এর বাকি আইটেমগুলোর যাচাই এরর পাবেন না, অর্থাৎ কার্যত
+পারফরম্যান্সের বিনিময়ে সব এরর দেখার সুযোগ ছেড়ে দিচ্ছেন।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">FailFast</span><span class="p">,</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="n">ta</span> <span class="o">=</span> <span class="n">TypeAdapter</span><span class="p">(</span><span class="n">Annotated</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">bool</span><span class="p">],</span> <span class="n">FailFast</span><span class="p">()])</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">ta</span><span class="o">.</span><span class="n">validate_python</span><span class="p">([</span><span class="kc">True</span><span class="p">,</span> <span class="s1">'invalid'</span><span class="p">,</span> <span class="kc">False</span><span class="p">,</span> <span class="s1">'also invalid'</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">ValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    1 validation error for list[bool]</span>
+<span class="sd">    1</span>
+<span class="sd">      Input should be a valid boolean, unable to interpret input [type=bool_parsing, input_value='invalid', input_type=str]</span>
+<span class="sd">    """</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>তালিকায় দুটি ভুল মান আছে (<code>'invalid'</code> আর <code>'also invalid'</code>), কিন্তু এরর এসেছে শুধু প্রথমটির (<code>1</code> নম্বর অবস্থান)। প্রথম ভুল পেয়েই যাচাই থেমে গেছে, বাকিগুলো দেখা হয়নি।</p>
+</div>
+<p><code>FailFast</code> নিয়ে আরও পড়ুন <a class="autorefs autorefs-internal" href="/blog/pydantic/api/types#pydantic.types.FailFast">এখানে</a>।</p>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>আগে মেপে দেখুন; বেশিরভাগ সময় Pydantic ধীরগতির কারণ নয়।</li>
+<li>JSON থেকে: <code>model_validate_json()</code>; <code>TypeAdapter</code> একবার বানিয়ে বারবার ব্যবহার।</li>
+<li>নির্দিষ্ট টাইপ (<code>list</code>, <code>dict</code>) সাধারণ টাইপের (<code>Sequence</code>, <code>Mapping</code>) চেয়ে দ্রুত।</li>
+<li>union-এ discriminator, বড় ডেটায় <code>TypedDict</code>, দরকার না হলে <code>Any</code>।</li>
+<li>wrap validator এড়ান; শুধু ব্যর্থতা জানতে চাইলে <code>FailFast</code>।</li>
+</ul>
+</div>

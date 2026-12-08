@@ -1,0 +1,369 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li>একটি ট্রানজ্যাকশনে প্যারেন্ট ও চাইল্ড তৈরি, আপডেট ও মোছা (composite key-সহ)।</li>
+<li>payload-সহ জাংশন টেবিলে লিংক তৈরি, মেয়াদ শেষ করা (soft expire) ও মোছা।</li>
+<li>বেস + সাবটাইপ টেবিল (shared primary key) একসাথে সামলানো।</li>
+<li><code>IntegrityError</code>-কে সুন্দর API এররে বদলানো, আর ঐচ্ছিক ধাপের জন্য savepoint।</li>
+</ul>
+</div>
+<p>এই প্যাটার্নগুলো <a href="/blog/sqlalchemy/querying#s25">কুয়েরি অধ্যায়ের রেফারেন্স মডেল</a> ব্যবহার করে: স্ট্রিং key, composite key, আর <code>__table_args__</code>-এর ভেতরে <code>ForeignKeyConstraint</code>। সেখানে "পুরো রেফারেন্স মডেল কোড" খুলে দেখে নিন।</p>
+<div class="admonition tip">
+<p class="admonition-title">একটাই মূলমন্ত্র</p>
+<p>একাধিক টেবিলে লেখা সব কাজ <strong>একটি ট্রানজ্যাকশনে</strong> করুন: <code>async with session.begin():</code>। অর্ডার হলো কিন্তু আইটেম হলো না, বা Party হলো কিন্তু Person হলো না, এমন অর্ধেক অবস্থা যেন কখনো ডেটাবেসে না থাকে।</p>
+</div>
+<h2 id="s38">38. প্যাটার্ন ১: Parent-Child (1:N) — <code>OrderHeader</code> ও <code>OrderItem</code></h2>
+<p><code>OrderItem</code>-এর composite primary key <code>(order_id, order_item_seq_id)</code>, যেখানে <code>order_id</code> একই সাথে <code>OrderHeader</code>-এর দিকে FK।</p>
+<h3 id="s38-1">38.1 এক transaction-এ প্যারেন্ট + চাইল্ড তৈরি</h3>
+<h4 id="s38-1-a">পদ্ধতি ক — সরাসরি FK অ্যাসাইন করে (কোনো <code>relationship()</code> ছাড়াই কাজ করে)</h4>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timezone</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">decimal</span><span class="w"> </span><span class="kn">import</span> <span class="n">Decimal</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.models.order</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderHeader</span><span class="p">,</span> <span class="n">OrderItem</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_order_with_items_explicit</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OrderHeader</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>                      <span class="c1"># atomic: হয় সব, নয় কিছুই না</span>
+        <span class="n">now</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
+        <span class="c1"># ধাপ ১: প্যারেন্ট</span>
+        <span class="n">order</span> <span class="o">=</span> <span class="n">OrderHeader</span><span class="p">(</span>
+            <span class="n">order_id</span><span class="o">=</span><span class="s2">"ORD_1001"</span><span class="p">,</span>
+            <span class="n">order_type_id</span><span class="o">=</span><span class="s2">"SALES_ORDER"</span><span class="p">,</span>
+            <span class="n">order_name</span><span class="o">=</span><span class="s2">"Web Sales Order #1001"</span><span class="p">,</span>
+            <span class="n">status_id</span><span class="o">=</span><span class="s2">"ORDER_CREATED"</span><span class="p">,</span>
+            <span class="n">order_date</span><span class="o">=</span><span class="n">now</span><span class="p">,</span>
+            <span class="n">entry_date</span><span class="o">=</span><span class="n">now</span><span class="p">,</span>
+            <span class="n">grand_total</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"1500.00"</span><span class="p">),</span>
+            <span class="n">currency_uom</span><span class="o">=</span><span class="s2">"BDT"</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+        <span class="c1"># flush = এখনই INSERT পাঠানো (commit ছাড়া), যাতে FK-এর টার্গেট রো থাকে</span>
+        <span class="c1"># এবং DB-তে তৈরি কোনো key থাকলে তা পাওয়া যায়</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+        <span class="c1"># ধাপ ২: চাইল্ড</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add_all</span><span class="p">([</span>
+            <span class="n">OrderItem</span><span class="p">(</span>
+                <span class="n">order_id</span><span class="o">=</span><span class="n">order</span><span class="o">.</span><span class="n">order_id</span><span class="p">,</span>
+                <span class="n">order_item_seq_id</span><span class="o">=</span><span class="s2">"00001"</span><span class="p">,</span>
+                <span class="n">order_item_type_id</span><span class="o">=</span><span class="s2">"PRODUCT_ORDER_ITEM"</span><span class="p">,</span>
+                <span class="n">product_id</span><span class="o">=</span><span class="s2">"PROD_LAPTOP_01"</span><span class="p">,</span>
+                <span class="n">quantity</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"1"</span><span class="p">),</span>
+                <span class="n">unit_price</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"1200.00"</span><span class="p">),</span>
+                <span class="n">status_id</span><span class="o">=</span><span class="s2">"ITEM_CREATED"</span><span class="p">,</span>
+            <span class="p">),</span>
+            <span class="n">OrderItem</span><span class="p">(</span>
+                <span class="n">order_id</span><span class="o">=</span><span class="n">order</span><span class="o">.</span><span class="n">order_id</span><span class="p">,</span>
+                <span class="n">order_item_seq_id</span><span class="o">=</span><span class="s2">"00002"</span><span class="p">,</span>
+                <span class="n">order_item_type_id</span><span class="o">=</span><span class="s2">"PRODUCT_ORDER_ITEM"</span><span class="p">,</span>
+                <span class="n">product_id</span><span class="o">=</span><span class="s2">"PROD_MOUSE_01"</span><span class="p">,</span>
+                <span class="n">quantity</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"2"</span><span class="p">),</span>
+                <span class="n">unit_price</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"150.00"</span><span class="p">),</span>
+                <span class="n">status_id</span><span class="o">=</span><span class="s2">"ITEM_CREATED"</span><span class="p">,</span>
+            <span class="p">),</span>
+        <span class="p">])</span>
+    <span class="c1"># begin() ব্লক শেষ হওয়ার সময় COMMIT হয়েছে</span>
+    <span class="k">return</span> <span class="n">order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ol>
+<li><code>async with session.begin()</code>: ব্লকের সব কাজ এক ট্রানজ্যাকশন। শেষে নিজেই COMMIT, এরর হলে ROLLBACK।</li>
+<li>প্যারেন্ট <code>OrderHeader</code> যোগ করে <code>flush()</code>: <code>INSERT INTO order_header</code> এখনই চলে গেল (commit ছাড়া)।</li>
+<li>দুটি <code>OrderItem</code>, প্রতিটিতে <code>order_id=order.order_id</code> আর নিজের সিকোয়েন্স নম্বর <code>"00001"</code>, <code>"00002"</code>।</li>
+<li>ব্লক শেষ: দুটি আইটেম INSERT, তারপর COMMIT।</li>
+</ol>
+</div>
+<p>অ্যাপ্লিকেশন নিজে string PK দিলে flush কঠোরভাবে জরুরি নয় (unit of work এমনিতেই প্যারেন্টকে চাইল্ডের আগে রাখে), কিন্তু প্যারেন্টের PK ডেটাবেস তৈরি করলে এটি অবশ্যই লাগবে।</p>
+<h4 id="s38-1-b">পদ্ধতি খ — ORM কালেকশনের মাধ্যমে</h4>
+<div class="highlight"><pre><span></span><code><span class="c1"># প্রয়োজন: OrderHeader.items = relationship(back_populates="order_header", cascade="all, delete-orphan")</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_order_with_items_orm</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OrderHeader</span><span class="p">:</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="n">OrderHeader</span><span class="p">(</span>
+        <span class="n">order_id</span><span class="o">=</span><span class="s2">"ORD_1002"</span><span class="p">,</span>
+        <span class="n">order_type_id</span><span class="o">=</span><span class="s2">"SALES_ORDER"</span><span class="p">,</span>
+        <span class="n">order_name</span><span class="o">=</span><span class="s2">"Mobile Sales Order"</span><span class="p">,</span>
+        <span class="n">items</span><span class="o">=</span><span class="p">[</span>
+            <span class="n">OrderItem</span><span class="p">(</span><span class="n">order_item_seq_id</span><span class="o">=</span><span class="s2">"00001"</span><span class="p">,</span> <span class="n">product_id</span><span class="o">=</span><span class="s2">"PROD_PHONE_01"</span><span class="p">,</span>
+                      <span class="n">quantity</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"1"</span><span class="p">),</span> <span class="n">unit_price</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"25000.00"</span><span class="p">)),</span>
+            <span class="n">OrderItem</span><span class="p">(</span><span class="n">order_item_seq_id</span><span class="o">=</span><span class="s2">"00002"</span><span class="p">,</span> <span class="n">product_id</span><span class="o">=</span><span class="s2">"PROD_CASE_01"</span><span class="p">,</span>
+                      <span class="n">quantity</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"1"</span><span class="p">),</span> <span class="n">unit_price</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"500.00"</span><span class="p">)),</span>
+        <span class="p">],</span>
+    <span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>          <span class="c1"># save-update cascade-এ চাইল্ড যুক্ত হয়; order_id বসে যায়</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">order</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>এখানে আইটেমে <code>order_id</code> লেখাই হয়নি। <code>items=[...]</code> কালেকশনে রাখায় SQLAlchemy নিজেই <code>order_id = "ORD_1002"</code> বসিয়ে দেয়। রিলেশনশিপ থাকলে এই পদ্ধতিটাই সহজ আর ভুলের সুযোগ কম।</p>
+</div>
+<h3 id="s38-2">38.2 বিদ্যমান চাইল্ড আপডেট ও নতুন চাইল্ড যোগ</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">func</span><span class="p">,</span> <span class="n">select</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_order_items</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="c1"># ১. Composite PK দিয়ে একটি চাইল্ড আনা</span>
+        <span class="n">item</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">OrderItem</span><span class="p">,</span> <span class="p">(</span><span class="n">order_id</span><span class="p">,</span> <span class="s2">"00001"</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">item</span><span class="p">:</span>
+            <span class="n">item</span><span class="o">.</span><span class="n">quantity</span> <span class="o">=</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"3"</span><span class="p">)</span>
+            <span class="n">item</span><span class="o">.</span><span class="n">unit_price</span> <span class="o">=</span> <span class="n">Decimal</span><span class="p">(</span><span class="s2">"1150.00"</span><span class="p">)</span>
+            <span class="n">item</span><span class="o">.</span><span class="n">status_id</span> <span class="o">=</span> <span class="s2">"ITEM_APPROVED"</span>
+        <span class="c1"># ২. পরবর্তী সিকোয়েন্স নম্বর বের করে নতুন চাইল্ড যোগ</span>
+        <span class="n">max_seq</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span>
+            <span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">OrderItem</span><span class="o">.</span><span class="n">order_item_seq_id</span><span class="p">))</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">OrderItem</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">next_seq</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">max_seq</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">:</span><span class="s2">05d</span><span class="si">}</span><span class="s2">"</span>       <span class="c1"># "00003"</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">OrderItem</span><span class="p">(</span>
+            <span class="n">order_id</span><span class="o">=</span><span class="n">order_id</span><span class="p">,</span>
+            <span class="n">order_item_seq_id</span><span class="o">=</span><span class="n">next_seq</span><span class="p">,</span>
+            <span class="n">order_item_type_id</span><span class="o">=</span><span class="s2">"PRODUCT_ORDER_ITEM"</span><span class="p">,</span>
+            <span class="n">product_id</span><span class="o">=</span><span class="s2">"PROD_KEYBOARD_01"</span><span class="p">,</span>
+            <span class="n">quantity</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"1"</span><span class="p">),</span>
+            <span class="n">unit_price</span><span class="o">=</span><span class="n">Decimal</span><span class="p">(</span><span class="s2">"800.00"</span><span class="p">),</span>
+            <span class="n">status_id</span><span class="o">=</span><span class="s2">"ITEM_CREATED"</span><span class="p">,</span>
+        <span class="p">))</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>session.get(OrderItem, (order_id, "00001"))</code>: composite key-তে tuple, কলামের ক্রম মেনে।</li>
+<li><code>func.max(order_item_seq_id)</code>: সবচেয়ে বড় সিকোয়েন্স নম্বর, যেমন <code>"00002"</code>। তারপর <code>int("00002") + 1 = 3</code>, আর <code>f"{3:05d}"</code> = <code>"00003"</code> (পাঁচ অঙ্ক পর্যন্ত সামনে শূন্য)।</li>
+</ul>
+</div>
+<p>একই সময়ে দুটি রিকোয়েস্ট একই <code>next_seq</code> হিসাব করতে পারে; composite PK একটিকে <code>IntegrityError</code> দিয়ে ফেইল করাবে — ধরে retry করুন, অথবা আগে প্যারেন্টকে লক করুন (<code>with_for_update</code>, <a href="/blog/sqlalchemy/concurrency#s47-3">§47.3</a>)।</p>
+<h3 id="s38-3">38.3 একটি চাইল্ড মোছা বনাম পুরো অর্ডার মোছা</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">delete</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_single_order_item</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">seq_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""একটি লাইন মোছে; প্যারেন্ট অর্ডার অক্ষত থাকে।"""</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">delete</span><span class="p">(</span><span class="n">OrderItem</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">OrderItem</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">,</span> <span class="n">OrderItem</span><span class="o">.</span><span class="n">order_item_seq_id</span> <span class="o">==</span> <span class="n">seq_id</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">rowcount</span> <span class="o">&gt;</span> <span class="mi">0</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_order_and_items</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    FK-তে ON DELETE CASCADE না থাকলে ম্যানুয়াল cascade:</span>
+<span class="sd">    আগে চাইল্ড, তারপর প্যারেন্ট — নইলে FK ডিলিট প্রত্যাখ্যান করে।</span>
+<span class="sd">    """</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">delete</span><span class="p">(</span><span class="n">OrderItem</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">OrderItem</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">))</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">delete</span><span class="p">(</span><span class="n">OrderHeader</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">OrderHeader</span><span class="o">.</span><span class="n">order_id</span> <span class="o">==</span> <span class="n">order_id</span><span class="p">))</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p>ফরেন কি-তে <code>ON DELETE CASCADE</code> না থাকলে ডেটাবেস প্যারেন্ট মুছতে দেয় না, কারণ চাইল্ডরা তখন "এতিম" হয়ে যেত। তাই ক্রম জরুরি: <strong>আগে চাইল্ড, তারপর প্যারেন্ট</strong>। দুটিই একই <code>begin()</code> ব্লকে, তাই মাঝপথে ব্যর্থ হলে কিছুই মুছবে না।</p>
+</div>
+<h2 id="s39">39. প্যাটার্ন ২: Payload-সহ Junction Table (N:M) — Security ও Product</h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>একটি ক্লাবের সদস্যপদ কার্ড ভাবুন। কার্ডে লেখা থাকে কে সদস্য, কোন ক্লাবের, কবে থেকে, আর কবে পর্যন্ত। মানুষ আর ক্লাব দুটোই আলাদা, কার্ডটি তাদের সংযোগ, আর সংযোগের নিজের তথ্যও আছে (তারিখ)। সদস্যপদ বাতিল মানে কার্ডে মেয়াদের শেষ তারিখ লেখা। মানুষ বা ক্লাব কেউ মুছে যায় না।</p>
+</div>
+<p>এন্টারপ্রাইজ many-to-many লিংক হলো মেটাডেটা (<code>from_date</code>, <code>thru_date</code>, <code>sequence_num</code>) বহনকারী স্পষ্ট association অবজেক্ট:
+- <code>UserLogin</code> ↔ <code>SecurityGroup</code> — <code>UserLoginSecurityGroup</code>-এর মাধ্যমে
+- <code>Product</code> ↔ <code>ProductCategory</code> — <code>ProductCategoryMember</code>-এর মাধ্যমে</p>
+<h3 id="s39-1">39.1 লিংক তৈরি</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timezone</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.models.security</span><span class="w"> </span><span class="kn">import</span> <span class="n">UserLoginSecurityGroup</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">grant_security_group</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">user_login_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">group_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">UserLoginSecurityGroup</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""এখন থেকে কার্যকর একটি জাংশন রো ইনসার্ট।"""</span>
+    <span class="n">assignment</span> <span class="o">=</span> <span class="n">UserLoginSecurityGroup</span><span class="p">(</span>
+        <span class="n">user_login_id</span><span class="o">=</span><span class="n">user_login_id</span><span class="p">,</span>
+        <span class="n">group_id</span><span class="o">=</span><span class="n">group_id</span><span class="p">,</span>
+        <span class="n">from_date</span><span class="o">=</span><span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">),</span>
+        <span class="n">thru_date</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>                       <span class="c1"># খোলা মেয়াদ = বর্তমানে সক্রিয়</span>
+    <span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">assignment</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">assignment</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>thru_date=None</code> মানে গ্রান্টটি এখনো চলছে, কোনো শেষ তারিখ নেই। <code>from_date</code> primary key-র অংশ, তাই একই ইউজারকে একই গ্রুপে আবার নতুন তারিখ দিয়ে যুক্ত করা যায়, ইতিহাস হারায় না।</p>
+</div>
+<p>একটি প্রোডাক্টকে একসাথে একাধিক ক্যাটাগরিতে যুক্ত করা:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">app.models.product</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProductCategoryMember</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">categorize_product</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">product_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">category_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]):</span>
+    <span class="n">now</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
+    <span class="n">session</span><span class="o">.</span><span class="n">add_all</span><span class="p">([</span>
+        <span class="n">ProductCategoryMember</span><span class="p">(</span>
+            <span class="n">product_id</span><span class="o">=</span><span class="n">product_id</span><span class="p">,</span>
+            <span class="n">product_category_id</span><span class="o">=</span><span class="n">cat_id</span><span class="p">,</span>
+            <span class="n">from_date</span><span class="o">=</span><span class="n">now</span><span class="p">,</span>
+            <span class="n">sequence_num</span><span class="o">=</span><span class="n">idx</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">cat_id</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">category_ids</span><span class="p">)</span>
+    <span class="p">])</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+"Grant"-কে idempotent করতে (আগে থেকে দেওয়া থাকলেও এরর নয়) <code>pg_insert(...).on_conflict_do_nothing(index_elements=[...])</code> ব্যবহার করুন (<a href="/blog/sqlalchemy/crud#s34-4">§34.4</a>)।
+<h3 id="s39-2">39.2 লিংকের মেটাডেটা আপডেট — <code>thru_date</code> দিয়ে soft expire</h3>
+<p>পারমিশন মুছে না ফেলে মেয়াদ শেষ করুন — অডিট ট্রেইল থেকে যায়:
+</p><div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">select</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">expire_security_group_assignment</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">user_login_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">group_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="n">stmt</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">UserLoginSecurityGroup</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+        <span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">user_login_id</span> <span class="o">==</span> <span class="n">user_login_id</span><span class="p">,</span>
+        <span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">group_id</span> <span class="o">==</span> <span class="n">group_id</span><span class="p">,</span>
+        <span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">thru_date</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">None</span><span class="p">),</span>       <span class="c1"># শুধু সক্রিয় গ্রান্ট</span>
+    <span class="p">)</span>
+    <span class="n">assignment</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">stmt</span><span class="p">))</span><span class="o">.</span><span class="n">scalar_one_or_none</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">assignment</span><span class="p">:</span>
+        <span class="n">assignment</span><span class="o">.</span><span class="n">thru_date</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="k">return</span> <span class="kc">True</span>
+    <span class="k">return</span> <span class="kc">False</span>
+</code></pre></div>
+তারিখ-কার্যকর রো-র জন্য "বর্তমানে সক্রিয়" কুয়েরি:
+<div class="highlight"><pre><span></span><code><span class="n">now</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
+<span class="n">active</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">UserLoginSecurityGroup</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+    <span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">user_login_id</span> <span class="o">==</span> <span class="n">user_login_id</span><span class="p">,</span>
+    <span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">from_date</span> <span class="o">&lt;=</span> <span class="n">now</span><span class="p">,</span>
+    <span class="n">or_</span><span class="p">(</span><span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">thru_date</span><span class="o">.</span><span class="n">is_</span><span class="p">(</span><span class="kc">None</span><span class="p">),</span> <span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">thru_date</span> <span class="o">&gt;</span> <span class="n">now</span><span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">"এখন সক্রিয়" মানে কী</p>
+<p>একটি গ্রান্ট এখন সক্রিয় যদি:</p>
+<ul>
+<li>শুরু হয়ে গেছে: <code>from_date &lt;= এখন</code>, <strong>এবং</strong></li>
+<li>শেষ হয়নি: <code>thru_date</code> ফাঁকা, <strong>অথবা</strong> <code>thru_date &gt; এখন</code>।</li>
+</ul>
+<p>ভবিষ্যতের তারিখ দিয়ে গ্রান্ট আগেই তৈরি করে রাখা যায়। নির্দিষ্ট দিনে সেটা নিজে থেকেই সক্রিয় হয়ে যাবে।</p>
+</div>
+<h3 id="s39-3">39.3 লিংক মোছা — শুধু জাংশন রো, কখনো এন্টিটি নয়</h3>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">unlink_user_from_group</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">user_login_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">group_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""UserLogin ও SecurityGroup দুটোই থাকে; শুধু সংযোগটি মুছে যায়।"""</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+        <span class="n">delete</span><span class="p">(</span><span class="n">UserLoginSecurityGroup</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+            <span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">user_login_id</span> <span class="o">==</span> <span class="n">user_login_id</span><span class="p">,</span>
+            <span class="n">UserLoginSecurityGroup</span><span class="o">.</span><span class="n">group_id</span> <span class="o">==</span> <span class="n">group_id</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+    <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">rowcount</span> <span class="o">&gt;</span> <span class="mi">0</span>
+</code></pre></div>
+<h2 id="s40">40. প্যাটার্ন ৩: Subtype / Extension Table (1:1) — <code>Party</code>, <code>Person</code>, <code>PartyGroup</code></h2>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>প্রত্যেক নাগরিকের একটি সাধারণ পরিচয় আছে (NID নম্বর, ঠিকানা)। এর ওপর কেউ ছাত্র (স্কুল, ক্লাস), কেউ কোম্পানি (ট্রেড লাইসেন্স)। সাধারণ তথ্য থাকে <code>Party</code>-তে, বিশেষ তথ্য থাকে <code>Person</code> বা <code>PartyGroup</code>-এ। দুটি টেবিলে একই id (<code>party_id</code>), ঠিক যেমন একই NID নম্বর দিয়ে স্কুলের রেকর্ডও খোঁজা যায়।</p>
+</div>
+<p>OFBiz-এ <code>Party</code> হলো বেস পরিচয়, আর <code>Person</code> (ব্যক্তি) / <code>PartyGroup</code> (প্রতিষ্ঠান) হলো সাবটাইপ টেবিল। এরা primary key শেয়ার করে: <code>Person.party_id</code> একই সাথে তার PK এবং <code>Party.party_id</code>-এর দিকে FK। (SQLAlchemy এটিকে স্বয়ংক্রিয়ভাবে <strong>joined-table inheritance</strong> হিসেবে মডেল করতে পারে, <a href="/blog/sqlalchemy/advanced-mapping#s44-2">§44.2</a>; এখানে আমরা টেবিলগুলো আলাদাভাবে হ্যান্ডল করছি।)</p>
+<h3 id="s40-1">40.1 বেস + সাবটাইপ তৈরি</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">app.models.party</span><span class="w"> </span><span class="kn">import</span> <span class="n">Party</span><span class="p">,</span> <span class="n">Person</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_person</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">party_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">first_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">last_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Party</span><span class="p">,</span> <span class="n">Person</span><span class="p">]:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="n">now</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
+        <span class="n">party</span> <span class="o">=</span> <span class="n">Party</span><span class="p">(</span>
+            <span class="n">party_id</span><span class="o">=</span><span class="n">party_id</span><span class="p">,</span>
+            <span class="n">party_type_id</span><span class="o">=</span><span class="s2">"PERSON"</span><span class="p">,</span>
+            <span class="n">status_id</span><span class="o">=</span><span class="s2">"PARTY_ENABLED"</span><span class="p">,</span>
+            <span class="n">created_date</span><span class="o">=</span><span class="n">now</span><span class="p">,</span>
+            <span class="n">last_modified_date</span><span class="o">=</span><span class="n">now</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">party</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>                 <span class="c1"># সাবটাইপের FK চেকের আগে বেস রো তৈরি হয়ে থাকে</span>
+        <span class="n">person</span> <span class="o">=</span> <span class="n">Person</span><span class="p">(</span>
+            <span class="n">party_id</span><span class="o">=</span><span class="n">party</span><span class="o">.</span><span class="n">party_id</span><span class="p">,</span>          <span class="c1"># বেস রো-র একই key</span>
+            <span class="n">first_name</span><span class="o">=</span><span class="n">first_name</span><span class="p">,</span>
+            <span class="n">last_name</span><span class="o">=</span><span class="n">last_name</span><span class="p">,</span>
+            <span class="n">salutation</span><span class="o">=</span><span class="s2">"Mr."</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">person</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">party</span><span class="p">,</span> <span class="n">person</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<p><code>Person.party_id</code> একই সাথে primary key আর <code>Party</code>-র দিকে ফরেন কি। তাই আগে <code>Party</code> রো থাকতে হবে। <code>flush()</code> সেটাকে সাথে সাথে ডেটাবেসে পাঠায়, তারপর একই id দিয়ে <code>Person</code> যোগ হয়। SQLAlchemy-র <a href="/blog/sqlalchemy/advanced-mapping#s44-2">joined table inheritance</a> এই পুরো কাজটা নিজে থেকেই করে দিতে পারে।</p>
+</div>
+<h3 id="s40-2">40.2 বেস + সাবটাইপ একসাথে আপডেট</h3>
+<p></p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">update_person_profile</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">party_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">new_first_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">new_status</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="n">party</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Party</span><span class="p">,</span> <span class="n">party_id</span><span class="p">)</span>
+        <span class="n">person</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Person</span><span class="p">,</span> <span class="n">party_id</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">party</span> <span class="ow">and</span> <span class="n">person</span><span class="p">):</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">party</span><span class="o">.</span><span class="n">status_id</span> <span class="o">=</span> <span class="n">new_status</span>                          <span class="c1"># বেস টেবিল</span>
+        <span class="n">party</span><span class="o">.</span><span class="n">last_modified_date</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
+        <span class="n">person</span><span class="o">.</span><span class="n">first_name</span> <span class="o">=</span> <span class="n">new_first_name</span>                    <span class="c1"># সাবটাইপ টেবিল</span>
+    <span class="k">return</span> <span class="kc">True</span>
+</code></pre></div>
+অথবা এক রাউন্ড-ট্রিপে দুটোই আনুন: <code>select(Party, Person).join(Person, Person.party_id == Party.party_id).where(Party.party_id == party_id)</code>।
+<h3 id="s40-3">40.3 আগে সাবটাইপ, তারপর বেস মোছা</h3>
+<p></p><div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">delete_party_cascade</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">party_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""সাবটাইপ রো আগে মুছতে হবে, নইলে FK বেস রো মোছা প্রত্যাখ্যান করবে।"""</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">delete</span><span class="p">(</span><span class="n">Person</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Person</span><span class="o">.</span><span class="n">party_id</span> <span class="o">==</span> <span class="n">party_id</span><span class="p">))</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">delete</span><span class="p">(</span><span class="n">Party</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">Party</span><span class="o">.</span><span class="n">party_id</span> <span class="o">==</span> <span class="n">party_id</span><span class="p">))</span>
+</code></pre></div>
+বাস্তব OFBiz স্কিমায় অনেক টেবিল <code>Party</code>-কে রেফার করে (রোল, কন্টাক্ট মেকানিজম, অর্ডার)। মোছার চেয়ে নিষ্ক্রিয় করা (<code>status_id = "PARTY_DISABLED"</code>) ভালো।
+<h2 id="s41">41. CRUD-এ Error Handling ও Transaction Boundary</h2>
+<h3 id="s41-1">41.1 <code>IntegrityError</code> অনুবাদ করা</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPException</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">IntegrityError</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">safe_create_order</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">payload</span><span class="p">:</span> <span class="n">OrderCreate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span><span class="p">:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">new_order</span> <span class="o">=</span> <span class="n">Order</span><span class="p">(</span><span class="n">customer_id</span><span class="o">=</span><span class="n">payload</span><span class="o">.</span><span class="n">customer_id</span><span class="p">,</span> <span class="n">order_code</span><span class="o">=</span><span class="n">payload</span><span class="o">.</span><span class="n">order_code</span><span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">new_order</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">new_order</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">new_order</span>
+    <span class="k">except</span> <span class="n">IntegrityError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>             <span class="c1"># বাধ্যতামূলক: rollback না করা পর্যন্ত সেশন অকেজো</span>
+        <span class="c1"># নামযুক্ত কনস্ট্রেইন্ট (§3) থাকায় এই চেক নির্ভরযোগ্য</span>
+        <span class="k">if</span> <span class="s2">"uq_orders_order_code"</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="o">.</span><span class="n">orig</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">409</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="sa">f</span><span class="s2">"Order code '</span><span class="si">{</span><span class="n">payload</span><span class="o">.</span><span class="n">order_code</span><span class="si">}</span><span class="s2">' already exists."</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Database integrity constraint violated."</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><strong><code>await session.rollback()</code> বাধ্যতামূলক</strong>: এরর হলে সেশন "ব্যর্থ" অবস্থায় চলে যায়। rollback না করে আর কিছু করতে গেলে <code>PendingRollbackError</code> আসে।</li>
+<li><code>"uq_orders_order_code" in str(exc.orig)</code>: নামটি নির্দিষ্ট, কারণ <a href="/blog/sqlalchemy/models#s3">naming convention</a> আছে আর মডেলে শুধু <code>unique=True</code> দেওয়া (<a href="/blog/sqlalchemy/crud#s33-1">§33</a> দেখুন)।</li>
+<li><code>409 Conflict</code>: "আপনার রিকোয়েস্টটি বর্তমান অবস্থার সাথে সাংঘর্ষিক", ডুপ্লিকেটের জন্য সঠিক কোড।</li>
+</ul>
+<p>asyncpg-এ টেক্সট না মিলিয়ে আরও নির্ভরযোগ্যভাবে দেখা যায়। আমাদের পরীক্ষায় পাওয়া মানগুলো:</p>
+<div class="highlight"><pre><span></span><code><span class="n">exc</span><span class="o">.</span><span class="n">orig</span><span class="o">.</span><span class="n">__cause__</span><span class="o">.</span><span class="n">constraint_name</span>   <span class="c1"># 'uq_orders_order_code'</span>
+<span class="n">exc</span><span class="o">.</span><span class="n">orig</span><span class="o">.</span><span class="n">sqlstate</span>                    <span class="c1"># '23505'  (unique violation)</span>
+</code></pre></div>
+</div>
+<p>asyncpg-এ স্ট্রিং মেলানোর বদলে <code>exc.orig.__cause__.constraint_name</code> / <code>sqlstate</code> দেখা যায় (<code>23505</code> unique, <code>23503</code> FK, <code>23502</code> not-null, <code>23514</code> check)।</p>
+<h3 id="s41-2">41.2 ঐচ্ছিক উপ-ধাপের জন্য savepoint</h3>
+<div class="highlight"><pre><span></span><code><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">process_checkout</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">order</span><span class="p">:</span> <span class="n">Order</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>                            <span class="c1"># transaction-এর ভেতরে অর্ডার সংরক্ষিত</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">async</span> <span class="k">with</span> <span class="n">session</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">():</span>           <span class="c1"># SAVEPOINT</span>
+                <span class="k">await</span> <span class="n">reserve_inventory</span><span class="p">(</span><span class="n">session</span><span class="p">,</span> <span class="n">order</span><span class="o">.</span><span class="n">order_id</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">InventoryShortageError</span><span class="p">:</span>
+            <span class="c1"># শুধু রিজার্ভেশন rollback হয়েছে; অর্ডার রয়ে গেছে</span>
+            <span class="n">order</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="s2">"BACKORDERED"</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>অনলাইনে অর্ডার দিলেন, কিন্তু একটা জিনিস স্টকে নেই। পুরো অর্ডার বাতিল না করে অর্ডারটা রাখা হলো, শুধু অবস্থা "BACKORDERED" (মাল এলে পাঠানো হবে)। savepoint ঠিক এটাই করে: ইনভেন্টরি রিজার্ভের অংশটুকু বাতিল, অর্ডার টিকে থাকে।</p>
+</div>
+<p>খেয়াল করুন, <code>try</code> ব্লকটি <code>begin_nested()</code> ব্লককে ঘিরে আছে — এক্সেপশন ব্লক ছেড়ে বের হওয়ার সময় savepoint rollback হয়।</p>
+<h3 id="s41-3">41.3 Related-table কাজের নিয়ম</h3>
+<div class="admonition warning">
+<p class="admonition-title">গুরুত্বপূর্ণ</p>
+<p><strong><code>async with session.begin():</code> দিয়ে atomicity নিশ্চিত করুন।</strong> একাধিক টেবিলের কাজ (অর্ডার + আইটেম, party + person) কখনো আলাদা transaction-এ করবেন না। ৫টির মধ্যে ৩ নম্বর আইটেম ব্যর্থ হলে সবকিছু rollback হতে হবে।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">পরামর্শ</p>
+<p><strong><code>flush()</code> বনাম <code>commit()</code> জানুন।</strong> <code>await session.flush()</code> SQL পাঠায় এবং তৈরি হওয়া key পাওয়া যায়, কিন্তু transaction খোলা রাখে; <code>commit()</code> তা স্থায়ী করে।</p>
+</div>
+<div class="admonition danger">
+<p class="admonition-title">বিপদ</p>
+<p><strong>লিংক মুছুন, টার্গেট নয়।</strong> Many-to-many-তে অ্যাক্সেস সরানোর অর্থ শুধু জাংশন রো (<code>UserLoginSecurityGroup</code>) মোছা (বা মেয়াদ শেষ করা) — কখনোই <code>UserLogin</code> বা <code>SecurityGroup</code>-এ <code>delete()</code> নয়।</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>FK-তে <code>ON DELETE CASCADE</code> না থাকলে <strong>প্যারেন্টের আগে চাইল্ড মুছুন</strong>; ইনসার্টে প্যারেন্ট আগে, চাইল্ড পরে (ORM অবজেক্টের ক্ষেত্রে unit of work এটা করে দেয়, কিন্তু আলাদা আলাদা <code>execute()</code> স্টেটমেন্টে নয়)।</p>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>একাধিক টেবিলে লেখা = একটি <code>async with session.begin():</code>।</li>
+<li>ঢোকানো: আগে প্যারেন্ট (<code>flush()</code>), তারপর চাইল্ড। মোছা: আগে চাইল্ড, তারপর প্যারেন্ট। রিলেশনশিপ কালেকশন দিলে SQLAlchemy নিজেই ক্রম ঠিক করে।</li>
+<li>N:M-এ সংযোগ সরানো মানে জাংশন রো মোছা বা <code>thru_date</code> দেওয়া, এন্টিটি মোছা নয়।</li>
+<li>সাবটাইপ টেবিল: বেস → <code>flush()</code> → একই key দিয়ে সাবটাইপ।</li>
+<li><code>IntegrityError</code> ধরলে আগে <code>rollback()</code>, তারপর 409/400।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> সবকিছু জুড়ে দিন <a href="/blog/sqlalchemy/fastapi-project">পূর্ণ FastAPI প্রজেক্ট</a> অধ্যায়ে।</p>

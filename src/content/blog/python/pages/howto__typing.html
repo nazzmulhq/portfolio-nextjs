@@ -1,0 +1,612 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/library/typing.html" target="_blank" rel="noopener noreferrer">typing মডিউল</a>, <a href="https://docs.python.org/3.15/howto/annotations.html" target="_blank" rel="noopener noreferrer">Annotations Best Practices</a> HOWTO, <a href="https://docs.python.org/3.15/library/annotationlib.html" target="_blank" rel="noopener noreferrer">annotationlib</a> মডিউল, আর ৩.১৪/৩.১৫-এর "What's New"-এর টাইপিং অংশ। টাইপ হিন্ট হলো কোডের পাশে লেখা একটা নোট: "এই ভ্যারিয়েবলে int থাকবে, এই ফাংশন str ফেরত দেবে।" পাইথন নিজে এই নোট মেনে চলতে বাধ্য করে না। নোটটা পড়ে আলাদা টুল (টাইপ চেকার), IDE আর কিছু লাইব্রেরি (dataclasses, Pydantic, FastAPI)। এই পোস্টে দেখব কোন টাইপ কীভাবে লেখে, চেকার আসলে কী বলে, আর রানটাইমে annotation কীভাবে জমা থাকে ও পড়া হয়।</p>
+</div>
+
+<h2 id="why">টাইপ হিন্ট কেন, আর কী নয়</h2>
+<p>পাইথন ডায়নামিক টাইপের ভাষা: একটা নাম যেকোনো অবজেক্টের দিকে নির্দেশ করতে পারে, আর ভুল টাইপ ধরা পড়ে চালানোর সময়, সেই লাইনে পৌঁছালে। ছোট স্ক্রিপ্টে এটা আরাম, কিন্তু বড় প্রজেক্টে "এই ফাংশন None ফেরত দিতে পারে" ভুলে যাওয়া প্রোডাকশনে গিয়ে ক্র্যাশ করায়। টাইপ হিন্ট সেই জ্ঞানটা কোডে লিখে রাখে, যাতে চালানোর <em>আগেই</em> একটা টুল পুরো কোড পড়ে অসংগতি ধরতে পারে।</p>
+<p>সবচেয়ে গুরুত্বপূর্ণ কথা: হিন্ট রানটাইমে কিছু আটকায় না।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">count</span><span class="p">(</span><span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">n</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">count</span><span class="p">(</span><span class="s2">"abc"</span><span class="p">)</span>
+<span class="s1">'abc'</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">count</span><span class="o">.</span><span class="vm">__annotations__</span>
+<span class="p">{</span><span class="s1">'n'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;, '</span><span class="k">return</span><span class="s1">': &lt;class '</span><span class="nb">int</span><span class="s1">'&gt;}</span>
+</code></pre></div>
+<p>পাইথন হিন্টটা শুধু ফাংশনের সাথে জমা রেখেছে (<code>__annotations__</code>), কিন্তু <code>"abc"</code> পাঠানোয় কোনো আপত্তি করেনি। কাজেই তিনটা আলাদা জিনিস মাথায় রাখুন:</p>
+<ul>
+<li><strong>ইন্টারপ্রেটার</strong>: হিন্ট জমা রাখে, যাচাই করে না।</li>
+<li><strong>স্ট্যাটিক টাইপ চেকার</strong> (mypy, pyright): কোড না চালিয়েই হিন্ট মিলিয়ে দেখে, ভুল রিপোর্ট করে।</li>
+<li><strong>রানটাইম লাইব্রেরি</strong> (dataclasses, <a href="/blog/pydantic">Pydantic</a>, FastAPI): চালানোর সময় হিন্ট পড়ে কাজে লাগায়; Pydantic তো হিন্ট দেখে ডেটা যাচাইও করে।</li>
+</ul>
+
+<h2 id="basics">মৌলিক লেখার নিয়ম</h2>
+<p>ফাংশনের প্যারামিটারে <code>নাম: টাইপ</code>, ফেরত মানে <code>-&gt; টাইপ</code>, আর ভ্যারিয়েবলে <code>নাম: টাইপ = মান</code>। কিছু ফেরত না দিলে <code>-&gt; None</code>।</p>
+<div class="highlight"><pre><span></span><code><span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"রহিম"</span>
+<span class="n">age</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>
+<span class="n">price</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">99.5</span>
+<span class="n">active</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">"</span><span class="se">\x00\x01</span><span class="s2">"</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">greet</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="k">return</span> <span class="p">(</span><span class="s2">"হ্যালো "</span> <span class="o">+</span> <span class="n">name</span> <span class="o">+</span> <span class="s2">"! "</span><span class="p">)</span> <span class="o">*</span> <span class="n">times</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">log</span><span class="p">(</span><span class="n">msg</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+</code></pre></div>
+<p>কন্টেইনারের ভেতরের টাইপ বলতে বিল্ট-ইন টাইপের পরে বর্গবন্ধনী (৩.৯ থেকে; আগে <code>typing.List</code> লাগত, এখন সেগুলো পুরোনো alias):</p>
+<div class="highlight"><pre><span></span><code><span class="n">scores</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="mi">90</span><span class="p">,</span> <span class="mi">85</span><span class="p">]</span>
+<span class="n">ages</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"রহিম"</span><span class="p">:</span> <span class="mi">30</span><span class="p">}</span>
+<span class="n">tags</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"পাইথন"</span><span class="p">}</span>
+<span class="n">point</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">23.8</span><span class="p">,</span> <span class="mf">90.4</span><span class="p">)</span>    <span class="c1"># ঠিক দুইটা উপাদান</span>
+<span class="n">row</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>          <span class="c1"># যত খুশি int</span>
+<span class="n">matrix</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">]]</span>
+</code></pre></div>
+<p><code>tuple</code> একটু আলাদা: <code>tuple[int, str]</code> মানে ঠিক দুইটা, প্রথমটা int আর দ্বিতীয়টা str। যেকোনো দৈর্ঘ্যের একই টাইপ বোঝাতে <code>tuple[int, ...]</code>। খালি tuple হলো <code>tuple[()]</code>।</p>
+<p>মনে রাখুন, <code>list[int]</code> রানটাইমে একটা আলাদা অবজেক্ট (<code>types.GenericAlias</code>), কিন্তু এটা দিয়ে isinstance চলে না, কারণ চালানোর সময় পাইথন প্রতিটা উপাদানের টাইপ দেখে না:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span><span class="p">(</span><span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span>
+<span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">types</span><span class="o">.</span><span class="n">GenericAlias</span><span class="s1">'&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">isinstance</span><span class="p">([</span><span class="mi">1</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="nb">isinstance</span><span class="p">()</span> <span class="n">argument</span> <span class="mi">2</span> <span class="n">cannot</span> <span class="n">be</span> <span class="n">a</span> <span class="n">parameterized</span> <span class="n">generic</span>
+</code></pre></div>
+
+<h2 id="union-optional">Union আর Optional: "এটা অথবা ওটা"</h2>
+<p>একাধিক সম্ভাব্য টাইপ বোঝাতে <code>|</code> (৩.১০ থেকে)। "হয় মান, নয় None" হলো সবচেয়ে প্রচলিত ক্ষেত্র; পুরোনো কোডে একে <code>Optional[int]</code> লেখা হতো, যার মানে ঠিক <code>int | None</code>।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">typing</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">==</span> <span class="p">(</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span><span class="p">(</span><span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span>
+<span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">typing</span><span class="o">.</span><span class="n">Union</span><span class="s1">'&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">isinstance</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span>
+<span class="kc">True</span>
+</code></pre></div>
+<p>৩.১৪ থেকে <code>Union[int, str]</code> আর <code>int | str</code> একই ক্লাসের অবজেক্ট বানায় (<code>typing.Union</code>; <code>types.UnionType</code> এখন তারই আরেক নাম)। আর ইউনিয়ন দিয়ে isinstance চলে, কারণ এখানে ভেতরের উপাদান দেখার কিছু নেই।</p>
+<div class="admonition warning">
+<p class="admonition-title">Optional নামটা বিভ্রান্তিকর</p>
+<p><code>def f(x: Optional[int])</code> মানে "x ঐচ্ছিক, না দিলেও চলবে" নয়। মানে হলো "x অবশ্যই দিতে হবে, তবে None হতে পারে।" প্যারামিটার ঐচ্ছিক হয় ডিফল্ট মান দিলে: <code>def f(x: int | None = None)</code>। এই বিভ্রান্তি এড়াতেই আজকাল <code>int | None</code> লেখাই ভালো।</p>
+</div>
+
+<h2 id="checkers">টাইপ চেকার আসলে কী বলে</h2>
+<p>টাইপ চেকার আলাদা প্রোগ্রাম; pip দিয়ে ইনস্টল করে প্রজেক্টে চালাতে হয়। সবচেয়ে প্রচলিত দুটো mypy আর pyright (VS Code-এর Pylance এটাই ব্যবহার করে)। এই ফাইলটা ধরুন:</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">greet</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="k">return</span> <span class="s2">"Hello "</span> <span class="o">+</span> <span class="n">name</span>
+
+<span class="n">greet</span><span class="p">(</span><span class="mi">42</span><span class="p">)</span>
+
+<span class="n">n</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="s2">"five"</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">find</span><span class="p">(</span><span class="n">xs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">xs</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">x</span> <span class="o">==</span> <span class="n">key</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">x</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+<span class="n">r</span> <span class="o">=</span> <span class="n">find</span><span class="p">([</span><span class="s2">"a"</span><span class="p">],</span> <span class="s2">"a"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">upper</span><span class="p">())</span>
+</code></pre></div>
+<p>পাইথন দিয়ে চালালে প্রথম লাইনেই TypeError হবে (<code>"Hello " + 42</code>)। কিন্তু চেকার চালানো ছাড়াই তিনটা সমস্যা দেখায়। এটা mypy-এর আসল আউটপুট:</p>
+<div class="highlight"><pre><span></span><code>$ mypy demo.py
+demo.py:4: error: Argument 1 to "greet" has incompatible type "int"; expected "str"  [arg-type]
+demo.py:6: error: Incompatible types in assignment (expression has type "str", variable has type "int")  [assignment]
+demo.py:15: error: Item "None" of "str | None" has no attribute "upper"  [union-attr]
+Found 3 errors in 1 file (checked 1 source file)
+</code></pre></div>
+<p>আর pyright একই জিনিস নিজের ভাষায় বলে:</p>
+<div class="highlight"><pre><span></span><code>$ pyright demo.py
+  demo.py:4:7 - error: Argument of type "Literal[42]" cannot be assigned to parameter "name" of type "str" in function "greet"
+  demo.py:6:10 - error: Type "Literal['five']" is not assignable to declared type "int"
+  demo.py:15:9 - error: "upper" is not a known attribute of "None" (reportOptionalMemberAccess)
+3 errors, 0 warnings, 0 informations
+</code></pre></div>
+<p>তৃতীয় ভুলটাই সবচেয়ে মূল্যবান। <code>find</code> কখনো কখনো None দেয়, আর কোড সেটা ভুলে গেছে। টেস্টে হয়তো সবসময় পাওয়া যায় এমন key দিয়েছিলেন, তাই ধরা পড়েনি; চেকার সব পথ দেখে, তাই ধরেছে।</p>
+
+<h2 id="narrowing">Narrowing: চেকার কীভাবে টাইপ সংকুচিত করে</h2>
+<p>উপরের ভুল ঠিক করতে None-এর ক্ষেত্রটা আলাদা করে সামলাতে হয়। চেকার আপনার <code>if</code> পড়ে বোঝে, কোন শাখায় টাইপ কী। একে বলে narrowing।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">reveal_type</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">handle</span><span class="p">(</span><span class="n">v</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">v</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span>
+    <span class="n">reveal_type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>          <span class="c1"># int | str</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="n">reveal_type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>      <span class="c1"># int</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">reveal_type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>      <span class="c1"># str</span>
+</code></pre></div>
+<p><code>reveal_type</code> চেকারকে জিজ্ঞেস করার উপায়: "এই জায়গায় তুমি টাইপ কী মনে করছ?" mypy উত্তর দেয় এভাবে:</p>
+<div class="highlight"><pre><span></span><code>demo.py:6: note: Revealed type is "int | str"
+demo.py:8: note: Revealed type is "int"
+demo.py:10: note: Revealed type is "str"
+</code></pre></div>
+<p>রানটাইমে <code>reveal_type(x)</code> শুধু stderr-এ টাইপটা ছাপে আর x ফেরত দেয়, তাই ভুলে রেখে দিলেও কোড ভাঙে না। Narrowing হয় <code>is None</code>, <code>isinstance</code>, <code>==</code> দিয়ে Literal তুলনা, <code>in</code>, truthiness (<code>if v:</code>), <code>match</code>-এর প্যাটার্ন, আর early <code>return</code>/<code>raise</code> দিয়ে।</p>
+<p>নিজের যাচাই-ফাংশন দিয়েও narrowing করানো যায়। ৩.১৩-এ আসা <code>TypeIs</code> চেকারকে বলে, "এই ফাংশন True দিলে আর্গুমেন্ট এই টাইপের, False দিলে অন্য টাইপের":</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeIs</span><span class="p">,</span> <span class="n">TypeGuard</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">is_text</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TypeIs</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">is_text_g</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TypeGuard</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">use</span><span class="p">(</span><span class="n">v</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">is_text</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
+        <span class="n">reveal_type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>      <span class="c1"># str</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">reveal_type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>      <span class="c1"># int   (TypeIs দুই শাখাতেই সংকুচিত করে)</span>
+    <span class="k">if</span> <span class="n">is_text_g</span><span class="p">(</span><span class="n">v</span><span class="p">):</span>
+        <span class="n">reveal_type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>      <span class="c1"># str</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">reveal_type</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>      <span class="c1"># int | str  (TypeGuard শুধু True শাখায়)</span>
+</code></pre></div>
+<p>পার্থক্য: <code>TypeIs</code> দুই শাখাতেই টাইপ সংকুচিত করে, কিন্তু শর্ত হলো সংকুচিত টাইপটা ইনপুট টাইপের "ভেতরের" হতে হবে। পুরোনো <code>TypeGuard</code> শুধু True শাখায় কাজ করে, তবে সেখানে এই শর্ত নেই। সাধারণত TypeIs-ই চাই।</p>
+
+<h2 id="callable">ফাংশন টাইপ আর collections.abc</h2>
+<p>একটা ফাংশনকে আর্গুমেন্ট হিসেবে নিলে তার টাইপ <code>Callable[[প্যারামিটারের টাইপ], ফেরত টাইপ]</code>। আধুনিক কোডে এটা <code>collections.abc</code> থেকে আনা হয় (<code>typing.Callable</code> এখন পুরোনো alias)।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">apply</span><span class="p">(</span><span class="n">f</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">int</span><span class="p">],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">xs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">f</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">xs</span><span class="p">]</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">on_event</span><span class="p">(</span><span class="n">handler</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>   <span class="c1"># যেকোনো আর্গুমেন্ট</span>
+    <span class="n">handler</span><span class="p">()</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">evens</span><span class="p">(</span><span class="n">limit</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="nb">int</span><span class="p">]:</span>     <span class="c1"># জেনারেটর</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">limit</span><span class="p">,</span> <span class="mi">2</span><span class="p">):</span>
+        <span class="k">yield</span> <span class="n">i</span>
+</code></pre></div>
+<p>প্যারামিটারে কোন টাইপ লিখবেন, তার একটা সোনালি নিয়ম আছে: <strong>নেওয়ার সময় উদার, দেওয়ার সময় নির্দিষ্ট</strong>। আপনার ফাংশন যদি শুধু লুপ চালায়, তাহলে <code>list[int]</code> না লিখে <code>Iterable[int]</code> লিখুন, যাতে tuple, set, জেনারেটর সবই চলে। শুধু ইনডেক্স আর len লাগলে <code>Sequence</code>, শুধু key দিয়ে পড়লে <code>Mapping</code>। কিন্তু ফেরত দেওয়ার সময় নির্দিষ্ট টাইপ (<code>list[str]</code>) দিন, যাতে কলার জানে সে কী পাচ্ছে।</p>
+<p>এর পেছনে একটা গভীর কারণও আছে, যাকে বলে variance। এই কোডটা দেখুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">avg</span><span class="p">(</span><span class="n">xs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+    <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="n">xs</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">xs</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">avg2</span><span class="p">(</span><span class="n">xs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+    <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span><span class="n">xs</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">xs</span><span class="p">)</span>
+
+<span class="n">nums</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+<span class="n">avg</span><span class="p">(</span><span class="n">nums</span><span class="p">)</span>     <span class="c1"># ভুল!</span>
+<span class="n">avg2</span><span class="p">(</span><span class="n">nums</span><span class="p">)</span>    <span class="c1"># ঠিক আছে</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>demo.py:10: error: Argument 1 to "avg" has incompatible type "list[int]"; expected "list[float]"  [arg-type]
+demo.py:10: note: "list" is invariant -- see https://mypy.readthedocs.io/en/stable/common_issues.html#variance
+demo.py:10: note: Consider using "Sequence" instead, which is covariant
+</code></pre></div>
+<p>int তো float-এর জায়গায় চলে, তাহলে <code>list[int]</code> কেন <code>list[float]</code>-এর জায়গায় চলবে না? কারণ list বদলানো যায়। <code>avg</code> চাইলে <code>xs.append(2.5)</code> করতে পারত, আর তখন আপনার <code>nums</code> (যেটা int-এর লিস্ট বলে ঘোষিত) ভেতরে float ঢুকে যেত। <code>Sequence</code> শুধু পড়ার অনুমতি দেয়, append নেই, তাই সেখানে এই বিপদ নেই। এজন্য list "invariant" আর Sequence "covariant"।</p>
+
+<h2 id="generics">জেনেরিক: টাইপের ভেরিয়েবল</h2>
+<p>ধরুন একটা ফাংশন লিস্টের প্রথম উপাদান দেয়। int-এর লিস্ট দিলে int, str-এর লিস্ট দিলে str। "যে টাইপ ঢুকবে সেটাই বেরোবে" বোঝাতে টাইপ ভেরিয়েবল লাগে। ৩.১২ থেকে এর নিজস্ব সিনট্যাক্স আছে (<a href="/blog/python/reference/compound-statements#type-params">টাইপ প্যারামিটার</a>):</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">first</span><span class="p">[</span><span class="n">T</span><span class="p">](</span><span class="n">xs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">T</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">xs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">first</span><span class="o">.</span><span class="n">__type_params__</span>
+<span class="p">(</span><span class="n">T</span><span class="p">,)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Box</span><span class="p">[</span><span class="n">T</span><span class="p">]:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">:</span> <span class="n">T</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">item</span> <span class="o">=</span> <span class="n">item</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Box</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="n">__main__</span><span class="o">.</span><span class="n">Box</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Box</span><span class="p">[</span><span class="nb">int</span><span class="p">](</span><span class="mi">5</span><span class="p">)</span><span class="o">.</span><span class="n">item</span>
+<span class="mi">5</span>
+</code></pre></div>
+<p>চেকার কল দেখে T কী, সেটা বের করে নেয়: <code>first([1, 2])</code>-এর টাইপ int, <code>first(["a"])</code>-এর টাইপ str। T-এর ওপর সীমা আর ডিফল্টও দেওয়া যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Bounded</span><span class="p">[</span><span class="n">T</span><span class="p">:</span> <span class="nb">float</span><span class="p">]:</span> <span class="o">...</span>        <span class="c1"># T হবে float বা তার উপটাইপ</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Either</span><span class="p">[</span><span class="n">T</span><span class="p">:</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">)]:</span> <span class="o">...</span>    <span class="c1"># T হয় int, নয় str (এর বাইরে কিছু নয়)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Either</span><span class="o">.</span><span class="n">__type_params__</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">__constraints__</span>
+<span class="p">(</span><span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;, &lt;class '</span><span class="nb">str</span><span class="s1">'&gt;)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">WithDefault</span><span class="p">[</span><span class="n">T</span> <span class="o">=</span> <span class="nb">str</span><span class="p">]:</span> <span class="o">...</span>     <span class="c1"># ৩.১৩: কিছু না বললে str</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">WithDefault</span><span class="o">.</span><span class="n">__type_params__</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">__default__</span>
+<span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">str</span><span class="s1">'&gt;</span>
+</code></pre></div>
+<p>নতুন সিনট্যাক্সের আরেকটা সুবিধা: variance নিজে বের করে নেয় (<code>__infer_variance__</code> True)। পুরোনো লেখায় এগুলো হাতে বানাতে হতো, যেটা এখনও অনেক কোডে দেখবেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeVar</span><span class="p">,</span> <span class="n">Generic</span>
+
+<span class="n">T</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s2">"T"</span><span class="p">)</span>                     <span class="c1"># পুরোনো উপায় (৩.১১ পর্যন্ত)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">first_old</span><span class="p">(</span><span class="n">xs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">T</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">xs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">OldBox</span><span class="p">(</span><span class="n">Generic</span><span class="p">[</span><span class="n">T</span><span class="p">]):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">:</span> <span class="n">T</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">item</span> <span class="o">=</span> <span class="n">item</span>
+</code></pre></div>
+
+<h2 id="type-alias">type দিয়ে টাইপ alias</h2>
+<p>লম্বা টাইপ বারবার লিখতে না চাইলে নাম দিন। ৩.১২ থেকে এর জন্য <code>type</code> স্টেটমেন্ট আছে, যেটা অলস: ডান পাশটা তখনই মূল্যায়ন হয় যখন দরকার পড়ে, তাই এখনও না বানানো নাম বা নিজেকেই রেফার করা যায়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span> <span class="n">Vector</span> <span class="o">=</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span> <span class="n">Pair</span><span class="p">[</span><span class="n">T</span><span class="p">]</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">T</span><span class="p">,</span> <span class="n">T</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span> <span class="n">Json</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Json</span><span class="p">]</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="n">Json</span><span class="p">]</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Pair</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="n">__main__</span><span class="o">.</span><span class="n">Pair</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Pair</span><span class="o">.</span><span class="n">__value__</span>
+<span class="nb">tuple</span><span class="p">[</span><span class="n">T</span><span class="p">,</span> <span class="n">T</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span> <span class="n">Later</span> <span class="o">=</span> <span class="n">NotDefinedYet</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Later</span>
+<span class="n">Later</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Later</span><span class="o">.</span><span class="n">__value__</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">NameError</span><span class="p">:</span> <span class="n">name</span> <span class="s1">'NotDefinedYet'</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">defined</span>
+</code></pre></div>
+<p><code>Json</code> নিজের সংজ্ঞায় নিজেকেই ব্যবহার করছে, যা সাধারণ অ্যাসাইনমেন্টে (<code>Json = dict[str, Json] | ...</code>) অসম্ভব, কারণ ডান পাশ চলার সময় <code>Json</code> নামটা তখনও তৈরি হয়নি। <code>Later</code> বানাতে কোনো ভুল হয়নি; ভুলটা এসেছে শুধু <code>__value__</code> চাওয়ার সময়। পুরোনো কোডে <code>Vector: TypeAlias = list[float]</code> দেখবেন, যেটা ৩.১২ থেকে deprecated।</p>
+
+<h2 id="literal-final">Literal, Final, ClassVar</h2>
+<p><code>Literal</code> বলে "শুধু এই নির্দিষ্ট মানগুলো"। ছোট, স্থির বিকল্পের জন্য Enum-এর হালকা বিকল্প:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Final</span><span class="p">,</span> <span class="n">ClassVar</span>
+
+<span class="nb">type</span> <span class="n">Mode</span> <span class="o">=</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"r"</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">,</span> <span class="s2">"a"</span><span class="p">]</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">open_log</span><span class="p">(</span><span class="n">mode</span><span class="p">:</span> <span class="n">Mode</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span> <span class="o">...</span>
+
+<span class="n">open_log</span><span class="p">(</span><span class="s2">"x"</span><span class="p">)</span>     <span class="c1"># চেকার: Literal['x'] তো Literal['r', 'w', 'a'] নয়</span>
+
+<span class="n">MAX_RETRY</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="mi">3</span>
+<span class="n">MAX_RETRY</span> <span class="o">=</span> <span class="mi">4</span>     <span class="c1"># চেকার: final নামে আবার অ্যাসাইন করা যাবে না</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Counter</span><span class="p">:</span>
+    <span class="n">total</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="mi">0</span>     <span class="c1"># ক্লাসের ভ্যারিয়েবল, ইনস্ট্যান্সের নয়</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>                    <span class="c1"># ইনস্ট্যান্সের অ্যাট্রিবিউট</span>
+</code></pre></div>
+<p>আবারও, রানটাইমে কিছুই আটকায় না: <code>MAX_RETRY = 4</code> দিব্যি চলে। <code>ClassVar</code>-এর বিশেষ গুরুত্ব dataclass-এ: সেখানে ClassVar দেওয়া নাম ফিল্ড হিসেবে গণ্য হয় না।</p>
+<p><code>Literal</code> আর <code>assert_never</code> একসাথে "সব ক্ষেত্র সামলেছি কি না" যাচাই করে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">assert_never</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">area</span><span class="p">(</span><span class="n">shape</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"circle"</span><span class="p">,</span> <span class="s2">"square"</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">shape</span> <span class="o">==</span> <span class="s2">"circle"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">3.14</span>
+    <span class="k">elif</span> <span class="n">shape</span> <span class="o">==</span> <span class="s2">"square"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">1.0</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">assert_never</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>    <span class="c1"># এখানে shape-এর টাইপ Never</span>
+</code></pre></div>
+<p>পরে কেউ <code>"triangle"</code> যোগ করে শাখা লিখতে ভুলে গেলে চেকার <code>assert_never</code>-এর লাইনে ভুল দেখাবে। আর রানটাইমে কোনোভাবে সেখানে পৌঁছালে <code>assert_never</code> AssertionError তোলে।</p>
+
+<h2 id="protocol">Protocol: আকার দেখে টাইপ (structural)</h2>
+<p>সাধারণ ক্লাসে টাইপ মেলে উত্তরাধিকার দিয়ে: Dog যদি Animal থেকে আসে, তবেই Dog একটা Animal (nominal)। পাইথনের ঐতিহ্য কিন্তু duck typing: "close মেথড আছে? তাহলে বন্ধ করা যায়।" <code>Protocol</code> এই ধারণাটাকেই টাইপে আনে: যে ক্লাসে দরকারি মেথডগুলো আছে, সে-ই মেলে, উত্তরাধিকার লাগে না।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Protocol</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">HasLen</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span> <span class="o">...</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">size</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="n">HasLen</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+
+<span class="n">size</span><span class="p">(</span><span class="s2">"abc"</span><span class="p">)</span>       <span class="c1"># ঠিক: str-এ __len__ আছে</span>
+<span class="n">size</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">])</span>      <span class="c1"># ঠিক</span>
+<span class="n">size</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>           <span class="c1"># চেকার: "int" তো "HasLen" নয়</span>
+</code></pre></div>
+<p>রানটাইমে isinstance দিয়ে Protocol যাচাই করতে চাইলে <code>@runtime_checkable</code> লাগে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Protocol</span><span class="p">,</span> <span class="n">runtime_checkable</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Sized2</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">isinstance</span><span class="p">([],</span> <span class="n">Sized2</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="n">Instance</span> <span class="ow">and</span> <span class="k">class</span><span class="w"> </span><span class="nc">checks</span> <span class="n">can</span> <span class="n">only</span> <span class="n">be</span> <span class="n">used</span> <span class="k">with</span> <span class="nd">@runtime_checkable</span> <span class="n">protocols</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nd">@runtime_checkable</span>
+<span class="o">...</span> <span class="k">class</span><span class="w"> </span><span class="nc">Closer</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">LogFile</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"বন্ধ"</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">LogFile</span><span class="p">(),</span> <span class="n">Closer</span><span class="p">)</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">isinstance</span><span class="p">(</span><span class="mi">42</span><span class="p">,</span> <span class="n">Closer</span><span class="p">)</span>
+<span class="kc">False</span>
+</code></pre></div>
+<p>সতর্কতা: রানটাইম যাচাই শুধু দেখে মেথডটা <em>আছে কি না</em>; তার প্যারামিটার বা ফেরত টাইপ মিলছে কি না দেখে না। ABC আর Protocol-এর তুলনা <a href="/blog/python/pythonic/oop#abc-vs-protocol">OOP পোস্টে</a> আছে।</p>
+
+<h2 id="typeddict">TypedDict: নির্দিষ্ট key-এর ডিকশনারি</h2>
+<p>JSON থেকে আসা ডেটা প্রায়ই dict, যেখানে key-গুলো জানা আর প্রতিটার টাইপ আলাদা। <code>dict[str, Any]</code> লিখলে চেকার কিছুই ধরতে পারে না। <code>TypedDict</code> প্রতিটা key-এর টাইপ বলে দেয়, কিন্তু রানটাইমে জিনিসটা সাধারণ dict-ই থাকে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypedDict</span><span class="p">,</span> <span class="n">NotRequired</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Movie</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+<span class="o">...</span>     <span class="n">year</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">m</span><span class="p">:</span> <span class="n">Movie</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"title"</span><span class="p">:</span> <span class="s2">"Dune"</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">type</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+<span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">dict</span><span class="s1">'&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Movie</span><span class="o">.</span><span class="n">__required_keys__</span><span class="p">,</span> <span class="n">Movie</span><span class="o">.</span><span class="n">__optional_keys__</span>
+<span class="p">(</span><span class="nb">frozenset</span><span class="p">({</span><span class="s1">'title'</span><span class="p">}),</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s1">'year'</span><span class="p">}))</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Movie</span><span class="p">(</span><span class="n">title</span><span class="o">=</span><span class="s2">"Dune"</span><span class="p">,</span> <span class="n">year</span><span class="o">=</span><span class="s2">"ভুল কিন্তু চলবে"</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'title'</span><span class="p">:</span> <span class="s1">'Dune'</span><span class="p">,</span> <span class="s1">'year'</span><span class="p">:</span> <span class="s1">'ভুল কিন্তু চলবে'</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">Movie</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="n">TypedDict</span> <span class="n">does</span> <span class="ow">not</span> <span class="n">support</span> <span class="n">instance</span> <span class="ow">and</span> <span class="k">class</span><span class="w"> </span><span class="nc">checks</span>
+</code></pre></div>
+<p>চেকার কিন্তু বানান ভুলও ধরে: <code>m: Movie = {"title": "Dune", "yeer": 2021}</code> লিখলে mypy বলে <code>Extra key "yeer" for TypedDict "Movie"</code>।</p>
+<p>৩.১৫-এ TypedDict-এ দুটো নতুন ক্লাস আর্গুমেন্ট এসেছে (PEP 728)। <code>closed=True</code> মানে ঘোষিত key-এর বাইরে আর কোনো key থাকতে পারবে না; <code>extra_items=টাইপ</code> মানে বাড়তি key থাকতে পারে, তবে তাদের মান ওই টাইপের হতে হবে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Point2D</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">closed</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">x</span><span class="p">:</span> <span class="nb">int</span>
+<span class="o">...</span>     <span class="n">y</span><span class="p">:</span> <span class="nb">int</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Point2D</span><span class="o">.</span><span class="n">__closed__</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Scores</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">extra_items</span><span class="o">=</span><span class="nb">int</span><span class="p">):</span>
+<span class="o">...</span>     <span class="n">student</span><span class="p">:</span> <span class="nb">str</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Scores</span><span class="o">.</span><span class="n">__extra_items__</span>
+<span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">s</span><span class="p">:</span> <span class="n">Scores</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"student"</span><span class="p">:</span> <span class="s2">"রিনা"</span><span class="p">,</span> <span class="s2">"math"</span><span class="p">:</span> <span class="mi">90</span><span class="p">,</span> <span class="s2">"bangla"</span><span class="p">:</span> <span class="mi">95</span><span class="p">}</span>
+</code></pre></div>
+<p>শুধু কাঠামো বোঝানো দরকার আর ডেটা যাচাই দরকার নেই, তখন TypedDict। বাইরের ডেটা রানটাইমে যাচাই করতে হলে <a href="/blog/pydantic">Pydantic</a>-এর মডেল। আর নিজের কোডের ভেতরের রেকর্ডের জন্য dataclass।</p>
+
+<h2 id="overload">@overload: ইনপুট অনুযায়ী আলাদা ফেরত টাইপ</h2>
+<p>কিছু ফাংশন int পেলে int দেয়, str পেলে str। <code>int | str -&gt; int | str</code> লিখলে চেকার এই সম্পর্কটা হারিয়ে ফেলে। <code>@overload</code> দিয়ে আলাদা আলাদা স্বাক্ষর ঘোষণা করা যায়, তারপর একটা আসল বাস্তবায়ন:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">overload</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nd">@overload</span>
+<span class="o">...</span> <span class="k">def</span><span class="w"> </span><span class="nf">double</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nd">@overload</span>
+<span class="o">...</span> <span class="k">def</span><span class="w"> </span><span class="nf">double</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">double</span><span class="p">(</span><span class="n">x</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">x</span> <span class="o">*</span> <span class="mi">2</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">double</span><span class="p">(</span><span class="mi">4</span><span class="p">),</span> <span class="n">double</span><span class="p">(</span><span class="s2">"হা"</span><span class="p">)</span>
+<span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="s1">'হাহা'</span><span class="p">)</span>
+</code></pre></div>
+<p>শুধু শেষ ফাংশনটাই আসলে চলে; <code>@overload</code> দেওয়া সংস্করণগুলো চেকারের জন্য। রানটাইমে <code>double</code> নামটা শেষের বাস্তবায়নকে নির্দেশ করে; ঘোষিত overload-গুলোর তালিকা চাইলে <code>typing.get_overloads(double)</code>। এটা <code>functools.singledispatch</code> থেকে আলাদা, যেটা রানটাইমে টাইপ দেখে আলাদা কোড চালায় (<a href="/blog/python/pythonic/functions-deep#singledispatch">ফাংশন পোস্টে</a> দেখুন)।</p>
+
+<h2 id="paramspec">ParamSpec: ডেকোরেটরের স্বাক্ষর ঠিক রাখা</h2>
+<p>ডেকোরেটর যদি <code>Callable[..., Any]</code> ফেরত দেয়, তাহলে ডেকোরেট করা ফাংশনের সব টাইপ তথ্য হারিয়ে যায়। <code>**P</code> (ParamSpec) "প্যারামিটারের পুরো তালিকা" ধরে রাখে, আর R ধরে রাখে ফেরত টাইপ:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">logged</span><span class="p">[</span><span class="o">**</span><span class="n">P</span><span class="p">,</span> <span class="n">R</span><span class="p">](</span><span class="n">func</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="n">P</span><span class="p">,</span> <span class="n">R</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[</span><span class="n">P</span><span class="p">,</span> <span class="n">R</span><span class="p">]:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">inner</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">P</span><span class="o">.</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">P</span><span class="o">.</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">R</span><span class="p">:</span>
+<span class="o">...</span>         <span class="nb">print</span><span class="p">(</span><span class="s2">"কল:"</span><span class="p">,</span> <span class="n">func</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">args</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">func</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">inner</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nd">@logged</span>
+<span class="o">...</span> <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">a</span> <span class="o">+</span> <span class="n">b</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">add</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+<span class="n">কল</span><span class="p">:</span> <span class="n">add</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+<span class="mi">5</span>
+</code></pre></div>
+<p>এখন চেকার জানে <code>add</code> এখনও <code>(a: int, b: int) -&gt; int</code>, তাই <code>add("x", 3)</code> ধরা পড়বে। আরও বিস্তারিত <a href="/blog/python/pythonic/functions-deep#typed-decorators">টাইপযুক্ত ডেকোরেটর</a> অংশে।</p>
+
+<h2 id="special-forms">আরও কিছু বিশেষ টাইপ</h2>
+<h3 id="any-object">Any বনাম object</h3>
+<p>দুটোই "যেকোনো কিছু" বোঝায়, কিন্তু চেকারের আচরণ উল্টো:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">g</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">o</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">a</span><span class="o">.</span><span class="n">foo</span><span class="p">()</span>     <span class="c1"># চেকার চুপ: Any মানে "যাচাই বন্ধ"</span>
+    <span class="n">o</span><span class="o">.</span><span class="n">foo</span><span class="p">()</span>     <span class="c1"># চেকার: "object" has no attribute "foo"</span>
+</code></pre></div>
+<p><code>Any</code> চেকারকে চোখ বন্ধ করতে বলে; এর সাথে যা খুশি করা যায়, আর এটা যেকোনো টাইপের জায়গায় বসে। <code>object</code> সত্যি সত্যি "যেকোনো অবজেক্ট", তাই এর ওপর শুধু সেটুকুই করা যায় যেটা সব অবজেক্টে চলে। "যেকোনো কিছু নিতে পারি, কিন্তু ব্যবহারের আগে যাচাই করব" বোঝাতে <code>object</code> লিখুন। Any হলো জরুরি নির্গমনের পথ, অভ্যাস নয়।</p>
+
+<h3 id="never-self">Never, Self</h3>
+<p><code>Never</code> (বা ফেরত টাইপে পুরোনো নাম <code>NoReturn</code>) মানে "এই ফাংশন কখনো স্বাভাবিকভাবে ফেরে না", যেমন সবসময় exception তোলে বা অসীম লুপ চালায়। <code>Self</code> মানে "যে ক্লাসের ইনস্ট্যান্সে মেথড ডাকা হয়েছে, সেই ক্লাস"। method chaining আর উপক্লাসে এটা দরকারি:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Self</span><span class="p">,</span> <span class="n">Never</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">fail</span><span class="p">(</span><span class="n">msg</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Never</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Query</span><span class="p">:</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">parts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="o">...</span>     <span class="k">def</span><span class="w"> </span><span class="nf">where</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cond</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<span class="o">...</span>         <span class="bp">self</span><span class="o">.</span><span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">cond</span><span class="p">)</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="bp">self</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">UserQuery</span><span class="p">(</span><span class="n">Query</span><span class="p">):</span> <span class="o">...</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">UserQuery</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="s2">"age &gt; 18"</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="s2">"active"</span><span class="p">)</span><span class="o">.</span><span class="n">parts</span>
+<span class="p">[</span><span class="s1">'age &gt; 18'</span><span class="p">,</span> <span class="s1">'active'</span><span class="p">]</span>
+</code></pre></div>
+<p><code>-&gt; Query</code> লিখলে <code>UserQuery().where(...)</code>-এর টাইপ চেকারের চোখে Query হয়ে যেত, উপক্লাসের বিশেষ মেথড হারিয়ে যেত। <code>Self</code> সেটা ঠিক রাখে।</p>
+
+<h3 id="newtype">NewType: একই জিনিসের আলাদা নাম</h3>
+<p>UserId আর OrderId দুটোই int, কিন্তু একটার জায়গায় আরেকটা পাঠানো বাগ। <code>NewType</code> চেকারের চোখে আলাদা টাইপ বানায়, কিন্তু রানটাইমে খরচ প্রায় শূন্য, মান সাধারণ int-ই থাকে:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">NewType</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">UserId</span> <span class="o">=</span> <span class="n">NewType</span><span class="p">(</span><span class="s2">"UserId"</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">OrderId</span> <span class="o">=</span> <span class="n">NewType</span><span class="p">(</span><span class="s2">"OrderId"</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">uid</span> <span class="o">=</span> <span class="n">UserId</span><span class="p">(</span><span class="mi">42</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">uid</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span>
+<span class="p">(</span><span class="mi">42</span><span class="p">,</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">UserId</span>
+<span class="n">__main__</span><span class="o">.</span><span class="n">UserId</span>
+</code></pre></div>
+<p>এখন <code>def get_user(uid: UserId)</code>-এ <code>OrderId(7)</code> বা সাধারণ <code>7</code> পাঠালে চেকার আপত্তি করবে।</p>
+
+<h3 id="annotated">Annotated: টাইপের সাথে বাড়তি তথ্য</h3>
+<p><code>Annotated[T, তথ্য...]</code> চেকারের কাছে শুধুই T, কিন্তু রানটাইম লাইব্রেরি বাড়তি তথ্যটা পড়তে পারে। Pydantic-এর <code>Field</code> আর FastAPI-এর <code>Query</code>, <code>Depends</code> ঠিক এভাবেই কাজ করে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">get_type_hints</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="n">distance</span><span class="p">:</span> <span class="n">Annotated</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="s2">"মিটার"</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get_type_hints</span><span class="p">(</span><span class="n">run</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'distance'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">float</span><span class="s1">'&gt;, '</span><span class="k">return</span><span class="s1">': &lt;class '</span><span class="n">NoneType</span><span class="s1">'&gt;}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get_type_hints</span><span class="p">(</span><span class="n">run</span><span class="p">,</span> <span class="n">include_extras</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'distance'</span><span class="p">:</span> <span class="n">typing</span><span class="o">.</span><span class="n">Annotated</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="s1">'মিটার'</span><span class="p">],</span> <span class="s1">'return'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">NoneType</span><span class="s1">'&gt;}</span>
+</code></pre></div>
+<p>লক্ষ করুন, <code>get_type_hints</code> <code>-&gt; None</code>-কে <code>NoneType</code> ক্লাসে বদলে দেয়, আর ডিফল্টে Annotated-এর বাড়তি তথ্য বাদ দেয়।</p>
+
+<h3 id="cast-typecheck">cast, TYPE_CHECKING, TypeForm</h3>
+<p><code>cast(টাইপ, মান)</code> চেকারকে বলে "আমাকে বিশ্বাস করো, এটা এই টাইপ।" রানটাইমে কিছুই করে না, মানটাই ফেরত দেয়, কোনো যাচাই নেই:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">cast</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">cast</span><span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="s2">"আসলে স্ট্রিং"</span><span class="p">)</span>
+<span class="s1">'আসলে স্ট্রিং'</span>
+</code></pre></div>
+<p><code>TYPE_CHECKING</code> রানটাইমে False, কিন্তু চেকার একে True ধরে। শুধু টাইপের জন্য দরকার এমন ভারী import, বা চক্রাকার import এড়াতে কাজে লাগে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span>
+
+<span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">reports.heavy</span><span class="w"> </span><span class="kn">import</span> <span class="n">BigReport</span>    <span class="c1"># রানটাইমে import হয় না</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">render</span><span class="p">(</span><span class="n">r</span><span class="p">:</span> <span class="n">BigReport</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>           <span class="c1"># ৩.১৪ থেকে উদ্ধৃতি ছাড়াই চলে</span>
+    <span class="k">return</span> <span class="n">r</span><span class="o">.</span><span class="n">title</span>
+</code></pre></div>
+<p>শেষ লাইনটা ৩.১৩ বা তার আগে NameError দিত, কারণ তখন annotation ফাংশন বানানোর সময়ই মূল্যায়ন হতো; তাই লিখতে হতো <code>r: "BigReport"</code>। কেন এখন লাগে না, সেটা পরের অংশে।</p>
+<p>৩.১৫-এ নতুন এসেছে <code>TypeForm</code> (PEP 747): যে প্যারামিটার নিজেই একটা টাইপ নেয় (যেমন <code>int</code>, <code>str | None</code>, <code>list[int]</code>), তার টাইপ লেখার জন্য। রানটাইমে <code>TypeForm(x)</code> শুধু x ফেরত দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeForm</span><span class="p">,</span> <span class="n">Any</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">TypeForm</span><span class="p">(</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span>
+<span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">parse_as</span><span class="p">[</span><span class="n">T</span><span class="p">](</span><span class="n">tp</span><span class="p">:</span> <span class="n">TypeForm</span><span class="p">[</span><span class="n">T</span><span class="p">],</span> <span class="n">raw</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">T</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">parse_as</span><span class="o">.</span><span class="n">__type_params__</span>
+<span class="p">(</span><span class="n">T</span><span class="p">,)</span>
+</code></pre></div>
+<p>নিজস্ব <code>cast</code> বা validator লাইব্রেরি লিখলে এটা দরকার; সাধারণ অ্যাপ কোডে কম লাগে। <code>type[T]</code> শুধু ক্লাস নেয়, আর <code>TypeForm[T]</code> যেকোনো টাইপ-রূপ নিতে পারে, এটাই পার্থক্য।</p>
+
+<h2 id="lazy-annotations">৩.১৪-এর অলস annotation: ভেতরে কী হয়</h2>
+<p>৩.১৩ পর্যন্ত <code>def f(x: SomeType)</code> চালানোর মুহূর্তেই <code>SomeType</code> মূল্যায়ন হতো। ফলে যে ক্লাস ফাইলে পরে সংজ্ঞায়িত, বা যে ক্লাস নিজেকেই রেফার করে, তার নাম উদ্ধৃতিতে লিখতে হতো (<code>"Node"</code>), নয়তো NameError। ৩.১৪ থেকে (PEP 649, PEP 749) annotation আর তখনই মূল্যায়ন হয় না। কম্পাইলার annotation-গুলো একটা ছোট লুকানো ফাংশনে (<code>__annotate__</code>) ভরে রাখে, আর সেটা চলে শুধু যখন কেউ annotation চায়।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">side</span><span class="p">():</span>
+<span class="o">...</span>     <span class="nb">print</span><span class="p">(</span><span class="s2">"এখন মূল্যায়ন হলো!"</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="nb">int</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">h</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="n">side</span><span class="p">()):</span> <span class="k">pass</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">print</span><span class="p">(</span><span class="s2">"h তৈরি হয়ে গেছে"</span><span class="p">)</span>
+<span class="n">h</span> <span class="n">তৈরি</span> <span class="n">হয়ে</span> <span class="n">গেছে</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">h</span><span class="o">.</span><span class="vm">__annotations__</span>
+<span class="n">এখন</span> <span class="n">মূল্যায়ন</span> <span class="n">হলো</span><span class="err">!</span>
+<span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">h</span><span class="o">.</span><span class="vm">__annotations__</span>
+<span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;}</span>
+</code></pre></div>
+<p>ক্রমটা খেয়াল করুন: h তৈরি হলো, কিন্তু <code>side()</code> চলল না। প্রথমবার <code>__annotations__</code> চাওয়ায় <code>__annotate__</code> চলল; দ্বিতীয়বার জমানো ফল ফেরত এল, আবার চলল না। এর সুফল দুটো: মডিউল লোড দ্রুত হয় (বেশিরভাগ annotation কেউ কখনো পড়েই না), আর forward reference-এ উদ্ধৃতি লাগে না:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nd">@dataclass</span>
+<span class="o">...</span> <span class="k">class</span><span class="w"> </span><span class="nc">Node</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">value</span><span class="p">:</span> <span class="nb">int</span>
+<span class="o">...</span>     <span class="nb">next</span><span class="p">:</span> <span class="n">Node</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>       <span class="c1"># নিজের নাম, উদ্ধৃতি ছাড়া</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Node</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">Node</span><span class="p">(</span><span class="mi">2</span><span class="p">))</span>
+<span class="n">Node</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="nb">next</span><span class="o">=</span><span class="n">Node</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="nb">next</span><span class="o">=</span><span class="kc">None</span><span class="p">))</span>
+</code></pre></div>
+<p>ক্লাস বডি চলার সময় <code>Node</code> নামটা তখনও তৈরি হয়নি। ৩.১৩-এ এটা NameError দিত। এখন dataclass নিজেও annotation পড়ে FORWARDREF ফরম্যাটে (নিচে দেখুন), তাই সমস্যা নেই।</p>
+
+<h3 id="formats">annotationlib-এর তিন ফরম্যাট</h3>
+<p>অলস annotation-এর একটা প্রশ্ন: যদি নামটা এখনও তৈরিই না হয়ে থাকে, তখন পড়লে কী হবে? নতুন <code>annotationlib</code> মডিউল তিনভাবে পড়তে দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">annotationlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_annotations</span><span class="p">,</span> <span class="n">Format</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">g</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="n">Missing</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get_annotations</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="n">Format</span><span class="o">.</span><span class="n">STRING</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="s1">'Missing'</span><span class="p">,</span> <span class="s1">'return'</span><span class="p">:</span> <span class="s1">'int'</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get_annotations</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="n">Format</span><span class="o">.</span><span class="n">FORWARDREF</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="n">ForwardRef</span><span class="p">(</span><span class="s1">'Missing'</span><span class="p">,</span> <span class="n">owner</span><span class="o">=&lt;</span><span class="n">function</span> <span class="n">g</span> <span class="n">at</span> <span class="mi">0</span><span class="n">x</span><span class="o">...&gt;</span><span class="p">),</span> <span class="s1">'return'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get_annotations</span><span class="p">(</span><span class="n">g</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">NameError</span><span class="p">:</span> <span class="n">name</span> <span class="s1">'Missing'</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">defined</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Missing</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get_annotations</span><span class="p">(</span><span class="n">g</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'x'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">__main__</span><span class="o">.</span><span class="n">Missing</span><span class="s1">'&gt;, '</span><span class="k">return</span><span class="s1">': &lt;class '</span><span class="nb">int</span><span class="s1">'&gt;}</span>
+</code></pre></div>
+<ul>
+<li><strong>VALUE</strong> (ডিফল্ট): আগের মতো আসল অবজেক্ট; কোনো নাম না পেলে NameError। <code>obj.__annotations__</code> এটাই করে।</li>
+<li><strong>FORWARDREF</strong>: যা পাওয়া যায় তা আসল অবজেক্ট, যা পাওয়া যায় না তার জায়গায় একটা <code>ForwardRef</code> চিহ্ন। লাইব্রেরির জন্য সবচেয়ে নিরাপদ।</li>
+<li><strong>STRING</strong>: সোর্সে যেমন লেখা, তেমন স্ট্রিং। ডকুমেন্টেশন বা কোড জেনারেটরের জন্য।</li>
+</ul>
+<p>নামটা পরে তৈরি হওয়ার পর একই ফাংশন থেকে VALUE ফরম্যাটে আসল ক্লাস পাওয়া গেল, কারণ মূল্যায়ন হয় চাওয়ার মুহূর্তে।</p>
+<div class="admonition note">
+<p class="admonition-title"><code>from __future__ import annotations</code>-এর কী হলো</p>
+<p>৩.৭-এর এই future import সব annotation-কে স্ট্রিং বানিয়ে দিত, forward reference সমস্যা এড়াতে। ৩.১৪-এ এর আচরণ বদলায়নি, কিন্তু এটা এখন deprecated: ৩.১৩ জীবনকাল শেষ করার (২০২৯) পরে কোনো এক সংস্করণে সরানো হবে। শুধু ৩.১৪+ সমর্থন করলে নতুন কোডে এটা লাগবে না, তবে যে লাইব্রেরি annotation পড়ে, তাকে নতুন আচরণ সমর্থন করতে হবে।</p>
+</div>
+
+<h2 id="reading-annotations">annotation পড়ার সঠিক উপায়</h2>
+<p>নিজের লাইব্রেরি বা ফ্রেমওয়ার্ক যদি annotation পড়ে (যেমন নিজস্ব validator, CLI বানানোর টুল), তাহলে Annotations HOWTO-র পরামর্শগুলো মেনে চলুন:</p>
+<ul>
+<li>৩.১৪+ এ <code>annotationlib.get_annotations(obj)</code> ব্যবহার করুন, দরকার হলে <code>format=Format.FORWARDREF</code>। ৩.১০–৩.১৩-এ এর জায়গায় ছিল <code>inspect.get_annotations()</code>।</li>
+<li>টাইপগুলো "পরিষ্কার" করে চাইলে (স্ট্রিং মূল্যায়ন, Annotated বাদ) <code>typing.get_type_hints()</code>।</li>
+<li>প্যারামিটারের নাম, ডিফল্ট আর annotation একসাথে চাইলে <code>inspect.signature()</code>।</li>
+<li>অজানা অবজেক্টে সরাসরি <code>o.__annotations__</code> নয়, <code>getattr(o, "__annotations__", None)</code>; যেমন <code>functools.partial</code>-এ এটা না-ও থাকতে পারে।</li>
+<li>ক্লাসের <code>__dict__</code> থেকে কখনো সরাসরি annotation পড়বেন না; ৩.১৪ থেকে সেখানে আর আগের মতো dict নেই।</li>
+<li><code>__annotations__</code> dict-কে বদলাবেন না, মুছবেন না।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">k</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span> <span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">inspect</span><span class="o">.</span><span class="n">signature</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
+<span class="o">&lt;</span><span class="n">Signature</span> <span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="o">&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get_annotations</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
+<span class="p">{</span><span class="s1">'b'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;, '</span><span class="n">c</span><span class="s1">': &lt;class '</span><span class="nb">str</span><span class="s1">'&gt;, '</span><span class="k">return</span><span class="s1">': &lt;class '</span><span class="nb">bool</span><span class="s1">'&gt;}</span>
+</code></pre></div>
+<p>annotation না থাকা প্যারামিটার (<code>a</code>) dict-এ আসেই না। আর একটা পুরোনো ফাঁদ ৩.১০ থেকে ঠিক হয়ে গেছে: annotation ছাড়া উপক্লাসের <code>__annotations__</code> আর বাবা-ক্লাসেরটা ফেরত দেয় না, খালি dict দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Base</span><span class="p">:</span>
+<span class="o">...</span>     <span class="n">a</span><span class="p">:</span> <span class="nb">int</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">class</span><span class="w"> </span><span class="nc">Child</span><span class="p">(</span><span class="n">Base</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">pass</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get_annotations</span><span class="p">(</span><span class="n">Base</span><span class="p">),</span> <span class="n">get_annotations</span><span class="p">(</span><span class="n">Child</span><span class="p">)</span>
+<span class="p">({</span><span class="s1">'a'</span><span class="p">:</span> <span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="err">'</span><span class="nc">int</span><span class="s1">'&gt;}, </span><span class="si">{}</span><span class="s1">)</span>
+</code></pre></div>
+<p>শুধু annotation দিয়ে ঘোষণা করা নামে (<code>y: int</code>, মান ছাড়া) কোনো ভ্যারিয়েবল তৈরি হয় না, শুধু annotation জমা হয়। তাই এরপর <code>y</code> পড়লে NameError।</p>
+
+<h2 id="gradual">ধাপে ধাপে টাইপ যোগ করা (gradual typing)</h2>
+<p>পাইথনের টাইপিং "gradual": annotation ছাড়া কোডকে চেকার Any ধরে নেয়, তাই পুরো প্রজেক্ট একদিনে টাইপ করতে হয় না। বাস্তব কৌশল:</p>
+<ol>
+<li><strong>সীমানা আগে</strong>: পাবলিক ফাংশন, API হ্যান্ডলার আর ডেটা মডেলের স্বাক্ষরে আগে টাইপ দিন। ভেতরের লোকাল ভ্যারিয়েবল চেকার নিজেই অনুমান করে নেয় (<code>x = 5</code> লিখলেই int)।</li>
+<li><strong>খালি কন্টেইনারে টাইপ দিন</strong>: <code>items = []</code> থেকে চেকার উপাদানের টাইপ জানে না; <code>items: list[str] = []</code>।</li>
+<li><strong>ধীরে কড়া হোন</strong>: শুরুতে <code>mypy</code> সাধারণ মোডে, তারপর নতুন মডিউলে <code>--strict</code>। pyproject.toml-এ মডিউলভিত্তিক সেটিং দেওয়া যায়।</li>
+<li><strong>CI-তে চালান</strong>: চেকার যদি শুধু কারো কম্পিউটারে চলে, ভুল আবার ঢুকবে।</li>
+<li><strong>Any আর <code># type: ignore</code> কম রাখুন</strong>: ignore দিলে সাথে কারণটা লিখুন (<code># type: ignore[arg-type]  # লাইব্রেরিতে ভুল স্টাব</code>)।</li>
+<li><strong>বাইরের লাইব্রেরির টাইপ</strong>: অনেক প্যাকেজের সাথে টাইপ আসে (<code>py.typed</code>); বাকিদের জন্য <code>types-*</code> স্টাব প্যাকেজ (যেমন <code>types-requests</code>)।</li>
+</ol>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>mypy<span class="w"> </span>pyright
+mypy<span class="w"> </span>src/<span class="w">                 </span><span class="c1"># পুরো প্রজেক্ট</span>
+mypy<span class="w"> </span>--strict<span class="w"> </span>src/new/<span class="w">    </span><span class="c1"># নতুন অংশ কড়াভাবে</span>
+pyright<span class="w"> </span>src/
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">ডেভেলপারের মতো ভাবুন</p>
+<p>টাইপ হিন্টকে চুক্তি হিসেবে দেখুন: "আমার ফাংশন এটা চায়, এটা দেয়।" টাইপ লিখতে কষ্ট হলে প্রায়ই সেটা ডিজাইনের সংকেত: যে ফাংশন "কখনো int, কখনো list, কখনো None" দেয়, তার টাইপ লেখা কঠিন, আর ব্যবহার করাও কঠিন। টাইপ সহজ করার চেষ্টা করলে কোডও সহজ হয়।</p>
+</div>
+
+<h2 id="many-ways">একই জিনিস অনেক ভাবে</h2>
+<p><strong>"int বা None"</strong> লেখার উপায়, পুরোনো থেকে নতুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Union</span>
+
+<span class="n">a</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>        <span class="c1"># ৩.৫ থেকে</span>
+<span class="n">b</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>     <span class="c1"># একই জিনিস</span>
+<span class="n">c</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>           <span class="c1"># ৩.১০ থেকে, এখন এটাই চলতি</span>
+</code></pre></div>
+<p><strong>জেনেরিক ফাংশন</strong>:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeVar</span>
+
+<span class="n">T</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s2">"T"</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">last_old</span><span class="p">(</span><span class="n">xs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">T</span><span class="p">:</span>    <span class="c1"># TypeVar, ৩.১১ পর্যন্ত</span>
+    <span class="k">return</span> <span class="n">xs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">last</span><span class="p">[</span><span class="n">T</span><span class="p">](</span><span class="n">xs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">T</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">T</span><span class="p">:</span>     <span class="c1"># ৩.১২ থেকে</span>
+    <span class="k">return</span> <span class="n">xs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+</code></pre></div>
+<p><strong>টাইপ alias</strong>:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypeAlias</span>
+
+<span class="n">UserMap1</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>               <span class="c1"># সাধারণ অ্যাসাইনমেন্ট, চেকারকে অনুমান করতে হয়</span>
+<span class="n">UserMap2</span><span class="p">:</span> <span class="n">TypeAlias</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>    <span class="c1"># স্পষ্ট, কিন্তু ৩.১২ থেকে deprecated</span>
+<span class="nb">type</span> <span class="n">UserMap3</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span>          <span class="c1"># ৩.১২ থেকে, অলস, recursion চলে</span>
+</code></pre></div>
+<p><strong>রেকর্ডের কাঠামো</strong> বলার উপায়: <code>TypedDict</code> (রানটাইমে dict, JSON-এর সাথে মানানসই), <code>NamedTuple</code> (অপরিবর্তনীয়, tuple-এর মতো আনপ্যাক হয়), <code>@dataclass</code> (সাধারণ ক্লাস, মেথড যোগ করা যায়), Pydantic <code>BaseModel</code> (রানটাইমে যাচাই করে)। কোনটা কখন, তা <a href="/blog/python/pythonic/many-ways#records">অনেক উপায়ের পোস্টে</a> আছে।</p>
+<p><strong>পুরোনো <code>typing</code> নাম থেকে নতুন</strong>: <code>List[int]</code> → <code>list[int]</code>, <code>Dict</code> → <code>dict</code>, <code>Tuple</code> → <code>tuple</code>, <code>typing.Callable</code>/<code>Iterable</code>/<code>Sequence</code> → <code>collections.abc</code>-এর একই নাম, <code>Optional[X]</code>/<code>Union[X, Y]</code> → <code>X | None</code>/<code>X | Y</code>। পুরোনো নামগুলো এখনও চলে, কিন্তু deprecated alias।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>হিন্ট রানটাইমে কিছু যাচাই করে না; যাচাই করে mypy/pyright।</li>
+<li>বিল্ট-ইন জেনেরিক (<code>list[int]</code>) আর <code>X | None</code>; পুরোনো <code>List</code>/<code>Optional</code> নয়।</li>
+<li>প্যারামিটারে উদার (<code>Iterable</code>, <code>Sequence</code>, <code>Mapping</code>), ফেরতে নির্দিষ্ট।</li>
+<li>list invariant, Sequence covariant: পড়ার জন্য নিলে Sequence।</li>
+<li>জেনেরিক: <code>def f[T]</code>, <code>class C[T]</code>; alias: <code>type X = ...</code>।</li>
+<li>আকার দেখে মেলাতে Protocol; dict-এর কাঠামো TypedDict; স্থির মান Literal।</li>
+<li>ডেকোরেটরে <code>[**P, R]</code>, method chaining-এ <code>Self</code>।</li>
+<li>যাচাই বন্ধ = Any; যেকোনো কিছু কিন্তু নিরাপদ = object।</li>
+<li>৩.১৪ থেকে annotation অলস: forward reference-এ উদ্ধৃতি লাগে না।</li>
+<li>annotation পড়তে <code>annotationlib.get_annotations</code>, লাইব্রেরিতে FORWARDREF।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/asyncio">asyncio: async/await আসলে কীভাবে চলে</a>।</p>

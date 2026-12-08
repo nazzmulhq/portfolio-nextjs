@@ -1,0 +1,272 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা শিখবেন</p>
+<ul>
+<li><code>Engine</code> আর কানেকশন পুল ভেতরে কীভাবে কাজ করে, আর <code>pool_size</code>, <code>max_overflow</code>-এর মতো সেটিং কীভাবে ঠিক করবেন।</li>
+<li>প্রোডাকশনের উপযোগী async engine ও <code>async_sessionmaker</code>।</li>
+<li>async SQLAlchemy ভেতরে কীভাবে চলে (greenlet), আর <code>MissingGreenlet</code> এরর কেন আসে ও কীভাবে সারাবেন।</li>
+<li>FastAPI-তে প্রতি রিকোয়েস্টে একটি সেশন দেওয়ার ডিপেন্ডেন্সি।</li>
+</ul>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>ডেটাবেসের সাথে নতুন কানেকশন খোলা অনেকটা নতুন ট্যাক্সি ডেকে আনার মতো: সময় লাগে। <strong>কানেকশন পুল</strong> হলো একটি <strong>ট্যাক্সি স্ট্যান্ড</strong>। কয়েকটি ট্যাক্সি (কানেকশন) সবসময় দাঁড়িয়ে থাকে। একটি রিকোয়েস্ট এলে স্ট্যান্ড থেকে একটি নেয়, কাজ শেষে ফেরত দেয়, পরের রিকোয়েস্ট সেটাই আবার ব্যবহার করে।</p>
+<ul>
+<li><code>pool_size</code>: স্ট্যান্ডে সবসময় কয়টি ট্যাক্সি থাকবে।</li>
+<li><code>max_overflow</code>: ভিড়ের সময় সাময়িকভাবে আর কয়টি বাড়তি ট্যাক্সি ডাকা যাবে।</li>
+<li><code>pool_timeout</code>: সব ট্যাক্সি ব্যস্ত থাকলে যাত্রী কতক্ষণ অপেক্ষা করবে, তারপর হাল ছেড়ে দেবে।</li>
+</ul>
+</div>
+<h2 id="s19">19. Engine ও Connection Pool-এর ভেতরের কাজ</h2>
+<p><code>Engine</code> ফিজিক্যাল DB কানেকশনের একটি <strong>pool</strong> পরিচালনা করে এবং SQL কম্পাইলেশনের দায়িত্ব একটি <strong>dialect</strong>-কে দেয়। Async অ্যাপে (FastAPI + <code>asyncpg</code>) পুল কনফিগারেশন সরাসরি থ্রুপুট, লোডের সময়ের লেটেন্সি এবং ডেটাবেসের স্বাস্থ্য নির্ধারণ করে।</p>
+<div class="highlight"><pre><span></span><code>+-------------------------------------------------------------------------+
+|                              FastAPI App                                |
+|  [Worker 1]      [Worker 2]      [Worker 3]      [Background Tasks]     |
++-------+--------------+---------------+-------------------+--------------+
+        |              |               |                   |
+        v              v               v                   v
++-------------------------------------------------------------------------+
+|                  SQLAlchemy AsyncAdaptedQueuePool                       |
+|  Steady pool [ C1 | C2 | C3 | ... | C_pool_size ]                       |
+|  Overflow    [ O1 | O2 | ... | O_max_overflow   ]                       |
++-------------------------------------------------------------------------+
+                                    |
+                       TCP sockets (asyncpg driver)
+                                    v
++-------------------------------------------------------------------------+
+|                       PostgreSQL Database Server                        |
+|                     (max_connections = 200)                             |
++-------------------------------------------------------------------------+
+</code></pre></div>
+<h3 id="s19-1">19.1 প্রোডাকশন async engine</h3>
+<div class="highlight"><pre><span></span><code><span class="c1"># app/core/database.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span><span class="p">,</span> <span class="n">async_sessionmaker</span><span class="p">,</span> <span class="n">create_async_engine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">app.core.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">settings</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_async_engine</span><span class="p">(</span>
+    <span class="n">settings</span><span class="o">.</span><span class="n">DATABASE_URL</span><span class="p">,</span>            <span class="c1"># "postgresql+asyncpg://user:pass@host:5432/db"</span>
+    <span class="c1"># async engine-এর ডিফল্ট পুল হলো AsyncAdaptedQueuePool</span>
+    <span class="n">pool_size</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>                     <span class="c1"># স্থায়ীভাবে খোলা রাখা কানেকশন সংখ্যা</span>
+    <span class="n">max_overflow</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>                  <span class="c1"># ট্রাফিক স্পাইকে অতিরিক্ত সাময়িক কানেকশন</span>
+    <span class="n">pool_timeout</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>                  <span class="c1"># ফাঁকা কানেকশনের জন্য সর্বোচ্চ অপেক্ষা (সেকেন্ড), তারপর TimeoutError</span>
+    <span class="n">pool_recycle</span><span class="o">=</span><span class="mi">1800</span><span class="p">,</span>                <span class="c1"># ৩০ মিনিটের পুরোনো কানেকশন বদলে দেয় (ফায়ারওয়াল/LB idle drop রোধে)</span>
+    <span class="n">pool_pre_ping</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>               <span class="c1"># চেকআউটে হালকা লাইভনেস চেক; মৃত সকেট নীরবে বদলে দেয়</span>
+    <span class="n">echo</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>                       <span class="c1"># প্রোডাকশনে SQL লগিং বন্ধ (stdout I/O ব্যয়বহুল)</span>
+    <span class="n">connect_args</span><span class="o">=</span><span class="p">{</span>                    <span class="c1"># সরাসরি asyncpg.connect()-এ যায়</span>
+        <span class="s2">"server_settings"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s2">"application_name"</span><span class="p">:</span> <span class="s2">"fastapi_enterprise_app"</span><span class="p">,</span>
+            <span class="s2">"timezone"</span><span class="p">:</span> <span class="s2">"UTC"</span><span class="p">,</span>
+            <span class="s2">"statement_timeout"</span><span class="p">:</span> <span class="s2">"30000"</span><span class="p">,</span>     <span class="c1"># প্রতিটি স্টেটমেন্টের সর্বোচ্চ সীমা ৩০ সেকেন্ড (ms)</span>
+        <span class="p">},</span>
+        <span class="s2">"command_timeout"</span><span class="p">:</span> <span class="mi">30</span><span class="p">,</span>
+    <span class="p">},</span>
+<span class="p">)</span>
+<span class="n">AsyncSessionLocal</span> <span class="o">=</span> <span class="n">async_sessionmaker</span><span class="p">(</span>
+    <span class="n">bind</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span>
+    <span class="n">class_</span><span class="o">=</span><span class="n">AsyncSession</span><span class="p">,</span>
+    <span class="n">autoflush</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>          <span class="c1"># ভ্যালিডেশন লজিকের মাঝে অপ্রত্যাশিত flush নয়</span>
+    <span class="n">expire_on_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>   <span class="c1"># async-এ অত্যাবশ্যক: commit-এর পরও অ্যাট্রিবিউট পড়া যায়</span>
+<span class="p">)</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>pool_size=20</code> + <code>max_overflow=10</code>: স্বাভাবিক সময়ে সর্বোচ্চ ২০টি, ভিড়ে সর্বোচ্চ ৩০টি কানেকশন। ৩১তম রিকোয়েস্টটি অপেক্ষা করবে।</li>
+<li><code>pool_timeout=30</code>: ৩০ সেকেন্ডেও কানেকশন না পেলে <code>TimeoutError</code>। এরর আসাটাও ভালো, কারণ চিরকাল আটকে থাকার চেয়ে দ্রুত জানা ভালো।</li>
+<li><code>pool_recycle=1800</code>: ৩০ মিনিটের পুরোনো কানেকশন বাদ দিয়ে নতুন খোলে। অনেক ফায়ারওয়াল বা লোড ব্যালান্সার অলস কানেকশন চুপচাপ কেটে দেয়।</li>
+<li><code>pool_pre_ping=True</code>: কানেকশন দেওয়ার আগে ছোট্ট একটা "বেঁচে আছো?" পরীক্ষা। মরা কানেকশন হলে নিজেই নতুন দেয়।</li>
+<li><code>server_settings</code>: প্রতিটি কানেকশনে PostgreSQL-এর সেটিং। যেমন <code>statement_timeout</code> ৩০ সেকেন্ডের বেশি চলা কুয়েরি বাতিল করে।</li>
+<li><code>autoflush=False</code>, <code>expire_on_commit=False</code>: এই দুটির কারণ <a href="/blog/sqlalchemy/transactions#s22-5">§22.5</a> আর <a href="#s20">§20</a>-এ আছে।</li>
+</ul>
+</div>
+<div class="admonition note">
+<p class="admonition-title"><code>engine</code> একটি, <code>session</code> অনেক</p>
+<p>পুরো অ্যাপে <strong>একটিই</strong> <code>engine</code> বানান (মডিউল লেভেলে)। প্রতিটি রিকোয়েস্টে নতুন engine বানালে প্রতিবার নতুন পুল তৈরি হয়, ফলে পুলের সুবিধাই নষ্ট হয় আর কানেকশন ফুরিয়ে যায়। উল্টো দিকে, <code>session</code> প্রতি রিকোয়েস্টে <strong>নতুন</strong>, আর কাজ শেষে বন্ধ।</p>
+</div>
+<h3 id="s19-2">19.2 Sync engine-এর সমতুল্য</h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_engine</span>
+<span class="n">sync_engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span>
+    <span class="s2">"postgresql+psycopg://user:password@localhost:5432/production_db"</span><span class="p">,</span>
+    <span class="n">pool_size</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>
+    <span class="n">max_overflow</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+    <span class="n">pool_timeout</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
+    <span class="n">pool_recycle</span><span class="o">=</span><span class="mi">1800</span><span class="p">,</span>
+    <span class="n">pool_pre_ping</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">echo</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<h3 id="s19-3">19.3 পুলের ধরন</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Pool</th>
+<th style="text-align: left;">কখন ব্যবহৃত হয়</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>QueuePool</code></strong></td>
+<td style="text-align: left;">Sync engine-এর ডিফল্ট (SQLite in-memory ছাড়া)। থ্রেড-সেফ FIFO পুল।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>AsyncAdaptedQueuePool</code></strong></td>
+<td style="text-align: left;">Async engine-এর ডিফল্ট। একই আচরণ, asyncio-বান্ধব।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>NullPool</code></strong></td>
+<td style="text-align: left;">কোনো পুলিং নেই: প্রতি চেকআউটে আসল কানেকশন খোলে/বন্ধ করে। সার্ভারলেস (AWS Lambda) এবং <strong>transaction mode-এর PgBouncer</strong>-এর পেছনে ব্যবহার করুন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>StaticPool</code></strong></td>
+<td style="text-align: left;">সব জায়গায় শেয়ার করা ঠিক একটি কানেকশন — in-memory SQLite টেস্ট।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="s19-4">19.4 পুলের আকার নির্ধারণ</h3>
+<ul>
+<li>মোট কানেকশন = <code>(pool_size + max_overflow) × প্রসেস সংখ্যা</code>। <code>20 + 10</code> সহ চারটি Uvicorn worker সর্বোচ্চ <strong>১২০টি</strong> কানেকশন খুলতে পারে — এটিকে PostgreSQL-এর <code>max_connections</code> থেকে মাইগ্রেশন, অ্যাডমিন ও অন্যান্য সার্ভিসের জায়গা বাদ দিয়ে কম রাখুন।</li>
+<li><em>সক্রিয়</em> কানেকশনের জন্য DB-দিকের প্রচলিত হিসাব <code>(CPU core × 2) + effective_spindles</code>; এর বেশি কানেকশন মূলত শুধু প্রতিযোগিতা বাড়ায়।</li>
+<li>অনেক রেপ্লিকা/প্রসেস চালালে সামনে <strong>PgBouncer</strong> বসান এবং অ্যাপে <code>NullPool</code> (অথবা ছোট পুল) ব্যবহার করুন।</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">নোট</p>
+<p>PgBouncer transaction pooling mode-এ asyncpg-এর prepared-statement cache ভেঙে যায়। <code>connect_args={"statement_cache_size": 0, "prepared_statement_cache_size": 0}</code> যোগ করুন।</p>
+</div>
+<div class="admonition tip">
+<p class="admonition-title">একটি হিসাব করে দেখি</p>
+<p>ধরুন PostgreSQL-এ <code>max_connections = 100</code>। মাইগ্রেশন আর অ্যাডমিনের জন্য ১০টি রেখে বাকি ৯০টি।</p>
+<ul>
+<li>৪টি Uvicorn worker চালাবেন → প্রতি worker সর্বোচ্চ ৯০ ÷ ৪ ≈ ২২টি।</li>
+<li>তাই <code>pool_size=15</code>, <code>max_overflow=5</code> (মোট ২০) নিরাপদ।</li>
+<li>পরে Kubernetes-এ ৩টি pod করলে ১২টি worker × ২০ = ২৪০টি, সীমা ছাড়িয়ে যাবে! তখন পুল ছোট করুন বা PgBouncer বসান।</li>
+</ul>
+</div>
+<h2 id="s20">20. AsyncIO Extension, <code>MissingGreenlet</code> ও FastAPI Session Dependency</h2>
+<h3 id="s20-1">20.1 Greenlet ব্রিজ</h3>
+<div class="admonition tip">
+<p class="admonition-title">উদাহরণ দিয়ে বুঝি</p>
+<p>SQLAlchemy-র ভেতরের ORM কোড বহু বছরের পুরোনো, পুরোপুরি sync। async ড্রাইভার (<code>asyncpg</code>) বোঝে শুধু <code>await</code>। <strong>greenlet</strong> দুজনের মাঝের একজন দোভাষী। ORM যখন বলে "এই SQL চালাও", দোভাষী চুপিচুপি ইভেন্ট লুপকে বলে "আমি অপেক্ষা করছি, অন্য কাজ সেরে নাও", তারপর উত্তর এলে ORM-কে ফিরিয়ে দেয়।</p>
+<p>সমস্যা হয় যখন এই দোভাষী উপস্থিত নেই এমন জায়গায় (<code>await</code> ছাড়া সাধারণ কোডে) ORM ডেটাবেসে যেতে চায়। তখনই আসে <code>MissingGreenlet</code>।</p>
+</div>
+<p>SQLAlchemy-র ORM কোর (mapper, unit of work, identity map) synchronous কোড। asyncio extension এই কোডকে একটি <strong>greenlet</strong>-এর ভেতরে চালায়, এবং যখনই নেটওয়ার্ক I/O দরকার হয়, greenlet ইভেন্ট লুপে ফিরে গিয়ে async ড্রাইভারকে <code>await</code> করে। আপনি লেখেন <code>await session.execute(...)</code>; ভেতরে sync ORM অপরিবর্তিত থেকে চলে।</p>
+<div class="highlight"><pre><span></span><code>+--------------------------------------------------------------------+
+|                         AsyncSession                               |
+|   await session.execute()  --&gt;  spawns greenlet runner context     |
++--------------------------------------------------------------------+
+                                 |
+                                 v
++--------------------------------------------------------------------+
+|                     Synchronous ORM core logic                     |
+|   Mapper, Session, Identity Map, dependency graph                  |
++--------------------------------------------------------------------+
+                                 |
+                                 v
++--------------------------------------------------------------------+
+|                 AsyncAdapt connection bridge                       |
+|   Intercepts sync DBAPI calls -&gt; converts to asyncio awaitables    |
++--------------------------------------------------------------------+
+                                 |
+                                 v
++--------------------------------------------------------------------+
+|                       asyncpg / psycopg driver                     |
+|   Native non-blocking TCP socket operations                        |
++--------------------------------------------------------------------+
+</code></pre></div>
+<h3 id="s20-2">20.2 <code>MissingGreenlet</code> — এর অর্থ</h3>
+<p></p><div class="highlight"><pre><span></span><code>sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called;
+can't call await_only() here. Was IO attempted in an unexpected place?
+</code></pre></div>
+কোনো কোড <code>await</code> করা SQLAlchemy কলের <strong>বাইরে</strong> ডেটাবেস I/O করার চেষ্টা করেছে। সাধারণ কারণ:
+1. <strong>লোড না হওয়া রিলেশনশিপ</strong> ছোঁয়া (<code>order.items</code>) → ইমপ্লিসিট lazy load।
+2. <strong><code>commit()</code>-এ expire হওয়া</strong> অ্যাট্রিবিউট পড়া (যখন <code>expire_on_commit=True</code>) → ইমপ্লিসিট refresh।
+3. লোড না হওয়া <strong>deferred কলাম</strong> পড়া।
+4. FastAPI/Pydantic <code>response_model</code>-এ লোড না হওয়া রিলেশনশিপসহ মডেল <strong>সিরিয়ালাইজ</strong> করছে।
+<div class="admonition info">
+<p class="admonition-title">প্রতিটি কারণ ও সমাধান, কোডসহ</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># ১. লোড না হওয়া রিলেশনশিপ</span>
+<span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Order</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">order</span><span class="o">.</span><span class="n">items</span>                                     <span class="c1"># ❌ MissingGreenlet (অথবা lazy="raise" এরর)</span>
+<span class="n">order</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Order</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="p">[</span><span class="n">selectinload</span><span class="p">(</span><span class="n">Order</span><span class="o">.</span><span class="n">items</span><span class="p">)])</span>
+<span class="n">order</span><span class="o">.</span><span class="n">items</span>                                     <span class="c1"># ✅ আগেই লোড করা</span>
+<span class="c1"># ২. commit-এর পর expire হওয়া অ্যাট্রিবিউট (expire_on_commit=True থাকলে)</span>
+<span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="n">order</span><span class="o">.</span><span class="n">status</span>                                    <span class="c1"># ❌ আবার লোড করতে চায়</span>
+<span class="c1"># ✅ সমাধান: async_sessionmaker(..., expire_on_commit=False), অথবা await session.refresh(order)</span>
+<span class="c1"># ৩. ডেটাবেস নিজে যে মান বানায় (server_default / onupdate=func.now())</span>
+<span class="n">order</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="s2">"PAID"</span>
+<span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="n">order</span><span class="o">.</span><span class="n">updated_at</span>                                <span class="c1"># ❌ মানটি ডেটাবেসে তৈরি, মেমরিতে নেই</span>
+<span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">refresh</span><span class="p">(</span><span class="n">order</span><span class="p">)</span>                    <span class="c1"># ✅ অথবা মডেলে "eager_defaults": True</span>
+<span class="c1"># ৪. FastAPI রেসপন্স সিরিয়ালাইজ করার সময়</span>
+<span class="k">return</span> <span class="n">order</span>                                    <span class="c1"># ❌ response_model-এ items আছে, কিন্তু লোড করা হয়নি</span>
+<span class="c1"># ✅ যা যা রেসপন্সে যাবে, কুয়েরিতেই selectinload() / joinedload() দিয়ে লোড করুন</span>
+</code></pre></div>
+</div>
+<h3 id="s20-3">20.3 Async নিরাপত্তার Golden Rules</h3>
+<ol>
+<li><code>async_sessionmaker</code>-এ <strong><code>expire_on_commit=False</code></strong> — <code>commit()</code>-এর পরও অবজেক্ট পড়া যায়।</li>
+<li>রিলেশনশিপে <strong><code>lazy="raise"</code></strong> — ভুলবশত lazy load টেস্টেই পরিষ্কারভাবে ফেইল করে।</li>
+<li>রেসপন্সের যা যা লাগবে সব <code>selectinload()</code> / <code>joinedload()</code> দিয়ে <strong>স্পষ্টভাবে eager load</strong> করুন।</li>
+<li>সার্ভারে তৈরি মান লেখার পর <code>await session.refresh(obj)</code> (প্রয়োজনে <code>refresh(obj, ["items"])</code>)।</li>
+<li>শুধু-sync API (DDL, <code>inspect</code>, পুরোনো হেল্পার) চালাতে <code>await conn.run_sync(fn)</code> / <code>await session.run_sync(fn)</code>।</li>
+<li>একটি অ্যাট্রিবিউটের জন্য শেষ উপায়: <code>await obj.awaitable_attrs.items</code> (<code>Base</code>-এ 2.0-এর <code>AsyncAttrs</code> mixin)। এটি শুধু ডিফল্ট <code>lazy="select"</code> রিলেশনশিপে কাজ করে; <code>lazy="raise"</code> দেওয়া থাকলে এটিও এরর দেবে।</li>
+</ol>
+<h3 id="s20-4">20.4 FastAPI session dependency</h3>
+<div class="highlight"><pre><span></span><code><span class="c1"># app/core/database.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncGenerator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_db</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">AsyncGenerator</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""প্রতি রিকোয়েস্টে একটি সেশন। কখন commit হবে তা কলার ঠিক করে।"""</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncSessionLocal</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">session</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+            <span class="k">raise</span>
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">কোডটি সহজ ভাষায়</p>
+<ul>
+<li><code>async with AsyncSessionLocal() as session</code>: নতুন সেশন। ব্লক শেষ হলে (রেসপন্স পাঠানোর পর) নিজেই বন্ধ হয়, কানেকশন পুলে ফেরত যায়।</li>
+<li><code>yield session</code>: FastAPI এই সেশনটি পাথ অপারেশন ফাংশনে দেয়।</li>
+<li><code>except Exception: await session.rollback(); raise</code>: এন্ডপয়েন্টে এরর হলে অর্ধেক কাজ বাতিল, আর এররটি আবার ছুড়ে দেওয়া, যাতে FastAPI ঠিক রেসপন্স দিতে পারে।</li>
+</ul>
+<p>ব্যবহার, <code>Annotated</code> দিয়ে একটি ছোট নাম বানিয়ে:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">Depends</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.ext.asyncio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncSession</span>
+<span class="n">SessionDep</span> <span class="o">=</span> <span class="n">Annotated</span><span class="p">[</span><span class="n">AsyncSession</span><span class="p">,</span> <span class="n">Depends</span><span class="p">(</span><span class="n">get_db</span><span class="p">)]</span>
+<span class="nd">@router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/orders/</span><span class="si">{order_id}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">read_order</span><span class="p">(</span><span class="n">order_id</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">SessionDep</span><span class="p">):</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Order</span><span class="p">,</span> <span class="n">order_id</span><span class="p">)</span>
+</code></pre></div>
+<p>একই রিকোয়েস্টে একাধিক ডিপেন্ডেন্সি <code>get_db</code> চাইলেও FastAPI একবারই চালায়, তাই সবাই <strong>একই সেশন</strong> পায়।</p>
+</div>
+<p>দুটি প্রচলিত ধরন:
+- <strong>স্পষ্ট commit</strong> (এই গাইডের বেশিরভাগ উদাহরণে): এন্ডপয়েন্ট/রিপোজিটরি <code>await session.commit()</code> কল করে।
+- <strong>রিকোয়েস্ট-প্রতি unit of work</strong>: এক্সেপশন না ঘটলে dependency <code>yield</code>-এর পর commit করে (<a href="/blog/sqlalchemy/transactions#s23-3">§23.3</a>-এর <code>get_write_db</code> দেখুন)। তখন রিপোজিটরি শুধু <code>flush()</code> করে।</p>
+<p>প্রতিটি প্রজেক্টে একটি ধরন বেছে নিয়ে সেটাতেই থাকুন — মিশিয়ে ফেললে দুবার commit বা commit ভুলে যাওয়ার সমস্যা হয়।</p>
+<div class="admonition warning">
+<p class="admonition-title">একটি সেশন, একটি কাজ</p>
+<p><code>AsyncSession</code> একসাথে একাধিক কাজের জন্য নিরাপদ নয়। একই সেশন দিয়ে <code>asyncio.gather(...)</code> চালাবেন না:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># ❌ ভুল: একই সেশনে একসাথে দুটি কুয়েরি</span>
+<span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">q1</span><span class="p">),</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">q2</span><span class="p">))</span>
+<span class="c1"># ✅ পরপর চালান</span>
+<span class="n">r1</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">q1</span><span class="p">)</span>
+<span class="n">r2</span> <span class="o">=</span> <span class="k">await</span> <span class="n">session</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">q2</span><span class="p">)</span>
+<span class="c1"># ✅ সত্যিই একসাথে চালাতে চাইলে প্রতিটির জন্য আলাদা সেশন</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="n">q</span><span class="p">):</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncSessionLocal</span><span class="p">()</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">(</span><span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">q</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+<span class="n">r1</span><span class="p">,</span> <span class="n">r2</span> <span class="o">=</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="n">run</span><span class="p">(</span><span class="n">q1</span><span class="p">),</span> <span class="n">run</span><span class="p">(</span><span class="n">q2</span><span class="p">))</span>
+</code></pre></div>
+</div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>একটি অ্যাপ = একটি <code>engine</code> = একটি কানেকশন পুল। মোট কানেকশন = <code>(pool_size + max_overflow) × প্রসেস সংখ্যা</code>।</li>
+<li>প্রোডাকশনে <code>pool_pre_ping=True</code>, <code>pool_recycle</code>, আর টাইমআউট দিন।</li>
+<li><code>async_sessionmaker(..., expire_on_commit=False)</code> async-এ প্রায় বাধ্যতামূলক।</li>
+<li><code>MissingGreenlet</code> মানে <code>await</code> ছাড়া কোথাও ডেটাবেসে যাওয়ার চেষ্টা। সমাধান: আগেভাগে লোড, <code>refresh()</code>, <code>lazy="raise"</code>।</li>
+<li>প্রতি রিকোয়েস্টে একটি নতুন সেশন (<code>Depends(get_db)</code>), কখনো শেয়ার নয়।</li>
+</ul>
+</div>
+<p><strong>পরের ধাপ:</strong> commit, rollback আর সেশনের ভেতরের কাজ শিখুন <a href="/blog/sqlalchemy/transactions">Transaction ও Session-এর ভেতরের কাজ</a> অধ্যায়ে।</p>

@@ -1,0 +1,324 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>অফিসিয়াল <a href="https://docs.python.org/3.15/whatsnew/3.15.html" target="_blank" rel="noopener noreferrer">What's New in Python 3.15</a> পাতার প্রতিটি বড় অংশ, নিজের ভাষায় আর নিজের উদাহরণে। প্রতিটি ফিচারের জন্য তিনটি প্রশ্নের উত্তর: <strong>কোন সমস্যা মেটায়</strong>, <strong>কীভাবে লিখতে হয়</strong>, আর <strong>ভেতরে কী ঘটে</strong>। <code>&gt;&gt;&gt;</code> দিয়ে শুরু হওয়া সব উদাহরণ Python 3.15-এ চালিয়ে আউটপুট মেলানো হয়েছে।</p>
+</div>
+
+<p>Python নতুন হলে আগে <a href="/blog/python/how-python-runs">Python কোড কীভাবে চলে</a> আর <a href="/blog/python/tutorial/informal-intro">টিউটোরিয়াল</a> পড়ে আসতে পারেন; এই পাতাটা তাঁদের জন্য যাঁরা আগের সংস্করণ জানেন আর জানতে চান 3.15-এ কী বদলেছে।</p>
+
+<h2 id="summary">১. এক নজরে</h2>
+<table>
+<thead><tr><th>ফিচার</th><th>এক লাইনে</th><th>কার কাজে লাগবে</th></tr></thead>
+<tbody>
+<tr><td><code>lazy import</code> (PEP 810)</td><td>মডিউল লোড হয় প্রথম ব্যবহারের সময়, import লাইনে নয়</td><td>বড় অ্যাপ, CLI টুল: startup দ্রুত</td></tr>
+<tr><td><code>frozendict</code> (PEP 814)</td><td>বদলানো যায় না এমন dict, hash করা যায়</td><td>config, cache key, কনস্ট্যান্ট টেবিল</td></tr>
+<tr><td><code>sentinel</code> (PEP 661)</td><td>"কোনো মান দেওয়া হয়নি" বোঝাতে অনন্য অবজেক্ট</td><td>লাইব্রেরি লেখক, ডিফল্ট আর্গুমেন্ট</td></tr>
+<tr><td>comprehension-এ <code>*</code> / <code>**</code> (PEP 798)</td><td><code>[*xs for xs in lists]</code> দিয়ে flatten</td><td>সবাই</td></tr>
+<tr><td>ডিফল্ট UTF-8 (PEP 686)</td><td><code>open()</code> encoding না দিলে UTF-8</td><td>বিশেষ করে Windows ব্যবহারকারী</td></tr>
+<tr><td>নতুন error message</td><td><code>.push</code> লিখলে বলে <code>.append</code> লিখুন</td><td>নতুন শিক্ষার্থী, অন্য ভাষা থেকে আসা ডেভেলপার</td></tr>
+<tr><td><code>profiling</code> প্যাকেজ, Tachyon (PEP 799)</td><td>চলমান প্রসেস থামানো ছাড়াই sampling profiler</td><td>প্রোডাকশন পারফরম্যান্স ডিবাগ</td></tr>
+<tr><td><code>math.integer</code> (PEP 791)</td><td>পূর্ণসংখ্যার ফাংশন আলাদা মডিউলে</td><td>গণিত, প্রতিযোগিতামূলক প্রোগ্রামিং</td></tr>
+<tr><td>JIT আপগ্রেড, frame pointer (PEP 831)</td><td>দ্রুততর, profiler-বান্ধব CPython</td><td>সবাই (নিজে থেকেই)</td></tr>
+<tr><td>typing: <code>TypeForm</code>, closed <code>TypedDict</code>, <code>disjoint_base</code></td><td>টাইপ চেকারের জন্য নতুন হাতিয়ার</td><td>টাইপ-হিন্ট ব্যবহারকারী</td></tr>
+</tbody>
+</table>
+
+<h2 id="lazy-imports">২. lazy import: দরকার হলে তবেই লোড (PEP 810)</h2>
+<h3 id="lazy-problem">২.১ সমস্যাটা কী</h3>
+<p>Python যখন <code>import json</code> লাইনটা চালায়, তখন সে ফাইলটা খোঁজে, পড়ে, bytecode-এ compile করে (বা <code>.pyc</code> থেকে নেয়), তারপর মডিউলের উপরের স্তরের সব কোড চালায়। একটা বড় অ্যাপে শত শত মডিউল এভাবে শুরুতেই লোড হয়, অথচ কোনো একটা রানে হয়তো তার অর্ধেকও লাগে না। ফলাফল: <code>mytool --help</code> চালাতেও কয়েক সেকেন্ড অপেক্ষা।</p>
+<p>এতদিন সমাধান ছিল import-কে ফাংশনের ভেতরে লুকিয়ে রাখা। কাজ চলে, কিন্তু import ছড়িয়ে পড়ে পুরো কোডে, পড়তে কষ্ট হয়। 3.15 নতুন <strong>soft keyword</strong> <code>lazy</code> এনেছে: import ফাইলের মাথাতেই থাকে, কিন্তু আসল লোড হয় নামটা প্রথমবার ব্যবহারের সময়।</p>
+<div class="highlight"><pre><span></span><code><span class="kn">lazy</span><span class="w"> </span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">lazy</span><span class="w"> </span><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"শুরু হলো..."</span><span class="p">)</span>              <span class="c1"># এখনো json বা pathlib লোড হয়নি</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="s1">'{"a": 1}'</span><span class="p">)</span>    <span class="c1"># এই লাইনে json আসলে import হলো</span>
+<span class="n">p</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span>                     <span class="c1"># এখানে pathlib</span>
+</code></pre></div>
+
+<h3 id="lazy-inside">২.২ ভেতরে কী ঘটে</h3>
+<p><code>lazy import json</code> চালালে Python মডিউল লোড করে না; <code>json</code> নামে একটা হালকা <strong>proxy অবজেক্ট</strong> (টাইপ <code>types.LazyImportType</code>) বসিয়ে দেয়। প্রথমবার যখন কোড <code>json</code> নামটা পড়ে, proxy আসল import চালায় আর global namespace-এ নামটাকে আসল মডিউল দিয়ে বদলে দেয় (একে বলে <em>reification</em>)। এরপর থেকে কোনো বাড়তি খরচ নেই। নিচের স্ক্রিপ্টটা চালালে দেখবেন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">lazy</span><span class="w"> </span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"json"</span> <span class="ow">in</span> <span class="n">sys</span><span class="o">.</span><span class="n">modules</span><span class="p">)</span>          <span class="c1"># False: এখনো লোড হয়নি</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="nb">globals</span><span class="p">()[</span><span class="s2">"json"</span><span class="p">]))</span>        <span class="c1"># &lt;class 'lazy_import'&gt;</span>
+<span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>                         <span class="c1"># প্রথম ব্যবহার</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"json"</span> <span class="ow">in</span> <span class="n">sys</span><span class="o">.</span><span class="n">modules</span><span class="p">)</span>          <span class="c1"># True</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="nb">globals</span><span class="p">()[</span><span class="s2">"json"</span><span class="p">]))</span>        <span class="c1"># &lt;class 'module'&gt;</span>
+</code></pre></div>
+<p>মডিউলটা না থাকলে (<code>ModuleNotFoundError</code>) এরর আসে <strong>প্রথম ব্যবহারের জায়গায়</strong>, import লাইনে নয়। তবে traceback-এ দুটো জায়গাই দেখানো হয়: কোথায় নামটা ব্যবহার হলো আর কোথায় lazy import লেখা ছিল।</p>
+
+<h3 id="lazy-rules">২.৩ নিয়মকানুন</h3>
+<ul>
+<li><code>lazy</code> শুধু <strong>মডিউলের উপরের স্তরে</strong> চলে। ফাংশন, class body বা <code>try</code>/<code>except</code>/<code>finally</code>-এর ভেতরে লিখলে <code>SyntaxError</code>।</li>
+<li><code>lazy from x import *</code> আর <code>lazy from __future__ import ...</code> চলবে না।</li>
+<li><code>lazy</code> একটা soft keyword: শুধু import-এর আগে এর বিশেষ অর্থ। তাই <code>lazy = True</code> নামে ভেরিয়েবল আগের মতোই বৈধ।</li>
+<li>পুরোনো Python-এও চলবে এমন কোডের জন্য মডিউলে <code>__lazy_modules__ = ["json", "pathlib"]</code> লিখে দিলে ঐ নামগুলোর সাধারণ <code>import</code>-ও lazy হয়ে যায়।</li>
+<li>পুরো প্রোগ্রামে কোড না বদলে চালু করতে: <code>python -X lazy_imports=all app.py</code> বা <code>PYTHON_LAZY_IMPORTS=all</code>। রানটাইমে <code>sys.set_lazy_imports()</code> / <code>sys.get_lazy_imports()</code>, আর কোন মডিউল lazy হবে তা বাছতে <code>sys.set_lazy_imports_filter(func)</code>।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">only_my_app</span><span class="p">(</span><span class="n">importer</span><span class="p">,</span> <span class="n">imported</span><span class="p">,</span> <span class="n">fromlist</span><span class="p">):</span>
+    <span class="c1"># শুধু নিজের অ্যাপের মডিউল lazy; বাইরের লাইব্রেরি আগের মতো eager</span>
+    <span class="k">return</span> <span class="n">imported</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"myapp."</span><span class="p">)</span>
+
+<span class="n">sys</span><span class="o">.</span><span class="n">set_lazy_imports_filter</span><span class="p">(</span><span class="n">only_my_app</span><span class="p">)</span>
+<span class="n">sys</span><span class="o">.</span><span class="n">set_lazy_imports</span><span class="p">(</span><span class="s2">"all"</span><span class="p">)</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">কখন lazy করবেন না</p>
+<p>যে মডিউল import হওয়ার সময়ই কোনো কাজ করে (plugin রেজিস্টার করা, monkey-patch, লগিং কনফিগার), তাকে lazy করলে সেই কাজটা দেরিতে বা কখনোই হবে না। এমন মডিউল eager রাখুন।</p>
+</div>
+
+<h2 id="frozendict">৩. <code>frozendict</code>: অপরিবর্তনীয় dict (PEP 814)</h2>
+<p><code>tuple</code> যেমন বদলানো যায় না এমন list, <code>frozenset</code> যেমন বদলানো যায় না এমন set, তেমনি এখন built-in <code>frozendict</code>। তৈরির পর কোনো key যোগ, বাদ বা বদল করা যায় না।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">a</span> <span class="o">=</span> <span class="nb">frozendict</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span>
+<span class="nb">frozendict</span><span class="p">({</span><span class="s1">'x'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'y'</span><span class="p">:</span> <span class="mi">2</span><span class="p">})</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="p">[</span><span class="s2">"x"</span><span class="p">]</span>
+<span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="p">[</span><span class="s2">"z"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">3</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">TypeError</span><span class="p">:</span> <span class="s1">'frozendict'</span> <span class="nb">object</span> <span class="n">does</span> <span class="ow">not</span> <span class="n">support</span> <span class="n">item</span> <span class="n">assignment</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">b</span> <span class="o">=</span> <span class="nb">frozendict</span><span class="p">(</span><span class="n">y</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">x</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span> <span class="o">==</span> <span class="n">b</span><span class="p">,</span> <span class="nb">hash</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="o">==</span> <span class="nb">hash</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
+<span class="p">[</span><span class="s1">'y'</span><span class="p">,</span> <span class="s1">'x'</span><span class="p">]</span>
+</code></pre></div>
+<p>লক্ষ করুন:</p>
+<ul>
+<li><strong>ক্রম রাখে কিন্তু তুলনায় ক্রম ধরে না</strong>: <code>b</code>-তে key আসে <code>y</code>, <code>x</code> ক্রমে, তবু <code>a == b</code>।</li>
+<li><strong>hash করা যায়</strong> (যদি সব key আর value hashable হয়), তাই <code>frozendict</code> নিজেই dict-এর key বা set-এর সদস্য হতে পারে। ভেতরে list থাকলে <code>hash()</code> <code>TypeError</code> দেয়।</li>
+<li><strong>এটা <code>dict</code>-এর subclass নয়</strong>, সরাসরি <code>object</code> থেকে আসা। তাই <code>isinstance(x, dict)</code> চেক <code>frozendict</code>-এর জন্য <code>False</code>। দুটোই নিতে চাইলে <code>isinstance(x, (dict, frozendict))</code>, আর যেকোনো mapping নিতে চাইলে <code>isinstance(x, collections.abc.Mapping)</code>।</li>
+<li>পড়ার সব মেথড আছে: <code>get</code>, <code>keys</code>, <code>values</code>, <code>items</code>, <code>copy</code>, <code>fromkeys</code>, <code>in</code>, <code>len</code>, <code>reversed</code>। বদলানোর মেথড (<code>update</code>, <code>pop</code>, <code>setdefault</code>…) নেই।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">a</span> <span class="o">|</span> <span class="p">{</span><span class="s2">"z"</span><span class="p">:</span> <span class="mi">3</span><span class="p">}</span>                  <span class="c1"># নতুন frozendict, a অপরিবর্তিত</span>
+<span class="nb">frozendict</span><span class="p">({</span><span class="s1">'x'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'y'</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s1">'z'</span><span class="p">:</span> <span class="mi">3</span><span class="p">})</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">a</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span> <span class="ow">is</span> <span class="n">a</span>                 <span class="c1"># বদলায় না বলে কপির দরকারই নেই</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span>
+<span class="kc">False</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">cache</span> <span class="o">=</span> <span class="p">{</span><span class="nb">frozendict</span><span class="p">(</span><span class="n">lang</span><span class="o">=</span><span class="s2">"bn"</span><span class="p">,</span> <span class="n">page</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span> <span class="s2">"..."</span><span class="p">}</span>   <span class="c1"># dict-এর key হিসেবে</span>
+</code></pre></div>
+<p><code>copy</code>, <code>json</code>, <code>pickle</code>, <code>pprint</code>, <code>decimal</code>, <code>marshal</code> ইত্যাদি মডিউল <code>frozendict</code> বোঝে; <code>eval()</code>/<code>exec()</code>-এর globals আর <code>type()</code>-এর namespace হিসেবেও দেওয়া যায়। বিস্তারিত: <a href="/blog/python/types/dict">dict ও frozendict</a>।</p>
+
+<h2 id="sentinel">৪. <code>sentinel</code>: "কিছু দেওয়া হয়নি" বোঝানোর অনন্য মান (PEP 661)</h2>
+<p>ধরুন একটা ফাংশনের ডিফল্ট আর্গুমেন্ট আছে, আর <code>None</code>-ও একটা বৈধ মান। তাহলে "কলার কিছুই দেয়নি" আর "কলার <code>None</code> দিয়েছে" আলাদা করবেন কীভাবে? পুরোনো কৌশল ছিল <code>_MISSING = object()</code>, কিন্তু তার repr কুৎসিত (<code>&lt;object object at 0x7f...&gt;</code>), copy বা pickle করলে পরিচয় হারায়। 3.15-এ built-in <code>sentinel</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">MISSING</span> <span class="o">=</span> <span class="nb">sentinel</span><span class="p">(</span><span class="s2">"MISSING"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">MISSING</span>
+<span class="n">MISSING</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">MISSING</span><span class="p">):</span>
+<span class="o">...</span>     <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">d</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">return</span> <span class="n">d</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+<span class="o">...</span>     <span class="k">if</span> <span class="n">default</span> <span class="ow">is</span> <span class="n">MISSING</span><span class="p">:</span>
+<span class="o">...</span>         <span class="k">raise</span> <span class="ne">KeyError</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+<span class="o">...</span>     <span class="k">return</span> <span class="n">default</span>
+<span class="o">...</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get</span><span class="p">({</span><span class="s2">"a"</span><span class="p">:</span> <span class="kc">None</span><span class="p">},</span> <span class="s2">"a"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">get</span><span class="p">({},</span> <span class="s2">"b"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+<span class="kc">True</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">copy</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">MISSING</span><span class="p">)</span> <span class="ow">is</span> <span class="n">MISSING</span>
+<span class="kc">True</span>
+</code></pre></div>
+<ul>
+<li>সুন্দর repr: শুধু নামটা।</li>
+<li>copy করলেও একই অবজেক্ট থাকে, তাই <code>is</code> দিয়ে তুলনা সবসময় নির্ভরযোগ্য।</li>
+<li>টাইপ হিন্টে ব্যবহার করা যায়: <code>def f(x: int | MISSING = MISSING)</code>; <code>MISSING | None</code> বৈধ।</li>
+<li>মডিউল আর নাম দিয়ে খুঁজে পাওয়া গেলে pickle-ও হয়।</li>
+</ul>
+
+<h2 id="comprehension-unpacking">৫. comprehension-এর ভেতরে <code>*</code> আর <code>**</code> (PEP 798)</h2>
+<p>list-এর list চ্যাপ্টা (flatten) করতে এতদিন লিখতে হতো দুই-লুপের comprehension, বা <code>itertools.chain.from_iterable</code>। এখন সরাসরি unpacking:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="n">lists</span> <span class="o">=</span> <span class="p">[[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="p">[</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="p">[</span><span class="mi">5</span><span class="p">]]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="o">*</span><span class="n">L</span> <span class="k">for</span> <span class="n">L</span> <span class="ow">in</span> <span class="n">lists</span><span class="p">]</span>                 <span class="c1"># আগে: [x for L in lists for x in L]</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sets</span> <span class="o">=</span> <span class="p">[{</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">},</span> <span class="p">{</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">},</span> <span class="p">{</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">}]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="o">*</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">sets</span><span class="p">}</span>
+<span class="p">{</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">dicts</span> <span class="o">=</span> <span class="p">[{</span><span class="s2">"a"</span><span class="p">:</span> <span class="mi">1</span><span class="p">},</span> <span class="p">{</span><span class="s2">"b"</span><span class="p">:</span> <span class="mi">2</span><span class="p">},</span> <span class="p">{</span><span class="s2">"a"</span><span class="p">:</span> <span class="mi">3</span><span class="p">}]</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{</span><span class="o">**</span><span class="n">d</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">dicts</span><span class="p">}</span>                <span class="c1"># পরের মান আগেরটাকে ঢেকে দেয়</span>
+<span class="p">{</span><span class="s1">'a'</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">:</span> <span class="mi">2</span><span class="p">}</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">gen</span> <span class="o">=</span> <span class="p">(</span><span class="o">*</span><span class="n">L</span> <span class="k">for</span> <span class="n">L</span> <span class="ow">in</span> <span class="n">lists</span><span class="p">)</span>           <span class="c1"># generator expression-এও</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="nb">list</span><span class="p">(</span><span class="n">gen</span><span class="p">)</span>
+<span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+</code></pre></div>
+<p>মনে রাখার সহজ উপায়: <code>[*a, *b]</code> যা করে, <code>[*x for x in ...]</code> সেটাই করে প্রতিটি <code>x</code>-এর জন্য। পুরো ব্যাখ্যা: <a href="/blog/python/pythonic/comprehensions">Comprehension গভীরে</a>।</p>
+
+<h2 id="utf8-default">৬. এখন ডিফল্ট encoding UTF-8 (PEP 686)</h2>
+<p>আগে <code>open("file.txt")</code> encoding না দিলে অপারেটিং সিস্টেমের locale encoding নিত: Linux/macOS-এ সাধারণত UTF-8, কিন্তু Windows-এ প্রায়ই <code>cp1252</code>। ফলে একই বাংলা টেক্সট ফাইল এক মেশিনে ঠিক পড়া যেত, আরেক মেশিনে <code>UnicodeDecodeError</code>। 3.15 থেকে Python সব জায়গায় <strong>UTF-8 mode</strong>-এ চলে: encoding না দিলে UTF-8।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span><span class="o">,</span><span class="w"> </span><span class="nn">locale</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">sys</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">utf8_mode</span>
+<span class="mi">1</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">locale</span><span class="o">.</span><span class="n">getencoding</span><span class="p">()</span>
+<span class="s1">'UTF-8'</span>
+</code></pre></div>
+<ul>
+<li>এটা শুধু তখনই খাটে যখন <code>encoding</code> দেওয়া হয়নি। পুরোনো সংস্করণেও একই আচরণ চাইলে সবসময় <code>encoding="utf-8"</code> লিখুন: এটাই সবচেয়ে ভালো অভ্যাস।</li>
+<li>সিস্টেমের locale encoding চাইলে স্পষ্টভাবে <code>encoding="locale"</code>।</li>
+<li>পুরোনো আচরণ ফেরাতে <code>PYTHONUTF8=0</code> বা <code>-X utf8=0</code>।</li>
+<li>কোথায় encoding বাদ পড়েছে খুঁজতে <code>-X warn_default_encoding</code> চালু করুন: প্রতিটি জায়গায় <code>EncodingWarning</code> দেবে।</li>
+</ul>
+
+<h2 id="error-messages">৭. আরও কাজের error message</h2>
+<p>অন্য ভাষা (JavaScript, Java, Ruby, C#) থেকে আসা মেথডের নাম লিখলে Python এখন তার Python সমতুল্য বলে দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">push</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">AttributeError</span><span class="p">:</span> <span class="s1">'list'</span> <span class="nb">object</span> <span class="n">has</span> <span class="n">no</span> <span class="n">attribute</span> <span class="s1">'push'</span><span class="o">.</span> <span class="n">Did</span> <span class="n">you</span> <span class="n">mean</span> <span class="s1">'.append'</span><span class="err">?</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="s2">"hello"</span><span class="o">.</span><span class="n">toUpperCase</span><span class="p">()</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">AttributeError</span><span class="p">:</span> <span class="s1">'str'</span> <span class="nb">object</span> <span class="n">has</span> <span class="n">no</span> <span class="n">attribute</span> <span class="s1">'toUpperCase'</span><span class="o">.</span> <span class="n">Did</span> <span class="n">you</span> <span class="n">mean</span> <span class="s1">'.upper'</span><span class="err">?</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">{}</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">AttributeError</span><span class="p">:</span> <span class="s1">'dict'</span> <span class="nb">object</span> <span class="n">has</span> <span class="n">no</span> <span class="n">attribute</span> <span class="s1">'put'</span><span class="o">.</span> <span class="n">Use</span> <span class="n">d</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">v</span><span class="o">.</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
+<span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+  <span class="o">...</span>
+<span class="ne">AttributeError</span><span class="p">:</span> <span class="s1">'tuple'</span> <span class="nb">object</span> <span class="n">has</span> <span class="n">no</span> <span class="n">attribute</span> <span class="s1">'append'</span><span class="o">.</span> <span class="n">Did</span> <span class="n">you</span> <span class="n">mean</span> <span class="n">to</span> <span class="n">use</span> <span class="n">a</span> <span class="s1">'list'</span> <span class="nb">object</span><span class="err">?</span>
+</code></pre></div>
+<ul>
+<li>অবজেক্টের ভেতরের কোনো attribute-এ নামটা থাকলে সেটাও বলে: <code>container.area</code> না পেলে <code>Did you mean '.inner.area' instead of '.area'?</code></li>
+<li><code>del obj.abcdf</code>-এ ভুল নাম হলে কাছাকাছি নাম (<code>'abcde'</code>) প্রস্তাব করে।</li>
+<li>traceback, <code>python --help</code>, unraisable exception আর অনেক stdlib CLI এখন রঙিন। রং বন্ধ করতে <code>NO_COLOR=1</code> বা <code>PYTHON_COLORS=0</code>।</li>
+</ul>
+
+<h2 id="profiling">৮. <code>profiling</code> প্যাকেজ আর Tachyon (PEP 799)</h2>
+<p>profiler এখন এক জায়গায়:</p>
+<ul>
+<li><code>profiling.tracing</code>: আগের <code>cProfile</code> (প্রতিটি ফাংশন কল গোনে, নির্ভুল কিন্তু ধীর করে দেয়)। <code>cProfile</code> নামটা alias হিসেবে থাকছে।</li>
+<li><code>profiling.sampling</code> (<strong>Tachyon</strong>): নতুন <em>statistical sampling</em> profiler। প্রতিটি কল না গুনে নির্দিষ্ট সময় পরপর (সেকেন্ডে ১০ লাখ বার পর্যন্ত) প্রসেসের stack-এর ছবি তোলে। যে ফাংশন বেশি সময় নেয়, সেটা বেশি ছবিতে আসে। প্রোগ্রামের গতি প্রায় কমে না, তাই প্রোডাকশনে চলমান প্রসেসেও লাগানো যায়।</li>
+<li>পুরোনো pure-Python <code>profile</code> মডিউল deprecated, 3.17-এ বাদ।</li>
+</ul>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>profiling.sampling<span class="w"> </span>run<span class="w"> </span>script.py<span class="w"> </span>arg1<span class="w">      </span><span class="c1"># স্ক্রিপ্ট চালিয়ে profile</span>
+python<span class="w"> </span>-m<span class="w"> </span>profiling.sampling<span class="w"> </span>run<span class="w"> </span>--flamegraph<span class="w"> </span>script.py<span class="w">  </span><span class="c1"># HTML flamegraph</span>
+python<span class="w"> </span>-m<span class="w"> </span>profiling.sampling<span class="w"> </span>attach<span class="w"> </span><span class="m">1234</span><span class="w">            </span><span class="c1"># চলমান প্রসেস (PID 1234)</span>
+python<span class="w"> </span>-m<span class="w"> </span>profiling.sampling<span class="w"> </span>attach<span class="w"> </span>--live<span class="w"> </span><span class="m">1234</span><span class="w">     </span><span class="c1"># top-এর মতো লাইভ ভিউ</span>
+python<span class="w"> </span>-m<span class="w"> </span>profiling.sampling<span class="w"> </span>dump<span class="w"> </span><span class="m">1234</span><span class="w">              </span><span class="c1"># এই মুহূর্তের stack দেখাও</span>
+</code></pre></div>
+<p><code>--mode</code> দিয়ে wall-clock, শুধু CPU, GIL ধরে রাখা সময় বা exception মোড বাছা যায়; আউটপুট pstats, collapsed stack, flamegraph, heatmap বা Firefox Profiler (gecko) ফরম্যাটে।</p>
+
+<h2 id="math-integer">৯. নতুন মডিউল <code>math.integer</code></h2>
+<p>শুধু পূর্ণসংখ্যার জন্য গাণিতিক ফাংশন এখন আলাদা মডিউলে (PEP 791): <code>comb</code>, <code>factorial</code>, <code>gcd</code>, <code>isqrt</code>, <code>lcm</code>, <code>perm</code>। <code>math</code>-এর পুরোনো নামগুলোও আছে।</p>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">math.integer</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">mi</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">mi</span><span class="o">.</span><span class="n">isqrt</span><span class="p">(</span><span class="mi">17</span><span class="p">),</span> <span class="n">mi</span><span class="o">.</span><span class="n">comb</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">mi</span><span class="o">.</span><span class="n">gcd</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">18</span><span class="p">),</span> <span class="n">mi</span><span class="o">.</span><span class="n">lcm</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">6</span><span class="p">)</span>
+<span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">12</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">math</span><span class="o">.</span><span class="n">signbit</span><span class="p">(</span><span class="o">-</span><span class="mf">0.0</span><span class="p">),</span> <span class="n">math</span><span class="o">.</span><span class="n">fmax</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">))</span>
+<span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+</code></pre></div>
+<p><code>math</code>-এ নতুন: <code>isnormal()</code>, <code>issubnormal()</code>, <code>fmax()</code>, <code>fmin()</code>, <code>signbit()</code>। <code>fmax</code> আর <code>max</code>-এর তফাত: একটা মান NaN হলে <code>fmax</code> অন্যটা ফেরত দেয়।</p>
+
+<h2 id="other-language">১০. ভাষায় আরও ছোট পরিবর্তন</h2>
+<ul>
+<li><strong><code>bytearray.take_bytes(n=None)</code></strong>: buffer থেকে কপি না করে <code>bytes</code> বের করে নেয় (নেটওয়ার্ক প্রোটোকল পার্সিং-এ দারুণ)।</li>
+<li><strong><code>slice[int]</code></strong>: <code>slice</code> এখন generic, টাইপ হিন্টে লেখা যায়।</li>
+<li><strong><code>match</code>-এ <code>case +5:</code></strong>: unary minus-এর মতো unary plus-ও literal pattern-এ চলে।</li>
+<li>timeout বা timestamp নেয় এমন ফাংশন (<code>time.sleep</code> ইত্যাদি) এখন <code>Decimal</code>, <code>Fraction</code>-এর মতো যেকোনো বাস্তব সংখ্যা নেয়।</li>
+<li>যেকোনো class-এ <code>__slots__</code>-এ <code>__dict__</code> আর <code>__weakref__</code> রাখা যায়; <code>tuple</code>-এর subclass (namedtuple সহ) যেকোনো <code>__slots__</code> নিতে পারে।</li>
+<li><code>-W</code>/<code>PYTHONWARNINGS</code>-এ <code>/.../</code> দিয়ে regular expression।</li>
+<li>import এখন parent প্যাকেজ আগে, submodule পরে, এই ক্রমে lock নেয়: পুরোনো একটা deadlock মিটল।</li>
+<li>মডিউলের <code>__cached__</code> attribute আর সেট হয় না; দরকার হলে <code>__spec__.cached</code>।</li>
+<li>REPL: tab completion রঙিন, আর <code>from x import &lt;Tab&gt;</code>-এ মডিউলের নাম প্রস্তাব করে।</li>
+</ul>
+
+<h2 id="typing">১১. typing-এ নতুন</h2>
+<ul>
+<li><strong>PEP 728, closed / extra_items <code>TypedDict</code></strong>: <code>class Movie(TypedDict, closed=True)</code> মানে ঘোষিত key ছাড়া আর কোনো key চলবে না; <code>extra_items=int</code> মানে বাড়তি key থাকতে পারে, কিন্তু মান হবে int।</li>
+<li><strong>PEP 747, <code>TypeForm[T]</code></strong>: এমন মান যা নিজেই একটা টাইপ-এক্সপ্রেশন (যেমন <code>int | None</code>)। runtime-এ টাইপ নিয়ে কাজ করা ফাংশনের সিগনেচারে কাজে লাগে।</li>
+<li><strong>PEP 800, <code>@typing.disjoint_base</code></strong>: কোন class দুটো একসাথে base হতে পারে না, টাইপ চেকারকে জানানোর উপায় (মূলত stub লেখকদের জন্য)।</li>
+<li><code>TypeVarTuple</code> এখন <code>bound</code>, <code>covariant</code> ইত্যাদি নেয়।</li>
+</ul>
+
+<h2 id="performance">১২. গতি আর ভেতরের ইঞ্জিন</h2>
+<ul>
+<li><strong>JIT</strong>: পরীক্ষামূলক JIT compiler-এ নতুন tracing frontend, register allocation আর আরও optimization। benchmark-এ x86-64 Linux-এ সাধারণ interpreter-এর চেয়ে গড়ে ৭–৮% আর AArch64 macOS-এ ১১–১২% দ্রুত। এখনো পরীক্ষামূলক; JIT-সহ build করা Python-এ <code>PYTHON_JIT=1</code> বা <code>PYTHON_JIT=0</code> দিয়ে চালু/বন্ধ করা যায়।</li>
+<li><strong>Frame pointer (PEP 831)</strong>: CPython এখন frame pointer রেখে compile হয়, তাই <code>perf</code>, eBPF, debugger-এর মতো সিস্টেম টুল Python আর C-এর মিশ্র stack নির্ভুলভাবে পড়তে পারে।</li>
+<li><strong>GC</strong>: 3.14.0–3.14.4-এ আসা incremental garbage collector মেমরির চাপের কারণে ফিরিয়ে নেওয়া হয়েছে; 3.15 আবার 3.13-এর generational GC ব্যবহার করে।</li>
+<li>Windows 64-bit-এর অফিসিয়াল build-এ tail-calling interpreter; macOS installer ডিফল্টে free-threaded (GIL ছাড়া) Python-ও বসায়।</li>
+<li><code>base64</code>, <code>binascii</code>, <code>csv</code> দ্রুততর।</li>
+</ul>
+<p>ভেতরে কোড কীভাবে চলে, interpreter, JIT আর GIL কী: <a href="/blog/python/how-python-runs">Python কোড কীভাবে চলে</a>।</p>
+
+<h2 id="startup-files">১৩. <code>.start</code> ফাইল (PEP 829)</h2>
+<p>site-packages-এর <code>.pth</code> ফাইলে <code>import</code> দিয়ে শুরু হওয়া লাইন Python চালু হওয়ার সময় যেকোনো কোড চালাতে পারত, যা নিরাপত্তার দিক থেকে অস্বচ্ছ। এখন নতুন <code>.start</code> ফাইলে <code>pkg.mod:callable</code> ধরনের entry point লেখা হয়, startup-এ সেটা ডাকা হয়। <code>.pth</code>-এর <code>import</code> লাইন নীরবে deprecated (মিলে যাওয়া <code>.start</code> থাকলে উপেক্ষিত); <code>sys.path</code> বাড়ানোর লাইন আগের মতোই চলে।</p>
+
+<h2 id="modules">১৪. স্ট্যান্ডার্ড লাইব্রেরিতে উল্লেখযোগ্য পরিবর্তন</h2>
+<table>
+<thead><tr><th>মডিউল</th><th>নতুন কী</th></tr></thead>
+<tbody>
+<tr><td><code>argparse</code></td><td><code>suggest_on_error</code> এখন ডিফল্টে চালু (ভুল সাবকমান্ডে "did you mean"); help-এ backtick দিয়ে inline code।</td></tr>
+<tr><td><code>array</code></td><td>half-float <code>'e'</code>, complex <code>'Zf'</code>/<code>'Zd'</code>; <code>array.typecodes</code> এখন tuple।</td></tr>
+<tr><td><code>asyncio</code></td><td><code>TaskGroup.cancel()</code>: কাজ হয়ে গেলে পুরো গ্রুপ আগেভাগে থামানো।</td></tr>
+<tr><td><code>base64</code>, <code>binascii</code></td><td><code>padded</code>, <code>wrapcol</code>, <code>ignorechars</code>, <code>canonical</code> প্যারামিটার; Base32/Base85 ফাংশন।</td></tr>
+<tr><td><code>collections</code></td><td><code>Counter ^ Counter</code>: symmetric difference।</td></tr>
+<tr><td><code>contextlib</code></td><td><code>@contextmanager</code>-এ তৈরি context manager ডেকোরেটর হিসেবে generator বা coroutine ফাংশনে লাগালে এখন পুরো iteration/await জুড়ে খোলা থাকে (আগে generator তৈরি হতেই বন্ধ হয়ে যেত)।</td></tr>
+<tr><td><code>difflib</code></td><td><code>unified_diff(color=True)</code>, git-এর মতো রঙিন diff।</td></tr>
+<tr><td><code>functools</code></td><td><code>singledispatchmethod</code>-এ উন্নতি।</td></tr>
+<tr><td><code>json</code></td><td><code>array_hook</code>: JSON array কী টাইপে বানাবে ঠিক করা (যেমন tuple)।</td></tr>
+<tr><td><code>os</code>, <code>pathlib</code></td><td><code>os.statx()</code> (Linux); <code>makedirs</code>/<code>Path.mkdir</code>-এ <code>parent_mode</code>।</td></tr>
+<tr><td><code>pprint</code></td><td><code>expand=True</code>: JSON-এর মতো খোলা ফরম্যাট; t-string সমর্থন।</td></tr>
+<tr><td><code>re</code></td><td><code>re.prefixmatch()</code>: <code>re.match()</code>-এর আরও স্পষ্ট নাম।</td></tr>
+<tr><td><code>threading</code></td><td><code>synchronized_iterator()</code>, <code>concurrent_tee()</code>: একাধিক thread থেকে একই generator নিরাপদে পড়া।</td></tr>
+<tr><td><code>timeit</code></td><td>রঙিন আউটপুট, <code>--target-time</code>।</td></tr>
+<tr><td><code>tomllib</code></td><td>TOML 1.1.0।</td></tr>
+<tr><td><code>unicodedata</code></td><td>Unicode 17.0; <code>iter_graphemes()</code> (বাংলা যুক্তাক্ষরসহ grapheme ধরে ভাঙা), <code>block()</code>, <code>isxidstart()</code>।</td></tr>
+<tr><td><code>urllib.parse</code></td><td><code>missing_as_none</code>, <code>keep_empty</code>।</td></tr>
+<tr><td><code>xml</code></td><td><code>xml.is_valid_name()</code>, <code>is_valid_text()</code>।</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">Counter</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">Counter</span><span class="p">(</span><span class="s2">"aab"</span><span class="p">)</span> <span class="o">^</span> <span class="n">Counter</span><span class="p">(</span><span class="s2">"abc"</span><span class="p">)</span>      <span class="c1"># কোন অক্ষর কতবার বেশি/কম</span>
+<span class="n">Counter</span><span class="p">({</span><span class="s1">'a'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'c'</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">re</span><span class="o">.</span><span class="n">prefixmatch</span><span class="p">(</span><span class="sa">r</span><span class="s2">"ab"</span><span class="p">,</span> <span class="s2">"abc"</span><span class="p">)</span>
+<span class="o">&lt;</span><span class="n">re</span><span class="o">.</span><span class="n">Match</span> <span class="nb">object</span><span class="p">;</span> <span class="n">span</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">match</span><span class="o">=</span><span class="s1">'ab'</span><span class="o">&gt;</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">buf</span> <span class="o">=</span> <span class="nb">bytearray</span><span class="p">(</span><span class="sa">b</span><span class="s2">"abc</span><span class="se">\n</span><span class="s2">def"</span><span class="p">)</span>
+<span class="o">&gt;&gt;&gt;</span> <span class="n">buf</span><span class="o">.</span><span class="n">take_bytes</span><span class="p">(</span><span class="n">buf</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="sa">b</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span> <span class="n">buf</span>
+<span class="p">(</span><span class="sa">b</span><span class="s1">'abc</span><span class="se">\n</span><span class="s1">'</span><span class="p">,</span> <span class="nb">bytearray</span><span class="p">(</span><span class="sa">b</span><span class="s1">'def'</span><span class="p">))</span>
+</code></pre></div>
+
+<h2 id="removed">১৫. যা বাদ গেল</h2>
+<ul>
+<li><code>sre_compile</code>, <code>sre_constants</code>, <code>sre_parse</code> মডিউল (দরকার হলে <code>re</code>)।</li>
+<li><code>http.server</code>-এর <code>CGIHTTPRequestHandler</code> আর <code>--cgi</code>।</li>
+<li><code>importlib</code>-এর <code>load_module()</code> (ব্যবহার করুন <code>exec_module()</code>)।</li>
+<li><code>pathlib.PurePath.is_reserved()</code> (বদলে <code>os.path.isreserved()</code>), <code>platform.java_ver()</code>, <code>glob.glob0/glob1</code>, <code>codeobject.co_lnotab</code>।</li>
+<li><code>datetime.strptime()</code>: বছর ছাড়া <code>%d</code> থাকলে এখন <code>ValueError</code> (২৯ ফেব্রুয়ারি-জনিত ভুল এড়াতে)।</li>
+<li>AST node-এর constructor-এ দরকারি আর্গুমেন্ট বাদ দিলে এখন <code>TypeError</code>।</li>
+</ul>
+
+<h2 id="deprecated">১৬. যা deprecated (পরে বাদ যাবে)</h2>
+<p>পুরো তালিকা অফিসিয়াল পাতায় সংস্করণ ধরে (3.16, 3.17, 3.18, 3.19, 3.20, "ভবিষ্যতে") সাজানো। দৈনন্দিন কোডে যা চোখে পড়তে পারে:</p>
+<ul>
+<li><code>profile</code> মডিউল: 3.17-এ বাদ, বদলে <code>profiling.tracing</code>।</li>
+<li><code>.pth</code> ফাইলের <code>import</code> লাইন (নীরবে deprecated)।</li>
+<li>C API-তে <code>PyGILState_*</code> soft-deprecated (সরানো হবে না, তবে নতুন কিছু আসবে না)।</li>
+<li>মডিউলের <code>__loader__</code> আর <code>__package__</code> attribute সরানোর পরিকল্পনা আছে; <code>__spec__</code> ব্যবহার করুন।</li>
+</ul>
+<p>নিজের কোডে deprecated জিনিস খুঁজতে টেস্ট চালান <code>python -W error::DeprecationWarning -m pytest</code> দিয়ে।</p>
+
+<h2 id="c-api">১৭. C extension লেখকদের জন্য</h2>
+<ul>
+<li><strong>PEP 803 (abi3t)</strong>: Stable ABI এখন free-threaded build-এর জন্যও; একটা wheel বানালেই GIL-সহ আর GIL-ছাড়া দুই Python-এ চলে, যদি PEP 697/793/820-এর নতুন API ব্যবহার করেন। meson-python, scikit-build-core, Maturin সমর্থন করে।</li>
+<li><strong>PEP 788</strong>: interpreter বন্ধ হওয়ার সময় thread attach করে deadlock/crash এড়াতে interpreter guard আর view।</li>
+<li><strong>PEP 782</strong>: <code>PyBytesWriter</code>, দক্ষভাবে <code>bytes</code> তৈরির API।</li>
+</ul>
+
+<h2 id="upgrade-checklist">১৮. 3.15-এ উঠার চেকলিস্ট</h2>
+<ol>
+<li>ফাইল পড়া-লেখায় <code>encoding</code> বাদ পড়েছে কি না দেখুন: Windows-এ আচরণ বদলাতে পারে। <code>-X warn_default_encoding</code> সাহায্য করবে।</li>
+<li><code>isinstance(x, dict)</code> দিয়ে mapping চেক করলে <code>frozendict</code> বাদ পড়বে; প্রয়োজনে <code>Mapping</code> ব্যবহার করুন।</li>
+<li><code>sre_*</code>, <code>CGIHTTPRequestHandler</code>, <code>load_module()</code>, <code>co_lnotab</code> ব্যবহার করলে বদলান।</li>
+<li><code>lazy</code> নামে কোনো ভেরিয়েবল থাকলে সমস্যা নেই (soft keyword), তবে টুলিং (formatter, linter) আপডেট করুন।</li>
+<li>startup ধীর হলে উপরের import-গুলো <code>lazy</code> করে মাপুন: <code>python -X importtime app.py</code> দেখায় কোন import কত সময় নিল।</li>
+<li>deprecation warning-কে error বানিয়ে টেস্ট চালান।</li>
+</ol>
+
+<div class="admonition tip">
+<p class="admonition-title">সারসংক্ষেপ</p>
+<p>3.15-এর মূল কথা চারটা: <strong>দ্রুত শুরু</strong> (lazy import), <strong>নিরাপদ ডেটা</strong> (frozendict, sentinel), <strong>সহজ লেখা</strong> (comprehension unpacking, ভালো error message) আর <strong>সব জায়গায় একই আচরণ</strong> (UTF-8)। সাথে বোনাস: থামানো ছাড়াই প্রোডাকশন profile করার টুল আর দ্রুততর JIT।</p>
+</div>

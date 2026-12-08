@@ -1,0 +1,1567 @@
+<div class="admonition note">
+<p class="admonition-title">এই পেজে যা আছে</p>
+<ul>
+<li><code>create_engine()</code>-এর <strong>প্রতিটি</strong> অপশন (পুল, লগিং, isolation level, ক্যাশ, JSON …), আর <code>engine_from_config()</code>, <code>create_mock_engine()</code>, <code>create_pool_from_url()</code>, <code>make_url()</code>।</li>
+<li><code>Engine</code>, <code>Connection</code>-এর <strong>সব</strong> সদস্য।</li>
+<li><code>Transaction</code>, <code>RootTransaction</code>, <code>NestedTransaction</code> (SAVEPOINT), <code>TwoPhaseTransaction</code>।</li>
+<li><code>URL</code> (ডেটাবেস ঠিকানা) আর <code>CreateEnginePlugin</code>।</li>
+</ul>
+</div>
+<p><strong>Engine</strong> হলো ডেটাবেসের সাথে যোগাযোগের কেন্দ্র: একটি কানেকশন পুল আর একটি ডায়ালেক্ট (কোন ডেটাবেস, কোন ড্রাইভার)। অ্যাপে <strong>একবারই</strong> বানান (মডিউল-স্তরে), প্রতি রিকোয়েস্টে নয়। <strong>Connection</strong> হলো পুল থেকে ধার নেওয়া একটি কানেকশন; কাজ শেষে <code>with</code> ব্লক থেকে বেরোলেই পুলে ফেরত যায়। ORM-এর <code>Session</code> ভেতরে এগুলোই ব্যবহার করে। async সংস্করণ (<code>create_async_engine</code>, <code>AsyncEngine</code>) আছে <a href="/blog/sqlalchemy/api/async">Async API পেজে</a>।</p>
+<div class="admonition info">
+<p class="admonition-title">উদাহরণগুলোর জন্য ধরে নেওয়া সেটআপ</p>
+<div class="highlight"><pre><span></span><code><span class="n">URL_STR</span> <span class="o">=</span> <span class="s2">"postgresql+psycopg2://postgres@127.0.0.1/apiref"</span>
+<span class="n">engine</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span>
+<span class="n">md</span> <span class="o">=</span> <span class="n">MetaData</span><span class="p">()</span>
+<span class="n">users</span> <span class="o">=</span> <span class="n">Table</span><span class="p">(</span><span class="s2">"users"</span><span class="p">,</span> <span class="n">md</span><span class="p">,</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"id"</span><span class="p">,</span> <span class="n">Integer</span><span class="p">,</span> <span class="n">primary_key</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="n">Column</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,</span> <span class="n">String</span><span class="p">(</span><span class="mi">50</span><span class="p">)))</span>
+<span class="n">md</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>    <span class="c1"># তিনজন ইউজার: রহিম, করিম, সুমি</span>
+</code></pre></div>
+<p><code>count()</code> টেবিলে কয়টি রো আছে দেখায় (নতুন কানেকশনে, অর্থাৎ শুধু commit হওয়া ডেটা)। সব উদাহরণ PostgreSQL 16-এ চালিয়ে দেখা।</p>
+</div>
+<h2 id="create-engine-group">Engine তৈরির ফাংশন</h2>
+<h2 id="create-engine"><code>create_engine()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_engine</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">create_engine</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি ডেটাবেস URL থেকে <code>Engine</code> বানায়। URL-এর রূপ: <code>ডায়ালেক্ট+ড্রাইভার://ইউজার:পাসওয়ার্ড@হোস্ট:পোর্ট/ডেটাবেস?অপশন</code>। <strong>২.১-এ পরিবর্তন:</strong> ড্রাইভার না লিখলে (<code>postgresql://...</code>) এখন psycopg 3 (<code>psycopg</code>) ব্যবহার হয়, আগে ছিল psycopg2; তাই ড্রাইভার সবসময় স্পষ্ট লিখুন (<code>postgresql+psycopg2://</code>, <code>postgresql+psycopg://</code>, <code>postgresql+asyncpg://</code>)। এখানে কোনো কানেকশন খোলে না; প্রথম <code>connect()</code>-এ খোলে। পাসওয়ার্ডে <code>@</code>, <code>/</code> ইত্যাদি থাকলে URL-এ সরাসরি না লিখে <code>URL.create()</code> ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">max_overflow</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">pool_pre_ping</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">pool_recycle</span><span class="o">=</span><span class="mi">1800</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT 1 + 1"</span><span class="p">)))</span>   <span class="c1"># 2</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">eng</span><span class="o">.</span><span class="n">dialect</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">eng</span><span class="o">.</span><span class="n">driver</span><span class="p">,</span> <span class="nb">type</span><span class="p">(</span><span class="n">eng</span><span class="o">.</span><span class="n">pool</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># postgresql psycopg2 QueuePool</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="create-engine-params"><code>create_engine()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>url</code></td>
+<td style="text-align: left;">ডেটাবেস URL: স্ট্রিং বা <code>URL</code> অবজেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;">• <strong>পুল:</strong> <code>pool_size</code> (ডিফল্ট ৫: পুলে স্থায়ী কানেকশন), <code>max_overflow</code> (ডিফল্ট ১০: চাপের সময় বাড়তি কানেকশন), <code>pool_timeout</code> (ডিফল্ট ৩০ সেকেন্ড: খালি কানেকশনের জন্য কতক্ষণ অপেক্ষা), <code>pool_recycle</code> (এত সেকেন্ডের পুরোনো কানেকশন নতুন করে খোলে; ফায়ারওয়াল/MySQL-এর idle-timeout এড়াতে), <code>pool_pre_ping</code> (প্রতিবার ধার দেওয়ার আগে কানেকশন বেঁচে আছে কি না যাচাই; প্রোডাকশনে <code>True</code> দিন), <code>pool_use_lifo</code> (সবচেয়ে সাম্প্রতিক কানেকশন আগে দেয়), <code>pool_reset_on_return</code> (<code>"rollback"</code> ডিফল্ট), <code>poolclass</code> (যেমন <code>NullPool</code>), <code>pool</code> (তৈরি করা পুল অবজেক্ট), <code>pool_logging_name</code>, <code>echo_pool</code>।<br/>• <strong>লগিং:</strong> <code>echo=True</code> (সব SQL লগ করে; <code>"debug"</code> দিলে রো-ও), <code>hide_parameters=True</code> (লগে প্যারামিটারের মান লুকায়, পাসওয়ার্ড ইত্যাদির জন্য), <code>logging_name</code>।<br/>• <strong>কানেকশন:</strong> <code>connect_args</code> (ড্রাইভারের <code>connect()</code>-এ বাড়তি অপশন, যেমন <code>{"connect_timeout": 5}</code> বা <code>{"options": "-c statement_timeout=5000"}</code>), <code>creator</code> (নিজের কানেকশন-বানানো ফাংশন), <code>isolation_level</code> (<code>"READ COMMITTED"</code>, <code>"REPEATABLE READ"</code>, <code>"SERIALIZABLE"</code>, <code>"AUTOCOMMIT"</code>), <code>module</code> (ভিন্ন DBAPI মডিউল), <code>paramstyle</code>।<br/>• <strong>এক্সিকিউশন:</strong> <code>execution_options</code> (সব কানেকশনের ডিফল্ট অপশন, যেমন <code>{"schema_translate_map": ...}</code>), <code>query_cache_size</code> (ডিফল্ট ৫০০; ০ = ক্যাশ বন্ধ), <code>use_insertmanyvalues</code> ও <code>insertmanyvalues_page_size</code> (বাল্ক INSERT...RETURNING-এর পেজ-আকার, ডিফল্ট ১০০০), <code>enable_from_linting</code> (cartesian product হলে সতর্কবার্তা; ডিফল্ট <code>True</code>), <code>skip_autocommit_rollback</code> (২.০.৪৩: autocommit কানেকশনে অপ্রয়োজনীয় rollback বাদ)।<br/>• <strong>অন্যান্য:</strong> <code>json_serializer</code> / <code>json_deserializer</code> (যেমন <code>orjson</code>), <code>label_length</code>, <code>max_identifier_length</code>, <code>plugins</code>, <code>future</code> (২.০-তে অর্থহীন, শুধু পুরোনো কোডের জন্য), <code>empty_in_strategy</code> (আর ব্যবহার হয় না)।</td>
+</tr>
+</tbody>
+</table>
+<p><strong>পাসওয়ার্ডে বিশেষ অক্ষর থাকলে URL.create(), আর প্রতি কানেকশনে statement timeout</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">url</span> <span class="o">=</span> <span class="n">URL</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="s2">"postgresql+psycopg2"</span><span class="p">,</span> <span class="n">username</span><span class="o">=</span><span class="s2">"postgres"</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s2">"p@ss/w:rd"</span><span class="p">,</span> <span class="n">host</span><span class="o">=</span><span class="s2">"127.0.0.1"</span><span class="p">,</span> <span class="n">database</span><span class="o">=</span><span class="s2">"apiref"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>   <span class="c1"># postgresql+psycopg2://postgres:***@127.0.0.1/apiref</span>
+<span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">,</span> <span class="n">connect_args</span><span class="o">=</span><span class="p">{</span><span class="s2">"options"</span><span class="p">:</span> <span class="s2">"-c statement_timeout=2000"</span><span class="p">})</span>
+<span class="k">with</span> <span class="n">eng</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SHOW statement_timeout"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 2s</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="engine-from-config"><code>engine_from_config()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">engine_from_config</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">engine_from_config</span><span class="p">(</span><span class="n">configuration</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s1">'sqlalchemy.'</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি কনফিগ dict (যেমন <code>.ini</code> ফাইল থেকে পড়া) থেকে Engine বানায়: <code>sqlalchemy.url</code>, <code>sqlalchemy.echo</code> ইত্যাদি prefix-যুক্ত key পড়ে, আর স্ট্রিং মান (<code>"true"</code>, <code>"10"</code>) সঠিক টাইপে রূপান্তর করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">cfg</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"sqlalchemy.url"</span><span class="p">:</span> <span class="n">URL_STR</span><span class="p">,</span> <span class="s2">"sqlalchemy.pool_size"</span><span class="p">:</span> <span class="s2">"3"</span><span class="p">,</span> <span class="s2">"sqlalchemy.echo"</span><span class="p">:</span> <span class="s2">"false"</span><span class="p">,</span> <span class="s2">"other.key"</span><span class="p">:</span> <span class="s2">"x"</span><span class="p">}</span>
+<span class="n">eng</span> <span class="o">=</span> <span class="n">engine_from_config</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">eng</span><span class="o">.</span><span class="n">pool</span><span class="o">.</span><span class="n">size</span><span class="p">(),</span> <span class="n">eng</span><span class="o">.</span><span class="n">echo</span><span class="p">)</span>   <span class="c1"># 3 False</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="engine-from-config-params"><code>engine_from_config()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>configuration</code></td>
+<td style="text-align: left;">কনফিগ dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>prefix</code></td>
+<td style="text-align: left;">যে prefix-যুক্ত key-গুলো পড়া হবে (ডিফল্ট <code>"sqlalchemy."</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;">বাড়তি <code>create_engine()</code> অপশন (কনফিগের ওপরে বসে)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="create-mock-engine"><code>create_mock_engine()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_mock_engine</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">create_mock_engine</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">executor</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>একটি "নকল" engine যা SQL চালায় না, প্রতিটি স্টেটমেন্ট আপনার ফাংশনে পাঠায়। ডেটাবেস ছাড়াই পুরো স্কিমার DDL স্ক্রিপ্ট বানাতে (<code>metadata.create_all()</code>-এর আউটপুট ফাইলে লেখা) কাজে লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">out</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">mock</span> <span class="o">=</span> <span class="n">create_mock_engine</span><span class="p">(</span><span class="s2">"postgresql+psycopg2://"</span><span class="p">,</span> <span class="k">lambda</span> <span class="n">sql</span><span class="p">,</span> <span class="o">*</span><span class="n">a</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">:</span> <span class="n">out</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">sql</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">dialect</span><span class="o">=</span><span class="n">mock</span><span class="o">.</span><span class="n">dialect</span><span class="p">))</span><span class="o">.</span><span class="n">strip</span><span class="p">()))</span>
+<span class="n">md</span><span class="o">.</span><span class="n">create_all</span><span class="p">(</span><span class="n">mock</span><span class="p">,</span> <span class="n">checkfirst</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">out</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># CREATE TABLE users (</span>
+</code></pre></div>
+<h3 id="create-mock-engine-params"><code>create_mock_engine()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>url</code></td>
+<td style="text-align: left;">ডায়ালেক্ট বোঝাতে URL (শুধু ডায়ালেক্ট অংশ লাগে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>executor</code></td>
+<td style="text-align: left;">প্রতিটি স্টেটমেন্ট নিয়ে ডাকা ফাংশন <code>(sql, *multiparams, **params)</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kw</code></td>
+<td style="text-align: left;">বাড়তি অপশন।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="create-pool-from-url"><code>create_pool_from_url()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_pool_from_url</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">create_pool_from_url</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>(২.০.১০) Engine ছাড়া শুধু একটি কানেকশন পুল বানায় (URL আর <code>pool_size</code> ইত্যাদি অপশন থেকে)। কাঁচা DBAPI কানেকশন পুল দরকার এমন বিশেষ ক্ষেত্রে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">pool</span> <span class="o">=</span> <span class="n">create_pool_from_url</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">,</span> <span class="n">pool_size</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">conn</span> <span class="o">=</span> <span class="n">pool</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">pool</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">conn</span><span class="o">.</span><span class="n">cursor</span><span class="p">()</span><span class="o">.</span><span class="n">connection</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">)</span>   <span class="c1"># QueuePool True</span>
+<span class="n">conn</span><span class="o">.</span><span class="n">close</span><span class="p">();</span> <span class="n">pool</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="create-pool-from-url-params"><code>create_pool_from_url()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>url</code></td>
+<td style="text-align: left;">ডেটাবেস URL।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;">পুলের অপশন (<code>pool_size</code>, <code>poolclass</code>, <code>pre_ping</code> …; <code>pool_</code> prefix ছাড়াও দেওয়া যায়)।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="make-url"><code>make_url()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">make_url</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">make_url</span><span class="p">(</span><span class="n">name_or_url</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">keep_blank_values</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>স্ট্রিং থেকে একটি <code>URL</code> অবজেক্ট বানায় (অংশগুলো আলাদা করে পড়তে/বদলাতে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql+asyncpg://app:secret@db.example.com:6432/shop?ssl=require"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">drivername</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">host</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">port</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">database</span><span class="p">,</span> <span class="nb">dict</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">query</span><span class="p">))</span>   <span class="c1"># postgresql+asyncpg db.example.com 6432 shop {'ssl': 'require'}</span>
+</code></pre></div>
+<h3 id="make-url-params"><code>make_url()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>name_or_url</code></td>
+<td style="text-align: left;">URL স্ট্রিং বা <code>URL</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>keep_blank_values</code></td>
+<td style="text-align: left;">(২.১.৬) <code>True</code> দিলে <code>?key=</code> ধরনের খালি মানের query অপশনও রাখে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="result-tuple"><code>result_tuple()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">result_tuple</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">result_tuple</span><span class="p">(</span><span class="n">fields</span><span class="p">,</span> <span class="n">extra</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>নির্দিষ্ট কলাম-নামের <code>Row</code> বানানোর একটি ফ্যাক্টরি দেয়; ORM ও extension ভেতরে ব্যবহার করে। অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">result_tuple</span>
+<span class="n">make_row</span> <span class="o">=</span> <span class="n">result_tuple</span><span class="p">([</span><span class="s2">"id"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">])</span>
+<span class="n">r</span> <span class="o">=</span> <span class="n">make_row</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"রহিম"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">_mapping</span><span class="p">[</span><span class="s2">"id"</span><span class="p">])</span>   <span class="c1"># রহিম 1</span>
+</code></pre></div>
+<h3 id="result-tuple-params"><code>result_tuple()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>fields</code></td>
+<td style="text-align: left;">কলামের নামগুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>extra</code></td>
+<td style="text-align: left;">ভেতরের বাড়তি তথ্য।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="connection-memoize"><code>connection_memoize()</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">connection_memoize</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="n">connection_memoize</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ফাংশন</p>
+<p>ডেকোরেটর: একটি কানেকশনের ওপর চলা ফাংশনের ফল <code>connection.info</code>-তে রেখে দেয়, পরের বার আবার না চালিয়ে সেটাই দেয় (ডায়ালেক্ট ভেতরে ব্যবহার করে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">connection_memoize</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Probe</span><span class="p">:</span>
+    <span class="nd">@connection_memoize</span><span class="p">(</span><span class="s2">"_server_version"</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">version</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">connection</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">connection</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SHOW server_version_num"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">()</span>
+<span class="n">p</span> <span class="o">=</span> <span class="n">Probe</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span> <span class="o">==</span> <span class="n">p</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="n">engine</span><span class="p">))</span>   <span class="c1"># True  (দ্বিতীয়বার কুয়েরি চলেনি, connection.info থেকে এসেছে)</span>
+</code></pre></div>
+<h3 id="connection-memoize-params"><code>connection_memoize()</code>-এর সব প্যারামিটার</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>key</code></td>
+<td style="text-align: left;"><code>connection.info</code>-এ যে key-তে ফল রাখা হবে।</td>
+</tr>
+</tbody>
+</table>
+<h2 id="engine-group">Engine ও Connection</h2>
+<h2 id="engine"><code>Engine</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Engine</span>
+</code></pre></div>
+<p><code>create_engine()</code>-এর ফল। thread-safe, তাই পুরো অ্যাপে একটি শেয়ার করুন। কাজ করতে <code>connect()</code> (নিজে commit) বা <code>begin()</code> (ব্লক শেষে নিজে থেকে commit) দিয়ে একটি <code>Connection</code> নিন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>                       <span class="c1"># ব্লক সফলভাবে শেষ হলে COMMIT, এরর হলে ROLLBACK</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"নতুন"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="engine-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#engine-begin"><code>begin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি কানেকশন খুলে ট্রানজ্যাকশন শুরু করে (context manager)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-clear-compiled-cache"><code>clear_compiled_cache()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কম্পাইল করা SQL-এর ক্যাশ খালি করে (মেমরি পরীক্ষা বা টেস্টে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-connect"><code>connect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুল থেকে একটি <code>Connection</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-dialect"><code>dialect</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ব্যবহৃত <code>Dialect</code> অবজেক্ট (ডেটাবেস-নির্দিষ্ট আচরণ: SQL কম্পাইল, টাইপ, ড্রাইভার)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-dispose"><code>dispose()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুলের সব কানেকশন বন্ধ করে নতুন একটি খালি পুল বসায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-driver"><code>driver</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">DBAPI ড্রাইভারের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-echo"><code>echo</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">SQL লগিং চালু/বন্ধ; রানটাইমে বদলানো যায় (<code>engine.echo = True</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-engine"><code>engine</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">নিজেকেই দেয় (<code>Connection.engine</code>-এর সাথে একই ইন্টারফেসের জন্য)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-execution-options"><code>execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">নির্দিষ্ট execution option-সহ একটি <strong>নতুন</strong> Engine-রূপ দেয় (একই পুল শেয়ার করে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-get-execution-options"><code>get_execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেট করা execution option-গুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-hide-parameters"><code>hide_parameters</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">লগ/এরর মেসেজে প্যারামিটারের মান লুকানো হবে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-logging-name"><code>logging_name</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">লগ রেকর্ডে এই engine-এর নাম (না দিলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-name"><code>name</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">ডায়ালেক্টের নাম।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-pool"><code>pool</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">কানেকশন পুল অবজেক্ট (<code>QueuePool</code> ইত্যাদি; বিস্তারিত <a href="/blog/sqlalchemy/api/pool">পুল পেজে</a>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-raw-connection"><code>raw_connection()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">SQLAlchemy-র <code>Connection</code> ছাড়া সরাসরি DBAPI কানেকশন (পুল-মোড়ানো) দেয়; ড্রাইভারের বিশেষ ফিচার (যেমন psycopg2-এর <code>copy_expert</code>) লাগলে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-update-execution-options"><code>update_execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই engine-এর ডিফল্ট execution option <strong>জায়গাতেই</strong> বদলায় (নতুন রূপ নয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#engine-url"><code>url</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">engine-এর <code>URL</code> (পাসওয়ার্ড লুকিয়ে দেখায়)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="engine-begin"><code>Engine.begin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি কানেকশন খুলে ট্রানজ্যাকশন শুরু করে (context manager)। ব্লক সফল হলে <strong>commit</strong>, exception হলে <strong>rollback</strong>, শেষে কানেকশন পুলে ফেরত। "কাজ করো আর সেভ করো"-এর সবচেয়ে নিরাপদ রূপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">try</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"এক"</span><span class="p">))</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"মাঝপথে সমস্যা"</span><span class="p">)</span>
+<span class="k">except</span> <span class="ne">RuntimeError</span><span class="p">:</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 3  (rollback হয়েছে)</span>
+</code></pre></div>
+<h3 id="engine-clear-compiled-cache"><code>Engine.clear_compiled_cache()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Engine</span><span class="o">.</span><span class="n">clear_compiled_cache</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কম্পাইল করা SQL-এর ক্যাশ খালি করে (মেমরি পরীক্ষা বা টেস্টে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<span class="n">engine</span><span class="o">.</span><span class="n">clear_compiled_cache</span><span class="p">()</span>   <span class="c1"># পরের কুয়েরি আবার কম্পাইল হবে</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"ok"</span><span class="p">)</span>   <span class="c1"># ok</span>
+</code></pre></div>
+<h3 id="engine-connect"><code>Engine.connect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুল থেকে একটি <code>Connection</code> দেয়। ট্রানজ্যাকশন প্রথম স্টেটমেন্টে নিজে থেকে শুরু হয় (autobegin); <strong><code>conn.commit()</code> না ডাকলে</strong> কানেকশন বন্ধের সময় rollback হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"সেভ হবে না"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 3</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"সেভ হবে"</span><span class="p">))</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="engine-dialect"><code>Engine.dialect</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ব্যবহৃত <code>Dialect</code> অবজেক্ট (ডেটাবেস-নির্দিষ্ট আচরণ: SQL কম্পাইল, টাইপ, ড্রাইভার)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">dialect</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">engine</span><span class="o">.</span><span class="n">dialect</span><span class="o">.</span><span class="n">server_version_info</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">)</span>   <span class="c1"># postgresql False</span>
+</code></pre></div>
+<h3 id="engine-dispose"><code>Engine.dispose()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">(</span><span class="n">close</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুলের সব কানেকশন বন্ধ করে নতুন একটি খালি পুল বসায়। অ্যাপ বন্ধের সময় (FastAPI lifespan-এর শেষে), টেস্টের শেষে, বা <strong>fork-এর পর চাইল্ড প্রসেসে</strong> (<code>dispose(close=False)</code>, যাতে প্যারেন্টের কানেকশনে হাত না পড়ে) ডাকুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">():</span>
+    <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedin</span><span class="p">())</span>   <span class="c1"># 1</span>
+<span class="n">engine</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedin</span><span class="p">())</span>   <span class="c1"># 0</span>
+</code></pre></div>
+<h3 id="engine-driver"><code>Engine.driver</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>DBAPI ড্রাইভারের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">driver</span><span class="p">)</span>   <span class="c1"># psycopg2</span>
+</code></pre></div>
+<h3 id="engine-echo"><code>Engine.echo</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>SQL লগিং চালু/বন্ধ; রানটাইমে বদলানো যায় (<code>engine.echo = True</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">echo</span><span class="p">)</span>   <span class="c1"># None  (echo দেওয়া হয়নি)</span>
+</code></pre></div>
+<h3 id="engine-engine"><code>Engine.engine</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>নিজেকেই দেয় (<code>Connection.engine</code>-এর সাথে একই ইন্টারফেসের জন্য)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">engine</span> <span class="ow">is</span> <span class="n">engine</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="engine-execution-options"><code>Engine.execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Engine</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="o">**</span><span class="n">opt</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>নির্দিষ্ট execution option-সহ একটি <strong>নতুন</strong> Engine-রূপ দেয় (একই পুল শেয়ার করে)। যেমন একটি "AUTOCOMMIT" রূপ, বা ভিন্ন স্কিমা ম্যাপ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">autocommit_engine</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">isolation_level</span><span class="o">=</span><span class="s2">"AUTOCOMMIT"</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">autocommit_engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"অটো"</span><span class="p">))</span>   <span class="c1"># commit ছাড়াই সাথে সাথে সেভ</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">(),</span> <span class="n">autocommit_engine</span><span class="o">.</span><span class="n">pool</span> <span class="ow">is</span> <span class="n">engine</span><span class="o">.</span><span class="n">pool</span><span class="p">)</span>   <span class="c1"># 4 True</span>
+</code></pre></div>
+<h3 id="engine-get-execution-options"><code>Engine.get_execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Engine</span><span class="o">.</span><span class="n">get_execution_options</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেট করা execution option-গুলো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">stream_results</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">get_execution_options</span><span class="p">()))</span>   <span class="c1"># {'stream_results': True}</span>
+</code></pre></div>
+<h3 id="engine-hide-parameters"><code>Engine.hide_parameters</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>লগ/এরর মেসেজে প্যারামিটারের মান লুকানো হবে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">,</span> <span class="n">hide_parameters</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">hide_parameters</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="engine-logging-name"><code>Engine.logging_name</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>লগ রেকর্ডে এই engine-এর নাম (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">,</span> <span class="n">logging_name</span><span class="o">=</span><span class="s2">"main"</span><span class="p">)</span><span class="o">.</span><span class="n">logging_name</span><span class="p">)</span>   <span class="c1"># main</span>
+</code></pre></div>
+<h3 id="engine-name"><code>Engine.name</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>ডায়ালেক্টের নাম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>   <span class="c1"># postgresql</span>
+</code></pre></div>
+<h3 id="engine-pool"><code>Engine.pool</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>কানেকশন পুল অবজেক্ট (<code>QueuePool</code> ইত্যাদি; বিস্তারিত <a href="/blog/sqlalchemy/api/pool">পুল পেজে</a>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">pool</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">engine</span><span class="o">.</span><span class="n">pool</span><span class="o">.</span><span class="n">size</span><span class="p">(),</span> <span class="n">engine</span><span class="o">.</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedout</span><span class="p">())</span>   <span class="c1"># QueuePool 5 0</span>
+</code></pre></div>
+<h3 id="engine-raw-connection"><code>Engine.raw_connection()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Engine</span><span class="o">.</span><span class="n">raw_connection</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>SQLAlchemy-র <code>Connection</code> ছাড়া সরাসরি DBAPI কানেকশন (পুল-মোড়ানো) দেয়; ড্রাইভারের বিশেষ ফিচার (যেমন psycopg2-এর <code>copy_expert</code>) লাগলে। <code>close()</code> করলে পুলে ফেরত যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">raw</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">raw_connection</span><span class="p">()</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">cur</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">cursor</span><span class="p">();</span> <span class="n">cur</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SELECT count(*) FROM users"</span><span class="p">);</span> <span class="nb">print</span><span class="p">(</span><span class="n">cur</span><span class="o">.</span><span class="n">fetchone</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>   <span class="c1"># 3</span>
+<span class="k">finally</span><span class="p">:</span>
+    <span class="n">raw</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="engine-update-execution-options"><code>Engine.update_execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Engine</span><span class="o">.</span><span class="n">update_execution_options</span><span class="p">(</span><span class="o">**</span><span class="n">opt</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই engine-এর ডিফল্ট execution option <strong>জায়গাতেই</strong> বদলায় (নতুন রূপ নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">engine</span><span class="o">.</span><span class="n">update_execution_options</span><span class="p">(</span><span class="n">compiled_cache</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"compiled_cache"</span> <span class="ow">in</span> <span class="n">engine</span><span class="o">.</span><span class="n">get_execution_options</span><span class="p">())</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="engine-url"><code>Engine.url</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>engine-এর <code>URL</code> (পাসওয়ার্ড লুকিয়ে দেখায়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">create_engine</span><span class="p">(</span><span class="s2">"postgresql+psycopg2://u:secret@h/db"</span><span class="p">)</span><span class="o">.</span><span class="n">url</span><span class="p">)</span>   <span class="c1"># postgresql+psycopg2://u:***@h/db</span>
+</code></pre></div>
+<h2 id="connection"><code>Connection</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">Connection</span>
+</code></pre></div>
+<p>পুল থেকে নেওয়া একটি ডেটাবেস কানেকশন: SQL চালানো (<code>execute()</code>, <code>scalar()</code>, <code>scalars()</code>, <code>exec_driver_sql()</code>), ট্রানজ্যাকশন (<code>commit()</code>, <code>rollback()</code>, <code>begin_nested()</code>), আর কানেকশন-স্তরের অপশন। <strong>thread-safe নয়</strong>: প্রতি thread/task-এ আলাদা কানেকশন নিন, আর সবসময় <code>with</code> দিয়ে ব্যবহার করুন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">,</span> <span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span> <span class="o">&lt;</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">([</span><span class="nb">tuple</span><span class="p">(</span><span class="n">r</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">])</span>   <span class="c1"># [(1, 'রহিম'), (2, 'করিম')]</span>
+</code></pre></div>
+<h3 id="connection-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#connection-begin"><code>begin()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্পষ্টভাবে ট্রানজ্যাকশন শুরু করে (<code>RootTransaction</code>); context manager হিসেবে ব্লক শেষে commit/rollback।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-begin-nested"><code>begin_nested()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশনের ভেতরে একটি <strong>SAVEPOINT</strong>: শুধু এই অংশ rollback করা যায়, বাইরের কাজ থাকে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-begin-twophase"><code>begin_twophase()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">two-phase (XA) ট্রানজ্যাকশন শুরু করে: একাধিক ডেটাবেসে একসাথে commit নিশ্চিত করতে (<code>prepare()</code> তারপর <code>commit()</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-close"><code>close()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশন বন্ধ করে পুলে ফেরত দেয় (চলমান ট্রানজ্যাকশন rollback হয়)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-closed"><code>closed</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">কানেকশন বন্ধ কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-commit"><code>commit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চলমান ট্রানজ্যাকশন commit করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-commit-prepared"><code>commit_prepared()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">আগে <code>prepare()</code> করা একটি two-phase ট্রানজ্যাকশন (xid দিয়ে) commit করে; ক্র্যাশের পর পুনরুদ্ধারে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-connection"><code>connection</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">নিচের DBAPI কানেকশন (পুল-মোড়ানো <code>PoolProxiedConnection</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-default-isolation-level"><code>default_isolation_level</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">কানেকশন খোলার সময় ডেটাবেসের ডিফল্ট isolation level।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-detach"><code>detach()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশনটিকে পুল থেকে আলাদা করে: <code>close()</code> করলে পুলে না ফিরে আসলেই বন্ধ হয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-dialect"><code>dialect</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ব্যবহৃত ডায়ালেক্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-engine"><code>engine</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে Engine থেকে কানেকশনটি এসেছে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-exec-driver-sql"><code>exec_driver_sql()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি কাঁচা SQL স্ট্রিং সরাসরি ড্রাইভারে চালায় (SQLAlchemy-র কম্পাইল ছাড়া)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-execute"><code>execute()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি স্টেটমেন্ট (<code>select()</code>, <code>insert()</code>, <code>text()</code> …) চালিয়ে <code>CursorResult</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-execution-options"><code>execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">এই কানেকশনের execution option সেট করে (জায়গাতেই): <code>isolation_level</code>, <code>stream_results</code>, <code>yield_per</code>, <code>schema_translate_map</code>, <code>logging_token</code>, <code>compiled_cache</code> ইত্যাদি।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-get-execution-options"><code>get_execution_options()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">সেট করা execution option-গুলো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-get-isolation-level"><code>get_isolation_level()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেটাবেসে এই কানেকশনের <strong>বর্তমান</strong> isolation level (একটি কুয়েরি চালিয়ে জানে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-get-nested-transaction"><code>get_nested_transaction()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চলমান SAVEPOINT (<code>NestedTransaction</code>), না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-get-transaction"><code>get_transaction()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চলমান মূল ট্রানজ্যাকশন, না থাকলে <code>None</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-in-nested-transaction"><code>in_nested_transaction()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">SAVEPOINT চলছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-in-transaction"><code>in_transaction()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশন চলছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-info"><code>info</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">নিচের DBAPI কানেকশনের সাথে যুক্ত dict: কানেকশন পুলে ফিরলেও থেকে যায়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-invalidate"><code>invalidate()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কানেকশনটিকে "নষ্ট" ঘোষণা করে: পুল এটিকে আর ব্যবহার করবে না, পরের কাজে নতুন কানেকশন খুলবে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-invalidated"><code>invalidated</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">কানেকশন invalidate হয়েছে কি না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-recover-twophase"><code>recover_twophase()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডেটাবেসে "prepared" অবস্থায় আটকে থাকা two-phase ট্রানজ্যাকশনগুলোর xid তালিকা দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-rollback"><code>rollback()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">চলমান ট্রানজ্যাকশন বাতিল করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-rollback-prepared"><code>rollback_prepared()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>prepare()</code> করা two-phase ট্রানজ্যাকশন rollback করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-scalar"><code>scalar()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্টেটমেন্ট চালিয়ে প্রথম রো-র প্রথম কলাম দেয় (রো না থাকলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-scalars"><code>scalars()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">স্টেটমেন্ট চালিয়ে প্রতিটি রো-র প্রথম কলামের <code>ScalarResult</code> দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-schema-for-object"><code>schema_for_object()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">একটি স্কিমা-অবজেক্টের আসল স্কিমা নাম দেয়, <code>schema_translate_map</code> হিসাবে নিয়ে (মাল্টি-টেন্যান্টে কাজে লাগে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#connection-should-close-with-result"><code>should_close_with_result</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট (internal)</td>
+<td style="text-align: left;">(পুরোনো API-র অবশেষ) রেজাল্ট শেষ হলে কানেকশন বন্ধ হবে কি না; ২.০-তে সবসময় <code>False</code>।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="connection-begin"><code>Connection.begin()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্পষ্টভাবে ট্রানজ্যাকশন শুরু করে (<code>RootTransaction</code>); context manager হিসেবে ব্লক শেষে commit/rollback। সাধারণত autobegin যথেষ্ট, তবে "এই ব্লকটুকু একটি ট্রানজ্যাকশন" বোঝাতে ভালো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">():</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ব্লকে"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="connection-begin-nested"><code>Connection.begin_nested()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশনের ভেতরে একটি <strong>SAVEPOINT</strong>: শুধু এই অংশ rollback করা যায়, বাইরের কাজ থাকে। "চেষ্টা করো, না হলে বাদ দাও"-এর জন্য (যেমন ডুপ্লিকেট এড়িয়ে বাল্ক insert)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"থাকবে"</span><span class="p">))</span>
+    <span class="n">sp</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"বাদ যাবে"</span><span class="p">))</span>
+    <span class="n">sp</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>                                   <span class="c1"># শুধু SAVEPOINT পর্যন্ত ফেরত</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="connection-begin-twophase"><code>Connection.begin_twophase()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">begin_twophase</span><span class="p">(</span><span class="n">xid</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>two-phase (XA) ট্রানজ্যাকশন শুরু করে: একাধিক ডেটাবেসে একসাথে commit নিশ্চিত করতে (<code>prepare()</code> তারপর <code>commit()</code>)। PostgreSQL-এ <code>max_prepared_transactions</code> &gt; ০ লাগে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SHOW max_prepared_transactions"</span><span class="p">)</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># 0  (ডিফল্টে বন্ধ, তাই এখানে চালানো হলো না)</span>
+</code></pre></div>
+<h3 id="connection-close"><code>Connection.close()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশন বন্ধ করে পুলে ফেরত দেয় (চলমান ট্রানজ্যাকশন rollback হয়)। <code>with</code> ব্লক নিজেই এটা করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">conn</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">();</span> <span class="n">conn</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">closed</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-closed"><code>Connection.closed</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কানেকশন বন্ধ কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">closed</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="connection-commit"><code>Connection.commit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চলমান ট্রানজ্যাকশন commit করে। পরের স্টেটমেন্টে নতুন ট্রানজ্যাকশন নিজে শুরু হয় ("commit as you go")।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">conn</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"খ"</span><span class="p">))</span>          <span class="c1"># commit হয়নি</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="connection-commit-prepared"><code>Connection.commit_prepared()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">commit_prepared</span><span class="p">(</span><span class="n">xid</span><span class="p">,</span> <span class="n">recover</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>আগে <code>prepare()</code> করা একটি two-phase ট্রানজ্যাকশন (xid দিয়ে) commit করে; ক্র্যাশের পর পুনরুদ্ধারে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">Connection</span><span class="o">.</span><span class="n">commit_prepared</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-connection"><code>Connection.connection</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>নিচের DBAPI কানেকশন (পুল-মোড়ানো <code>PoolProxiedConnection</code>)। ড্রাইভারের নিজস্ব মেথড লাগলে; <code>.dbapi_connection</code> দিয়ে একদম কাঁচা অবজেক্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">connection</span><span class="o">.</span><span class="n">dbapi_connection</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="p">)</span>   <span class="c1"># psycopg2.extensions</span>
+</code></pre></div>
+<h3 id="connection-default-isolation-level"><code>Connection.default_isolation_level</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কানেকশন খোলার সময় ডেটাবেসের ডিফল্ট isolation level।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">default_isolation_level</span><span class="p">)</span>   <span class="c1"># READ COMMITTED</span>
+</code></pre></div>
+<h3 id="connection-detach"><code>Connection.detach()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশনটিকে পুল থেকে আলাদা করে: <code>close()</code> করলে পুলে না ফিরে আসলেই বন্ধ হয়। কানেকশনে এমন অবস্থা বদলালে (session ভ্যারিয়েবল) যা অন্যদের কাছে যাওয়া উচিত নয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedout</span><span class="p">())</span>   <span class="c1"># 1</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SET search_path TO pg_catalog"</span><span class="p">)</span>   <span class="c1"># এই কানেকশন আর পুলে ফিরবে না</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">pool</span><span class="o">.</span><span class="n">checkedout</span><span class="p">())</span>   <span class="c1"># 0  (পুল আর এটিকে নিজের ধরে না)</span>
+</code></pre></div>
+<h3 id="connection-dialect"><code>Connection.dialect</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ব্যবহৃত ডায়ালেক্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">dialect</span> <span class="ow">is</span> <span class="n">engine</span><span class="o">.</span><span class="n">dialect</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-engine"><code>Connection.engine</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে Engine থেকে কানেকশনটি এসেছে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">engine</span> <span class="ow">is</span> <span class="n">engine</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-exec-driver-sql"><code>Connection.exec_driver_sql()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি কাঁচা SQL স্ট্রিং সরাসরি ড্রাইভারে চালায় (SQLAlchemy-র কম্পাইল ছাড়া)। প্যারামিটার ড্রাইভারের নিজস্ব রূপে (psycopg2-তে <code>%(name)s</code>)। সাধারণত <code>text()</code> ভালো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">exec_driver_sql</span><span class="p">(</span><span class="s2">"SELECT name FROM users WHERE id = </span><span class="si">%(i)s</span><span class="s2">"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"i"</span><span class="p">:</span> <span class="mi">3</span><span class="p">})</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># সুমি</span>
+</code></pre></div>
+<h3 id="connection-execute"><code>Connection.execute()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি স্টেটমেন্ট (<code>select()</code>, <code>insert()</code>, <code>text()</code> …) চালিয়ে <code>CursorResult</code> দেয়। প্যারামিটার dict দিলে একবার, dict-এর তালিকা দিলে <strong>executemany</strong> (বাল্ক)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">r</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">),</span> <span class="p">[{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"ক"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"খ"</span><span class="p">}])</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">rowcount</span><span class="p">)</span>   <span class="c1"># 2</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT name FROM users WHERE id = :i"</span><span class="p">),</span> <span class="p">{</span><span class="s2">"i"</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span><span class="o">.</span><span class="n">scalar</span><span class="p">())</span>   <span class="c1"># রহিম</span>
+</code></pre></div>
+<h3 id="connection-execution-options"><code>Connection.execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="o">**</span><span class="n">opt</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>এই কানেকশনের execution option সেট করে (জায়গাতেই): <code>isolation_level</code>, <code>stream_results</code>, <code>yield_per</code>, <code>schema_translate_map</code>, <code>logging_token</code>, <code>compiled_cache</code> ইত্যাদি।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">isolation_level</span><span class="o">=</span><span class="s2">"SERIALIZABLE"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">get_isolation_level</span><span class="p">())</span>   <span class="c1"># SERIALIZABLE</span>
+</code></pre></div>
+<h3 id="connection-get-execution-options"><code>Connection.get_execution_options()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">get_execution_options</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>সেট করা execution option-গুলো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">stream_results</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">get_execution_options</span><span class="p">()))</span>   <span class="c1"># {'stream_results': True}</span>
+</code></pre></div>
+<h3 id="connection-get-isolation-level"><code>Connection.get_isolation_level()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">get_isolation_level</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেটাবেসে এই কানেকশনের <strong>বর্তমান</strong> isolation level (একটি কুয়েরি চালিয়ে জানে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">get_isolation_level</span><span class="p">())</span>   <span class="c1"># READ COMMITTED</span>
+</code></pre></div>
+<h3 id="connection-get-nested-transaction"><code>Connection.get_nested_transaction()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">get_nested_transaction</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চলমান SAVEPOINT (<code>NestedTransaction</code>), না থাকলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">sp</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">get_nested_transaction</span><span class="p">()</span> <span class="ow">is</span> <span class="n">sp</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-get-transaction"><code>Connection.get_transaction()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">get_transaction</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চলমান মূল ট্রানজ্যাকশন, না থাকলে <code>None</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">get_transaction</span><span class="p">())</span>   <span class="c1"># None</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">get_transaction</span><span class="p">())</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># RootTransaction</span>
+</code></pre></div>
+<h3 id="connection-in-nested-transaction"><code>Connection.in_nested_transaction()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">in_nested_transaction</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>SAVEPOINT চলছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">in_nested_transaction</span><span class="p">());</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">();</span> <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">in_nested_transaction</span><span class="p">())</span>
+<span class="c1"># False</span>
+<span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-in-transaction"><code>Connection.in_transaction()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশন চলছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">());</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">text</span><span class="p">(</span><span class="s2">"SELECT 1"</span><span class="p">));</span> <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">in_transaction</span><span class="p">())</span>
+<span class="c1"># False</span>
+<span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-info"><code>Connection.info</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>নিচের DBAPI কানেকশনের সাথে যুক্ত dict: কানেকশন পুলে ফিরলেও থেকে যায়। কানেকশন-ভিত্তিক ক্যাশ রাখতে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"tenant"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"shop1"</span>
+<span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>            <span class="c1"># পুল থেকে একই কানেকশন আবার এল</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"tenant"</span><span class="p">))</span>   <span class="c1"># shop1</span>
+</code></pre></div>
+<h3 id="connection-invalidate"><code>Connection.invalidate()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">invalidate</span><span class="p">(</span><span class="n">exception</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কানেকশনটিকে "নষ্ট" ঘোষণা করে: পুল এটিকে আর ব্যবহার করবে না, পরের কাজে নতুন কানেকশন খুলবে। নেটওয়ার্ক-ত্রুটির পর SQLAlchemy নিজেও এটা করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">invalidate</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">invalidated</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-invalidated"><code>Connection.invalidated</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>কানেকশন invalidate হয়েছে কি না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">invalidated</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="connection-recover-twophase"><code>Connection.recover_twophase()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">recover_twophase</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডেটাবেসে "prepared" অবস্থায় আটকে থাকা two-phase ট্রানজ্যাকশনগুলোর xid তালিকা দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">recover_twophase</span><span class="p">())</span>   <span class="c1"># []</span>
+</code></pre></div>
+<h3 id="connection-rollback"><code>Connection.rollback()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>চলমান ট্রানজ্যাকশন বাতিল করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"বাতিল"</span><span class="p">));</span> <span class="n">conn</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">count</span><span class="p">())</span><span class="o">.</span><span class="n">select_from</span><span class="p">(</span><span class="n">users</span><span class="p">)))</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="connection-rollback-prepared"><code>Connection.rollback_prepared()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">rollback_prepared</span><span class="p">(</span><span class="n">xid</span><span class="p">,</span> <span class="n">recover</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>prepare()</code> করা two-phase ট্রানজ্যাকশন rollback করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">Connection</span><span class="o">.</span><span class="n">rollback_prepared</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="connection-scalar"><code>Connection.scalar()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্টেটমেন্ট চালিয়ে প্রথম রো-র প্রথম কলাম দেয় (রো না থাকলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">func</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))))</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="connection-scalars"><code>Connection.scalars()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">statement</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">execution_options</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>স্টেটমেন্ট চালিয়ে প্রতিটি রো-র প্রথম কলামের <code>ScalarResult</code> দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">scalars</span><span class="p">(</span><span class="n">select</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">order_by</span><span class="p">(</span><span class="n">users</span><span class="o">.</span><span class="n">c</span><span class="o">.</span><span class="n">id</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">())</span>   <span class="c1"># ['রহিম', 'করিম', 'সুমি']</span>
+</code></pre></div>
+<h3 id="connection-schema-for-object"><code>Connection.schema_for_object()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Connection</span><span class="o">.</span><span class="n">schema_for_object</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>একটি স্কিমা-অবজেক্টের আসল স্কিমা নাম দেয়, <code>schema_translate_map</code> হিসাবে নিয়ে (মাল্টি-টেন্যান্টে কাজে লাগে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">conn</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">schema_translate_map</span><span class="o">=</span><span class="p">{</span><span class="kc">None</span><span class="p">:</span> <span class="s2">"tenant_7"</span><span class="p">})</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">schema_for_object</span><span class="p">(</span><span class="n">users</span><span class="p">))</span>   <span class="c1"># tenant_7</span>
+</code></pre></div>
+<h3 id="connection-should-close-with-result"><code>Connection.should_close_with_result</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>(পুরোনো API-র অবশেষ) রেজাল্ট শেষ হলে কানেকশন বন্ধ হবে কি না; ২.০-তে সবসময় <code>False</code>।</p>
+<h2 id="transaction-group">Transaction</h2>
+<h2 id="transaction"><code>Transaction</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">Transaction</span>
+</code></pre></div>
+<p><code>conn.begin()</code> / <code>begin_nested()</code> / <code>begin_twophase()</code>-এর ফলের মূল ক্লাস। context manager হিসেবে ব্যবহার করুন; ব্লক শেষে নিজে থেকে commit (এরর হলে rollback)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">tx</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">))</span>
+    <span class="n">tx</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<h3 id="transaction-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#transaction-close"><code>close()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশন বন্ধ করে: শেষ না হয়ে থাকলে rollback (মূল ট্রানজ্যাকশনে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#transaction-commit"><code>commit()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশন commit করে (SAVEPOINT হলে <code>RELEASE SAVEPOINT</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#transaction-is-valid"><code>is_valid</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">ট্রানজ্যাকশন এখনো ব্যবহারযোগ্য কি না (কানেকশন invalidate হলে <code>False</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#transaction-rollback"><code>rollback()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশন বাতিল করে।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="transaction-close"><code>Transaction.close()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Transaction</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশন বন্ধ করে: শেষ না হয়ে থাকলে rollback (মূল ট্রানজ্যাকশনে)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">tx</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">();</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">tx</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h3 id="transaction-commit"><code>Transaction.commit()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Transaction</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশন commit করে (SAVEPOINT হলে <code>RELEASE SAVEPOINT</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">tx</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">();</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">tx</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">tx</span><span class="o">.</span><span class="n">is_active</span><span class="p">)</span>   <span class="c1"># False</span>
+</code></pre></div>
+<h3 id="transaction-is-valid"><code>Transaction.is_valid</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>ট্রানজ্যাকশন এখনো ব্যবহারযোগ্য কি না (কানেকশন invalidate হলে <code>False</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span><span class="o">.</span><span class="n">is_valid</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="transaction-rollback"><code>Transaction.rollback()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">Transaction</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশন বাতিল করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">tx</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">();</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">));</span> <span class="n">tx</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 3</span>
+</code></pre></div>
+<h2 id="roottransaction"><code>RootTransaction</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">RootTransaction</span>
+</code></pre></div>
+<p>কানেকশনের মূল (সবচেয়ে বাইরের) ট্রানজ্যাকশন: <code>BEGIN</code> ... <code>COMMIT</code>/<code>ROLLBACK</code>। autobegin বা <code>conn.begin()</code> থেকে আসে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">())</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># RootTransaction</span>
+</code></pre></div>
+<h3 id="roottransaction-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#roottransaction-connection"><code>connection</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">যে <code>Connection</code>-এর ট্রানজ্যাকশন।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#roottransaction-is-active"><code>is_active</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ট্রানজ্যাকশন এখনো চলছে কি না (commit/rollback-এর পর <code>False</code>)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৪টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>RootTransaction</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Transaction</code> থেকে:</strong> <a href="#transaction-close"><code>close()</code></a> · <a href="#transaction-commit"><code>commit()</code></a> · <a href="#transaction-is-valid"><code>is_valid</code></a> · <a href="#transaction-rollback"><code>rollback()</code></a></p>
+</details>
+<h3 id="roottransaction-connection"><code>RootTransaction.connection</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>যে <code>Connection</code>-এর ট্রানজ্যাকশন।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span><span class="o">.</span><span class="n">connection</span> <span class="ow">is</span> <span class="n">conn</span><span class="p">)</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="roottransaction-is-active"><code>RootTransaction.is_active</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ট্রানজ্যাকশন এখনো চলছে কি না (commit/rollback-এর পর <code>False</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">connect</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="n">tx</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin</span><span class="p">();</span> <span class="nb">print</span><span class="p">(</span><span class="n">tx</span><span class="o">.</span><span class="n">is_active</span><span class="p">);</span> <span class="n">tx</span><span class="o">.</span><span class="n">rollback</span><span class="p">();</span> <span class="nb">print</span><span class="p">(</span><span class="n">tx</span><span class="o">.</span><span class="n">is_active</span><span class="p">)</span>
+<span class="c1"># True</span>
+<span class="c1"># False</span>
+</code></pre></div>
+<h2 id="nestedtransaction"><code>NestedTransaction</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">NestedTransaction</span>
+</code></pre></div>
+<p><code>conn.begin_nested()</code>-এর ফল: একটি SAVEPOINT। <code>commit()</code> = <code>RELEASE SAVEPOINT</code> (বাইরের ট্রানজ্যাকশন commit হলে তবেই সেভ), <code>rollback()</code> = <code>ROLLBACK TO SAVEPOINT</code>।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">engine</span><span class="o">.</span><span class="n">begin</span><span class="p">()</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">():</span>                      <span class="c1"># সফল হলে release</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">"ক"</span><span class="p">))</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">conn</span><span class="o">.</span><span class="n">begin_nested</span><span class="p">():</span>                  <span class="c1"># এরর হলে শুধু এই অংশ rollback</span>
+            <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">insert</span><span class="p">(</span><span class="n">users</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ডুপ্লিকেট id"</span><span class="p">))</span>
+    <span class="k">except</span> <span class="n">exc</span><span class="o">.</span><span class="n">IntegrityError</span><span class="p">:</span>
+        <span class="k">pass</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">count</span><span class="p">())</span>   <span class="c1"># 4</span>
+</code></pre></div>
+<p><strong>সদস্য:</strong> নিজস্ব নতুন কোনো সদস্য নেই; সব মেথড ও অ্যাট্রিবিউট <a href="#roottransaction-summary"><code>RootTransaction</code></a>-এর মতো।</p>
+<h2 id="twophasetransaction"><code>TwoPhaseTransaction</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">TwoPhaseTransaction</span>
+</code></pre></div>
+<p><code>conn.begin_twophase()</code>-এর ফল: <code>prepare()</code> (ডেটাবেসে "প্রস্তুত" অবস্থা, ক্র্যাশেও টিকে থাকে) তারপর <code>commit()</code>। একাধিক ডেটাবেস/সিস্টেমে একসাথে commit-এর জন্য; PostgreSQL-এ <code>max_prepared_transactions</code> চালু থাকতে হবে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">issubclass</span><span class="p">(</span><span class="n">TwoPhaseTransaction</span><span class="p">,</span> <span class="n">RootTransaction</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="twophasetransaction-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#twophasetransaction-prepare"><code>prepare()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ট্রানজ্যাকশনকে "PREPARE TRANSACTION" অবস্থায় নেয় (প্রথম ধাপ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#twophasetransaction-xid"><code>xid</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ট্রানজ্যাকশনের global id (না দিলে SQLAlchemy একটি বানায়)।</td>
+</tr>
+</tbody>
+</table>
+<details class="info">
+<summary>উত্তরাধিকার সূত্রে পাওয়া আরও ৬টি সদস্য (দেখতে ক্লিক করুন)</summary>
+<p>নিচের সদস্যগুলো <code>TwoPhaseTransaction</code>-এ হুবহু একই কাজ করে; ব্যাখ্যা ও উদাহরণ মূল ক্লাসের অংশে আছে (লিংকে ক্লিক করুন)।</p>
+<p><strong><code>Transaction</code> থেকে:</strong> <a href="#transaction-close"><code>close()</code></a> · <a href="#transaction-commit"><code>commit()</code></a> · <a href="#transaction-is-valid"><code>is_valid</code></a> · <a href="#transaction-rollback"><code>rollback()</code></a></p>
+<p><strong><code>RootTransaction</code> থেকে:</strong> <a href="#roottransaction-connection"><code>connection</code></a> · <a href="#roottransaction-is-active"><code>is_active</code></a></p>
+</details>
+<h3 id="twophasetransaction-prepare"><code>TwoPhaseTransaction.prepare()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">TwoPhaseTransaction</span><span class="o">.</span><span class="n">prepare</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ট্রানজ্যাকশনকে "PREPARE TRANSACTION" অবস্থায় নেয় (প্রথম ধাপ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">TwoPhaseTransaction</span><span class="o">.</span><span class="n">prepare</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="twophasetransaction-xid"><code>TwoPhaseTransaction.xid</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ট্রানজ্যাকশনের global id (না দিলে SQLAlchemy একটি বানায়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="s2">"xid"</span> <span class="ow">in</span> <span class="n">TwoPhaseTransaction</span><span class="o">.</span><span class="vm">__dict__</span> <span class="ow">or</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">TwoPhaseTransaction</span><span class="p">,</span> <span class="s2">"xid"</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h2 id="url-group">URL ও প্লাগিন</h2>
+<h2 id="url"><code>URL</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">URL</span>
+</code></pre></div>
+<p>ডেটাবেস ঠিকানার অপরিবর্তনীয় (immutable) অবজেক্ট, একটি named tuple: <code>drivername</code>, <code>username</code>, <code>password</code>, <code>host</code>, <code>port</code>, <code>database</code>, <code>query</code>। বদলাতে <code>set()</code> / <code>update_query_*()</code> নতুন URL দেয়। <code>URL.create()</code> দিয়ে বানালে পাসওয়ার্ডের বিশেষ অক্ষর নিয়ে চিন্তা নেই।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="n">u</span> <span class="o">=</span> <span class="n">URL</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="s2">"postgresql+psycopg2"</span><span class="p">,</span> <span class="n">username</span><span class="o">=</span><span class="s2">"app"</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="s2">"s@cret"</span><span class="p">,</span> <span class="n">host</span><span class="o">=</span><span class="s2">"db"</span><span class="p">,</span> <span class="n">port</span><span class="o">=</span><span class="mi">5432</span><span class="p">,</span> <span class="n">database</span><span class="o">=</span><span class="s2">"shop"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">render_as_string</span><span class="p">(</span><span class="n">hide_password</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>   <span class="c1"># postgresql+psycopg2://app:s%40cret@db:5432/shop</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">u</span><span class="p">))</span>                                   <span class="c1"># postgresql+psycopg2://app:***@db:5432/shop</span>
+</code></pre></div>
+<h3 id="url-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#url-count"><code>count()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">tuple-এর মেথড (একটি মান কতবার আছে); URL-এ অর্থবহ নয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-create"><code>create()</code></a></td>
+<td style="text-align: left;">ক্লাস মেথড</td>
+<td style="text-align: left;">(ক্লাস মেথড) অংশগুলো থেকে URL বানায়; পাসওয়ার্ড ইত্যাদিতে escape লাগে না।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-database"><code>database</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ডেটাবেসের নাম (SQLite-এ ফাইলের পাথ)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-difference-update-query"><code>difference_update_query()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">query অংশ থেকে কিছু key বাদ দিয়ে নতুন URL দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-drivername"><code>drivername</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>ডায়ালেক্ট+ড্রাইভার</code> অংশ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-get-backend-name"><code>get_backend_name()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">শুধু ডায়ালেক্ট (ডেটাবেস) অংশ।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-get-dialect"><code>get_dialect()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">URL অনুযায়ী <code>Dialect</code> ক্লাস দেয় (ড্রাইভার ইমপোর্ট ছাড়াই)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-get-driver-name"><code>get_driver_name()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ড্রাইভারের নাম (না লিখলে ডায়ালেক্টের ডিফল্ট ড্রাইভার; <strong>২.১-এ <code>postgresql://</code>-এর ডিফল্ট psycopg 3</strong>, ২.০-তে ছিল psycopg2)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-host"><code>host</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">হোস্ট।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-index"><code>index()</code></a></td>
+<td style="text-align: left;">মেথড (internal)</td>
+<td style="text-align: left;">tuple-এর মেথড; URL-এ অর্থবহ নয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-normalized-query"><code>normalized_query</code></a></td>
+<td style="text-align: left;">প্রপার্টি</td>
+<td style="text-align: left;">query অপশনগুলো, প্রতিটি মান tuple হিসেবে (একই key একাধিকবার থাকলে সব মান)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-password"><code>password</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">পাসওয়ার্ড।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-port"><code>port</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">পোর্ট (না দিলে <code>None</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-query"><code>query</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;"><code>?</code>-এর পরের অপশনগুলোর dict।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-render-as-string"><code>render_as_string()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">URL স্ট্রিং বানায়; ডিফল্টে পাসওয়ার্ড <code>***</code>।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-set"><code>set()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">কিছু অংশ বদলে নতুন URL দেয় (যেমন টেস্টের জন্য ভিন্ন ডেটাবেস)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-translate-connect-args"><code>translate_connect_args()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">URL-এর অংশগুলোকে ড্রাইভারের <code>connect()</code> আর্গুমেন্টের dict-এ রূপান্তর করে (ডায়ালেক্ট বানাতে ব্যবহৃত)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-update-query-dict"><code>update_query_dict()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">dict থেকে query অপশন যোগ/বদল করে নতুন URL দেয়।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-update-query-pairs"><code>update_query_pairs()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>(key, value)</code> জোড়া থেকে query অপশন যোগ/বদল করে।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-update-query-string"><code>update_query_string()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;"><code>"a=1&amp;b=2"</code> ধরনের স্ট্রিং থেকে query অপশন যোগ/বদল করে (২.১.৬-এ <code>keep_blank_values</code>)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#url-username"><code>username</code></a></td>
+<td style="text-align: left;">অ্যাট্রিবিউট</td>
+<td style="text-align: left;">ইউজারনেম।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="url-count"><code>URL.count()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="o">/</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>tuple-এর মেথড (একটি মান কতবার আছে); URL-এ অর্থবহ নয়।</p>
+<h3 id="url-create"><code>URL.create()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">drivername</span><span class="p">,</span> <span class="n">username</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">host</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">port</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">database</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">query</span><span class="o">=</span><span class="p">{})</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> ক্লাস মেথড</p>
+<p>(ক্লাস মেথড) অংশগুলো থেকে URL বানায়; পাসওয়ার্ড ইত্যাদিতে escape লাগে না।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">URL</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="s2">"sqlite"</span><span class="p">,</span> <span class="n">database</span><span class="o">=</span><span class="s2">"app.db"</span><span class="p">))</span>   <span class="c1"># sqlite:///app.db</span>
+</code></pre></div>
+<h3 id="url-database"><code>URL.database</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ডেটাবেসের নাম (SQLite-এ ফাইলের পাথ)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span><span class="o">.</span><span class="n">database</span><span class="p">)</span>   <span class="c1"># apiref</span>
+</code></pre></div>
+<h3 id="url-difference-update-query"><code>URL.difference_update_query()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">difference_update_query</span><span class="p">(</span><span class="n">names</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>query অংশ থেকে কিছু key বাদ দিয়ে নতুন URL দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://h/db?a=1&amp;b=2"</span><span class="p">)</span><span class="o">.</span><span class="n">difference_update_query</span><span class="p">([</span><span class="s2">"a"</span><span class="p">]))</span>   <span class="c1"># postgresql://h/db?b=2</span>
+</code></pre></div>
+<h3 id="url-drivername"><code>URL.drivername</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>ডায়ালেক্ট+ড্রাইভার</code> অংশ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span><span class="o">.</span><span class="n">drivername</span><span class="p">)</span>   <span class="c1"># postgresql+psycopg2</span>
+</code></pre></div>
+<h3 id="url-get-backend-name"><code>URL.get_backend_name()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">get_backend_name</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>শুধু ডায়ালেক্ট (ডেটাবেস) অংশ।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span><span class="o">.</span><span class="n">get_backend_name</span><span class="p">())</span>   <span class="c1"># postgresql</span>
+</code></pre></div>
+<h3 id="url-get-dialect"><code>URL.get_dialect()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">get_dialect</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>URL অনুযায়ী <code>Dialect</code> ক্লাস দেয় (ড্রাইভার ইমপোর্ট ছাড়াই)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span><span class="o">.</span><span class="n">get_dialect</span><span class="p">()</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span>   <span class="c1"># PGDialect_psycopg2</span>
+</code></pre></div>
+<h3 id="url-get-driver-name"><code>URL.get_driver_name()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">get_driver_name</span><span class="p">()</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ড্রাইভারের নাম (না লিখলে ডায়ালেক্টের ডিফল্ট ড্রাইভার; <strong>২.১-এ <code>postgresql://</code>-এর ডিফল্ট psycopg 3</strong>, ২.০-তে ছিল psycopg2)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://h/db"</span><span class="p">)</span><span class="o">.</span><span class="n">get_driver_name</span><span class="p">())</span>   <span class="c1"># psycopg  (২.১-এ PostgreSQL-এর ডিফল্ট ড্রাইভার psycopg 3)</span>
+</code></pre></div>
+<h3 id="url-host"><code>URL.host</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>হোস্ট।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span><span class="o">.</span><span class="n">host</span><span class="p">)</span>   <span class="c1"># 127.0.0.1</span>
+</code></pre></div>
+<h3 id="url-index"><code>URL.index()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">stop</span><span class="o">=</span><span class="mi">9223372036854775807</span><span class="p">,</span> <span class="o">/</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<div class="admonition note">
+<p class="admonition-title">অভ্যন্তরীণ (internal)</p>
+<p>এটি মূলত SQLAlchemy নিজে ব্যবহার করে। সাধারণ অ্যাপ কোডে সাধারণত দরকার হয় না।</p>
+</div>
+<p>tuple-এর মেথড; URL-এ অর্থবহ নয়।</p>
+<h3 id="url-normalized-query"><code>URL.normalized_query</code></h3>
+<p><strong>ধরন:</strong> প্রপার্টি</p>
+<p>query অপশনগুলো, প্রতিটি মান tuple হিসেবে (একই key একাধিকবার থাকলে সব মান)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://h/db?host=a&amp;host=b"</span><span class="p">)</span><span class="o">.</span><span class="n">normalized_query</span><span class="p">))</span>   <span class="c1"># {'host': ('a', 'b')}</span>
+</code></pre></div>
+<h3 id="url-password"><code>URL.password</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>পাসওয়ার্ড।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://u:pw@h/db"</span><span class="p">)</span><span class="o">.</span><span class="n">password</span><span class="p">)</span>   <span class="c1"># pw</span>
+</code></pre></div>
+<h3 id="url-port"><code>URL.port</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>পোর্ট (না দিলে <code>None</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://h:6432/db"</span><span class="p">)</span><span class="o">.</span><span class="n">port</span><span class="p">)</span>   <span class="c1"># 6432</span>
+</code></pre></div>
+<h3 id="url-query"><code>URL.query</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p><code>?</code>-এর পরের অপশনগুলোর dict।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://h/db?sslmode=require"</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">))</span>   <span class="c1"># {'sslmode': 'require'}</span>
+</code></pre></div>
+<h3 id="url-render-as-string"><code>URL.render_as_string()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">render_as_string</span><span class="p">(</span><span class="n">hide_password</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>URL স্ট্রিং বানায়; ডিফল্টে পাসওয়ার্ড <code>***</code>। আরেকটি engine বানাতে পূর্ণ স্ট্রিং লাগলে <code>hide_password=False</code> (লগে কখনো নয়)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://u:pw@h/db"</span><span class="p">)</span><span class="o">.</span><span class="n">render_as_string</span><span class="p">())</span>   <span class="c1"># postgresql://u:***@h/db</span>
+</code></pre></div>
+<h3 id="url-set"><code>URL.set()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">drivername</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">username</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">password</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">host</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">port</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">database</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>কিছু অংশ বদলে নতুন URL দেয় (যেমন টেস্টের জন্য ভিন্ন ডেটাবেস)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">database</span><span class="o">=</span><span class="s2">"test_apiref"</span><span class="p">))</span>   <span class="c1"># postgresql+psycopg2://postgres@127.0.0.1/test_apiref</span>
+</code></pre></div>
+<h3 id="url-translate-connect-args"><code>URL.translate_connect_args()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">translate_connect_args</span><span class="p">(</span><span class="n">names</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>URL-এর অংশগুলোকে ড্রাইভারের <code>connect()</code> আর্গুমেন্টের dict-এ রূপান্তর করে (ডায়ালেক্ট বানাতে ব্যবহৃত)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://u:pw@h:5433/db"</span><span class="p">)</span><span class="o">.</span><span class="n">translate_connect_args</span><span class="p">(</span><span class="n">username</span><span class="o">=</span><span class="s2">"user"</span><span class="p">))</span>
+<span class="c1"># {'host': 'h', 'database': 'db', 'user': 'u', 'password': 'pw', 'port': 5433}</span>
+</code></pre></div>
+<h3 id="url-update-query-dict"><code>URL.update_query_dict()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">update_query_dict</span><span class="p">(</span><span class="n">query_parameters</span><span class="p">,</span> <span class="n">append</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>dict থেকে query অপশন যোগ/বদল করে নতুন URL দেয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://h/db"</span><span class="p">)</span><span class="o">.</span><span class="n">update_query_dict</span><span class="p">({</span><span class="s2">"sslmode"</span><span class="p">:</span> <span class="s2">"require"</span><span class="p">}))</span>   <span class="c1"># postgresql://h/db?sslmode=require</span>
+</code></pre></div>
+<h3 id="url-update-query-pairs"><code>URL.update_query_pairs()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">update_query_pairs</span><span class="p">(</span><span class="n">key_value_pairs</span><span class="p">,</span> <span class="n">append</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>(key, value)</code> জোড়া থেকে query অপশন যোগ/বদল করে।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://h/db"</span><span class="p">)</span><span class="o">.</span><span class="n">update_query_pairs</span><span class="p">([(</span><span class="s2">"a"</span><span class="p">,</span> <span class="s2">"1"</span><span class="p">),</span> <span class="p">(</span><span class="s2">"b"</span><span class="p">,</span> <span class="s2">"2"</span><span class="p">)]))</span>   <span class="c1"># postgresql://h/db?a=1&amp;b=2</span>
+</code></pre></div>
+<h3 id="url-update-query-string"><code>URL.update_query_string()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">URL</span><span class="o">.</span><span class="n">update_query_string</span><span class="p">(</span><span class="n">query_string</span><span class="p">,</span> <span class="n">append</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">keep_blank_values</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p><code>"a=1&amp;b=2"</code> ধরনের স্ট্রিং থেকে query অপশন যোগ/বদল করে (২.১.৬-এ <code>keep_blank_values</code>)।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="s2">"postgresql://h/db"</span><span class="p">)</span><span class="o">.</span><span class="n">update_query_string</span><span class="p">(</span><span class="s2">"connect_timeout=5"</span><span class="p">))</span>   <span class="c1"># postgresql://h/db?connect_timeout=5</span>
+</code></pre></div>
+<h3 id="url-username"><code>URL.username</code></h3>
+<p><strong>ধরন:</strong> অ্যাট্রিবিউট</p>
+<p>ইউজারনেম।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="n">make_url</span><span class="p">(</span><span class="n">URL_STR</span><span class="p">)</span><span class="o">.</span><span class="n">username</span><span class="p">)</span>   <span class="c1"># postgres</span>
+</code></pre></div>
+<h2 id="createengineplugin"><code>CreateEnginePlugin</code></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.engine</span><span class="w"> </span><span class="kn">import</span> <span class="n">CreateEnginePlugin</span>
+</code></pre></div>
+<p><code>create_engine()</code>-এর আচরণ বদলানোর প্লাগিন (ট্রেসিং, মেট্রিক্স, কানেকশন অপশন যোগ)। URL-এ <code>?plugin=নাম</code> বা <code>create_engine(..., plugins=["নাম"])</code> দিয়ে চালু হয়; entry point হিসেবে নিবন্ধন করতে হয়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">sys</span><span class="o">,</span><span class="w"> </span><span class="nn">types</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.dialects</span><span class="w"> </span><span class="kn">import</span> <span class="n">plugins</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">TagPlugin</span><span class="p">(</span><span class="n">CreateEnginePlugin</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">update_url</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">url</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">url</span><span class="o">.</span><span class="n">difference_update_query</span><span class="p">([</span><span class="s2">"tag"</span><span class="p">])</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">engine_created</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">engine</span><span class="p">):</span>
+        <span class="n">engine</span><span class="o">.</span><span class="n">info_tag</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">url</span><span class="o">.</span><span class="n">query</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"tag"</span><span class="p">)</span>
+<span class="n">mod</span> <span class="o">=</span> <span class="n">types</span><span class="o">.</span><span class="n">ModuleType</span><span class="p">(</span><span class="s2">"my_tag_plugin"</span><span class="p">);</span> <span class="n">mod</span><span class="o">.</span><span class="n">TagPlugin</span> <span class="o">=</span> <span class="n">TagPlugin</span><span class="p">;</span> <span class="n">sys</span><span class="o">.</span><span class="n">modules</span><span class="p">[</span><span class="s2">"my_tag_plugin"</span><span class="p">]</span> <span class="o">=</span> <span class="n">mod</span>
+<span class="n">plugins</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="s2">"tagplugin"</span><span class="p">,</span> <span class="s2">"my_tag_plugin"</span><span class="p">,</span> <span class="s2">"TagPlugin"</span><span class="p">)</span>    <span class="c1"># সাধারণত setup.py/pyproject-এর entry point দিয়ে</span>
+<span class="n">eng</span> <span class="o">=</span> <span class="n">create_engine</span><span class="p">(</span><span class="n">URL_STR</span> <span class="o">+</span> <span class="s2">"?plugin=tagplugin&amp;tag=api"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">eng</span><span class="o">.</span><span class="n">info_tag</span><span class="p">,</span> <span class="n">eng</span><span class="o">.</span><span class="n">url</span><span class="p">)</span>   <span class="c1"># api postgresql+psycopg2://postgres@127.0.0.1/apiref</span>
+<span class="n">eng</span><span class="o">.</span><span class="n">dispose</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="createengineplugin-params">কনস্ট্রাক্টরের প্যারামিটার</h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateEnginePlugin</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">প্যারামিটার</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>url</code></td>
+<td style="text-align: left;">engine-এর <code>URL</code> (প্লাগিন query অপশন পড়তে পারে)।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>kwargs</code></td>
+<td style="text-align: left;"><code>create_engine()</code>-এ দেওয়া keyword argument-গুলো (প্লাগিন নিজের অপশন বের করে নিতে পারে)।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createengineplugin-summary">সব মেথড ও অ্যাট্রিবিউট এক নজরে</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">সদস্য</th>
+<th style="text-align: left;">ধরন</th>
+<th style="text-align: left;">কাজ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><a href="#createengineplugin-engine-created"><code>engine_created()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">engine পুরোপুরি তৈরি হলে ডাকা হয়: event listener যুক্ত করার জায়গা।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createengineplugin-handle-dialect-kwargs"><code>handle_dialect_kwargs()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">ডায়ালেক্টে যাওয়ার আগে তার kwargs দেখা/বদলানো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createengineplugin-handle-pool-kwargs"><code>handle_pool_kwargs()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">পুল বানানোর আগে তার kwargs দেখা/বদলানো।</td>
+</tr>
+<tr>
+<td style="text-align: left;"><a href="#createengineplugin-update-url"><code>update_url()</code></a></td>
+<td style="text-align: left;">মেথড</td>
+<td style="text-align: left;">(১.৪) প্লাগিনের নিজের query অপশন URL থেকে বাদ দিয়ে নতুন URL ফেরত দেয়, যাতে সেগুলো ড্রাইভারে না যায়।</td>
+</tr>
+</tbody>
+</table>
+<h3 id="createengineplugin-engine-created"><code>CreateEnginePlugin.engine_created()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateEnginePlugin</span><span class="o">.</span><span class="n">engine_created</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>engine পুরোপুরি তৈরি হলে ডাকা হয়: event listener যুক্ত করার জায়গা।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">CreateEnginePlugin</span><span class="o">.</span><span class="n">engine_created</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="createengineplugin-handle-dialect-kwargs"><code>CreateEnginePlugin.handle_dialect_kwargs()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateEnginePlugin</span><span class="o">.</span><span class="n">handle_dialect_kwargs</span><span class="p">(</span><span class="n">dialect_cls</span><span class="p">,</span> <span class="n">dialect_args</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>ডায়ালেক্টে যাওয়ার আগে তার kwargs দেখা/বদলানো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">CreateEnginePlugin</span><span class="o">.</span><span class="n">handle_dialect_kwargs</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="createengineplugin-handle-pool-kwargs"><code>CreateEnginePlugin.handle_pool_kwargs()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateEnginePlugin</span><span class="o">.</span><span class="n">handle_pool_kwargs</span><span class="p">(</span><span class="n">pool_cls</span><span class="p">,</span> <span class="n">pool_args</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>পুল বানানোর আগে তার kwargs দেখা/বদলানো।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">CreateEnginePlugin</span><span class="o">.</span><span class="n">handle_pool_kwargs</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<h3 id="createengineplugin-update-url"><code>CreateEnginePlugin.update_url()</code></h3>
+<div class="highlight"><pre><span></span><code><span class="n">CreateEnginePlugin</span><span class="o">.</span><span class="n">update_url</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+</code></pre></div>
+<p><strong>ধরন:</strong> মেথড</p>
+<p>(১.৪) প্লাগিনের নিজের query অপশন URL থেকে বাদ দিয়ে নতুন URL ফেরত দেয়, যাতে সেগুলো ড্রাইভারে না যায়।</p>
+<p><strong>উদাহরণ:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">print</span><span class="p">(</span><span class="nb">callable</span><span class="p">(</span><span class="n">CreateEnginePlugin</span><span class="o">.</span><span class="n">update_url</span><span class="p">))</span>   <span class="c1"># True</span>
+</code></pre></div>
+<div class="admonition check">
+<p class="admonition-title">সংক্ষেপে মনে রাখুন</p>
+<ul>
+<li>Engine অ্যাপে একটি; প্রোডাকশনে <code>pool_pre_ping=True</code>, প্রয়োজনে <code>pool_recycle</code>।</li>
+<li>লেখার কাজ: <code>with engine.begin() as conn:</code> (নিজে commit/rollback); পড়া: <code>with engine.connect() as conn:</code>।</li>
+<li><code>connect()</code>-এ <code>conn.commit()</code> না ডাকলে কিছুই সেভ হয় না।</li>
+<li>আংশিক rollback: <code>conn.begin_nested()</code> (SAVEPOINT)।</li>
+<li>পাসওয়ার্ডে বিশেষ অক্ষর: <code>URL.create(...)</code>; লগে URL দেখাতে <code>render_as_string()</code> (পাসওয়ার্ড লুকানো)।</li>
+<li>অ্যাপ বন্ধে / fork-এর পর: <code>engine.dispose()</code>।</li>
+</ul>
+</div>

@@ -1,0 +1,457 @@
+<!-- {"title": "ডেটা মডেল: অবজেক্টের জীবন, ফাংশন, মেথড, মডিউল, ক্লাস আর frame-এর ভেতরে", "description": "\"সবকিছুই অবজেক্ট\" কথাটার আসল অর্থ: identity/type/value, immutable কন্টেইনারের সূক্ষ্মতা, অবজেক্টের জন্ম-মৃত্যু (refcount, __del__, চক্র, gc, weakref), নয় রকম callable, ফাংশনের সব special attribute (defaults, closure cell, lazy annotation), মেথড বাইন্ডিং কখন ঘটে, মডিউল আর ক্লাসের namespace, code/frame/traceback অবজেক্ট।", "group": "ল্যাঙ্গুয়েজ রেফারেন্স", "order": 61, "eyebrow": "রেফারেন্স · ২"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>ডকুমেন্টেশনের <a href="https://docs.python.org/3.15/reference/datamodel.html" target="_blank" rel="noopener noreferrer">Data model</a> অধ্যায়ের প্রথম দুই ভাগ: অবজেক্ট কী, আর standard type hierarchy-র প্রতিটা ধরনের ভেতরে কী থাকে। তৃতীয় ভাগ, special method (<code>__init__</code>, <code>__add__</code>, <code>__getitem__</code>…), আছে <a href="/blog/python/reference/special-methods">পরের পোস্টে</a>। প্রতিটা built-in টাইপের ব্যবহার আছে <a href="/blog/python/types/overview">Built-in টাইপ সিরিজে</a>; এখানে আমরা দেখব এদের <em>পেছনের</em> মডেল।</p>
+</div>
+
+<h2 id="objects">১. অবজেক্ট: identity, type, value</h2>
+<p>Python-এ সব ডেটা অবজেক্ট, অথবা অবজেক্টের মধ্যে সম্পর্ক। সংখ্যা, স্ট্রিং, ফাংশন, ক্লাস, মডিউল, এমনকি কম্পাইল করা কোড আর চলমান ফাংশনের stack frame: সবই অবজেক্ট। প্রতিটা অবজেক্টের তিনটা জিনিস থাকে:</p>
+<table>
+<thead><tr><th>বৈশিষ্ট্য</th><th>দেখার উপায়</th><th>বদলায়?</th></tr></thead>
+<tbody>
+<tr><td><strong>identity</strong> (কোন অবজেক্ট)</td><td><code>id(x)</code>, <code>x is y</code></td><td>কখনো না (CPython-এ এটা মেমরি ঠিকানা)</td></tr>
+<tr><td><strong>type</strong> (কী ধরনের)</td><td><code>type(x)</code></td><td>কার্যত না</td></tr>
+<tr><td><strong>value</strong> (কী আছে)</td><td><code>==</code>, <code>repr(x)</code></td><td>mutable হলে হ্যাঁ, immutable হলে না</td></tr>
+</tbody>
+</table>
+<p>কোনটা mutable তা ঠিক করে টাইপ: int, float, str, tuple, bytes, frozenset, frozendict immutable; list, dict, set, bytearray mutable। এর বিস্তারিত আছে <a href="/blog/python/types/overview#identity-type-value">টাইপ পরিচিতিতে</a>। এখানে দুটো সূক্ষ্ম কথা, যা ডকুমেন্টেশন আলাদা করে বলে।</p>
+<h3 id="immutable-container">"immutable" মানে "মান বদলায় না" নয়</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; t = ([1, 2], 3)
+&gt;&gt;&gt; t[0].append(9)       # tuple-টা বদলাল না, ভেতরের list বদলাল
+&gt;&gt;&gt; t
+([1, 2, 9], 3)
+&gt;&gt;&gt; hash(t)              # মান বদলাতে পারে বলে hash করা যায় না
+Traceback (most recent call last):
+  ...
+TypeError: unhashable type: 'list'</code></pre></div>
+<p>কন্টেইনারের immutability মানে শুধু এটুকু: সে <em>কোন কোন অবজেক্টকে</em> ধরে রেখেছে তা বদলায় না (identity-র তালিকা স্থির)। সেই অবজেক্টগুলো নিজেরা বদলাতেই পারে, আর তখন tuple-এর "মান"ও বদলে যায়।</p>
+<h3 id="identity-reuse">কখন দুটো নাম একই অবজেক্ট পায়</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; c = []; d = []
+&gt;&gt;&gt; c is d               # নিশ্চিত: দুটো আলাদা নতুন list
+False
+&gt;&gt;&gt; e = f = []
+&gt;&gt;&gt; e is f               # নিশ্চিত: একটাই list, দুটো নাম
+True</code></pre></div>
+<p>কিন্তু <code>a = 1; b = 1</code>-এর পর <code>a is b</code> True হবে কি না, তার কোনো নিশ্চয়তা নেই। immutable টাইপের ক্ষেত্রে Python একই মানের পুরোনো অবজেক্ট আবার ব্যবহার করার অনুমতি পায় (যেমন CPython-এর ছোট int cache), mutable-এর ক্ষেত্রে পায় না। তাই <strong>মান তুলনায় সবসময় <code>==</code></strong>, আর <code>is</code> শুধু singleton-এর জন্য (<code>None</code>, sentinel)।</p>
+
+<h2 id="lifecycle">২. অবজেক্টের জন্ম আর মৃত্যু</h2>
+<h3 id="birth">জন্ম: <code>C(...)</code> ডাকলে কী ঘটে</h3>
+<div class="highlight"><pre><code class="language-text">C(args)
+ └─ type(C).__call__(C, args)          ← ক্লাসের ক্লাস, সাধারণত type
+     ├─ obj = C.__new__(C, args)       ← খালি অবজেক্ট বানায় (মেমরি নেয়)
+     ├─ যদি isinstance(obj, C):
+     │     C.__init__(obj, args)       ← অবজেক্টটা সাজায় (অ্যাট্রিবিউট বসায়)
+     └─ return obj</code></pre></div>
+<p><code>__new__</code> খুব কম লাগে: immutable টাইপের সাবক্লাস (int, str, tuple), singleton, বা অন্য টাইপের অবজেক্ট ফেরত দিতে। বিস্তারিত <a href="/blog/python/reference/special-methods">special method পোস্টে</a>।</p>
+<h3 id="refcount">মৃত্যু: কেউ আর না চিনলে</h3>
+<p>Python-এ অবজেক্ট কখনো নিজে হাতে মুছতে হয় না। <code>del x</code> অবজেক্ট মোছে না, শুধু <em>নামটা</em> মোছে। অবজেক্ট মরে যখন কোনো জায়গা থেকে আর তার কাছে পৌঁছানো যায় না। CPython এটা বোঝে <strong>reference counting</strong> দিয়ে: প্রতিটা অবজেক্ট গুনে রাখে কতজন তাকে ধরে আছে।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import sys
+&gt;&gt;&gt; x = []
+&gt;&gt;&gt; sys.getrefcount(x)      # x নাম + getrefcount-এর নিজের আর্গুমেন্ট
+2
+&gt;&gt;&gt; y = x
+&gt;&gt;&gt; sys.getrefcount(x)
+3
+&gt;&gt;&gt; del y
+&gt;&gt;&gt; sys.getrefcount(x)
+2</code></pre></div>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Res:
+...     def __init__(self, n):
+...         self.n = n
+...     def __del__(self):                 # finalizer: মরার ঠিক আগে
+...         print("মুছে গেল", self.n)
+&gt;&gt;&gt; r = Res(1)
+&gt;&gt;&gt; r2 = r
+&gt;&gt;&gt; del r                                  # এখনো r2 ধরে আছে
+&gt;&gt;&gt; del r2                                 # count শূন্য: সাথে সাথে মৃত্যু
+মুছে গেল 1</code></pre></div>
+<h3 id="cycles">চক্র আর garbage collector</h3>
+<p>দুটো অবজেক্ট যদি একে অপরকে ধরে রাখে, বাইরে থেকে কেউ না চিনলেও তাদের count কখনো শূন্য হয় না। এদের খুঁজে বের করে CPython-এর আলাদা <strong>cycle garbage collector</strong>, যা মাঝে মাঝে চলে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import gc
+&gt;&gt;&gt; p, q = Res(2), Res(3)
+&gt;&gt;&gt; p.other, q.other = q, p                # চক্র: p → q → p
+&gt;&gt;&gt; del p, q                               # কিছু ছাপা হলো না, এখনো বেঁচে
+&gt;&gt;&gt; gc.collect() &gt;= 2                      # চক্র-সংগ্রাহক চালাও
+মুছে গেল 2
+মুছে গেল 3
+True</code></pre></div>
+<h3 id="weakref">weakref: চিনি, কিন্তু বাঁচিয়ে রাখি না</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import weakref
+&gt;&gt;&gt; class Node: pass
+&gt;&gt;&gt; n = Node()
+&gt;&gt;&gt; w = weakref.ref(n)          # count বাড়ায় না
+&gt;&gt;&gt; w() is n
+True
+&gt;&gt;&gt; del n
+&gt;&gt;&gt; print(w())                  # অবজেক্ট চলে গেছে
+None</code></pre></div>
+<p>ক্যাশ, observer তালিকা, বা parent-child গাছে (child → parent) weakref ব্যবহার করলে চক্র তৈরি হয় না। <code>weakref.WeakValueDictionary</code> আর <code>WeakSet</code> তৈরি অবস্থায় আছে।</p>
+<div class="admonition warning">
+<p class="admonition-title">ডকুমেন্টেশনের তিনটা সতর্কতা</p>
+<ul>
+<li><strong>তাৎক্ষণিক মৃত্যুর ওপর ভরসা করবেন না।</strong> refcounting CPython-এর বাস্তবায়ন; PyPy-র মতো অন্য Python পরে মুছতে পারে, আর চক্র থাকলে CPython-ও দেরি করে। তাই ফাইল, সকেট, লক সবসময় নিজে বন্ধ করুন: <code>with</code> বা <code>try/finally</code>।</li>
+<li><strong><code>__del__</code>-এ রিসোর্স বন্ধ করার কাজ রাখবেন না।</strong> কখন চলবে, বা আদৌ চলবে কি না (প্রোগ্রাম শেষের সময়), তার নিশ্চয়তা নেই। <code>weakref.finalize</code> বেশি নির্ভরযোগ্য।</li>
+<li><strong>ধরা এক্সেপশন অবজেক্টকে বাঁচিয়ে রাখে।</strong> traceback frame ধরে, frame লোকাল ভেরিয়েবল ধরে। তাই Python <code>except ... as e</code> ব্লক শেষে <code>e</code> মুছে দেয় (দেখুন <a href="/blog/python/builtins/constants-exceptions#as-deleted">এক্সেপশন পোস্ট</a>)।</li>
+</ul>
+</div>
+
+<h2 id="hierarchy">৩. Standard type hierarchy: মানচিত্র</h2>
+<p>ডকুমেন্টেশন সব built-in টাইপকে কয়েকটা দলে সাজায়। প্রতিটা দল আসলে একটা "আচরণের চুক্তি" (protocol): কোন special method থাকলে কোন দলে পড়বে।</p>
+<table>
+<thead><tr><th>দল</th><th>সদস্য</th><th>চুক্তি</th><th>বিস্তারিত</th></tr></thead>
+<tbody>
+<tr><td>singleton</td><td><code>None</code>, <code>NotImplemented</code>, <code>Ellipsis</code></td><td>একটাই অবজেক্ট</td><td><a href="/blog/python/types/other-types">অন্যান্য টাইপ</a></td></tr>
+<tr><td>সংখ্যা</td><td><code>int</code>, <code>bool</code>, <code>float</code>, <code>complex</code></td><td>গাণিতিক অপারেটর</td><td><a href="/blog/python/types/numbers">সংখ্যা</a></td></tr>
+<tr><td>immutable sequence</td><td><code>str</code>, <code>tuple</code>, <code>bytes</code></td><td><code>__len__</code>, <code>__getitem__</code> (int ও slice)</td><td><a href="/blog/python/types/str">str</a>, <a href="/blog/python/types/tuple-range">tuple</a></td></tr>
+<tr><td>mutable sequence</td><td><code>list</code>, <code>bytearray</code></td><td>+ <code>__setitem__</code>, <code>__delitem__</code>, append…</td><td><a href="/blog/python/types/list">list</a></td></tr>
+<tr><td>set</td><td><code>set</code>, <code>frozenset</code></td><td>অনন্য, hashable সদস্য</td><td><a href="/blog/python/types/set">set</a></td></tr>
+<tr><td>mapping</td><td><code>dict</code>, <code>frozendict</code> (3.15)</td><td>key → value</td><td><a href="/blog/python/types/dict">dict</a></td></tr>
+<tr><td>callable</td><td>ফাংশন, মেথড, ক্লাস…</td><td><code>()</code> দিয়ে ডাকা যায়</td><td>নিচে, অংশ ৪</td></tr>
+<tr><td>module</td><td><code>import</code>-এর ফল</td><td>একটা namespace dict</td><td>নিচে, অংশ ৬</td></tr>
+<tr><td>class / instance</td><td><code>class</code> দিয়ে বানানো</td><td>namespace + MRO</td><td>নিচে, অংশ ৭</td></tr>
+<tr><td>I/O</td><td><code>open()</code>-এর ফল</td><td><code>read</code>/<code>write</code>/<code>close</code></td><td><a href="/blog/python/stdlib/files">ফাইল পোস্ট</a></td></tr>
+<tr><td>internal</td><td>code, frame, traceback, slice</td><td>ইন্টারপ্রেটারের নিজের</td><td>নিচে, অংশ ৯</td></tr>
+</tbody>
+</table>
+<h3 id="numeric-tower">সংখ্যার টাওয়ার</h3>
+<p><code>numbers</code> মডিউল সংখ্যার একটা গাণিতিক শ্রেণিবিন্যাস দেয়: <code>Number ⊃ Complex ⊃ Real ⊃ Rational ⊃ Integral</code>। এগুলো abstract base class; built-in টাইপগুলো এতে "নিবন্ধিত":</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import numbers
+&gt;&gt;&gt; from fractions import Fraction
+&gt;&gt;&gt; from decimal import Decimal
+&gt;&gt;&gt; [isinstance(x, numbers.Real) for x in (1, True, 2.5, Fraction(1, 3), 1j)]
+[True, True, True, True, False]
+&gt;&gt;&gt; isinstance(3, numbers.Integral), isinstance(Decimal("1.5"), numbers.Real)
+(True, False)
+&gt;&gt;&gt; def mean(xs):
+...     if not all(isinstance(x, numbers.Real) for x in xs):   # int, float, Fraction সব মানে
+...         raise TypeError("শুধু বাস্তব সংখ্যা")
+...     return sum(xs) / len(xs)
+&gt;&gt;&gt; mean([1, 2.5, Fraction(1, 2)])
+1.3333333333333333</code></pre></div>
+<p>Decimal ইচ্ছা করে <code>Real</code> নয়: float-এর সাথে চুপচাপ মিশে গিয়ে নির্ভুলতা হারানো ঠেকাতে।</p>
+
+<h2 id="callables">৪. নয় রকম callable</h2>
+<p><code>()</code> দিয়ে যা কিছু ডাকা যায়, সবই callable। ডকুমেন্টেশন এদের নয়টা ধরনে ভাগ করে:</p>
+<table>
+<thead><tr><th>ধরন</th><th>কীভাবে তৈরি</th><th>ডাকলে কী ফেরে</th></tr></thead>
+<tbody>
+<tr><td>user-defined function</td><td><code>def</code>, <code>lambda</code></td><td><code>return</code>-এর মান</td></tr>
+<tr><td>instance method</td><td>ক্লাসের ফাংশন instance দিয়ে পড়লে</td><td>ফাংশনের মান, self আগে বসিয়ে</td></tr>
+<tr><td>generator function</td><td><code>def</code> + <code>yield</code></td><td>একটা generator (বডি তখনো চলেনি)</td></tr>
+<tr><td>coroutine function</td><td><code>async def</code></td><td>একটা coroutine (await করতে হয়)</td></tr>
+<tr><td>async generator function</td><td><code>async def</code> + <code>yield</code></td><td>একটা async generator (<code>async for</code>)</td></tr>
+<tr><td>built-in function</td><td>C-তে লেখা (<code>len</code>, <code>math.sin</code>)</td><td>C ফাংশনের ফল</td></tr>
+<tr><td>built-in method</td><td>C-তে লেখা মেথড (<code>[].append</code>)</td><td>একই, অবজেক্টটা <code>__self__</code>-এ</td></tr>
+<tr><td>class</td><td><code>class</code></td><td>নতুন instance (<code>__new__</code> + <code>__init__</code>)</td></tr>
+<tr><td>callable instance</td><td>ক্লাসে <code>__call__</code> থাকলে</td><td><code>__call__</code>-এর মান</td></tr>
+</tbody>
+</table>
+<p>generator, coroutine আর async generator ফাংশন <code>def</code> দেখে আলাদা করা যায় না; কম্পাইলার বডিতে <code>yield</code>/<code>await</code> দেখে code object-এ একটা flag বসায়, আর ডাকার সময় সেই flag দেখে ঠিক হয় বডি চলবে নাকি একটা "স্থগিত" অবজেক্ট ফিরবে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import inspect
+&gt;&gt;&gt; def gf(): yield 1
+&gt;&gt;&gt; async def co(): pass
+&gt;&gt;&gt; async def ag(): yield 1
+&gt;&gt;&gt; def plain(): return 1
+&gt;&gt;&gt; for f in (gf, co, ag, plain):
+...     fl = f.__code__.co_flags
+...     print(f"{f.__name__:6}", bool(fl &amp; inspect.CO_GENERATOR),
+...           bool(fl &amp; inspect.CO_COROUTINE), bool(fl &amp; inspect.CO_ASYNC_GENERATOR))
+gf     True False False
+co     False True False
+ag     False False True
+plain  False False False</code></pre></div>
+
+<h2 id="functions">৫. ফাংশন অবজেক্টের ভেতরে</h2>
+<p><code>def</code> একটা রানটাইম স্টেটমেন্ট: চললে একটা ফাংশন অবজেক্ট তৈরি হয়, যা কম্পাইল করা কোড (<code>__code__</code>), গ্লোবাল namespace (<code>__globals__</code>), ডিফল্ট মান আর closure একসাথে বাঁধে।</p>
+<table>
+<thead><tr><th>অ্যাট্রিবিউট</th><th>কী রাখে</th><th>লেখা যায়?</th></tr></thead>
+<tbody>
+<tr><td><code>__name__</code>, <code>__qualname__</code></td><td>নাম, আর পুরো পথসহ নাম (<code>counter.&lt;locals&gt;.inc</code>)</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__module__</code>, <code>__doc__</code></td><td>কোন মডিউলের, docstring</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__defaults__</code></td><td>positional ডিফল্টগুলোর tuple</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__kwdefaults__</code></td><td>keyword-only ডিফল্টের dict</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__code__</code></td><td>কম্পাইল করা বডি (code object)</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__globals__</code></td><td>যে মডিউলে লেখা তার namespace dict</td><td>না</td></tr>
+<tr><td><code>__builtins__</code></td><td>built-in namespace (3.10)</td><td>না</td></tr>
+<tr><td><code>__closure__</code></td><td>closure cell-গুলোর tuple, বা None</td><td>না</td></tr>
+<tr><td><code>__annotations__</code>, <code>__annotate__</code></td><td>টাইপ hint; 3.14 থেকে lazy</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__type_params__</code></td><td><code>def f[T]()</code>-এর টাইপ প্যারামিটার (3.12)</td><td>হ্যাঁ</td></tr>
+<tr><td><code>__dict__</code></td><td>নিজের ইচ্ছামতো অ্যাট্রিবিউট (<code>f.calls = 0</code>)</td><td>হ্যাঁ</td></tr>
+</tbody>
+</table>
+<h3 id="defaults-trap">mutable ডিফল্টের ফাঁদ, ভেতর থেকে দেখা</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def add(item, bucket=[]):
+...     bucket.append(item)
+...     return bucket
+&gt;&gt;&gt; add.__defaults__              # def চলার সময় একবারই তৈরি, ফাংশনের সাথে আটকানো
+([],)
+&gt;&gt;&gt; add(1); add(2)
+[1]
+[1, 2]
+&gt;&gt;&gt; add.__defaults__              # প্রতিবার একই list!
+([1, 2],)</code></pre></div>
+<p>এবার কারণটা স্পষ্ট: ডিফল্ট মান ফাংশন <em>ডাকার</em> সময় নয়, <em>তৈরির</em> সময় একবার হিসাব হয়ে <code>__defaults__</code>-এ বসে থাকে। সমাধান <code>bucket=None</code> আর ভেতরে <code>if bucket is None: bucket = []</code>।</p>
+<h3 id="closure-cells">closure: cell অবজেক্ট</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def counter():
+...     count = 0
+...     def inc():
+...         nonlocal count
+...         count += 1
+...         return count
+...     return inc
+&gt;&gt;&gt; c1 = counter()
+&gt;&gt;&gt; c1(), c1()
+(1, 2)
+&gt;&gt;&gt; counter.__code__.co_cellvars, c1.__code__.co_freevars    # কে দেয়, কে নেয়
+(('count',), ('count',))
+&gt;&gt;&gt; c1.__closure__[0].cell_contents
+2
+&gt;&gt;&gt; c1.__closure__[0].cell_contents = 100       # cell বদলালে ফাংশনও দেখে
+&gt;&gt;&gt; c1()
+101
+&gt;&gt;&gt; c1.__qualname__
+'counter.&lt;locals&gt;.inc'</code></pre></div>
+<p>বাইরের ফাংশনের লোকাল <code>count</code> সাধারণ লোকাল হিসেবে না থেকে একটা <strong>cell</strong>-এ থাকে: একটা ছোট বাক্স, যা বাইরের ফাংশন শেষ হওয়ার পরও ভেতরের ফাংশনের <code>__closure__</code> ধরে রাখে। তাই closure "মনে রাখে"। লুপে lambda বানালে সবাই একই মান দেখার রহস্যও এটাই: সবার কাছে একই cell। বিস্তারিত <a href="/blog/python/pythonic/functions-deep">ফাংশন গভীরে পোস্টে</a>।</p>
+<h3 id="lazy-annotations">annotation এখন lazy (3.14, PEP 649)</h3>
+<p>আগে টাইপ hint <code>def</code> চলার সময়েই হিসাব হত, তাই যে ক্লাস পরে লেখা হবে তার নাম hint-এ দিলে NameError হত (সমাধান ছিল স্ট্রিং বা <code>from __future__ import annotations</code>)। 3.14 থেকে annotation একটা ছোট <code>__annotate__</code> ফাংশনে প্যাক থাকে, আর হিসাব হয় শুধু কেউ <code>__annotations__</code> চাইলে:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import annotationlib
+&gt;&gt;&gt; def greet(name: User, times: int = 1) -&gt; str:   # User এখনো নেই, তবু def চলে
+...     return name * times
+&gt;&gt;&gt; greet.__annotations__                            # এখন চাইলে NameError
+Traceback (most recent call last):
+  ...
+NameError: name 'User' is not defined
+&gt;&gt;&gt; annotationlib.get_annotations(greet, format=annotationlib.Format.STRING)
+{'name': 'User', 'times': 'int', 'return': 'str'}
+&gt;&gt;&gt; class User: pass
+&gt;&gt;&gt; greet.__annotations__                            # এবার পাওয়া যায়
+{'name': &lt;class '__main__.User'&gt;, 'times': &lt;class 'int'&gt;, 'return': &lt;class 'str'&gt;}</code></pre></div>
+<p>লাইব্রেরি কোডে <code>__annotations__</code> সরাসরি না পড়ে <code>annotationlib.get_annotations()</code> ব্যবহার করুন। এর তিনটা format: <code>VALUE</code> (আসল অবজেক্ট), <code>FORWARDREF</code> (না পেলে ForwardRef), <code>STRING</code> (উৎস-লেখা)। বিস্তারিত <a href="/blog/python/howto/typing">টাইপিং পোস্টে</a>।</p>
+
+<h2 id="methods">৬. মেথড: বাইন্ডিং কখন ঘটে</h2>
+<p>ক্লাসের ভেতরে <code>def f(self, ...)</code> লিখলে ক্লাসের <code>__dict__</code>-এ একটা সাধারণ ফাংশন বসে। "মেথড" জন্মায় শুধু তখন, যখন সেটা কোনো instance দিয়ে পড়া হয়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class C:
+...     def f(self, n):
+...         return n * 2
+&gt;&gt;&gt; x = C()
+&gt;&gt;&gt; C.__dict__["f"]                    # ক্লাসে: সাধারণ ফাংশন
+&lt;function C.f at 0x...&gt;
+&gt;&gt;&gt; m = x.f                            # instance দিয়ে পড়তেই: bound method
+&gt;&gt;&gt; type(m).__name__, m.__self__ is x, m.__func__ is C.__dict__["f"]
+('method', True, True)
+&gt;&gt;&gt; x.f(21) == C.f(x, 21)              # দুটো হুবহু এক জিনিস
+True
+&gt;&gt;&gt; x.f is x.f                         # প্রতিবার পড়লে নতুন method অবজেক্ট
+False</code></pre></div>
+<p>এই রূপান্তরটা করে ফাংশনের <code>__get__</code> মেথড, অর্থাৎ ফাংশন নিজেই একটা <strong>descriptor</strong> (দেখুন <a href="/blog/python/howto/descriptors-mro">descriptor পোস্ট</a>)। আর বাইন্ডিং হয় <em>শুধু ক্লাসে রাখা</em> ফাংশনের বেলায়:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def outside(self):
+...     return "বাইরের"
+&gt;&gt;&gt; x.g = outside                      # instance-এ রাখলে: বাইন্ড হয় না
+&gt;&gt;&gt; x.g()
+Traceback (most recent call last):
+  ...
+TypeError: outside() missing 1 required positional argument: 'self'
+&gt;&gt;&gt; del x.g
+&gt;&gt;&gt; C.g = outside                      # ক্লাসে রাখলে: পরে বানানো হলেও মেথড
+&gt;&gt;&gt; x.g()
+'বাইরের'</code></pre></div>
+<ul>
+<li><code>@classmethod</code>: <code>__self__</code> হয় ক্লাসটা, instance দিয়ে ডাকলেও।</li>
+<li><code>@staticmethod</code>: কোনো বাইন্ডিং নেই, ভেতরের ফাংশনটাই ফেরে।</li>
+<li>C-তে লেখা মেথড (<code>[].append</code>) "built-in method": <code>__self__</code>-এ list-টা থাকে।</li>
+</ul>
+<h3 id="class-vs-instance-attr">instance-এ লিখলে ক্লাসেরটা ঢাকা পড়ে</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Counter:
+...     count = 0                     # ক্লাস অ্যাট্রিবিউট, সবার শেয়ার
+...     def hit(self):
+...         self.count += 1           # পড়ে ক্লাস থেকে, লেখে instance-এ!
+&gt;&gt;&gt; a, b = Counter(), Counter()
+&gt;&gt;&gt; a.hit(); a.hit()
+&gt;&gt;&gt; a.count, b.count, Counter.count, vars(a)
+(2, 0, 0, {'count': 2})</code></pre></div>
+<p>নিয়ম: অ্যাট্রিবিউট <strong>পড়া</strong> instance → ক্লাস → বেস ক্লাস ক্রমে খোঁজে, কিন্তু <strong>লেখা</strong> সবসময় instance-এর নিজের <code>__dict__</code>-এ যায় (যদি না descriptor বা <code>__setattr__</code> থাকে)। সবার জন্য গুনতে চাইলে <code>Counter.count += 1</code> বা <code>type(self).count += 1</code>। পুরো খোঁজার ক্রম আছে <a href="/blog/python/builtins/objects#lookup">getattr পোস্টে</a>।</p>
+
+<h2 id="modules">৭. মডিউল: একটা dict, একটা পরিচয়পত্র</h2>
+<p>মডিউল অবজেক্ট মূলত একটা namespace dictionary। <code>m.x</code> আসলে <code>m.__dict__["x"]</code>, আর মডিউলের ভেতরের ফাংশনগুলোর <code>__globals__</code> হুবহু এই dict-টাই।</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; import json, types
+&gt;&gt;&gt; json.__name__, json.__spec__.name, hasattr(json, "__path__")   # __path__ থাকলে প্যাকেজ
+('json', 'json', True)
+&gt;&gt;&gt; json.dumps is json.__dict__["dumps"]
+True
+&gt;&gt;&gt; mod = types.ModuleType("demo")                 # হাতে মডিউল বানানো
+&gt;&gt;&gt; mod.y = 5
+&gt;&gt;&gt; mod.__dict__["y"]
+5</code></pre></div>
+<table>
+<thead><tr><th>অ্যাট্রিবিউট</th><th>কী</th></tr></thead>
+<tbody>
+<tr><td><code>__name__</code></td><td>পুরো নাম (<code>"os.path"</code>); সরাসরি চালালে <code>"__main__"</code></td></tr>
+<tr><td><code>__spec__</code></td><td>import system-এর সব তথ্য (<code>name</code>, <code>origin</code>, <code>parent</code>, <code>loader</code>…)। এটাই মূল উৎস</td></tr>
+<tr><td><code>__file__</code></td><td>যে ফাইল থেকে লোড; built-in মডিউলে থাকে না</td></tr>
+<tr><td><code>__path__</code></td><td>শুধু প্যাকেজে: সাবমডিউল খোঁজার জায়গা</td></tr>
+<tr><td><code>__loader__</code>, <code>__package__</code></td><td>পুরোনো; বদলে <code>__spec__.loader</code> আর <code>__spec__.parent</code>। ডকুমেন্টেশন অনুযায়ী 3.15-এ import system <code>__package__</code>-এর ওপর আর নির্ভর করে না, 3.16-এ <code>__loader__</code>-ও যাবে</td></tr>
+<tr><td><code>__cached__</code></td><td>3.15 থেকে আর সেট হয় না (<code>.pyc</code>-এর পথ চাইলে <code>importlib.util.cache_from_source()</code>)</td></tr>
+<tr><td><code>__lazy_modules__</code></td><td>3.15: এখানে যে মডিউলের নাম থাকবে, এই মডিউলের সাধারণ <code>import</code> সেটাকে lazy ধরে নেবে</td></tr>
+<tr><td><code>__annotations__</code>, <code>__annotate__</code></td><td>মডিউল-স্তরের টাইপ hint (3.14 থেকে lazy)</td></tr>
+</tbody>
+</table>
+<h3 id="module-getattr">মডিউলের <code>__getattr__</code> আর <code>__dir__</code> (PEP 562)</h3>
+<p>মডিউলে <code>__getattr__(name)</code> ফাংশন লিখলে, স্বাভাবিকভাবে না পাওয়া নাম চাইলে সেটা ডাকা হয়। পুরোনো নাম deprecate করা বা ভারী জিনিস দেরিতে লোড করার আদর্শ উপায়:</p>
+<div class="highlight"><pre><code class="language-python"># mylib/__init__.py
+import warnings
+
+def new_api():
+    return 42
+
+def __getattr__(name):
+    if name == "old_api":
+        warnings.warn("old_api বাদ যাবে, new_api ব্যবহার করুন",
+                      DeprecationWarning, stacklevel=2)
+        return new_api
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+def __dir__():
+    return ["new_api"]          # dir(mylib) আর অটোকমপ্লিটে যা দেখাবে</code></pre></div>
+
+<h2 id="classes">৮. ক্লাস অবজেক্ট আর তার special attribute</h2>
+<div class="highlight"><pre><code>&gt;&gt;&gt; class Point:
+...     x: int
+...     y: int = 0
+...     def __init__(self, x, y):
+...         self.x = x
+...         self.y = y
+...     def move(self):
+...         self.dx = 1
+&gt;&gt;&gt; Point.__static_attributes__       # 3.13: কোন কোন self.X কোথাও অ্যাসাইন হয়
+('dx', 'x', 'y')
+&gt;&gt;&gt; type(Point.__dict__).__name__     # read-only দৃশ্য
+'mappingproxy'
+&gt;&gt;&gt; Point.__dict__["z"] = 1
+Traceback (most recent call last):
+  ...
+TypeError: 'mappingproxy' object does not support item assignment
+&gt;&gt;&gt; Point.z = 1                       # ক্লাসে লিখতে হয় setattr দিয়ে
+&gt;&gt;&gt; Point.__bases__, Point.__mro__
+((&lt;class 'object'&gt;,), (&lt;class '__main__.Point'&gt;, &lt;class 'object'&gt;))
+&gt;&gt;&gt; annotationlib.get_annotations(Point)
+{'x': &lt;class 'int'&gt;, 'y': &lt;class 'int'&gt;}
+&gt;&gt;&gt; class A: pass
+&gt;&gt;&gt; class B(A): pass
+&gt;&gt;&gt; class C2(A): pass
+&gt;&gt;&gt; A.__subclasses__()                # সরাসরি সাবক্লাস (weakref দিয়ে রাখা)
+[&lt;class '__main__.B'&gt;, &lt;class '__main__.C2'&gt;]</code></pre></div>
+<table>
+<thead><tr><th>অ্যাট্রিবিউট</th><th>কী</th></tr></thead>
+<tbody>
+<tr><td><code>__name__</code>, <code>__qualname__</code>, <code>__module__</code>, <code>__doc__</code></td><td>পরিচয় (docstring সাবক্লাসে উত্তরাধিকারে আসে না)</td></tr>
+<tr><td><code>__dict__</code></td><td>namespace-এর read-only mappingproxy</td></tr>
+<tr><td><code>__bases__</code></td><td><code>class X(A, B)</code>-এর <code>(A, B)</code></td></tr>
+<tr><td><code>__base__</code></td><td>যে বেস instance-এর মেমরি লেআউট ঠিক করে (CPython খুঁটিনাটি)</td></tr>
+<tr><td><code>__mro__</code>, <code>mro()</code></td><td>মেথড খোঁজার ক্রম (C3 অ্যালগরিদম; দেখুন <a href="/blog/python/howto/descriptors-mro#mro">MRO</a>)</td></tr>
+<tr><td><code>__subclasses__()</code></td><td>জীবিত সরাসরি সাবক্লাসের তালিকা</td></tr>
+<tr><td><code>__type_params__</code></td><td><code>class Box[T]:</code>-এর T (3.12)</td></tr>
+<tr><td><code>__static_attributes__</code></td><td>মেথডে <code>self.X = …</code> হওয়া নামগুলো (3.13)</td></tr>
+<tr><td><code>__firstlineno__</code></td><td>ক্লাস সংজ্ঞার প্রথম লাইন, decorator সহ (3.13)</td></tr>
+<tr><td><code>__annotations__</code>, <code>__annotate__</code></td><td>ক্লাস বডির টাইপ hint; পড়ুন <code>annotationlib.get_annotations()</code> দিয়ে</td></tr>
+</tbody>
+</table>
+<p>ক্লাসে অ্যাট্রিবিউট লিখলে সবসময় সেই ক্লাসের নিজের dict-এ যায়, বেস ক্লাসে কখনো না। আর instance-এর নিজের আছে শুধু <code>__class__</code> আর <code>__dict__</code> (বা <code>__slots__</code>); বাকি সব ধার করা।</p>
+
+<h2 id="internal">৯. ইন্টারপ্রেটারের নিজস্ব অবজেক্ট</h2>
+<h3 id="code-objects">code object: কম্পাইল করা বডি</h3>
+<p>ফাংশন = code object + পরিবেশ (globals, defaults, closure)। একই code থেকে অনেক ফাংশন হতে পারে (যেমন প্রতিবার <code>counter()</code> ডাকলে নতুন <code>inc</code>, কিন্তু একই <code>inc.__code__</code>)। code object immutable, আর এতে কোনো রানটাইম মান নেই:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def h(a, b=2, *args, c, d=4, **kw):
+...     e = a + b
+...     return e
+&gt;&gt;&gt; co = h.__code__
+&gt;&gt;&gt; co.co_name, co.co_argcount, co.co_kwonlyargcount, co.co_nlocals
+('h', 2, 2, 7)
+&gt;&gt;&gt; co.co_varnames               # প্যারামিটার আগে, তারপর *args, **kw, তারপর লোকাল
+('a', 'b', 'c', 'd', 'args', 'kw', 'e')
+&gt;&gt;&gt; c1.__code__ is counter().__code__
+True
+&gt;&gt;&gt; def k():
+...     return 1 + undefined_global
+&gt;&gt;&gt; k.__code__.co_names           # global/attribute নামের তালিকা
+('undefined_global',)</code></pre></div>
+<table>
+<thead><tr><th>অ্যাট্রিবিউট/মেথড</th><th>কী</th></tr></thead>
+<tbody>
+<tr><td><code>co_argcount</code>, <code>co_posonlyargcount</code>, <code>co_kwonlyargcount</code></td><td>প্যারামিটারের সংখ্যা</td></tr>
+<tr><td><code>co_varnames</code>, <code>co_cellvars</code>, <code>co_freevars</code></td><td>লোকাল, অন্যকে দেওয়া, অন্য থেকে নেওয়া নাম</td></tr>
+<tr><td><code>co_names</code>, <code>co_consts</code></td><td>global/attribute নাম, ব্যবহৃত constant</td></tr>
+<tr><td><code>co_code</code></td><td>কাঁচা bytecode (পড়তে <code>dis</code>)</td></tr>
+<tr><td><code>co_flags</code></td><td>generator, coroutine, <code>*args</code> আছে কি না…</td></tr>
+<tr><td><code>co_filename</code>, <code>co_firstlineno</code>, <code>co_qualname</code></td><td>উৎসের অবস্থান</td></tr>
+<tr><td><code>co_lines()</code>, <code>co_positions()</code></td><td>কোন bytecode কোন লাইন/কলাম থেকে (traceback-এর <code>~~~^^^</code> এখান থেকে)</td></tr>
+<tr><td><code>replace(**kw)</code></td><td>কিছু ক্ষেত্র বদলে নতুন code object</td></tr>
+</tbody>
+</table>
+<h3 id="frames">frame: চলমান ফাংশনের অবস্থা</h3>
+<p>প্রতিটা চলমান ফাংশন কলের জন্য একটা frame: কোন code চলছে, লোকাল ভেরিয়েবল, কোন লাইনে, আর কে ডেকেছে (<code>f_back</code>)। frame-গুলো মিলে call stack:</p>
+<div class="highlight"><pre><code>&gt;&gt;&gt; def who_called_me():
+...     f = sys._getframe(1)              # এক ধাপ উপরের frame
+...     return f.f_code.co_name
+&gt;&gt;&gt; def report():
+...     return who_called_me()
+&gt;&gt;&gt; report()
+'report'
+&gt;&gt;&gt; def stack_names():
+...     f, names = sys._getframe(), []
+...     while f:
+...         names.append(f.f_code.co_name)
+...         f = f.f_back
+...     return names
+&gt;&gt;&gt; def outer():
+...     return stack_names()
+&gt;&gt;&gt; outer()[:2]
+['stack_names', 'outer']
+&gt;&gt;&gt; def g():
+...     x = 1
+...     fr = sys._getframe()
+...     fr.f_locals["x"] = 99             # 3.13+: proxy, সরাসরি লোকালে লেখে
+...     return type(fr.f_locals).__name__, x
+&gt;&gt;&gt; g()
+('FrameLocalsProxy', 99)
+&gt;&gt;&gt; def gen():
+...     yield sys._getframe()
+&gt;&gt;&gt; it = gen()
+&gt;&gt;&gt; next(it).f_generator is it            # 3.14: frame থেকে তার generator
+True</code></pre></div>
+<ul>
+<li><code>f_locals</code> 3.13 থেকে একটা write-through proxy (PEP 667); <code>locals()</code> কিন্তু ফাংশনের ভেতরে snapshot দেয় (দেখুন <a href="/blog/python/builtins/code-io">globals/locals</a>)।</li>
+<li><code>f_lineno</code> লেখা যায় (শুধু ডিবাগার থেকে): pdb-এর <code>jump</code> কমান্ড এটাই করে।</li>
+<li><code>f_trace</code>: প্রতি লাইনে ডাকা হুক; <code>sys.settrace</code> আর ডিবাগার এর ওপর দাঁড়িয়ে।</li>
+<li><code>sys._getframe</code> CPython-নির্দিষ্ট; পোর্টেবল কোডে <code>inspect.currentframe()</code> বা <code>inspect.stack()</code>।</li>
+</ul>
+<h3 id="traceback-objects">traceback object</h3>
+<p>এক্সেপশন উঠে স্ট্যাক গোটানোর সময় প্রতিটা frame-এর জন্য একটা traceback এন্ট্রি যোগ হয়: <code>tb_frame</code> (কোন frame), <code>tb_lineno</code>, <code>tb_lasti</code> (কোন নির্দেশ), আর <code>tb_next</code> (পরের, ভেতরের দিকের)। <code>tb_next</code> লেখা যায়, আর <code>types.TracebackType(...)</code> দিয়ে নতুন বানানোও যায়: টেমপ্লেট ইঞ্জিন বা টেস্ট ফ্রেমওয়ার্ক অপ্রাসঙ্গিক frame বাদ দিতে এটা করে। হাঁটার উদাহরণ আছে <a href="/blog/python/builtins/constants-exceptions#unwinding">এক্সেপশন পোস্টে</a>।</p>
+<h3 id="slice-static">slice, staticmethod, classmethod অবজেক্ট</h3>
+<div class="highlight"><pre><code>&gt;&gt;&gt; slice(1, 10, 2).indices(5)       # দৈর্ঘ্য 5-এর সিকোয়েন্সে আসল start/stop/step
+(1, 5, 2)
+&gt;&gt;&gt; slice[float]                     # 3.15: টাইপ hint-এ subscription
+slice[float]
+&gt;&gt;&gt; class K:
+...     @staticmethod
+...     def util(x):
+...         return x * 2
+&gt;&gt;&gt; type(K.__dict__["util"]).__name__, type(K.util).__name__
+('staticmethod', 'function')</code></pre></div>
+<p>staticmethod আর classmethod অবজেক্ট আসলে মোড়ক: ক্লাসের dict-এ মোড়কটা থাকে, আর পড়ার সময় descriptor প্রোটোকল দিয়ে খোলা হয়।</p>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>প্রতিটা অবজেক্টের identity, type, value; immutable কন্টেইনারের ভেতরের অবজেক্ট বদলাতে পারে।</li>
+<li><code>[] is []</code> সবসময় False; immutable-এর identity নিয়ে কোনো নিশ্চয়তা নেই।</li>
+<li><code>del</code> নাম মোছে; অবজেক্ট মরে refcount শূন্য হলে, চক্রে থাকলে gc চললে।</li>
+<li>রিসোর্স বন্ধ করুন <code>with</code> দিয়ে, <code>__del__</code>-এর ভরসায় নয়।</li>
+<li>ডিফল্ট মান <code>__defaults__</code>-এ একবারই তৈরি; closure-এর মান cell-এ।</li>
+<li>annotation 3.14 থেকে lazy; পড়ুন <code>annotationlib.get_annotations()</code> দিয়ে।</li>
+<li>বাইন্ডিং ঘটে ক্লাস থেকে instance দিয়ে পড়ার মুহূর্তে; <code>x.f(1) == C.f(x, 1)</code>।</li>
+<li>পড়া খোঁজে instance → ক্লাস → বেস; লেখা যায় instance-এ।</li>
+<li>মডিউল = namespace dict + <code>__spec__</code>; মডিউলের <code>__getattr__</code> দিয়ে deprecate।</li>
+<li>ফাংশন = code object (স্থির) + পরিবেশ; frame = চলমান কল।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/reference/special-methods">special method</a>, অর্থাৎ নিজের ক্লাসকে built-in টাইপের মতো আচরণ করানো।</p>

@@ -1,0 +1,330 @@
+<!-- {"title": "প্রায়ই জিজ্ঞাসিত প্রশ্ন (FAQ)", "description": "SQLAlchemy-র অফিসিয়াল FAQ-এর আটটি অংশ সহজ বাংলায়: ইনস্টলেশন, সংযোগ ও Engine, MetaData/Schema, SQL এক্সপ্রেশন স্ট্রিং করা, ORM কনফিগারেশন, পারফরম্যান্স ও প্রোফাইলিং, Session ও কুয়েরি, আর থার্ড-পার্টি (numpy) সমস্যা।", "group": "SQLAlchemy 2.1: গাইড ও রেফারেন্স", "order": 7} -->
+<div class="admonition note">
+<p class="admonition-title">উৎস</p>
+<p>অফিসিয়াল <a href="https://docs.sqlalchemy.org/en/21/faq/index.html" target="_blank" rel="noopener noreferrer">Frequently Asked Questions</a>-এর আটটি পাতার প্রতিটি প্রশ্ন, নিজের উদাহরণ দিয়ে।</p>
+</div>
+
+<h2 id="installation">১. ইনস্টলেশন</h2>
+<h3 id="faq-greenlet">১.১ asyncio চালাতে গিয়ে "greenlet" নেই বলছে</h3>
+<p>asyncio এক্সটেনশন <code>greenlet</code> প্যাকেজের উপর চলে। 2.1 থেকে এটা আর নিজে থেকে ইনস্টল হয় না, extra দিয়ে আনুন:</p>
+<div class="highlight"><pre><code class="language-bash">pip install "sqlalchemy[asyncio]"</code></pre></div>
+
+<h2 id="connections">২. সংযোগ, Engine আর pool</h2>
+<h3 id="faq-pool">২.১ Connection pool কীভাবে কনফিগার করব?</h3>
+<p><code>create_engine(url, pool_size=10, max_overflow=20, pool_recycle=1800, pool_pre_ping=True)</code>। বিস্তারিত: <a href="/blog/sqlalchemy/api/pool">Pool</a>।</p>
+<h3 id="faq-connect-args">২.২ ড্রাইভারের <code>connect()</code>-এ বাড়তি আর্গুমেন্ট কীভাবে দেব?</h3>
+<div class="highlight"><pre><code>engine = create_engine(
+    "postgresql+psycopg://app:secret@db/shop?application_name=shop-api",   # URL query
+    connect_args={"connect_timeout": 5},                                    # সরাসরি dict
+)
+
+
+@event.listens_for(engine, "do_connect")
+def _creds(dialect, conn_rec, cargs, cparams):
+    cparams["password"] = fetch_fresh_password()     # প্রতিবার সংযোগে নতুন মান</code></pre></div>
+<p>সংযোগের পর কিছু চালাতে (যেমন <code>SET</code> কমান্ড) <code>"connect"</code> ইভেন্ট; একবার প্রথম সংযোগে <code>"first_connect"</code>। পুরো নিয়ন্ত্রণ চাইলে <code>creator=</code> ফাংশন।</p>
+<h3 id="faq-gone-away">২.৩ "MySQL server has gone away"</h3>
+<p>সংযোগ অনেকক্ষণ অলস থাকায় সার্ভার বন্ধ করে দিয়েছে (MySQL-এর <code>wait_timeout</code>), বা সার্ভার রিস্টার্ট হয়েছে। দুটি প্রতিকার: <code>pool_recycle=3600</code> (নির্দিষ্ট বয়সের পর সংযোগ বদল) আর <code>pool_pre_ping=True</code> (ব্যবহারের আগে ছোট "ping")।</p>
+<h3 id="faq-out-of-sync">২.৪ "Commands out of sync; you can't run this command now" / "This result object does not return rows"</h3>
+<p>একই DBAPI সংযোগ একসাথে দুই জায়গা থেকে ব্যবহার হচ্ছে: একাধিক থ্রেড, <code>os.fork()</code>-এর পর parent-এর সংযোগ child-এ, বা gevent/eventlet ঠিকমতো patch না করা। প্রতিটি থ্রেড/প্রসেসে আলাদা সংযোগ দিন।</p>
+<h3 id="faq-retry">২.৫ সংযোগ ভাঙলে স্টেটমেন্ট নিজে আবার চালানো যায় না কেন?</h3>
+<p>SQLAlchemy ট্রানজ্যাকশনের মাঝখানের একটি স্টেটমেন্ট নিজে থেকে আবার চালায় না। ভাঙা সংযোগে আগের স্টেটমেন্টগুলোর অবস্থা অজানা, তাই চুপচাপ চালালে ডেটা ভুল হতে পারে। যা করা যায়:</p>
+<ul>
+<li><strong>শুরুতেই বাঁচান</strong>: <code>pool_pre_ping=True</code> ভাঙা সংযোগ দেওয়ার আগেই ধরে ফেলে।</li>
+<li><strong>পুরো ট্রানজ্যাকশন আবার চালান</strong>: অ্যাপ্লিকেশন-লেভেলে retry, শুরু থেকে।</li>
+<li><strong>শুধু-পড়ার AUTOCOMMIT সংযোগে</strong> স্টেটমেন্ট-লেভেলে retry নিরাপদ। অফিসিয়াল রেসিপি <code>do_execute</code> ইভেন্ট আর <code>dialect.is_disconnect()</code> দিয়ে সংযোগ বিচ্ছিন্ন হওয়ার এরর চিনে, সংযোগ invalidate করে আবার চালায়।</li>
+</ul>
+<div class="highlight"><pre><code>import time
+
+from sqlalchemy.exc import OperationalError
+
+
+def run_with_retry(engine, work, attempts=3):
+    for n in range(attempts):
+        try:
+            with engine.begin() as conn:      # প্রতিবার নতুন ট্রানজ্যাকশন
+                return work(conn)
+        except OperationalError as err:
+            if not err.connection_invalidated or n == attempts - 1:
+                raise
+            time.sleep(0.5 * 2**n)</code></pre></div>
+<h3 id="faq-rollbacks">২.৬ লগে এত ROLLBACK কেন?</h3>
+<p>Pool সংযোগ ফেরত নেওয়ার সময় সবসময় <code>rollback()</code> করে, যাতে আগের lock আর ট্রানজ্যাকশন-অবস্থা পরিষ্কার হয়। MySQL-এর MyISAM-এর মতো ট্রানজ্যাকশনহীন স্টোরেজে এটা অর্থহীন, তাই সেখানে <code>create_engine(url, pool_reset_on_return=None)</code>। আর ROLLBACK-এর বদলে COMMIT চাইলে (যেমন SQL Server-এ কেউ কেউ চান) <code>pool_reset_on_return="commit"</code>। তবে বেশিরভাগ ক্ষেত্রে ডিফল্টই ঠিক।</p>
+<h3 id="faq-sqlite-memory">২.৭ SQLite <code>:memory:</code>-এ একাধিক সংযোগ, টেবিল খুঁজে পাই না</h3>
+<p>প্রতিটি সংযোগের নিজের মেমরি ডেটাবেস। সব জায়গায় একটাই সংযোগ রাখতে <code>poolclass=StaticPool</code> আর <code>connect_args={"check_same_thread": False}</code>। টেস্টে এটা খুব প্রচলিত। (<code>:memory:</code>-এর ডিফল্ট <code>SingletonThreadPool</code>: থ্রেড-প্রতি একটি সংযোগ, তাই অন্য থ্রেড আলাদা ডেটাবেস দেখে।)</p>
+<h3 id="faq-raw-dbapi">২.৮ আসল DBAPI সংযোগ কীভাবে পাব?</h3>
+<div class="highlight"><pre><code>with engine.connect() as conn:
+    fairy = conn.connection                 # pool-এর proxy ("fairy")
+    raw = fairy.dbapi_connection            # আসল DBAPI সংযোগ
+    drv = fairy.driver_connection           # async ড্রাইভারে আসল asyncpg ইত্যাদি
+    cur = raw.cursor()
+
+raw = engine.raw_connection()               # Engine থেকে সরাসরি; close() মানে pool-এ ফেরত
+raw.detach()                                # pool থেকে আলাদা; close() সত্যিই বন্ধ করবে
+
+# async-এ
+async with aengine.connect() as aconn:
+    fairy = await aconn.get_raw_connection()
+    asyncpg_conn = fairy.driver_connection</code></pre></div>
+<h3 id="faq-multiprocessing">২.৯ multiprocessing / <code>os.fork()</code>-এর সাথে Engine</h3>
+<p>সংযোগ প্রসেসের সীমানা পার হতে পারে না। নিয়ম: child প্রসেসে নতুন Engine বানান, অথবা child-এ <code>engine.dispose(close=False)</code> ডাকুন (parent-এর সংযোগ না ছুঁয়ে pool খালি)। পুরো রেসিপি: <a href="/blog/sqlalchemy/api/pool">Pool</a>।</p>
+
+<h2 id="metadata">৩. MetaData / Schema</h2>
+<h3 id="faq-drop-hangs">৩.১ <code>drop_all()</code> বা <code>DROP TABLE</code> আটকে যায়</h3>
+<p>অন্য কোনো সংযোগ এখনো টেবিলে lock ধরে আছে: খোলা ট্রানজ্যাকশন, পুরো না পড়া রেজাল্ট, বন্ধ না করা Session। DROP-এর আগে সব Session/Connection বন্ধ করুন। টেস্টে আগে <code>session.close()</code>, তারপর <code>drop_all()</code>।</p>
+<h3 id="faq-alter">৩.২ ALTER TABLE বা VIEW-এর জন্য কিছু আছে?</h3>
+<p>সাধারণ ALTER-এর জন্য <a href="/blog/sqlalchemy/alembic">Alembic</a>। নির্দিষ্ট কাস্টম DDL-এর জন্য <code>DDL()</code> আর <code>event.listen(metadata, "after_create", ...)</code>। 2.1-এ <code>CreateView</code> এসেছে (<a href="/blog/sqlalchemy/guide/whats-new-21#create-view">2.1-এ নতুন</a>)।</p>
+<h3 id="faq-sorted-tables">৩.৩ টেবিলগুলো dependency অনুযায়ী সাজানো পাব কীভাবে?</h3>
+<div class="highlight"><pre><code>for table in metadata.sorted_tables:        # parent আগে, child পরে
+    print(table.name)
+for table in reversed(metadata.sorted_tables):   # মুছতে উল্টো ক্রম
+    conn.execute(table.delete())</code></pre></div>
+<h3 id="faq-create-table-string">৩.৪ CREATE TABLE-কে স্ট্রিং হিসেবে কীভাবে পাব?</h3>
+<div class="highlight"><pre><code>from sqlalchemy.schema import CreateTable
+
+print(CreateTable(book_table).compile(engine))     # একটি টেবিল
+
+from sqlalchemy import create_mock_engine
+
+
+def dump(sql, *multiparams, **params):
+    print(sql.compile(dialect=mock.dialect))
+
+
+mock = create_mock_engine("postgresql+psycopg://", dump)
+metadata.create_all(mock, checkfirst=False)        # সব টেবিলের DDL প্রিন্ট</code></pre></div>
+<h3 id="faq-subclass-table">৩.৫ <code>Table</code>/<code>Column</code> সাবক্লাস করব?</h3>
+<p>করা উচিত নয়; এগুলো সাবক্লাসের জন্য বানানো নয়। একই কাজ ফাংশন দিয়ে (যেমন <code>def money_column(name): return Column(name, Numeric(12, 2), nullable=False)</code>) বা ইভেন্ট দিয়ে (<code>"column_reflect"</code>, <code>"after_parent_attach"</code>) করুন।</p>
+
+<h2 id="sql-expressions">৪. SQL এক্সপ্রেশন</h2>
+<h3 id="faq-stringify">৪.১ স্টেটমেন্টকে SQL স্ট্রিং বানাব কীভাবে, প্যারামিটারসহ?</h3>
+<div class="highlight"><pre><code>stmt = select(Book).where(Book.price &gt; 100, Book.genre.in_(["novel", "poetry"]))
+
+print(stmt)                                        # সাধারণ রূপ, :price_1 ধরনের placeholder
+print(stmt.compile(engine))                        # engine-এর ডায়ালেক্টে
+print(stmt.compile(dialect=postgresql.dialect()))
+
+compiled = stmt.compile(engine)
+print(compiled.params)                             # {'price_1': 100, 'genre_1': [...]}
+
+# মানগুলো সরাসরি বসিয়ে (শুধু ডিবাগ/লগের জন্য; কখনো চালাবেন না)
+print(stmt.compile(engine, compile_kwargs={"literal_binds": True}))
+
+# IN-এর মতো "expanding" প্যারামিটার খুলে দেখতে
+print(stmt.compile(engine, compile_kwargs={"render_postcompile": True}))</code></pre></div>
+<ul>
+<li><strong>literal_binds-এর সীমা</strong>: সব টাইপ literal হতে জানে না (যেমন কিছু নিজের টাইপ)। নিজের <code>TypeDecorator</code>-এ <code>process_literal_param()</code> লিখে বা <code>@compiles(BindParameter)</code> দিয়ে রেন্ডারিং ঠিক করা যায়।</li>
+<li><strong>psycopg-এর <code>cursor.mogrify()</code></strong>: ড্রাইভার আসলে কী পাঠাবে তা দেখার নির্ভুল উপায়।</li>
+<li><strong>positional paramstyle</strong> (<code>?</code>, <code>%s</code>) হলে প্যারামিটারের ক্রম <code>compiled.positiontup</code>-এ।</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">সাবধান</p>
+<p>ব্যবহারকারীর ইনপুটসহ literal_binds স্ট্রিং কখনো ডেটাবেসে চালাবেন না: সেটা SQL injection-এর দরজা। চালানোর সময় সবসময় bound parameter।</p>
+</div>
+<h3 id="faq-percent">৪.২ স্ট্রিং করা SQL-এ <code>%%</code> (দুটো পার্সেন্ট) কেন?</h3>
+<p>psycopg/MySQLdb-এর মতো <code>format</code>/<code>pyformat</code> paramstyle-এ <code>%</code> বিশেষ অক্ষর, তাই আসল <code>%</code> (যেমন <code>LIKE '%a'</code>-এ) <code>%%</code> হিসেবে escape হয়। সুন্দরভাবে দেখতে named paramstyle-এ কম্পাইল করুন:</p>
+<div class="highlight"><pre><code>from sqlalchemy.dialects import postgresql
+
+d = postgresql.dialect(paramstyle="named")
+print(select(Book).where(Book.title.like("%নদী%")).compile(dialect=d))</code></pre></div>
+<h3 id="faq-op-precedence">৪.৩ <code>op()</code>-এ বন্ধনী ঠিক আসছে না</h3>
+<p><code>col.op("-&gt;")("key")</code>-এর মতো নিজের operator-এর precedence SQLAlchemy জানে না। <code>op("-&gt;", precedence=15)</code> দিয়ে বলে দিন, অথবা অংশটাকে <code>.self_group()</code> দিয়ে নিজে বন্ধনীতে মুড়ুন।</p>
+
+<h2 id="orm-config">৫. ORM কনফিগারেশন</h2>
+<h3 id="faq-no-pk">৫.১ Primary key নেই এমন টেবিল map করব কীভাবে?</h3>
+<p>ORM-এর প্রতিটি রো চেনার জন্য একটা key লাগে, তবে ডেটাবেসে আসল PK না থাকলেও চলে। যে কলাম(গুলো) রো আলাদা করে, সেগুলো mapping-এ PK হিসেবে ঘোষণা করুন:</p>
+<div class="highlight"><pre><code>class Visit(Base):
+    __table__ = Table("visit_log", Base.metadata, autoload_with=engine)
+    __mapper_args__ = {"primary_key": [__table__.c.session_id, __table__.c.visited_at]}</code></pre></div>
+<h3 id="faq-reserved-names">৫.২ কলামের নাম Python-এর সংরক্ষিত নাম বা আমার অ্যাট্রিবিউটের সাথে মেলে</h3>
+<div class="highlight"><pre><code>class Event(Base):
+    __tablename__ = "event"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type_: Mapped[str] = mapped_column("type")          # Python অ্যাট্রিবিউট type_, কলাম "type"
+    metadata_: Mapped[dict] = mapped_column("metadata", JSON)   # "metadata" Declarative-এ সংরক্ষিত</code></pre></div>
+<h3 id="faq-inspect-mapper">৫.৩ একটি ক্লাসের mapped অ্যাট্রিবিউটের তালিকা কীভাবে পাব?</h3>
+<div class="highlight"><pre><code>from sqlalchemy import inspect
+
+m = inspect(Book)
+m.attrs                      # সব MapperProperty
+m.column_attrs               # কলাম
+m.relationships              # relationship
+m.all_orm_descriptors        # hybrid, association proxy সহ
+m.columns                    # Column অবজেক্ট
+m.persist_selectable         # যে টেবিলে লেখা হয়
+m.local_table                # এই ক্লাসের নিজের টেবিল (inheritance-এ আলাদা)</code></pre></div>
+<h3 id="faq-implicit-combine">৫.৪ "Implicitly combining column X under attribute Y" সতর্কবার্তা</h3>
+<p>Inheritance-এ parent আর child টেবিলের একই নামের কলাম একটি অ্যাট্রিবিউটে জোড়া লাগছে। যদি তারা আসলে একই মান না হয়, আলাদা নাম দিন। ইচ্ছাকৃত হলে (যেমন child-এর <code>id</code> parent-এর <code>id</code>-কে FK দিয়ে ধরে) স্পষ্ট করুন: <code>id = column_property(child.c.id, parent.c.id)</code>।</p>
+<h3 id="faq-string-args">৫.৫ <code>and_()</code> বা <code>foreign_keys</code> স্ট্রিং-আর্গুমেন্টে কাজ করছে না</h3>
+<p><code>relationship()</code>-এর <code>primaryjoin</code>, <code>order_by</code>, <code>foreign_keys</code>-এ স্ট্রিং Python <code>eval()</code> দিয়ে পড়া হয়, ক্লাস-নামসহ। তাই স্ট্রিং পুরো এক্সপ্রেশন হতে হবে: <code>primaryjoin="and_(User.id == Address.user_id, Address.active == True)"</code>। লিস্ট-আর্গুমেন্টে পুরো লিস্টকেই স্ট্রিং করুন: <code>foreign_keys="[Address.user_id]"</code>। (স্ট্রিং eval হয়, তাই কখনো বাইরের ইনপুট দেবেন না।)</p>
+<h3 id="faq-order-limit">৫.৬ LIMIT-সহ <code>subqueryload()</code>-এ ORDER BY কেন জরুরি?</h3>
+<p>ORDER BY ছাড়া LIMIT-এর রো ডেটাবেস যেকোনো ক্রমে দিতে পারে, আর <code>subqueryload</code> আসল কুয়েরিটা আবার চালায়, তাই দ্বিতীয়বার অন্য রো আসতে পারে। LIMIT থাকলে সবসময় নির্দিষ্ট ORDER BY দিন, অথবা <code>selectinload()</code> ব্যবহার করুন (যা এই সমস্যায় পড়ে না)।</p>
+<h3 id="faq-defaults">৫.৭ <code>default</code> বনাম <code>default_factory</code> বনাম <code>insert_default</code> (dataclass mapping-এ)</h3>
+<table>
+<thead><tr><th>প্যারামিটার</th><th>কাজ করে</th><th>কখন</th></tr></thead>
+<tbody>
+<tr><td><code>default=5</code></td><td>dataclass-এর <code>__init__</code> ডিফল্ট <em>এবং</em> Core কলাম ডিফল্ট</td><td>অবজেক্ট বানানোর সময়</td></tr>
+<tr><td><code>default_factory=list</code></td><td>শুধু dataclass-এর <code>__init__</code>, প্রতিবার নতুন মান</td><td>অবজেক্ট বানানোর সময়</td></tr>
+<tr><td><code>insert_default=func.now()</code></td><td>শুধু Core কলাম ডিফল্ট (INSERT-এ), <code>__init__</code> ছোঁয় না</td><td>flush-এর সময়</td></tr>
+</tbody>
+</table>
+<div class="highlight"><pre><code>class Order(Base):         # Base = MappedAsDataclass + DeclarativeBase
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True, init=False)
+    status: Mapped[str] = mapped_column(default="new")
+    tags: Mapped[list[str]] = mapped_column(JSON, default_factory=list)
+    created_at: Mapped[datetime] = mapped_column(insert_default=func.now(), default=None)</code></pre></div>
+<p>Dataclass ছাড়া সাধারণ mapping-এ <code>default</code> আর <code>insert_default</code> একই জিনিস।</p>
+
+<h2 id="performance">৬. পারফরম্যান্স</h2>
+<h3 id="faq-slow-upgrade">৬.১ 1.4/2.x-এ আপগ্রেডের পর ধীর</h3>
+<p>সবচেয়ে বড় সম্ভাব্য কারণ: SQL কম্পাইল-ক্যাশ কাজ করছে না। <code>echo=True</code> দিয়ে লগ দেখুন। প্রতিটি স্টেটমেন্টের পাশে ক্যাশের অবস্থা লেখা থাকে:</p>
+<ul>
+<li><code>[generated in 0.0012s]</code>: প্রথমবার কম্পাইল হলো (স্বাভাবিক)।</li>
+<li><code>[cached since 35.2s ago]</code>: ক্যাশ থেকে এসেছে (চাই এটাই)।</li>
+<li><code>[no key 0.0009s]</code>: ক্যাশে রাখা যায়নি; কোনো construct বা টাইপ cache-নিরাপদ বলে চিহ্নিত নয়। <code>cache_ok</code>/<code>inherit_cache</code>/<code>supports_statement_cache</code> ঠিক করুন (<a href="/blog/sqlalchemy/guide/errors#cache-key">এরর গাইড</a>)।</li>
+<li><code>[dialect X does not support caching]</code>: থার্ড-পার্টি ডায়ালেক্ট পুরোনো।</li>
+</ul>
+<p>প্রতিবার একই স্টেটমেন্ট লম্বা লিস্ট বা কাঠামো বদলে বানালে ক্যাশ ভরে যায়; <code>create_engine(query_cache_size=...)</code> দেখুন।</p>
+<h3 id="faq-profiling">৬.২ কোথায় সময় যাচ্ছে বুঝব কীভাবে?</h3>
+<p>তিন ধাপে দেখুন: কুয়েরি নিজে ধীর? রো আনা ধীর? নাকি Python-এর কাজ ধীর?</p>
+<div class="highlight"><pre><code>import logging
+import time
+
+from sqlalchemy import event
+
+logger = logging.getLogger("sql.timing")
+
+
+@event.listens_for(engine, "before_cursor_execute")
+def _start(conn, cursor, statement, parameters, context, executemany):
+    conn.info.setdefault("t0", []).append(time.perf_counter())
+
+
+@event.listens_for(engine, "after_cursor_execute")
+def _end(conn, cursor, statement, parameters, context, executemany):
+    took = time.perf_counter() - conn.info["t0"].pop()
+    if took &gt; 0.2:
+        logger.warning("ধীর কুয়েরি %.3fs: %s", took, statement)</code></pre></div>
+<ul>
+<li><strong>কুয়েরি ধীর</strong> (ইভেন্টে বেশি সময়) → ডেটাবেসে <code>EXPLAIN</code>, index, কম JOIN।</li>
+<li><strong>পুরো কোড প্রোফাইল</strong>: <code>cProfile</code>/<code>pstats</code> দিয়ে চালিয়ে দেখুন কোন ফাংশনে সময়। অনেক বার একই কুয়েরি মানে N+1, তাই eager loading দিন।</li>
+<li><strong>রো আনা ধীর</strong> (ড্রাইভারের <code>fetchall</code>-এ সময়) → কম কলাম/রো আনুন, বা টাইপ রূপান্তর কমান।</li>
+<li><strong>ORM অবজেক্ট বানানো ধীর</strong> → পুরো entity নয়, শুধু কলাম বা <code>Bundle</code> আনুন: <code>select(Book.id, Book.title)</code>।</li>
+</ul>
+<h3 id="faq-bulk-insert">৬.৩ ৪ লাখ রো INSERT করতে ORM এত ধীর কেন?</h3>
+<p>ORM প্রতিটি অবজেক্টের অবস্থা ট্র্যাক করে, যা লাখো অবজেক্টে খরচ বাড়ায়। 2.0-এর পর <code>session.add_all()</code>-এর flush-ও "insertmanyvalues" দিয়ে ব্যাচে যায়, তাই আগের চেয়ে অনেক দ্রুত। তবু সবচেয়ে দ্রুত: dict-এর লিস্ট দিয়ে ORM bulk INSERT বা Core:</p>
+<div class="highlight"><pre><code>rows = [{"title": f"Book {i}", "price": i % 500} for i in range(400_000)]
+session.execute(insert(Book), rows)               # ORM bulk (অবজেক্ট বানায় না)
+with engine.begin() as conn:
+    conn.execute(book_table.insert(), rows)        # Core</code></pre></div>
+<p>নিজের মেশিনে তুলনা: <code>python -m examples.performance bulk_inserts</code> (দেখুন <a href="/blog/sqlalchemy/guide/examples#performance">উদাহরণ</a>)।</p>
+
+<h2 id="sessions">৭. Session আর কুয়েরি</h2>
+<h3 id="faq-not-seeing-changes">৭.১ অন্য ট্রানজ্যাকশনের পরিবর্তন দেখতে পাচ্ছি না</h3>
+<p>Session-এর ট্রানজ্যাকশন চলাকালীন অবজেক্টগুলো identity map-এ ক্যাশ থাকে, আর isolation level-এর কারণে ডেটাবেসও আগের snapshot দেখাতে পারে। নতুন ডেটা দেখতে: ট্রানজ্যাকশন শেষ করুন (<code>commit()</code>/<code>rollback()</code>, তাতে সব expire হয়), বা নির্দিষ্ট অবজেক্ট <code>session.expire(obj)</code>/<code>session.refresh(obj)</code>, অথবা কুয়েরিতে <code>execution_options(populate_existing=True)</code>।</p>
+<h3 id="faq-rollback">৭.২ "This Session's transaction has been rolled back due to a previous exception during flush" কেন? এত কড়া কেন?</h3>
+<p>flush ব্যর্থ হলে Session ভেতরের ডেটাবেস ট্রানজ্যাকশন rollback করে। কিন্তু আপনার কোড তখনো ভাবছে ট্রানজ্যাকশনের ভেতরে আছে। SQLAlchemy চায় আপনি নিজে <code>session.rollback()</code> ডেকে স্বীকার করুন, যাতে পরের কাজ ভুল করে একটা "অর্ধেক" ট্রানজ্যাকশনের ধারাবাহিকতা না ভাবে। এটা স্পষ্ট ট্রানজ্যাকশন-সীমানা বজায় রাখার নকশা।</p>
+<div class="highlight"><pre><code>try:
+    session.add(Book(title=None))     # NOT NULL ভাঙবে
+    session.commit()
+except IntegrityError:
+    session.rollback()                # অবশ্যই
+    raise
+
+# আরও ভালো: ব্লক নিজে সামলায়
+with Session(engine) as session, session.begin():
+    session.add(Book(title="Lalsalu"))
+
+# শুধু একটি অংশ ফেরাতে: SAVEPOINT
+with session.begin_nested():
+    session.add(maybe_duplicate)</code></pre></div>
+<p>(লগে দুবার ROLLBACK দেখতে পারেন: একটা flush ব্যর্থ হওয়ার সময়, আরেকটা আপনার <code>rollback()</code>-এ ট্রানজ্যাকশন অবস্থা ঠিক করতে।)</p>
+<h3 id="faq-always-filter">৭.৩ প্রতিটি কুয়েরিতে স্বয়ংক্রিয় একটি ফিল্টার (যেমন soft delete)</h3>
+<div class="highlight"><pre><code>from sqlalchemy import event
+from sqlalchemy.orm import with_loader_criteria
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _hide_deleted(state):
+    if (
+        state.is_select
+        and not state.is_column_load
+        and not state.is_relationship_load
+        and not state.execution_options.get("include_deleted", False)
+    ):
+        state.statement = state.statement.options(
+            with_loader_criteria(SoftDeleteMixin, lambda cls: cls.deleted_at.is_(None),
+                                 include_aliases=True)
+        )</code></pre></div>
+<p>এটা relationship lazy load-এও প্রযোজ্য। দেখুন <a href="/blog/sqlalchemy/api/orm-events">ORM ইভেন্ট</a> আর <a href="/blog/sqlalchemy/guide/examples#orm-query-events">উদাহরণ</a>।</p>
+<h3 id="faq-count-vs-all">৭.৪ <code>count()</code> বলছে 10, কিন্তু <code>.all()</code>-এ 5টি অবজেক্ট</h3>
+<p>ORM একই primary key-র রো একটিই অবজেক্ট ফেরত দেয় (identity map)। JOIN-এ একই parent একাধিক রোতে এলে <code>scalars().unique()</code> বা পুরোনো <code>Query</code>-তে ডুপ্লিকেট বাদ যায়, কিন্তু SQL-এর <code>COUNT</code> রো গোনে। সমাধান: <code>select(func.count(distinct(User.id)))</code>, বা JOIN-এর বদলে <code>EXISTS</code>/subquery।</p>
+<h3 id="faq-outer-join">৭.৫ OUTER JOIN-এ mapping করেছি, কিছু রো None আসছে</h3>
+<p>যে রোতে mapping-এর পুরো primary key NULL, ORM সেখান থেকে কোনো অবজেক্ট বানায় না। OUTER JOIN-এর "ফাঁকা" দিক থেকে PK নিলে ঠিক এটাই ঘটে। সমাধান: mapping-এর <code>primary_key</code> এমন কলাম থেকে নিন যা সবসময় non-null (join-এর বাম দিক)। Composite PK-র আংশিক NULL ডিফল্টে চলে (<code>allow_partial_pks=True</code>); <code>False</code> দিলে আংশিক NULL-ও বাদ পড়ে।</p>
+<h3 id="faq-joinedload-alias">৭.৬ <code>joinedload()</code>-এর টেবিলে ফিল্টার/সাজানো কাজ করছে না</h3>
+<p><code>joinedload()</code> নিজের anonymous alias দিয়ে JOIN করে, যাতে আপনার কুয়েরির ফলাফল বদলায় না। তাই <code>where(Address.city == "Dhaka")</code> সেই alias-কে ছোঁয় না। ফিল্টার/সাজাতে নিজে <code>join()</code> করুন আর সেই JOIN থেকেই collection ভরতে <code>contains_eager()</code>:</p>
+<div class="highlight"><pre><code>stmt = (
+    select(User).join(User.addresses)
+    .where(Address.city == "Dhaka")
+    .options(contains_eager(User.addresses))
+)</code></pre></div>
+<h3 id="faq-no-len">৭.৭ Query/Result-এ <code>len()</code> নেই কেন?</h3>
+<p><code>len()</code> দিতে হলে পুরো রেজাল্ট লোড করতে হতো, যা চুপচাপ খরচ বাড়ায়। গুনতে চাইলে <code>select(func.count())</code>, আর লিস্ট নিয়ে গুনতে চাইলে নিজে <code>len(result.all())</code>।</p>
+<h3 id="faq-textual-sql">৭.৮ নিজের লেখা SQL থেকে ORM অবজেক্ট</h3>
+<div class="highlight"><pre><code>stmt = select(Book).from_statement(
+    text("SELECT * FROM book WHERE to_tsvector(title) @@ plainto_tsquery(:q)")
+)
+books = session.scalars(stmt, {"q": "nodi"}).all()</code></pre></div>
+<h3 id="faq-delete-collection">৭.৯ <code>session.delete(obj)</code> করলাম, কিন্তু parent-এর collection-এ এখনো আছে</h3>
+<p><code>delete()</code> flush-এ DELETE চালায়, কিন্তু ইতিমধ্যে লোড হওয়া collection নিজে বদলায় না। commit-এর পর expire হলে ঠিক হয়ে যায়। তার আগেই ঠিক চাইলে collection থেকে সরান (<code>parent.children.remove(obj)</code>, সাথে <code>delete-orphan</code> cascade), বা <code>session.expire(parent, ["children"])</code>।</p>
+<h3 id="faq-init-not-called">৭.১০ ডেটাবেস থেকে লোডের সময় <code>__init__()</code> চলে না</h3>
+<p>ORM লোড করা অবজেক্ট <code>__new__()</code> দিয়ে বানায়, <code>__init__()</code> নয়, কারণ <code>__init__</code> নতুন অবজেক্ট বানানোর জন্য। লোডের সময় কিছু চালাতে <code>@orm.reconstructor</code> ডেকোরেটর বা <code>"load"</code> ইভেন্ট।</p>
+<div class="highlight"><pre><code>from sqlalchemy import orm
+
+
+class Book(Base):
+    ...
+
+    @orm.reconstructor
+    def _init_on_load(self):
+        self._cache = {}</code></pre></div>
+<h3 id="faq-on-delete-cascade">৭.১১ ডেটাবেসের ON DELETE CASCADE ব্যবহার করছি, তবু ORM সন্তানদের আলাদা DELETE/UPDATE করছে</h3>
+<p>ORM ডিফল্টে নিজে সন্তান লোড করে মোছে বা FK NULL করে। ডেটাবেসের উপর ছেড়ে দিতে relationship-এ <code>passive_deletes=True</code> আর FK-তে <code>ondelete="CASCADE"</code>। (<a href="/blog/sqlalchemy/basic-relationships#one-to-many-delete">বেসিক রিলেশনশিপ</a>)</p>
+<h3 id="faq-fk-set-none">৭.১২ <code>book.author_id = 5</code> দিলাম, কিন্তু <code>book.author</code> এখনো None/পুরোনো</h3>
+<p>ORM relationship-কে FK কলাম থেকে সাথে সাথে "রিফ্রেশ" করে না; flush আর expire-এর পরে করে। উপায়: অবজেক্টটাই দিন (<code>book.author = author</code>), অথবা flush করে <code>session.expire(book, ["author"])</code>। pending অবজেক্টে আগেই লোড চাইলে relationship-এ <code>load_on_pending=True</code>, আর Session-এ না-থাকা অবজেক্টে <code>session.enable_relationship_loading(obj)</code> (বিশেষ ক্ষেত্রের জন্য)।</p>
+<h3 id="faq-walk-related">৭.১৩ একটি অবজেক্টের সব সম্পর্কিত অবজেক্ট ঘুরে দেখব কীভাবে?</h3>
+<div class="highlight"><pre><code>def walk(obj, seen=None):
+    seen = seen if seen is not None else set()
+    if obj in seen:
+        return seen
+    seen.add(obj)
+    insp = inspect(obj)
+    for rel in insp.mapper.relationships:
+        value = getattr(obj, rel.key)
+        children = value if rel.uselist else ([value] if value is not None else [])
+        for child in children:
+            walk(child, seen)
+    return seen</code></pre></div>
+<p>(সাবধান: এতে সব lazy relationship লোড হবে।) আরেক পথ, cascade নিয়ম মেনে: <code>insp.mapper.cascade_iterator("save-update", inspect(obj))</code>।</p>
+<h3 id="faq-unique-object">৭.১৪ "unique object" প্যাটার্ন: একই key-র অবজেক্ট দুবার বানাতে চাই না</h3>
+<p>যেমন Tag("python") থাকলে নতুন না বানিয়ে সেটাই নেওয়া: Session-এ আগে খুঁজুন, না পেলে বানান। একটি ছোট helper বা <code>session.info</code>-তে ক্যাশ রেখে করা যায় (অফিসিয়াল উইকিতে "UniqueObject" রেসিপি):</p>
+<div class="highlight"><pre><code>def get_or_create_tag(session, name):
+    tag = session.scalar(select(Tag).filter_by(name=name))
+    if tag is None:
+        tag = Tag(name=name)
+        session.add(tag)
+    return tag</code></pre></div>
+<h3 id="faq-post-update">৭.১৫ একটি রো INSERT-এর পর সাথে সাথে UPDATE কেন?</h3>
+<p>দুটি টেবিল একে অপরকে FK দিয়ে ধরে আছে (চক্র), তাই কোনো একটা আগে NULL দিয়ে ঢুকিয়ে পরে UPDATE লাগে। এটা <code>relationship(post_update=True)</code>-এর কাজ। দেখুন <a href="/blog/sqlalchemy/relationships#s14">self-referential relationship</a>।</p>
+
+<h2 id="third-party">৮. থার্ড-পার্টি লাইব্রেরি</h2>
+<h3 id="faq-numpy">৮.১ numpy-র <code>int64</code>/<code>bool_</code> দিলে "expected int" জাতীয় এরর</h3>
+<p>ড্রাইভারগুলো Python-এর নিজস্ব <code>int</code>/<code>float</code>/<code>bool</code> চেনে, numpy-র স্কেলার নয়। পাঠানোর আগে রূপান্তর করুন:</p>
+<div class="highlight"><pre><code>import numpy as np
+
+counts = np.array([3, 7, 9])
+session.execute(select(Book).where(Book.id.in_([int(x) for x in counts])))
+# অথবা: counts.tolist() → Python int-এর লিস্ট
+flag = bool(np.bool_(True))</code></pre></div>
+<p>অনেক জায়গায় দরকার হলে একটি <code>TypeDecorator</code>-এর <code>process_bind_param()</code>-এ রূপান্তর রাখুন।</p>
