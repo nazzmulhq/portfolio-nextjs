@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { redirect303 } from "@src/lib/qdb/http";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import { revokeAllUserSessions } from "@src/lib/qdb/services/sessionService";
+import { adminUserPath } from "@src/lib/qdb/portalPaths";
 import { recordAuditLog } from "@src/lib/qdb/services/userService";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export async function POST(
         req,
         {
             requireAdminPermission: "admin.devices.manage",
-            errorRedirectBase: `/quickdb/admin/users/${encodeURIComponent(userId)}`,
+            errorRedirectBase: adminUserPath(userId),
         },
         async ({ session, ipAddress }) => {
             await revokeAllUserSessions(userId);
@@ -27,7 +28,7 @@ export async function POST(
                 resourceId: userId,
                 ipAddress,
             });
-            return redirect303(`/quickdb/admin/users/${encodeURIComponent(userId)}?ok=revoked_all`);
+            return redirect303(`${adminUserPath(userId)}&ok=revoked_all`);
         },
     );
 }

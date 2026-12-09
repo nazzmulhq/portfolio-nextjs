@@ -35,11 +35,6 @@ export async function listCustomFeatures(): Promise<CustomFeature[]> {
     return value;
 }
 
-export async function isCustomFeatureKey(key: string): Promise<boolean> {
-    if (!key.startsWith(CUSTOM_FEATURE_PREFIX)) return false;
-    return (await listCustomFeatures()).some(f => f.key === key);
-}
-
 const nameSchema = z
     .string()
     .trim()

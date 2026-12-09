@@ -133,9 +133,15 @@ export const billingRepository = {
             status: string;
             paid_at: Date | string | null;
             created_at: Date | string;
+            stripe_invoice_id: string | null;
+            plan_name: string | null;
         }>(
-            `SELECT id, amount_cents, currency, status, paid_at, created_at
-             FROM payments WHERE user_id = ? ORDER BY created_at DESC LIMIT ${Math.max(1, Math.min(500, Math.trunc(limit) || 1))}`,
+            `SELECT p.id, p.amount_cents, p.currency, p.status, p.paid_at, p.created_at, p.stripe_invoice_id,
+                    pl.name AS plan_name
+             FROM payments p
+             LEFT JOIN subscriptions s ON s.id = p.subscription_id
+             LEFT JOIN subscription_plans pl ON pl.id = s.plan_id
+             WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT ${Math.max(1, Math.min(500, Math.trunc(limit) || 1))}`,
             [userId],
         );
     },

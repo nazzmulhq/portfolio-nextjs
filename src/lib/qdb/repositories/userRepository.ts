@@ -96,6 +96,35 @@ export const userRepository = {
         );
     },
 
+    // ── Uploaded profile photo (user_photos) ──
+    async getPhotoStamp(userId: string, tx?: QueryExecutor): Promise<Date | string | null> {
+        const row = await runner(tx).one<{ updated_at: Date | string }>(
+            `SELECT updated_at FROM user_photos WHERE user_id = ?`,
+            [userId],
+        );
+        return row?.updated_at ?? null;
+    },
+
+    async getPhoto(userId: string): Promise<{ content_type: string; data: Buffer; updated_at: Date | string } | null> {
+        return runner().one<{ content_type: string; data: Buffer; updated_at: Date | string }>(
+            `SELECT content_type, data, updated_at FROM user_photos WHERE user_id = ?`,
+            [userId],
+        );
+    },
+
+    async savePhoto(userId: string, contentType: string, data: Buffer): Promise<void> {
+        await executeSql(
+            `INSERT INTO user_photos (user_id, content_type, data, updated_at)
+             VALUES (?, ?, ?, UTC_TIMESTAMP(6))
+             ON DUPLICATE KEY UPDATE content_type = VALUES(content_type), data = VALUES(data), updated_at = VALUES(updated_at)`,
+            [userId, contentType, data],
+        );
+    },
+
+    async deletePhoto(userId: string): Promise<void> {
+        await executeSql(`DELETE FROM user_photos WHERE user_id = ?`, [userId]);
+    },
+
     async updateAvatarUrl(userId: string, avatarUrl: string, tx: QueryExecutor): Promise<void> {
         await tx.executeSql(
             `UPDATE users SET avatar_url = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,

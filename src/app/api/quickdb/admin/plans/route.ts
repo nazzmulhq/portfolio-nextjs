@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { redirect303 } from "@src/lib/qdb/http";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import { createPlan } from "@src/lib/qdb/services/planCatalogService";
+import { adminPlanPath, withFlash } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -10,14 +11,14 @@ export async function POST(req: NextRequest) {
         req,
         {
             requireAdminPermission: "admin.subscriptions.manage",
-            errorRedirectBase: "/quickdb/admin/plans/new",
+            errorRedirectBase: adminPlanPath("new"),
         },
-        async ({ session, form, ipAddress }) => {
-            const result = await createPlan({ form, actorUserId: session.user.id, ipAddress });
+        async ({ session, form }) => {
+            const result = await createPlan({ form, actorUserId: session.user.id });
             if (!result.ok) {
-                return redirect303(`/quickdb/admin/plans/new?error=${encodeURIComponent(result.message)}`);
+                return redirect303(withFlash(adminPlanPath("new"), "error", result.message));
             }
-            return redirect303(`/quickdb/admin/plans/${result.planId}?ok=plan_created`);
+            return redirect303(withFlash(adminPlanPath(result.planId), "ok", "plan_created"));
         },
     );
 }

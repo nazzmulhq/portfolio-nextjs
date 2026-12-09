@@ -1,118 +1,234 @@
-import { BUILTIN_FEATURE_KEYS } from "../catalog";
-import { isCustomFeatureKey } from "./customFeatureService";
 import { randomUuid } from "../crypto";
 import { withTransaction } from "../db";
 import { adminRepository, entitlementRepository, userRepository } from "../repositories";
+import type { SubscriberRow, SubscriberStatusFilter } from "../repositories/adminRepository";
 import { normalizeEmail } from "../sanitize";
-import { invalidateEntitlementCache, invalidatePlanCatalogCache } from "./entitlementService";
+import { invalidateEntitlementCache } from "./entitlementService";
 import { syncUserEntitlementsFromPlan } from "./onboardingService";
 import { revokeAllUserSessions, revokeDeviceForUser } from "./sessionService";
-import { toBool, toIso } from "./types";
-import { findUserById, recordAuditLog, toSafeUserDto } from "./userService";
+import { parseJsonCol, toBool, toIso } from "./types";
+import { findUserById, recordAuditLog, resolveAvatarUrl, toSafeUserDto } from "./userService";
 
-const USERS_PAGE_SIZE = 25;
+const SUBSCRIBERS_PAGE_SIZE = 25;
+const STAFF_ROLES = new Set(["super_admin", "admin", "support"]);
 
-// Strict allowlist for dynamic ORDER BY (prevents SQLi)
-const ALLOWED_USER_SORT_COLUMNS: Record<string, string> = {
-    created_at: "u.created_at DESC",
-    updated_at: "u.updated_at DESC",
-    email: "u.email ASC",
-    name: "u.name ASC",
-};
+const SUBSCRIBER_STATUS_FILTERS: readonly SubscriberStatusFilter[] = [
+    "active",
+    "trialing",
+    "past_due",
+    "suspended",
+    "staff",
+];
 
-export function resolveSafeUserSortClause(sortKey: string | null | undefined): string {
-    // Own keys only: `?sort=constructor` must not resolve to Object.prototype members.
-    if (!sortKey || !Object.hasOwn(ALLOWED_USER_SORT_COLUMNS, sortKey)) {
-        return ALLOWED_USER_SORT_COLUMNS.created_at;
-    }
-    return ALLOWED_USER_SORT_COLUMNS[sortKey];
+export function parseSubscriberStatus(raw: string | null | undefined): SubscriberStatusFilter | undefined {
+    return SUBSCRIBER_STATUS_FILTERS.find(s => s === raw);
 }
 
-function monthlyCents(priceCents: number, interval: string): number {
+function monthlyCents(priceCents: number, interval: string | null): number {
     return interval === "year" ? Math.round(priceCents / 12) : priceCents;
 }
 
-export async function getAdminOverviewStats() {
-    const [
-        [usersCount, activeSubsCount, activeDevicesCount, secEventsCount, recentAudits, recentEvents],
-        [newUsers, planRows, signupRows, loginRow],
-    ] = await Promise.all([
-        adminRepository.getOverviewCountsAndRecents(),
-        adminRepository.getGrowthAndPlanMetrics(),
-    ]);
+// ── Users & billing ──
 
-    const planMix = planRows.map(r => ({
-        planId: r.plan_id,
-        code: r.code,
-        name: r.name,
-        active: Number(r.active_cnt ?? 0),
-        trialing: Number(r.trial_cnt ?? 0),
-        priceCents: Number(r.price_cents),
-        currency: r.currency,
-        billingInterval: r.billing_interval,
-    }));
-    const mrrCents = planMix.reduce(
-        (sum, p) => sum + p.active * monthlyCents(p.priceCents, p.billingInterval),
+/** Revenue figures for the Users & Billing header: MRR, paid members, trial conversion, past due. */
+export async function getBillingOverview() {
+    const [planRows, totalRow, trialRow, newPaidRows] = await adminRepository.getBillingMetrics();
+
+    const mrrByCurrency = new Map<string, number>();
+    let paidUsers = 0;
+    let pastDue = 0;
+    let atRiskCents = 0;
+    const plans = planRows.map(r => {
+        const active = Number(r.active_cnt || 0);
+        const trialing = Number(r.trial_cnt || 0);
+        const overdue = Number(r.past_due_cnt || 0);
+        const price = Number(r.price_cents || 0);
+        const mrrCents = price > 0 ? monthlyCents(price, r.billing_interval) * active : 0;
+        if (price > 0) {
+            paidUsers += active;
+            pastDue += overdue;
+            atRiskCents += monthlyCents(price, r.billing_interval) * overdue;
+            mrrByCurrency.set(r.currency, (mrrByCurrency.get(r.currency) ?? 0) + mrrCents);
+        }
+        return {
+            planId: r.plan_id,
+            code: r.code,
+            name: r.name,
+            priceCents: price,
+            currency: r.currency,
+            interval: r.billing_interval,
+            active,
+            trialing,
+            pastDue: overdue,
+            mrrCents,
+        };
+    });
+
+    // Plans can be priced in different currencies; headline figures use the largest one.
+    const byCurrency = [...mrrByCurrency.entries()].sort((a, b) => b[1] - a[1]);
+    const currency = byCurrency[0]?.[0] ?? plans.find(p => p.priceCents > 0)?.currency ?? "usd";
+    const mrrCents = mrrByCurrency.get(currency) ?? 0;
+    const newMrrCents = newPaidRows.reduce(
+        (sum, r) => sum + monthlyCents(Number(r.price_cents || 0), r.billing_interval),
         0,
     );
 
-    const signupsByDay = new Map<string, number>();
-    for (const row of signupRows) {
-        const key = (toIso(row.day) || "").slice(0, 10);
-        signupsByDay.set(key, Number(row.cnt));
-    }
-    const signups14d: { day: string; count: number }[] = [];
-    for (let i = 13; i >= 0; i -= 1) {
-        const day = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
-        signups14d.push({ day, count: signupsByDay.get(day) ?? 0 });
-    }
-
+    const started = Number(trialRow?.started || 0);
+    const converted = Number(trialRow?.converted || 0);
     return {
-        totalUsers: Number(usersCount?.cnt ?? 0),
-        newUsers7d: Number(newUsers?.cnt ?? 0),
-        activeSubscriptions: Number(activeSubsCount?.cnt ?? 0),
-        activeDevices: Number(activeDevicesCount?.cnt ?? 0),
-        securityEvents7d: Number(secEventsCount?.cnt ?? 0),
-        loginsOk24h: Number(loginRow?.ok_cnt ?? 0),
-        loginsFailed24h: Number(loginRow?.fail_cnt ?? 0),
+        currency,
         mrrCents,
-        planMix,
-        signups14d,
-        recentAudits,
-        recentEvents,
+        otherCurrencies: byCurrency.filter(([c]) => c !== currency).map(([c, cents]) => ({ currency: c, cents })),
+        newMrrCents,
+        paidUsers,
+        totalUsers: Number(totalRow?.cnt || 0),
+        trial: {
+            started,
+            running: Number(trialRow?.running || 0),
+            converted,
+            rate: started > 0 ? converted / started : null,
+        },
+        pastDue: { count: pastDue, atRiskCents },
+        plans,
     };
 }
 
-export async function listAdminUsersPage(input: {
-    search?: string;
-    sort?: string;
-    status?: string;
-    planCode?: string;
-    page?: number;
-}) {
-    const page = Math.max(1, Math.trunc(input.page || 1));
-    const status = (["active", "suspended", "pending", "admins"] as const).find(
-        s => s === input.status,
-    );
-    const { rows, total } = await adminRepository.listUsersPage({
-        search: input.search,
-        status,
-        planCode: input.planCode || undefined,
-        orderByClause: resolveSafeUserSortClause(input.sort),
-        limit: USERS_PAGE_SIZE,
-        offset: (page - 1) * USERS_PAGE_SIZE,
-    });
-    const roleRows = await adminRepository.listRoleCodesForUsers(rows.map(r => r.id));
-    const rolesByUser = new Map<string, string[]>();
-    for (const r of roleRows) {
-        rolesByUser.set(r.user_id, [...(rolesByUser.get(r.user_id) ?? []), r.code]);
-    }
+export type BillingOverview = Awaited<ReturnType<typeof getBillingOverview>>;
+
+/** The status a member's row shows: suspension wins over the subscription's own status. */
+function displayStatus(row: SubscriberRow): string {
+    if (!toBool(row.is_active)) return "suspended";
+    if (!row.sub_status) return "none";
+    if (row.sub_status === "unpaid") return "past_due";
+    return row.sub_status;
+}
+
+function toSubscriber(row: SubscriberRow, roles: string[]) {
+    const meta = parseJsonCol<Record<string, unknown>>(row.onboarding_meta_json, {});
+    const status = displayStatus(row);
+    const price = Number(row.price_cents || 0);
     return {
-        rows: rows.map(r => ({ ...r, roles: rolesByUser.get(r.id) ?? [] })),
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        organization: typeof meta.organization === "string" ? meta.organization : "",
+        avatarUrl: resolveAvatarUrl(row.id, row.photo_updated_at, row.avatar_url),
+        isActive: toBool(row.is_active),
+        onboardingCompleted: toBool(row.onboarding_completed),
+        createdAt: toIso(row.created_at),
+        roles,
+        isStaff: roles.some(r => STAFF_ROLES.has(r)),
+        plan: row.plan_code
+            ? {
+                  code: row.plan_code,
+                  name: row.plan_name ?? row.plan_code,
+                  priceCents: price,
+                  currency: row.currency ?? "usd",
+                  interval: row.billing_interval ?? "month",
+                  deviceLimit: Number(row.device_limit || 0),
+              }
+            : null,
+        status,
+        renewsAt: toIso(row.current_period_end),
+        cancelAtPeriodEnd: toBool(row.cancel_at_period_end),
+        trialEnd: toIso(row.trial_end),
+        devicesActive: Number(row.devices_active || 0),
+        mrrCents: status === "active" && price > 0 ? monthlyCents(price, row.billing_interval) : 0,
+    };
+}
+
+export type SubscriberListItem = ReturnType<typeof toSubscriber>;
+
+async function rolesByUser(userIds: string[]): Promise<Map<string, string[]>> {
+    const roleMap = new Map<string, string[]>();
+    for (const r of await adminRepository.listRoleCodesForUsers(userIds)) {
+        const list = roleMap.get(r.user_id) ?? [];
+        list.push(r.code);
+        roleMap.set(r.user_id, list);
+    }
+    return roleMap;
+}
+
+export interface SubscriberFilters {
+    search?: string;
+    status?: SubscriberStatusFilter;
+    planCode?: string;
+}
+
+export async function listSubscribersPage(input: SubscriberFilters & { page?: number }) {
+    const page = Math.max(1, Math.trunc(input.page || 1));
+    const { rows, total } = await adminRepository.listSubscribersPage({
+        search: input.search,
+        status: input.status,
+        planCode: input.planCode,
+        limit: SUBSCRIBERS_PAGE_SIZE,
+        offset: (page - 1) * SUBSCRIBERS_PAGE_SIZE,
+    });
+    const roleMap = await rolesByUser(rows.map(r => r.id));
+    return {
+        items: rows.map(r => toSubscriber(r, roleMap.get(r.id) ?? [])),
         total,
         page,
-        pageCount: Math.max(1, Math.ceil(total / USERS_PAGE_SIZE)),
+        pageCount: Math.max(1, Math.ceil(total / SUBSCRIBERS_PAGE_SIZE)),
     };
+}
+
+/** A spreadsheet cell that can't run as a formula when the CSV is opened in Excel or Sheets. */
+function csvCell(value: unknown): string {
+    let s = value === null || value === undefined ? "" : String(value);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+const CSV_EXPORT_LIMIT = 10_000;
+
+/** Billing export of every member matching the filters (first 10,000). */
+export async function exportSubscribersCsv(filters: SubscriberFilters): Promise<string> {
+    const { rows } = await adminRepository.listSubscribersPage({ ...filters, limit: CSV_EXPORT_LIMIT, offset: 0 });
+    const roleMap = await rolesByUser(rows.map(r => r.id));
+    const header = [
+        "email",
+        "name",
+        "organization",
+        "plan",
+        "status",
+        "price",
+        "currency",
+        "interval",
+        "mrr",
+        "devices_active",
+        "device_limit",
+        "renews_or_ends",
+        "cancel_at_period_end",
+        "roles",
+        "member_since",
+    ];
+    const lines = [header.join(",")];
+    for (const row of rows) {
+        const s = toSubscriber(row, roleMap.get(row.id) ?? []);
+        lines.push(
+            [
+                s.email,
+                s.name ?? "",
+                s.organization,
+                s.plan?.name ?? "",
+                s.status,
+                s.plan ? (s.plan.priceCents / 100).toFixed(2) : "",
+                s.plan?.currency.toUpperCase() ?? "",
+                s.plan?.interval ?? "",
+                (s.mrrCents / 100).toFixed(2),
+                s.devicesActive,
+                s.plan?.deviceLimit ?? "",
+                s.renewsAt ?? "",
+                s.cancelAtPeriodEnd ? "yes" : "no",
+                s.roles.join(" "),
+                s.createdAt ?? "",
+            ]
+                .map(csvCell)
+                .join(","),
+        );
+    }
+    return lines.join("\r\n") + "\r\n";
 }
 
 export async function getAdminUserDetail(userId: string) {
@@ -251,10 +367,6 @@ export async function adminInviteUser(input: {
     return result;
 }
 
-export async function listAdminDevices() {
-    return adminRepository.listAllDevices();
-}
-
 export async function adminRevokeDevice(input: {
     actorUserId: string;
     deviceId: string;
@@ -271,14 +383,6 @@ export async function adminRevokeDevice(input: {
         resourceId: input.deviceId,
         ipAddress: input.ipAddress,
     });
-}
-
-export async function listAdminSubscriptions(filter: {
-    status?: string;
-    planCode?: string;
-    search?: string;
-} = {}) {
-    return adminRepository.listSubscriptionsFiltered(filter);
 }
 
 /**
@@ -325,46 +429,4 @@ export async function adminChangeUserPlan(input: {
         details: { plan_code: input.planCode, duration_days: input.durationDays },
         ipAddress: input.ipAddress,
     });
-}
-
-/** Feature matrix: switch one tool, permission or custom feature on or off for a whole plan and its current members. */
-export async function adminSetPlanTool(input: {
-    actorUserId: string;
-    planId: string;
-    featureKey: string;
-    enabled: boolean;
-    ipAddress?: string;
-}): Promise<boolean> {
-    if (!BUILTIN_FEATURE_KEYS.includes(input.featureKey) && !(await isCustomFeatureKey(input.featureKey))) return false;
-    const plan = await entitlementRepository.findPlanById(input.planId);
-    if (!plan) return false;
-
-    const affectedUsers = await adminRepository.setPlanFeatureEnabled(input.planId, input.featureKey, input.enabled);
-    invalidatePlanCatalogCache();
-    for (const userId of affectedUsers) {
-        await invalidateEntitlementCache(userId);
-    }
-
-    await recordAuditLog({
-        actorUserId: input.actorUserId,
-        action: "ADMIN_PLAN_FEATURE_TOGGLED",
-        resourceType: "plan_features",
-        resourceId: input.planId,
-        details: { plan_code: plan.code, feature_key: input.featureKey, is_enabled: input.enabled },
-        ipAddress: input.ipAddress,
-    });
-    return true;
-}
-
-export async function listAuditLogs(limit = 100, search = "") {
-    return adminRepository.listAuditLogs(limit, search);
-}
-
-export async function listGlobalLoginHistory(limit = 100, status = "") {
-    return adminRepository.listLoginHistory(limit, status);
-}
-
-export async function listSecurityEvents(limit = 100, severity = "") {
-    const allowed = ["low", "medium", "high", "critical"];
-    return adminRepository.listSecurityEvents(limit, allowed.includes(severity) ? severity : "");
 }

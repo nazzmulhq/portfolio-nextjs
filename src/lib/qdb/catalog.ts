@@ -98,13 +98,6 @@ export const BUILTIN_FEATURE_KEYS: readonly string[] = [
     ...PLAN_PERMISSIONS.map(p => p.key),
 ];
 
-const TOOL_NAMES = new Map([...EXTENSION_TOOLS, ...PLAN_PERMISSIONS].map(t => [t.key, t.name]));
-
-/** Display name of a tool or permission key (custom features fall back to the key). */
-export function toolName(key: string): string {
-    return TOOL_NAMES.get(key) ?? key;
-}
-
 const CORE_TOOLS = EXTENSION_TOOLS.filter(t => t.category === "Core").map(t => t.key);
 
 /** Seed features: `included` tools on, every other tool present but off, every permission on. */
@@ -156,13 +149,13 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 
 export const RBAC_PERMISSIONS: { code: string; description: string }[] = [
     { code: "admin.access", description: "Access the platform admin management portal" },
-    { code: "admin.users.read", description: "View user accounts, profiles, and login history" },
+    { code: "admin.users.read", description: "View user accounts, plans, billing and profile photos" },
     { code: "admin.users.manage", description: "Suspend or activate user accounts and manage roles" },
     { code: "admin.devices.manage", description: "View and revoke extension devices and sessions" },
     { code: "admin.subscriptions.manage", description: "Manage subscriptions, plans, and billing overrides" },
     { code: "admin.features.manage", description: "Toggle feature flags and user entitlements" },
     { code: "admin.settings.manage", description: "Manage system and user portal settings" },
-    { code: "admin.security.read", description: "View audit logs and security anomaly events" },
+    { code: "admin.security.read", description: "View audit logs, sign-in history and security events" },
 ];
 
 export const RBAC_ROLES: {

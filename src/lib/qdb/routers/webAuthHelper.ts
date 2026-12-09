@@ -8,6 +8,7 @@ import { getRequiredOnboardingStep } from "../services/onboardingService";
 import { getPlatformPolicy, isAdminMfaRequired } from "../services/platformPolicyService";
 import { createWebSession } from "../services/sessionService";
 import { hasAdminAccess, type SafeUserDto } from "../services/types";
+import { ADMIN_HOME, MEMBER_HOME } from "../portalPaths";
 
 export type WebLoginIntent = "member" | "admin";
 
@@ -54,14 +55,14 @@ export async function finalizeWebAuthenticationRedirect(input: {
 
     const policy = await getPlatformPolicy();
     const pendingStep = getRequiredOnboardingStep(input.user, policy);
-    let targetPath = "/quickdb/dashboard";
+    let targetPath = MEMBER_HOME;
     if (pendingStep) {
         targetPath = `/quickdb/onboarding/${pendingStep}`;
     } else if (input.extAuthTxId && intent !== "admin") {
         targetPath = "/quickdb/extension/callback";
     } else if (hasAdminAccess(input.user)) {
         // A brand-new session is never MFA-verified yet.
-        targetPath = isAdminMfaRequired(policy, input.user) ? "/quickdb/admin/login/mfa" : "/quickdb/admin";
+        targetPath = isAdminMfaRequired(policy, input.user) ? "/quickdb/admin/login/mfa" : ADMIN_HOME;
     }
 
     const response = redirect303(targetPath);

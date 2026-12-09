@@ -1,16 +1,6 @@
 import { executeSql, queryOne, queryRows, type QueryExecutor } from "../db";
 import type { UserRow } from "../services/types";
 
-interface WebSessionRow {
-    id: string;
-    user_id: string;
-    session_hash: string;
-    csrf_token: string;
-    mfa_verified_at: Date | string | null;
-    expires_at: Date | string;
-    revoked_at: Date | string | null;
-}
-
 interface RefreshTokenLockRow {
     id: string;
     user_id: string;
@@ -52,15 +42,6 @@ export const authRepository = {
                 input.userAgent,
                 input.ttlSeconds,
             ],
-        );
-    },
-
-    async findActiveWebSessionByHash(sessionHash: string): Promise<WebSessionRow | null> {
-        return queryOne<WebSessionRow>(
-            `SELECT id, user_id, session_hash, csrf_token, mfa_verified_at, expires_at, revoked_at
-             FROM web_sessions
-             WHERE session_hash = ? AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(6)`,
-            [sessionHash],
         );
     },
 
@@ -520,22 +501,4 @@ export const authRepository = {
         );
     },
 
-    async listDevicesForUser(userId: string) {
-        return queryRows<{
-            id: string;
-            device_name: string;
-            platform: string;
-            extension_version: string;
-            is_active: number | boolean;
-            last_seen_at: Date | string;
-            created_at: Date | string;
-            revoked_at: Date | string | null;
-        }>(
-            `SELECT id, device_name, platform, extension_version, is_active, last_seen_at, created_at, revoked_at
-             FROM extension_devices
-             WHERE user_id = ?
-             ORDER BY last_seen_at DESC`,
-            [userId],
-        );
-    },
 };

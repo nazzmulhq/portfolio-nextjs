@@ -39,76 +39,32 @@ async function pushPlanFeaturesToMembers(
     return members.map(m => m.user_id);
 }
 
-function safeLimit(limit: number, max = 500): number {
-    return Math.max(1, Math.min(max, Math.trunc(limit) || 1));
+export type SubscriberStatusFilter = "active" | "trialing" | "past_due" | "suspended" | "staff";
+
+export interface SubscriberRow {
+    id: string;
+    email: string;
+    name: string | null;
+    avatar_url: string | null;
+    onboarding_meta_json: string | Record<string, unknown> | null;
+    onboarding_completed: number | boolean;
+    is_active: number | boolean;
+    created_at: Date | string;
+    photo_updated_at: Date | string | null;
+    plan_code: string | null;
+    plan_name: string | null;
+    price_cents: number | null;
+    currency: string | null;
+    billing_interval: string | null;
+    device_limit: number | null;
+    sub_status: string | null;
+    current_period_end: Date | string | null;
+    cancel_at_period_end: number | boolean | null;
+    trial_end: Date | string | null;
+    devices_active: number;
 }
 
 export const adminRepository = {
-    async getOverviewCountsAndRecents() {
-        return Promise.all([
-            queryOne<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM users`),
-            queryOne<{ cnt: number }>(
-                `SELECT COUNT(*) AS cnt FROM subscriptions WHERE status IN ('active', 'trialing')`,
-            ),
-            queryOne<{ cnt: number }>(
-                `SELECT COUNT(*) AS cnt FROM extension_devices WHERE is_active = TRUE`,
-            ),
-            queryOne<{ cnt: number }>(
-                `SELECT COUNT(*) AS cnt FROM security_events WHERE created_at > DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 7 DAY)`,
-            ),
-            queryRows<{
-                id: string;
-                action: string;
-                resource_type: string;
-                ip_address: string | null;
-                created_at: Date | string;
-            }>(
-                `SELECT id, action, resource_type, ip_address, created_at
-                 FROM audit_logs ORDER BY created_at DESC LIMIT 10`,
-            ),
-            queryRows<{
-                id: string;
-                event_type: string;
-                severity: string;
-                ip_address: string | null;
-                request_path: string | null;
-                created_at: Date | string;
-            }>(
-                `SELECT id, event_type, severity, ip_address, request_path, created_at
-                 FROM security_events ORDER BY created_at DESC LIMIT 10`,
-            ),
-        ]);
-    },
-
-    async listUsers(input: { search?: string; orderByClause: string }) {
-        const searchVal = input.search?.trim();
-        const whereClause = searchVal ? `WHERE u.email LIKE ? OR u.name LIKE ?` : "";
-        const params = searchVal ? [`%${searchVal}%`, `%${searchVal}%`] : [];
-        return queryRows<{
-            id: string;
-            email: string;
-            name: string | null;
-            designation: string | null;
-            onboarding_completed: number | boolean;
-            is_active: number | boolean;
-            mfa_enabled: number | boolean;
-            created_at: Date | string;
-            plan_code: string | null;
-            sub_status: string | null;
-        }>(
-            `SELECT u.id, u.email, u.name, u.designation, u.onboarding_completed, u.is_active, u.mfa_enabled, u.created_at,
-                    (SELECT p.code FROM subscriptions s INNER JOIN subscription_plans p ON p.id = s.plan_id
-                     WHERE s.user_id = u.id ORDER BY s.updated_at DESC LIMIT 1) AS plan_code,
-                    (SELECT s.status FROM subscriptions s
-                     WHERE s.user_id = u.id ORDER BY s.updated_at DESC LIMIT 1) AS sub_status
-             FROM users u
-             ${whereClause}
-             ORDER BY ${input.orderByClause}
-             LIMIT 100`,
-            params,
-        );
-    },
-
     async getUserDetailCollections(userId: string) {
         return Promise.all([
             queryRows<{
@@ -157,138 +113,18 @@ export const adminRepository = {
         return queryOne<{ id: string }>(`SELECT id FROM roles WHERE code = ?`, [roleCode]);
     },
 
-    async assignRoleToUser(userId: string, roleId: string): Promise<void> {
-        await executeSql(
-            `INSERT IGNORE INTO user_roles (user_id, role_id, assigned_at) VALUES (?, ?, UTC_TIMESTAMP(6))`,
-            [userId, roleId],
-        );
-    },
-
-    async listAllDevices() {
-        return queryRows<{
-            id: string;
-            user_id: string;
-            user_email: string;
-            device_name: string;
-            platform: string;
-            extension_version: string;
-            is_active: number | boolean;
-            last_seen_at: Date | string;
-        }>(
-            `SELECT d.id, d.user_id, u.email AS user_email, d.device_name, d.platform, d.extension_version, d.is_active, d.last_seen_at
-             FROM extension_devices d
-             INNER JOIN users u ON u.id = d.user_id
-             ORDER BY d.last_seen_at DESC
-             LIMIT 100`,
-        );
-    },
-
     async findDeviceOwner(deviceId: string) {
         return queryOne<{ user_id: string }>(`SELECT user_id FROM extension_devices WHERE id = ?`, [
             deviceId,
         ]);
     },
 
-    async listAllSubscriptions() {
-        return queryRows<{
-            id: string;
-            user_id: string;
-            user_email: string;
-            plan_code: string;
-            plan_name: string;
-            status: string;
-            current_period_end: Date | string | null;
-            cancel_at_period_end: number | boolean;
-            updated_at: Date | string;
-        }>(
-            `SELECT s.id, s.user_id, u.email AS user_email, p.code AS plan_code, p.name AS plan_name,
-                    s.status, s.current_period_end, s.cancel_at_period_end, s.updated_at
-             FROM subscriptions s
-             INNER JOIN users u ON u.id = s.user_id
-             INNER JOIN subscription_plans p ON p.id = s.plan_id
-             ORDER BY s.updated_at DESC
-             LIMIT 100`,
-        );
-    },
-
-    /** Turns one tool on or off for a plan, creating its row if the plan has none yet. */
-    async setPlanFeatureEnabled(planId: string, featureKey: string, enabled: boolean): Promise<string[]> {
-        return withTransaction(async tx => {
-            await tx.executeSql(
-                `INSERT INTO plan_features (id, plan_id, feature_key, is_enabled, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
-                 ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled), updated_at = UTC_TIMESTAMP(6)`,
-                [randomUuid(), planId, featureKey, enabled],
-            );
-            return pushPlanFeaturesToMembers(tx, planId, [{ featureKey, enabled }]);
-        });
-    },
-
-    async listAuditLogs(limit = 100, search = "") {
-        const term = search.trim();
-        return queryRows<{
-            id: string;
-            actor_user_id: string | null;
-            target_user_id: string | null;
-            action: string;
-            resource_type: string;
-            resource_id: string | null;
-            details_json: string | Record<string, unknown> | null;
-            ip_address: string | null;
-            created_at: Date | string;
-            actor_email: string | null;
-            target_email: string | null;
-        }>(
-            `SELECT a.*, actor.email AS actor_email, target.email AS target_email
-             FROM audit_logs a
-             LEFT JOIN users actor ON actor.id = a.actor_user_id
-             LEFT JOIN users target ON target.id = a.target_user_id
-             ${term ? "WHERE a.action LIKE ? OR a.resource_type LIKE ? OR actor.email LIKE ? OR target.email LIKE ?" : ""}
-             ORDER BY a.created_at DESC LIMIT ${safeLimit(limit)}`,
-            term ? [`%${term}%`, `%${term}%`, `%${term}%`, `%${term}%`] : [],
-        );
-    },
-
-    async listLoginHistory(limit = 100, status = "") {
-        return queryRows<{
-            id: string;
-            user_id: string | null;
-            email: string | null;
-            provider: string;
-            surface: string;
-            status: string;
-            ip_address: string | null;
-            created_at: Date | string;
-        }>(
-            `SELECT * FROM login_history
-             ${status === "success" ? "WHERE status = 'success'" : status === "failed" ? "WHERE status <> 'success'" : ""}
-             ORDER BY created_at DESC LIMIT ${safeLimit(limit)}`,
-        );
-    },
-
-    async listSecurityEvents(limit = 100, severity = "") {
-        return queryRows<{
-            id: string;
-            event_type: string;
-            severity: string;
-            user_id: string | null;
-            ip_address: string | null;
-            request_path: string | null;
-            metadata_json: string | Record<string, unknown> | null;
-            created_at: Date | string;
-        }>(
-            `SELECT * FROM security_events
-             ${severity ? "WHERE severity = ?" : ""}
-             ORDER BY created_at DESC LIMIT ${safeLimit(limit)}`,
-            severity ? [severity] : [],
-        );
-    },
-    // ── Users (paginated) ──
-    async listUsersPage(input: {
+    // ── Users & billing ──
+    /** One row per account with its latest subscription, its plan's price and its device use. */
+    async listSubscribersPage(input: {
         search?: string;
-        status?: "active" | "suspended" | "pending" | "admins";
+        status?: SubscriberStatusFilter;
         planCode?: string;
-        orderByClause: string;
         limit: number;
         offset: number;
     }) {
@@ -296,13 +132,16 @@ export const adminRepository = {
         const params: unknown[] = [];
         const searchVal = input.search?.trim();
         if (searchVal) {
-            where.push("(u.email LIKE ? OR u.name LIKE ?)");
-            params.push(`%${searchVal}%`, `%${searchVal}%`);
+            where.push(
+                "(u.email LIKE ? OR u.name LIKE ? OR JSON_UNQUOTE(JSON_EXTRACT(u.onboarding_meta_json, '$.organization')) LIKE ?)",
+            );
+            params.push(`%${searchVal}%`, `%${searchVal}%`, `%${searchVal}%`);
         }
-        if (input.status === "active") where.push("u.is_active = TRUE");
+        if (input.status === "active") where.push("s.status = 'active' AND u.is_active = TRUE");
+        if (input.status === "trialing") where.push("s.status = 'trialing' AND u.is_active = TRUE");
+        if (input.status === "past_due") where.push("s.status IN ('past_due', 'unpaid')");
         if (input.status === "suspended") where.push("u.is_active = FALSE");
-        if (input.status === "pending") where.push("u.onboarding_completed = FALSE");
-        if (input.status === "admins") {
+        if (input.status === "staff") {
             where.push(`EXISTS (SELECT 1 FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id
                          WHERE ur.user_id = u.id AND r.code IN ('super_admin', 'admin', 'support'))`);
         }
@@ -317,34 +156,76 @@ export const adminRepository = {
              )
              LEFT JOIN subscription_plans p ON p.id = s.plan_id`;
         // LIMIT/OFFSET are inlined: mysql2 prepared statements reject numeric LIMIT params on MySQL 8.0.22+.
-        const limit = Math.max(1, Math.min(200, Math.trunc(input.limit)));
+        const limit = Math.max(1, Math.min(10_000, Math.trunc(input.limit)));
         const offset = Math.max(0, Math.trunc(input.offset));
 
         const [rows, countRow] = await Promise.all([
-            queryRows<{
-                id: string;
-                email: string;
-                name: string | null;
-                designation: string | null;
-                onboarding_completed: number | boolean;
-                is_active: number | boolean;
-                mfa_enabled: number | boolean;
-                created_at: Date | string;
-                plan_code: string | null;
-                plan_name: string | null;
-                sub_status: string | null;
-            }>(
-                `SELECT u.id, u.email, u.name, u.designation, u.onboarding_completed, u.is_active, u.mfa_enabled,
-                        u.created_at, p.code AS plan_code, p.name AS plan_name, s.status AS sub_status
+            queryRows<SubscriberRow>(
+                `SELECT u.id, u.email, u.name, u.avatar_url, u.onboarding_meta_json, u.onboarding_completed,
+                        u.is_active, u.created_at,
+                        (SELECT ph.updated_at FROM user_photos ph WHERE ph.user_id = u.id) AS photo_updated_at,
+                        p.code AS plan_code, p.name AS plan_name, p.price_cents, p.currency, p.billing_interval,
+                        p.device_limit, s.status AS sub_status, s.current_period_end, s.cancel_at_period_end,
+                        s.trial_end,
+                        (SELECT COUNT(*) FROM extension_devices d WHERE d.user_id = u.id AND d.is_active = TRUE) AS devices_active
                  ${fromSql}
                  ${whereSql}
-                 ORDER BY ${input.orderByClause}
+                 ORDER BY u.created_at DESC
                  LIMIT ${limit} OFFSET ${offset}`,
                 params,
             ),
             queryOne<{ cnt: number }>(`SELECT COUNT(*) AS cnt ${fromSql} ${whereSql}`, params),
         ]);
         return { rows, total: Number(countRow?.cnt ?? 0) };
+    },
+
+    /** Running subscriptions per plan, for MRR and the plan breakdown. */
+    async getBillingMetrics() {
+        return Promise.all([
+            queryRows<{
+                plan_id: string;
+                code: string;
+                name: string;
+                price_cents: number;
+                currency: string;
+                billing_interval: string;
+                active_cnt: number;
+                trial_cnt: number;
+                past_due_cnt: number;
+            }>(
+                `SELECT p.id AS plan_id, p.code, p.name, p.price_cents, p.currency, p.billing_interval,
+                        SUM(s.status = 'active') AS active_cnt, SUM(s.status = 'trialing') AS trial_cnt,
+                        SUM(s.status IN ('past_due', 'unpaid')) AS past_due_cnt
+                 FROM subscriptions s
+                 INNER JOIN subscription_plans p ON p.id = s.plan_id
+                 WHERE s.status IN ('past_due', 'unpaid')
+                    OR (s.status IN ('active', 'trialing')
+                        AND (s.current_period_end IS NULL OR s.current_period_end > UTC_TIMESTAMP(6)))
+                 GROUP BY p.id, p.code, p.name, p.price_cents, p.currency, p.billing_interval, p.sort_order
+                 ORDER BY p.sort_order ASC, p.price_cents ASC`,
+            ),
+            queryOne<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM users`),
+            // A trial converts when the same member later holds an active paid plan.
+            queryOne<{ started: number; running: number; converted: number }>(
+                `SELECT COUNT(DISTINCT t.user_id) AS started,
+                        COUNT(DISTINCT CASE WHEN t.status = 'trialing' THEN t.user_id END) AS running,
+                        COUNT(DISTINCT CASE WHEN EXISTS (
+                            SELECT 1 FROM subscriptions s2
+                            INNER JOIN subscription_plans p2 ON p2.id = s2.plan_id
+                            WHERE s2.user_id = t.user_id AND s2.status = 'active' AND p2.price_cents > 0
+                              AND s2.trial_end IS NULL AND s2.created_at >= t.created_at
+                        ) THEN t.user_id END) AS converted
+                 FROM subscriptions t
+                 WHERE t.trial_end IS NOT NULL OR t.status = 'trialing'`,
+            ),
+            queryRows<{ price_cents: number; billing_interval: string }>(
+                `SELECT p.price_cents, p.billing_interval
+                 FROM subscriptions s
+                 INNER JOIN subscription_plans p ON p.id = s.plan_id
+                 WHERE s.status = 'active' AND p.price_cents > 0
+                   AND s.created_at > DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 30 DAY)`,
+            ),
+        ]);
     },
 
     async listRoleCodesForUsers(userIds: string[]) {
@@ -378,86 +259,7 @@ export const adminRepository = {
         return Number(row?.cnt ?? 0);
     },
 
-    // ── Overview metrics ──
-    async getGrowthAndPlanMetrics() {
-        return Promise.all([
-            queryOne<{ cnt: number }>(
-                `SELECT COUNT(*) AS cnt FROM users WHERE created_at > DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 7 DAY)`,
-            ),
-            queryRows<{
-                plan_id: string;
-                code: string;
-                name: string;
-                price_cents: number;
-                currency: string;
-                billing_interval: string;
-                active_cnt: number;
-                trial_cnt: number;
-            }>(
-                `SELECT p.id AS plan_id, p.code, p.name, p.price_cents, p.currency, p.billing_interval,
-                        SUM(s.status = 'active') AS active_cnt, SUM(s.status = 'trialing') AS trial_cnt
-                 FROM subscriptions s
-                 INNER JOIN subscription_plans p ON p.id = s.plan_id
-                 WHERE s.status IN ('active', 'trialing')
-                   AND (s.current_period_end IS NULL OR s.current_period_end > UTC_TIMESTAMP(6))
-                 GROUP BY p.id, p.code, p.name, p.price_cents, p.currency, p.billing_interval
-                 ORDER BY active_cnt DESC`,
-            ),
-            queryRows<{ day: Date | string; cnt: number }>(
-                `SELECT DATE(created_at) AS day, COUNT(*) AS cnt FROM users
-                 WHERE created_at > DATE_SUB(UTC_DATE(), INTERVAL 13 DAY)
-                 GROUP BY DATE(created_at) ORDER BY day ASC`,
-            ),
-            queryOne<{ ok_cnt: number; fail_cnt: number }>(
-                `SELECT SUM(status = 'success') AS ok_cnt, SUM(status <> 'success') AS fail_cnt
-                 FROM login_history WHERE created_at > DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 DAY)`,
-            ),
-        ]);
-    },
 
-    // ── Subscriptions (filtered) ──
-    async listSubscriptionsFiltered(input: { status?: string; planCode?: string; search?: string }) {
-        const where: string[] = [];
-        const params: unknown[] = [];
-        if (input.status) {
-            where.push("s.status = ?");
-            params.push(input.status);
-        }
-        if (input.planCode) {
-            where.push("p.code = ?");
-            params.push(input.planCode);
-        }
-        if (input.search?.trim()) {
-            where.push("u.email LIKE ?");
-            params.push(`%${input.search.trim()}%`);
-        }
-        return queryRows<{
-            id: string;
-            user_id: string;
-            user_email: string;
-            plan_code: string;
-            plan_name: string;
-            price_cents: number;
-            currency: string;
-            billing_interval: string;
-            status: string;
-            stripe_subscription_id: string | null;
-            current_period_end: Date | string | null;
-            cancel_at_period_end: number | boolean;
-            updated_at: Date | string;
-        }>(
-            `SELECT s.id, s.user_id, u.email AS user_email, p.code AS plan_code, p.name AS plan_name,
-                    p.price_cents, p.currency, p.billing_interval, s.status, s.stripe_subscription_id,
-                    s.current_period_end, s.cancel_at_period_end, s.updated_at
-             FROM subscriptions s
-             INNER JOIN users u ON u.id = s.user_id
-             INNER JOIN subscription_plans p ON p.id = s.plan_id
-             ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-             ORDER BY s.updated_at DESC
-             LIMIT 200`,
-            params,
-        );
-    },
 
     // ── Plan catalog ──
     async countActiveSubscribersByPlan() {
@@ -473,14 +275,6 @@ export const adminRepository = {
         return queryRows<{ plan_id: string; cnt: number }>(
             `SELECT plan_id, COUNT(*) AS cnt FROM subscriptions GROUP BY plan_id`,
         );
-    },
-
-    async listActiveSubscriberIdsForPlan(planId: string) {
-        const rows = await queryRows<{ user_id: string }>(
-            `SELECT DISTINCT user_id FROM subscriptions WHERE plan_id = ? AND status IN ('active', 'trialing')`,
-            [planId],
-        );
-        return rows.map(r => r.user_id);
     },
 
     async insertPlan(input: {

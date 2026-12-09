@@ -6,18 +6,19 @@ import {
     deleteCustomFeature,
     updateCustomFeature,
 } from "@src/lib/qdb/services/customFeatureService";
+import { ADMIN_PLANS, withFlash } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
-const BACK = "/quickdb/admin/features";
+const BACK = `${ADMIN_PLANS}?panel=custom`;
 
 /** Custom plan features on the feature matrix: add (action=create), rename (update) or delete one. */
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { requireAdminPermission: "admin.features.manage", errorRedirectBase: BACK },
-        async ({ session, form, ipAddress }) => {
-            const actor = { actorUserId: session.user.id, ipAddress };
+        async ({ session, form }) => {
+            const actor = { actorUserId: session.user.id };
             const id = form.id ?? "";
             let result: { ok: true } | { ok: false; message: string };
             let okCode: string;
@@ -37,8 +38,8 @@ export async function POST(req: NextRequest) {
                 default:
                     return redirect303(BACK);
             }
-            if (!result.ok) return redirect303(`${BACK}?error=${encodeURIComponent(result.message)}#custom`);
-            return redirect303(`${BACK}?ok=${okCode}#custom`);
+            if (!result.ok) return redirect303(withFlash(BACK, "error", result.message));
+            return redirect303(withFlash(BACK, "ok", okCode));
         },
     );
 }

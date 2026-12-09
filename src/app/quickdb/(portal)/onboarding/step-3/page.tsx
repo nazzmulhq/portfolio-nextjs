@@ -5,6 +5,7 @@ import { firstParam } from "@src/components/quickdb-portal/Flash";
 import PlanCard from "@src/components/quickdb-portal/PlanCard";
 import { CsrfInput } from "@src/components/quickdb-portal/ui";
 import { loadOnboardingStep } from "@src/lib/qdb/onboardingContext";
+import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { listPublicPlans } from "@src/lib/qdb/services/entitlementService";
 import { hasRunningPlan } from "@src/lib/qdb/services/onboardingService";
 import { isPlanStepRequired } from "@src/lib/qdb/services/platformPolicyService";
@@ -41,7 +42,7 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
         );
     }
 
-    const plans = await listPublicPlans();
+    const [plans, customFeatures] = await Promise.all([listPublicPlans(), listCustomFeatures()]);
 
     return (
         <AuthCard
@@ -59,7 +60,7 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
             ) : (
                 <div className="qdb-plans">
                     {plans.map(plan => (
-                        <PlanCard key={plan.id} plan={plan}>
+                        <PlanCard key={plan.id} plan={plan} customFeatures={customFeatures}>
                             <form method="post" action={ACTION}>
                                 <CsrfInput token={session.csrfToken} />
                                 <input type="hidden" name="plan_code" value={plan.code} />

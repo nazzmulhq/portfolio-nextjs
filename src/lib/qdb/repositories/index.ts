@@ -1,3 +1,4 @@
+export { activityRepository } from "./activityRepository";
 export { adminRepository } from "./adminRepository";
 export { authRepository } from "./authRepository";
 export { billingRepository } from "./billingRepository";

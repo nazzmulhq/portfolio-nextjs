@@ -39,7 +39,7 @@ const MEMBER_HERO: Hero = {
 
 const ADMIN_HERO: Hero = {
     title: "Run the whole workspace from here.",
-    pitch: "Plans and pricing, who can sign in, which features each plan unlocks, and a full audit trail of every change.",
+    pitch: "Plans and pricing, which tools and actions each plan unlocks, who can sign in, and every member's billing.",
     query: (
         <>
             <span className="kw">SELECT</span> area, scope{"\n"}
@@ -53,7 +53,7 @@ const ADMIN_HERO: Hero = {
         { cells: ["access_policy", "sign-in, sign-ups, plans"] },
         { cells: ["plan_catalog", "pricing, limits, features"] },
         { cells: ["members", "roles, devices, sessions"] },
-        { cells: ["audit_trail", "every admin action"] },
+        { cells: ["billing", "mrr, renewals, past due"] },
     ],
     footnote: "Requires an administrator role and 2FA when enabled",
 };

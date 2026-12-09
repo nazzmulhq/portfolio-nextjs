@@ -21,7 +21,6 @@ function isOn(form: Record<string, string>, key: string): boolean {
 export async function updatePlatformPolicyFromForm(input: {
     form: Record<string, string>;
     actorUserId: string;
-    ipAddress?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
     const { form } = input;
     const [current, plans] = await Promise.all([getPlatformPolicy(), listActivePlans()]);
@@ -95,6 +94,6 @@ export async function updatePlatformPolicyFromForm(input: {
             : current.lockedActions,
     };
 
-    await savePlatformPolicy({ next, actorUserId: input.actorUserId, ipAddress: input.ipAddress });
+    await savePlatformPolicy({ next, actorUserId: input.actorUserId });
     return { ok: true };
 }

@@ -17,6 +17,7 @@ import {
 } from "./services/platformPolicyService";
 import { getWebSessionByToken } from "./services/sessionService";
 import { hasAdminAccess, type WebSessionContext } from "./services/types";
+import { ADMIN_HOME, MEMBER_HOME, PROFILE_PAGE } from "./portalPaths";
 
 /**
  * Memoized per request: layouts and pages both call it without paying for a
@@ -99,7 +100,11 @@ export async function requireAdminPortalSession(
     }
 
     if (!hasAdminAccess(session.user, requiredPermission)) {
-        redirect("/quickdb/admin?error=forbidden_section");
+        redirect(
+            hasAdminAccess(session.user, "admin.users.read")
+                ? `${ADMIN_HOME}?error=forbidden_section`
+                : `${PROFILE_PAGE}?error=forbidden_section`,
+        );
     }
     return session;
 }
@@ -116,7 +121,7 @@ export function resolvePostLoginPath(input: {
     if (hasAdminAccess(input.session.user)) {
         return isAdminMfaRequired(input.policy, input.session.user) && !input.session.mfaVerifiedAt
             ? "/quickdb/admin/login/mfa"
-            : "/quickdb/admin";
+            : ADMIN_HOME;
     }
-    return "/quickdb/dashboard";
+    return MEMBER_HOME;
 }

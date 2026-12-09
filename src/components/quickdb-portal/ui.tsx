@@ -1,121 +1,126 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { humanize, statusTone } from "./format";
+import { Icon, type IconName } from "./icons";
 
+/** Title with inline badges and description on the left, page actions on the right. */
 export function PageHeader({
     title,
+    badges,
     description,
     actions,
-    crumbs,
-    eyebrow,
+    flat = false,
 }: {
-    title: string;
+    title: ReactNode;
+    badges?: ReactNode;
     description?: ReactNode;
     actions?: ReactNode;
-    crumbs?: { href: string; label: string }[];
-    eyebrow?: string;
+    flat?: boolean;
 }) {
     return (
-        <header className={`qdb-page-head${eyebrow ? " qdb-page-head-admin" : ""}`}>
+        <header className={`qdb-page-head${flat ? " qdb-page-head-flat" : ""}`}>
             <div>
-                {crumbs && crumbs.length > 0 && (
-                    <nav className="qdb-crumbs" aria-label="Breadcrumb">
-                        {crumbs.map(c => (
-                            <span key={c.href}>
-                                <Link href={c.href}>{c.label}</Link>
-                            </span>
-                        ))}
-                    </nav>
-                )}
-                {eyebrow && <span className="qdb-page-eyebrow">{eyebrow}</span>}
-                <h1 className="qdb-h1">{title}</h1>
+                <div className="qdb-title-row">
+                    <h1 className="qdb-h1">{title}</h1>
+                    {badges}
+                </div>
                 {description && <p className="qdb-lede">{description}</p>}
             </div>
-            {actions && <div className="qdb-btn-row">{actions}</div>}
+            {actions && <div className="qdb-head-actions">{actions}</div>}
         </header>
     );
 }
 
-export function Panel({
+export function Card({
     title,
     description,
     actions,
+    icon,
     children,
-    footer,
     flush = false,
     tone,
     id,
+    className,
 }: {
     title?: ReactNode;
     description?: ReactNode;
     actions?: ReactNode;
+    icon?: IconName;
     children: ReactNode;
-    footer?: ReactNode;
     flush?: boolean;
     tone?: "danger";
     id?: string;
+    className?: string;
 }) {
+    const classes = ["qdb-card"];
+    if (flush) classes.push("qdb-card-flush");
+    if (tone === "danger") classes.push("qdb-card-danger");
+    if (className) classes.push(className);
     return (
-        <section className={`qdb-panel${tone === "danger" ? " qdb-panel-danger" : ""}`} id={id}>
-            {(title || actions) && (
-                <div className="qdb-panel-head">
+        <section className={classes.join(" ")} id={id}>
+            {(title || actions || icon) && (
+                <div className="qdb-card-head">
                     <div>
                         {title && <h2 className="qdb-h2">{title}</h2>}
-                        {description && <p className="qdb-lede">{description}</p>}
+                        {description && <p className="qdb-lede qdb-small">{description}</p>}
                     </div>
-                    {actions && <div className="qdb-btn-row">{actions}</div>}
+                    {actions ? <div className="qdb-btn-row">{actions}</div> : icon && <Icon name={icon} />}
                 </div>
             )}
-            <div className={flush ? "qdb-panel-flush" : "qdb-panel-body"}>{children}</div>
-            {footer && <div className="qdb-panel-foot">{footer}</div>}
-        </section>
-    );
-}
-
-export function Readout({ children, label }: { children: ReactNode; label: string }) {
-    return (
-        <section className="qdb-readout" aria-label={label}>
             {children}
         </section>
     );
 }
 
-export function ReadoutCell({
+export function Kpi({
     label,
     value,
-    unit,
+    side,
+    sideAccent = false,
     note,
-    meter,
 }: {
     label: string;
     value: ReactNode;
-    unit?: string;
+    side?: ReactNode;
+    sideAccent?: boolean;
     note?: ReactNode;
-    meter?: { value: number; max: number };
 }) {
     return (
-        <div className="qdb-readout-cell">
-            <span className="qdb-readout-label">{label}</span>
-            <span className="qdb-readout-value">
-                {value}
-                {unit && <small> {unit}</small>}
-            </span>
-            {meter && <UsageMeter value={meter.value} max={meter.max} label={label} />}
-            {note && <span className="qdb-readout-note">{note}</span>}
+        <div className="qdb-kpi">
+            <span className="qdb-eyebrow">{label}</span>
+            <div className="qdb-kpi-row">
+                <span className="qdb-kpi-value">{value}</span>
+                {side && <span className={`qdb-kpi-side${sideAccent ? " qdb-kpi-side-accent" : ""}`}>{side}</span>}
+            </div>
+            {note && <span className="qdb-kpi-note">{note}</span>}
         </div>
     );
 }
 
-export function UsageMeter({ value, max, label }: { value: number; max: number; label: string }) {
+/**
+ * A capacity meter turns amber near the limit and red at it. `included` meters
+ * (how much of the product a plan unlocks) stay green however full they are.
+ */
+export function UsageMeter({
+    value,
+    max,
+    label,
+    included = false,
+}: {
+    value: number;
+    max: number;
+    label: string;
+    included?: boolean;
+}) {
     const safeMax = Math.max(1, max);
     return (
         <meter
             className="qdb-meter"
             min={0}
             max={safeMax}
-            low={safeMax * 0.75}
-            high={safeMax * 0.9}
-            optimum={0}
+            low={included ? 0 : safeMax * 0.75}
+            high={included ? safeMax : safeMax * 0.9}
+            optimum={included ? safeMax : 0}
             value={Math.min(value, safeMax)}
             aria-label={`${label}: ${value} of ${max}`}
         />
@@ -126,16 +131,29 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
     return <span className={`qdb-badge qdb-badge-${statusTone(status)}`}>{label ?? humanize(status)}</span>;
 }
 
+export type BadgeTone = "green" | "amber" | "red" | "sky" | "slate" | "teal";
+
 export function Badge({
     tone = "slate",
     children,
     plain = false,
+    className,
 }: {
-    tone?: "green" | "amber" | "red" | "sky" | "slate";
+    tone?: BadgeTone;
     children: ReactNode;
     plain?: boolean;
+    className?: string;
 }) {
-    return <span className={`qdb-badge qdb-badge-${tone}${plain ? " qdb-badge-plain" : ""}`}>{children}</span>;
+    return (
+        <span className={`qdb-badge qdb-badge-${tone}${plain ? " qdb-badge-plain" : ""}${className ? ` ${className}` : ""}`}>
+            {children}
+        </span>
+    );
+}
+
+/** Mono chip for plan codes, counts and versions. */
+export function Tag({ children, tone }: { children: ReactNode; tone?: "ok" | "warn" }) {
+    return <span className={`qdb-tag${tone ? ` qdb-tag-${tone}` : ""}`}>{children}</span>;
 }
 
 export function Field({
@@ -162,16 +180,19 @@ export function Field({
     );
 }
 
+/** A setting row: title and description, with a toggle switch on the right. */
 export function Switch({
     name,
     title,
     description,
     defaultChecked,
+    disabled,
 }: {
     name: string;
     title: string;
     description?: ReactNode;
     defaultChecked?: boolean;
+    disabled?: boolean;
 }) {
     return (
         <label className="qdb-switch">
@@ -179,7 +200,14 @@ export function Switch({
                 <span className="qdb-switch-title">{title}</span>
                 {description && <span className="qdb-hint">{description}</span>}
             </span>
-            <input type="checkbox" role="switch" name={name} defaultChecked={defaultChecked} />
+            <input
+                type="checkbox"
+                role="switch"
+                className="qdb-toggle"
+                name={name}
+                defaultChecked={defaultChecked}
+                disabled={disabled}
+            />
         </label>
     );
 }
@@ -203,11 +231,13 @@ export function EmptyRow({ colSpan, title, children }: { colSpan: number; title:
 
 export function FilterChips({
     items,
+    label = "Filter",
 }: {
     items: { href: string; label: string; active: boolean }[];
+    label?: string;
 }) {
     return (
-        <nav className="qdb-chips" aria-label="Filter">
+        <nav className="qdb-chips" aria-label={label}>
             {items.map(item => (
                 <Link
                     key={item.href}
@@ -220,6 +250,37 @@ export function FilterChips({
                 </Link>
             ))}
         </nav>
+    );
+}
+
+export function SearchForm({
+    action,
+    name = "q",
+    defaultValue,
+    placeholder,
+    hidden,
+}: {
+    action: string;
+    name?: string;
+    defaultValue?: string;
+    placeholder: string;
+    hidden?: Record<string, string | undefined>;
+}) {
+    return (
+        <form method="get" action={action} className="qdb-search" role="search">
+            <Icon name="search" />
+            {Object.entries(hidden ?? {}).map(([k, v]) =>
+                v ? <input key={k} type="hidden" name={k} value={v} /> : null,
+            )}
+            <input
+                className="qdb-input"
+                type="search"
+                name={name}
+                defaultValue={defaultValue}
+                placeholder={placeholder}
+                aria-label={placeholder}
+            />
+        </form>
     );
 }
 

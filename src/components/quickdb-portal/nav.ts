@@ -1,100 +1,45 @@
+import {
+    ADMIN_AUDIT,
+    ADMIN_HOME,
+    ADMIN_LOGINS,
+    ADMIN_PLANS,
+    ADMIN_SECURITY,
+    MEMBER_HOME,
+    PROFILE_PAGE,
+} from "@src/lib/qdb/portalPaths";
 import type { IconName } from "./icons";
 
-interface NavItem {
+export interface NavItem {
     href: string;
     label: string;
     icon: IconName;
-    exact?: boolean;
-    permission?: string;
+    /** Heading the item sits under in the left sidebar. */
+    group?: string;
 }
 
-export interface NavGroup {
-    title: string;
-    items: NavItem[];
-}
-
-export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
+export function memberNav(options: { plansVisible: boolean }): NavItem[] {
     return [
-        {
-            title: "Workspace",
-            items: [
-                { href: "/quickdb/dashboard", label: "Overview", icon: "dashboard" },
-                ...(options.plansVisible
-                    ? [{ href: "/quickdb/settings/billing", label: "Plan & billing", icon: "card" as const }]
-                    : []),
-            ],
-        },
-        {
-            title: "Account",
-            items: [
-                { href: "/quickdb/settings/account", label: "Profile", icon: "user" },
-                { href: "/quickdb/settings/security", label: "Security & devices", icon: "lock" },
-            ],
-        },
+        ...(options.plansVisible
+            ? [{ href: MEMBER_HOME, label: "Plan & billing", icon: "card" as const, group: "Account" }]
+            : []),
+        { href: PROFILE_PAGE, label: "Profile", icon: "user", group: "Account" },
     ];
 }
 
-const ADMIN_GROUPS: NavGroup[] = [
-    {
-        title: "Workspace",
-        items: [
-            { href: "/quickdb/admin", label: "Overview", icon: "dashboard", exact: true },
-            { href: "/quickdb/admin/users", label: "Users & roles", icon: "users", permission: "admin.users.read" },
-            {
-                href: "/quickdb/admin/devices",
-                label: "Devices",
-                icon: "device",
-                permission: "admin.devices.manage",
-            },
-        ],
-    },
-    {
-        title: "Plans & billing",
-        items: [
-            { href: "/quickdb/admin/plans", label: "Plans", icon: "plans", permission: "admin.subscriptions.manage" },
-            {
-                href: "/quickdb/admin/subscriptions",
-                label: "Subscriptions",
-                icon: "card",
-                permission: "admin.subscriptions.manage",
-            },
-            {
-                href: "/quickdb/admin/features",
-                label: "Feature matrix",
-                icon: "flag",
-                permission: "admin.features.manage",
-            },
-        ],
-    },
-    {
-        title: "Access & security",
-        items: [
-            {
-                href: "/quickdb/admin/access",
-                label: "Access & sign-in",
-                icon: "gate",
-                permission: "admin.settings.manage",
-            },
-            { href: "/quickdb/admin/audit-logs", label: "Audit log", icon: "log", permission: "admin.security.read" },
-            {
-                href: "/quickdb/admin/login-history",
-                label: "Sign-in history",
-                icon: "history",
-                permission: "admin.users.read",
-            },
-            {
-                href: "/quickdb/admin/security-events",
-                label: "Security events",
-                icon: "alert",
-                permission: "admin.security.read",
-            },
-        ],
-    },
-];
-
-export function adminNav(can: (permission: string) => boolean): NavGroup[] {
-    return ADMIN_GROUPS.map(group => ({
-        ...group,
-        items: group.items.filter(item => !item.permission || can(item.permission)),
-    })).filter(group => group.items.length > 0);
+export function adminNav(can: (permission: string) => boolean): NavItem[] {
+    const items: NavItem[] = [];
+    if (can("admin.subscriptions.manage")) {
+        items.push({ href: ADMIN_PLANS, label: "Plans & permissions", icon: "plans", group: "Manage" });
+    }
+    if (can("admin.users.read")) {
+        items.push({ href: ADMIN_HOME, label: "Users & billing", icon: "users", group: "Manage" });
+    }
+    if (can("admin.security.read")) {
+        items.push(
+            { href: ADMIN_AUDIT, label: "Audit logs", icon: "rows", group: "Activity" },
+            { href: ADMIN_LOGINS, label: "Sign-in history", icon: "door", group: "Activity" },
+            { href: ADMIN_SECURITY, label: "Security events", icon: "shield", group: "Activity" },
+        );
+    }
+    return items;
 }

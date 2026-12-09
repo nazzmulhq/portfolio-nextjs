@@ -7,6 +7,7 @@ import {
     setPlanArchived,
     updatePlan,
 } from "@src/lib/qdb/services/planCatalogService";
+import { ADMIN_PLANS, adminPlanPath, withFlash } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -23,15 +24,14 @@ export async function POST(
     ctx: RouteContext<"/api/quickdb/admin/plans/[planId]">,
 ) {
     const { planId } = await ctx.params;
-    const detailPath = `/quickdb/admin/plans/${encodeURIComponent(planId)}`;
+    const detailPath = adminPlanPath(planId);
 
     return withPortalSessionPost(
         req,
         { requireAdminPermission: "admin.subscriptions.manage", errorRedirectBase: detailPath },
-        async ({ session, form, ipAddress }) => {
-            const actor = { planId, actorUserId: session.user.id, ipAddress };
+        async ({ session, form }) => {
+            const actor = { planId, actorUserId: session.user.id };
             const action = form.action || "update";
-            const returnTo = form.return_to === "list" ? "/quickdb/admin/plans" : detailPath;
 
             let result: { ok: true } | { ok: false; message: string };
             if (action === "archive" || action === "restore") {
@@ -43,15 +43,15 @@ export async function POST(
             } else if (action === "delete") {
                 result = await deletePlan(actor);
                 // The plan page is gone once it succeeds.
-                if (result.ok) return redirect303(`/quickdb/admin/plans?ok=${OK_CODES.delete}`);
+                if (result.ok) return redirect303(withFlash(ADMIN_PLANS, "ok", OK_CODES.delete));
             } else {
-                return redirect303(returnTo);
+                return redirect303(detailPath);
             }
 
             if (!result.ok) {
-                return redirect303(`${returnTo}?error=${encodeURIComponent(result.message)}`);
+                return redirect303(withFlash(detailPath, "error", result.message));
             }
-            return redirect303(`${returnTo}?ok=${OK_CODES[action]}`);
+            return redirect303(withFlash(detailPath, "ok", OK_CODES[action]));
         },
     );
 }

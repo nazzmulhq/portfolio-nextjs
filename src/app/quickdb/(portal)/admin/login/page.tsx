@@ -9,6 +9,7 @@ import { CsrfInput, Field } from "@src/components/quickdb-portal/ui";
 import { getPortalCsrfToken, getPortalPolicy, getPortalSession } from "@src/lib/qdb/portalAuth";
 import { isAdminMfaRequired } from "@src/lib/qdb/services/platformPolicyService";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
+import { ADMIN_HOME, MEMBER_HOME } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export default async function AdminLoginPage({ searchParams }: PageProps<"/quick
         redirect(
             isAdminMfaRequired(policy, session.user) && !session.mfaVerifiedAt
                 ? "/quickdb/admin/login/mfa"
-                : "/quickdb/admin",
+                : ADMIN_HOME,
         );
     }
 
@@ -44,7 +45,7 @@ export default async function AdminLoginPage({ searchParams }: PageProps<"/quick
                         <input type="hidden" name="return_to" value="admin" />
                         <SubmitButton pendingLabel="Signing out">Sign out</SubmitButton>
                     </form>
-                    <Link href="/quickdb/dashboard" className="qdb-btn qdb-btn-secondary">
+                    <Link href={MEMBER_HOME} className="qdb-btn qdb-btn-secondary">
                         Back to my workspace
                     </Link>
                 </div>

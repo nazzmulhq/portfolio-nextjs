@@ -17,6 +17,7 @@ import {
     createBillingPortalUrl,
     createCheckoutSessionForPlan,
 } from "@src/lib/qdb/services/stripeService";
+import { PROFILE_PAGE } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
             }
 
             if (!plansVisibleToMembers(policy)) {
-                return redirect303("/quickdb/dashboard?error=plans_disabled");
+                return redirect303(`${PROFILE_PAGE}?error=plans_disabled`);
             }
 
             const code = planCodeSchema.safeParse(form.plan_code ?? "");

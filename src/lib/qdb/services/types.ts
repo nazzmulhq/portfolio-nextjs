@@ -19,7 +19,10 @@ export interface SafeUserDto {
     id: string;
     email: string;
     name: string | null;
+    /** The uploaded photo when there is one, else the Google or GitHub picture. */
     avatarUrl: string | null;
+    /** True when avatarUrl is a photo the member uploaded (it can be removed). */
+    hasUploadedPhoto: boolean;
     designation: string | null;
     onboardingMeta: {
         team_size?: string;

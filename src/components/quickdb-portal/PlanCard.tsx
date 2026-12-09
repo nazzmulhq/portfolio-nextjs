@@ -1,91 +1,69 @@
 import type { ReactNode } from "react";
-import { EXTENSION_TOOLS, PLAN_PERMISSIONS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
-import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
+import { EXTENSION_TOOLS, PLAN_PERMISSIONS } from "@src/lib/qdb/catalog";
+import type { CustomFeature } from "@src/lib/qdb/services/customFeatureService";
 import type { PlanWithFeatures } from "@src/lib/qdb/services/types";
 import { formatMoney, formatNumber } from "./format";
 import { Badge } from "./ui";
 
-function PlanPrice({ plan }: { plan: Pick<PlanWithFeatures, "priceCents" | "currency" | "billingInterval"> }) {
-    if (plan.priceCents === 0) {
-        return (
-            <span className="qdb-plan-price">
-                {formatMoney(0, plan.currency)}
-                <small> no card needed</small>
-            </span>
-        );
-    }
-    return (
-        <span className="qdb-plan-price">
-            {formatMoney(plan.priceCents, plan.currency)}
-            <small> per {plan.billingInterval === "year" ? "year" : "month"}</small>
-        </span>
-    );
+/** What a plan unlocks, in the short form a plan card shows. */
+function planHighlights(plan: PlanWithFeatures, customFeatures: readonly CustomFeature[]) {
+    const enabled = new Set(plan.features.filter(f => f.enabled).map(f => f.featureKey));
+    const tools = EXTENSION_TOOLS.filter(t => enabled.has(t.key));
+    // Actions the plan withholds inside tools it includes (others don't matter to the member).
+    const lockedActions = PLAN_PERMISSIONS.filter(p => !enabled.has(p.key) && p.tools.some(t => enabled.has(t)));
+    const perks = customFeatures.filter(f => enabled.has(f.key));
+    return { tools, lockedActions, perks };
 }
 
-export default async function PlanCard({
+export default function PlanCard({
     plan,
+    customFeatures,
     current = false,
     children,
 }: {
     plan: PlanWithFeatures;
+    customFeatures: readonly CustomFeature[];
     current?: boolean;
     children?: ReactNode;
 }) {
-    const enabled = new Set(plan.features.filter(f => f.enabled).map(f => f.featureKey));
-    const tools = EXTENSION_TOOLS.filter(t => enabled.has(t.key));
-    // Actions inside the tools the plan withholds (only those whose tool it includes matter).
-    const lockedActions = PLAN_PERMISSIONS.filter(
-        p => !enabled.has(p.key) && p.tools.some(t => enabled.has(t)),
-    );
-    const perks = (await listCustomFeatures()).filter(f => enabled.has(f.key));
-    const classes = ["qdb-plan"];
-    if (plan.badgeLabel) classes.push("qdb-plan-featured");
-    if (current) classes.push("qdb-plan-current");
+    const { tools, lockedActions, perks } = planHighlights(plan, customFeatures);
+    const per = plan.billingInterval === "year" ? "/yr" : "/mo";
 
     return (
-        <article className={classes.join(" ")} aria-label={`${plan.name} plan`}>
+        <article className={`qdb-plan${current ? " qdb-plan-current" : ""}`} aria-label={`${plan.name} plan`}>
             <div className="qdb-plan-top">
-                <h3 className="qdb-h2">{plan.name}</h3>
+                <h3 className="qdb-h3">{plan.name}</h3>
                 {current ? (
-                    <Badge tone="green">Current plan</Badge>
+                    <Badge tone="green">Active</Badge>
                 ) : (
-                    plan.badgeLabel && (
-                        <Badge tone="green" plain>
-                            {plan.badgeLabel}
-                        </Badge>
-                    )
+                    plan.badgeLabel && <Badge tone="teal">{plan.badgeLabel}</Badge>
                 )}
             </div>
-            <PlanPrice plan={plan} />
-            {plan.description && <p className="qdb-muted qdb-small">{plan.description}</p>}
+            <span className="qdb-plan-price">
+                {formatMoney(plan.priceCents, plan.currency)}
+                <small> {per}</small>
+            </span>
+            <p className="qdb-plan-desc">{plan.description || (plan.priceCents === 0 ? "No card needed." : "")}</p>
             <ul className="qdb-plan-features">
-                <li>
-                    {plan.deviceLimit === 1 ? "1 device" : `${formatNumber(plan.deviceLimit)} devices`}
+                <li>{plan.deviceLimit === 1 ? "1 device" : `${formatNumber(plan.deviceLimit)} devices`}</li>
+                <li className={tools.length ? undefined : "off"}>
+                    {tools.length === EXTENSION_TOOLS.length
+                        ? `All ${tools.length} tools`
+                        : `${tools.length} of ${EXTENSION_TOOLS.length} tools`}
                 </li>
-                {TOOL_CATEGORIES.map(category => {
-                    const all = EXTENSION_TOOLS.filter(t => t.category === category).length;
-                    const count = tools.filter(t => t.category === category).length;
-                    return (
-                        <li key={category} className={count ? undefined : "off"}>
-                            {count === 0
-                                ? `No ${category.toLowerCase()} tools`
-                                : count === all
-                                  ? `All ${all} ${category.toLowerCase()} tools`
-                                  : `${count} of ${all} ${category.toLowerCase()} tools`}
-                        </li>
-                    );
-                })}
-                {tools.length > 0 && lockedActions.length === 0 && <li>Every action inside the tools</li>}
-                {lockedActions.length > 0 && (
-                    <li className="off">Not included: {lockedActions.map(p => p.name.toLowerCase()).join(", ")}</li>
-                )}
+                {tools.length > 0 &&
+                    (lockedActions.length === 0 ? (
+                        <li>Every action inside them</li>
+                    ) : (
+                        <li className="off">Locked: {lockedActions.map(p => p.name.toLowerCase()).join(", ")}</li>
+                    ))}
                 {perks.map(f => (
                     <li key={f.key}>{f.name}</li>
                 ))}
             </ul>
             {tools.length > 0 && (
                 <details className="qdb-plan-tools">
-                    <summary>Every included tool</summary>
+                    <summary>Included tools</summary>
                     <ul>
                         {tools.map(t => (
                             <li key={t.key}>{t.name}</li>

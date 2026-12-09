@@ -4,6 +4,7 @@ import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
 import { getPortalExtAuthTxId, requirePortalSession } from "@src/lib/qdb/portalAuth";
 import { verifyAndFulfillCheckoutSession } from "@src/lib/qdb/services/stripeService";
+import { MEMBER_HOME } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -46,5 +47,5 @@ export default async function OnboardingStep3CompletePage({
         redirect(`/quickdb/extension/callback?tx_id=${encodeURIComponent(effectiveTxId)}`);
     }
 
-    redirect(session.user.onboardingCompleted ? "/quickdb/settings/billing?ok=plan_switched" : "/quickdb/dashboard?welcome=1");
+    redirect(session.user.onboardingCompleted ? "/quickdb/settings/billing?ok=plan_switched" : `${MEMBER_HOME}?ok=welcome`);
 }
