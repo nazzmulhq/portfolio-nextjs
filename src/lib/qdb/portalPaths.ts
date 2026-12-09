@@ -4,6 +4,8 @@
  */
 export const MEMBER_HOME = "/quickdb/settings/billing";
 export const PROFILE_PAGE = "/quickdb/settings/account";
+/** Admin landing page: the Overview dashboard. */
+export const ADMIN_OVERVIEW = "/quickdb/admin";
 export const ADMIN_HOME = "/quickdb/admin/users";
 export const ADMIN_PLANS = "/quickdb/admin/plans";
 export const ADMIN_AUDIT = "/quickdb/admin/audit-logs";

@@ -10,6 +10,8 @@ import {
 } from "./lib/qdb/csrf";
 
 const THEME_INIT_HASH = "'sha256-0qa/ZWWD++pHle48Ca/8csL5NYiP4ZNwQpTvEOBGL2Q='";
+/** sha256 of `display:none`, the only inline style React writes while streaming (hidden pending segments). */
+const REACT_HIDDEN_SEGMENT_STYLE_HASH = "sha256-aqNNdDLnnrDOnTNdkJpYlAxKVJtLt9CtFLklmInuUAE=";
 
 const GUIDE_URL = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/quickdb`;
 
@@ -79,6 +81,12 @@ export function proxy(req: NextRequest) {
             process.env.NODE_ENV === "development"
                 ? "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"
                 : `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
+            // React streams a large page in pieces and parks each unfinished piece in
+            // <svg|div hidden style="display:none"> until its script moves it into place.
+            // Allow that exact attribute (by hash) and no other inline style.
+            ...(process.env.NODE_ENV === "development"
+                ? []
+                : [`style-src-attr 'unsafe-hashes' '${REACT_HIDDEN_SEGMENT_STYLE_HASH}'`]),
             "font-src 'self' https://fonts.gstatic.com data:",
             "img-src 'self' data: https:",
             "connect-src 'self' https://api.stripe.com",

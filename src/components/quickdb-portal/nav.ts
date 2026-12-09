@@ -2,6 +2,7 @@ import {
     ADMIN_AUDIT,
     ADMIN_HOME,
     ADMIN_LOGINS,
+    ADMIN_OVERVIEW,
     ADMIN_PLANS,
     ADMIN_SECURITY,
     MEMBER_HOME,
@@ -28,6 +29,9 @@ export function memberNav(options: { plansVisible: boolean }): NavItem[] {
 
 export function adminNav(can: (permission: string) => boolean): NavItem[] {
     const items: NavItem[] = [];
+    if (can("admin.users.read")) {
+        items.push({ href: ADMIN_OVERVIEW, label: "Overview", icon: "chart", group: "Manage" });
+    }
     if (can("admin.subscriptions.manage")) {
         items.push({ href: ADMIN_PLANS, label: "Plans & permissions", icon: "plans", group: "Manage" });
     }
