@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { EXTENSION_TOOLS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
+import { EXTENSION_TOOLS, PLAN_PERMISSIONS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
+import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import type { PlanWithFeatures } from "@src/lib/qdb/services/types";
 import { formatMoney, formatNumber } from "./format";
 import { Badge } from "./ui";
@@ -21,7 +22,7 @@ function PlanPrice({ plan }: { plan: Pick<PlanWithFeatures, "priceCents" | "curr
     );
 }
 
-export default function PlanCard({
+export default async function PlanCard({
     plan,
     current = false,
     children,
@@ -32,6 +33,11 @@ export default function PlanCard({
 }) {
     const enabled = new Set(plan.features.filter(f => f.enabled).map(f => f.featureKey));
     const tools = EXTENSION_TOOLS.filter(t => enabled.has(t.key));
+    // Actions inside the tools the plan withholds (only those whose tool it includes matter).
+    const lockedActions = PLAN_PERMISSIONS.filter(
+        p => !enabled.has(p.key) && p.tools.some(t => enabled.has(t)),
+    );
+    const perks = (await listCustomFeatures()).filter(f => enabled.has(f.key));
     const classes = ["qdb-plan"];
     if (plan.badgeLabel) classes.push("qdb-plan-featured");
     if (current) classes.push("qdb-plan-current");
@@ -69,6 +75,13 @@ export default function PlanCard({
                         </li>
                     );
                 })}
+                {tools.length > 0 && lockedActions.length === 0 && <li>Every action inside the tools</li>}
+                {lockedActions.length > 0 && (
+                    <li className="off">Not included: {lockedActions.map(p => p.name.toLowerCase()).join(", ")}</li>
+                )}
+                {perks.map(f => (
+                    <li key={f.key}>{f.name}</li>
+                ))}
             </ul>
             {tools.length > 0 && (
                 <details className="qdb-plan-tools">

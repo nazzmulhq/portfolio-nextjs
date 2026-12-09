@@ -384,20 +384,20 @@ export const REFERENCE: DocSection = {
                 { t: "h3", text: "Is QuickDB free?" },
                 {
                     t: "p",
-                    text: "Yes. Install it from the VS Code Marketplace or Open VSX. Every feature is unlocked, with no account and no sign-in.",
+                    text: "Install it free from the VS Code Marketplace or Open VSX, then sign in with a QuickDB account. Your plan decides which tools open and which actions work inside them: creating, changing or dropping tables; adding, editing or deleting rows; import and export; charts and image downloads; and changes made by AI agents. Anything your plan leaves out shows a 🔒 and tells you so when you try it. **Plans** in the QuickDB sidebar lists what each plan includes.",
                 },
                 {
                     t: "h3",
-                    text: "What are the Plans, License Key and Account commands?",
+                    text: "What are the Plans, Account and Sign in commands?",
                 },
                 {
                     t: "p",
-                    text: "**Plans (Free / Pro)**, **Enter License Key**, **Account / Backend**, **Sign in to Backend** and **Backend Status** belong to an optional account service that isn't part of the local release. You don't need them: **Plans** confirms that every feature is unlocked, and the account commands only report that QuickDB is running in local mode. For the same reason the `quickdb.licensing.enforce` and `quickdb.requireLogin` settings have no effect.",
+                    text: "**Sign in to Backend**, **Sign in with GitHub** and **Sign in with Google** sign you in to your QuickDB account in the browser. **Account / Backend** shows who is signed in and your plan, **Backend Status** checks the account server, and **Plans** shows each plan's tools and actions. When your plan changes, open tools update their locks without a restart.",
                 },
                 { t: "h3", text: "Does my data leave my machine?" },
                 {
                     t: "p",
-                    text: "No, QuickDB has no server of its own: connections, history, saved queries, charts and dashboards are stored locally. Data only goes where you send it: to your databases, and, if you choose a cloud AI provider, to that provider (schema context by default; rows only when you ask about a result).",
+                    text: "No. Connections, passwords, history, saved queries, charts and dashboards are stored locally; nothing is synced. The QuickDB account server only sees your sign-in, your devices and your plan. Data only goes where you send it: to your databases, and, if you choose a cloud AI provider, to that provider (schema context by default; rows only when you ask about a result).",
                 },
                 { t: "h3", text: "Can AI tools change my data?" },
                 {

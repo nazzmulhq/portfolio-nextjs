@@ -1,4 +1,5 @@
-import { EXTENSION_TOOLS } from "../catalog";
+import { BUILTIN_FEATURE_KEYS } from "../catalog";
+import { isCustomFeatureKey } from "./customFeatureService";
 import { randomUuid } from "../crypto";
 import { withTransaction } from "../db";
 import { adminRepository, entitlementRepository, userRepository } from "../repositories";
@@ -326,7 +327,7 @@ export async function adminChangeUserPlan(input: {
     });
 }
 
-/** Feature matrix: switch one tool on or off for a whole plan and its current members. */
+/** Feature matrix: switch one tool, permission or custom feature on or off for a whole plan and its current members. */
 export async function adminSetPlanTool(input: {
     actorUserId: string;
     planId: string;
@@ -334,7 +335,7 @@ export async function adminSetPlanTool(input: {
     enabled: boolean;
     ipAddress?: string;
 }): Promise<boolean> {
-    if (!EXTENSION_TOOLS.some(t => t.key === input.featureKey)) return false;
+    if (!BUILTIN_FEATURE_KEYS.includes(input.featureKey) && !(await isCustomFeatureKey(input.featureKey))) return false;
     const plan = await entitlementRepository.findPlanById(input.planId);
     if (!plan) return false;
 

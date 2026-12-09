@@ -8,7 +8,7 @@ interface PlanCatalogEntry {
     description: string;
     sortOrder: number;
     badgeLabel: string | null;
-    /** Tool id → included. Every tool gets a row so the feature matrix has a cell for it. */
+    /** Tool or permission id → included. Every one gets a row so the feature matrix has a cell for it. */
     features: Record<string, boolean>;
 }
 
@@ -57,17 +57,61 @@ export const EXTENSION_TOOLS: readonly { key: string; name: string; category: To
 
 export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Core", "Productivity", "Insights", "AI"];
 
-const TOOL_NAMES = new Map(EXTENSION_TOOLS.map(t => [t.key, t.name]));
+export type PermissionGroup = "Schema" | "Data" | "Charts" | "AI agents";
 
+/**
+ * What a member may do inside the tools: change schema, add, edit or delete
+ * rows, import, export, chart, download images, let AI agents write. A plan
+ * lists these next to its tools and the lease carries them (with `fv: 2`).
+ * Mirrors PERMISSIONS in QuickDB's `src/core/licensing/features.ts`, which
+ * enforces them; `tools` is only where the admin console explains them.
+ */
+export const PLAN_PERMISSIONS: readonly {
+    key: string;
+    name: string;
+    group: PermissionGroup;
+    description: string;
+    tools: readonly string[];
+}[] = [
+    { key: "schema_create", name: "Create databases & tables", group: "Schema", description: "Create databases, schemas, tables, views and indexes, from the sidebar, Table Manager, ERD or SQL", tools: ["connections", "erd", "query_console"] },
+    { key: "schema_alter", name: "Change table structure", group: "Schema", description: "Add, change, rename or move columns and tables, and manage users, roles and privileges", tools: ["connections", "user_privileges", "schema_compare"] },
+    { key: "schema_drop", name: "Drop & empty", group: "Schema", description: "Drop or empty databases, schemas, tables, views and indexes", tools: ["connections", "query_console"] },
+    { key: "data_insert", name: "Add rows", group: "Data", description: "Insert rows in the table grid, Seed Data, SQL Console and AI agents", tools: ["table_viewer", "seed_data", "query_console"] },
+    { key: "data_update", name: "Edit rows", group: "Data", description: "Change cell values in the table grid, and run UPDATE, MERGE or procedures", tools: ["table_viewer", "query_console"] },
+    { key: "data_delete", name: "Delete rows", group: "Data", description: "Delete rows in the table grid and run DELETE statements", tools: ["table_viewer", "query_console"] },
+    { key: "data_import", name: "Import & restore", group: "Data", description: "Import files, restore backups and transfer data into a database", tools: ["import_export"] },
+    { key: "data_export", name: "Export & backup", group: "Data", description: "Export tables and query results, and take backups", tools: ["import_export", "table_viewer", "query_console"] },
+    { key: "visualization", name: "Visualization", group: "Charts", description: "Turn table rows and query results into charts", tools: ["table_viewer", "query_console", "query_builder"] },
+    { key: "export_image", name: "Image download", group: "Charts", description: "Download charts, dashboards and ER diagrams as PNG or SVG", tools: ["erd", "dashboards", "ml_playground"] },
+    { key: "mcp_write", name: "AI agent writes", group: "AI agents", description: "Let AI agents change data or schema through QuickDB's MCP tools (reads need MCP Tools & AI Agents)", tools: ["mcp"] },
+];
+
+export const PERMISSION_GROUPS: readonly PermissionGroup[] = ["Schema", "Data", "Charts", "AI agents"];
+
+/** Admin-created features are stored with this prefix so they can never take a tool's or permission's id. */
+export const CUSTOM_FEATURE_PREFIX = "custom_";
+
+/** Tool and permission keys: the built-in plan features (custom ones live in the database). */
+export const BUILTIN_FEATURE_KEYS: readonly string[] = [
+    ...EXTENSION_TOOLS.map(t => t.key),
+    ...PLAN_PERMISSIONS.map(p => p.key),
+];
+
+const TOOL_NAMES = new Map([...EXTENSION_TOOLS, ...PLAN_PERMISSIONS].map(t => [t.key, t.name]));
+
+/** Display name of a tool or permission key (custom features fall back to the key). */
 export function toolName(key: string): string {
     return TOOL_NAMES.get(key) ?? key;
 }
 
 const CORE_TOOLS = EXTENSION_TOOLS.filter(t => t.category === "Core").map(t => t.key);
 
-/** Seed features: `included` tools on, every other tool present but off. */
+/** Seed features: `included` tools on, every other tool present but off, every permission on. */
 function toolFeatures(included: readonly string[] | "all"): PlanCatalogEntry["features"] {
-    return Object.fromEntries(EXTENSION_TOOLS.map(t => [t.key, included === "all" || included.includes(t.key)]));
+    return Object.fromEntries([
+        ...EXTENSION_TOOLS.map(t => [t.key, included === "all" || included.includes(t.key)]),
+        ...PLAN_PERMISSIONS.map(p => [p.key, true]),
+    ]);
 }
 
 export const PLAN_CATALOG: PlanCatalogEntry[] = [

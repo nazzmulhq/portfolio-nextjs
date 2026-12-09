@@ -1,4 +1,4 @@
-import { EXTENSION_TOOLS } from "../catalog";
+import { BUILTIN_FEATURE_KEYS, CUSTOM_FEATURE_PREFIX } from "../catalog";
 import { getQdbConfig } from "../config";
 import { authRepository } from "../repositories";
 import { getLeaseJwks, signClientAccessLease } from "../security";
@@ -8,15 +8,20 @@ import { getPlatformPolicy, type PlatformPolicy } from "./platformPolicyService"
 import type { EffectiveEntitlements, ExtensionAuthContext } from "./types";
 
 /**
- * The tool ids a member may open, as the lease lists them. "Login only" mode is
- * the sign-in-only release: every tool for every signed-in member. Otherwise
- * the member's plan decides (per-tool rows, gates and admin overrides applied).
+ * The ids the lease lists: tools a member may open, permissions inside them
+ * (add/edit/delete rows, schema changes, export, charts…) and enabled custom
+ * features. "Login only" mode is the sign-in-only release: every tool and
+ * permission for every signed-in member. Otherwise the member's plan decides
+ * (per-feature rows, gates and admin overrides applied).
  */
 export function allowedToolIds(entitlements: EffectiveEntitlements, policy: PlatformPolicy): string[] {
-    if (policy.planMode === "login_only") return EXTENSION_TOOLS.map(t => t.key);
+    if (policy.planMode === "login_only") return [...BUILTIN_FEATURE_KEYS];
     const status = entitlements.subscription.status;
     if (status !== "active" && status !== "trialing") return [];
-    return EXTENSION_TOOLS.filter(t => entitlements.features[t.key]?.enabled).map(t => t.key);
+    const custom = Object.keys(entitlements.features).filter(
+        k => k.startsWith(CUSTOM_FEATURE_PREFIX) && entitlements.features[k]?.enabled,
+    );
+    return [...BUILTIN_FEATURE_KEYS.filter(k => entitlements.features[k]?.enabled), ...custom.sort()];
 }
 
 export function getAccessPolicy() {

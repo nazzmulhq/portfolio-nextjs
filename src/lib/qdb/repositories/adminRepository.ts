@@ -469,6 +469,12 @@ export const adminRepository = {
         );
     },
 
+    async countSubscriptionsByPlan() {
+        return queryRows<{ plan_id: string; cnt: number }>(
+            `SELECT plan_id, COUNT(*) AS cnt FROM subscriptions GROUP BY plan_id`,
+        );
+    },
+
     async listActiveSubscriberIdsForPlan(planId: string) {
         const rows = await queryRows<{ user_id: string }>(
             `SELECT DISTINCT user_id FROM subscriptions WHERE plan_id = ? AND status IN ('active', 'trialing')`,
@@ -573,6 +579,31 @@ export const adminRepository = {
                 );
             }
             return pushPlanFeaturesToMembers(tx, input.id, input.features);
+        });
+    },
+
+    /** Every subscription that points at the plan, current or past (the foreign key keeps them). */
+    async countSubscriptionsForPlan(planId: string): Promise<{ current: number; total: number }> {
+        const row = await queryOne<{ total: number; current: number | null }>(
+            `SELECT COUNT(*) AS total,
+                    SUM(status IN ('active', 'trialing')
+                        AND (current_period_end IS NULL OR current_period_end > UTC_TIMESTAMP(6))) AS current
+             FROM subscriptions WHERE plan_id = ?`,
+            [planId],
+        );
+        return { current: Number(row?.current ?? 0), total: Number(row?.total ?? 0) };
+    },
+
+    /** Deletes a plan nobody has ever subscribed to (its feature rows go with it). */
+    async deletePlan(planId: string): Promise<boolean> {
+        return withTransaction(async tx => {
+            const used = await tx.queryRows<{ cnt: number }>(
+                `SELECT COUNT(*) AS cnt FROM subscriptions WHERE plan_id = ? FOR UPDATE`,
+                [planId],
+            );
+            if (Number(used[0]?.cnt ?? 0) > 0) return false;
+            const result = await tx.executeSql(`DELETE FROM subscription_plans WHERE id = ?`, [planId]);
+            return result.affectedRows > 0;
         });
     },
 

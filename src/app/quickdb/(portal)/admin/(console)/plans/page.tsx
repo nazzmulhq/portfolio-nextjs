@@ -4,7 +4,7 @@ import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
 import { formatMoney, formatNumber } from "@src/components/quickdb-portal/format";
 import { Badge, CsrfInput, EmptyRow, PageHeader, Panel } from "@src/components/quickdb-portal/ui";
-import { EXTENSION_TOOLS } from "@src/lib/qdb/catalog";
+import { EXTENSION_TOOLS, PLAN_PERMISSIONS } from "@src/lib/qdb/catalog";
 import { getPortalPolicy, requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
 import { listPlansForAdmin } from "@src/lib/qdb/services/planCatalogService";
 import { PLAN_MODE_META } from "@src/lib/qdb/services/platformPolicyService";
@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Plans" };
 
 const TOOL_KEYS = new Set(EXTENSION_TOOLS.map(t => t.key));
+const ACTION_KEYS = new Set(PLAN_PERMISSIONS.map(p => p.key));
 
 export default async function AdminPlansPage({ searchParams }: PageProps<"/quickdb/admin/plans">) {
     const params = await searchParams;
@@ -39,7 +40,8 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
                         : `${formatMoney(p.priceCents, p.currency)} / ${p.billingInterval === "year" ? "yr" : "mo"}`}
                 </td>
                 <td className="qdb-cell-sub">
-                    {p.deviceLimit} {p.deviceLimit === 1 ? "device" : "devices"}, {p.features.filter(f => f.enabled && TOOL_KEYS.has(f.featureKey)).length} of {TOOL_KEYS.size} tools
+                    {p.deviceLimit} {p.deviceLimit === 1 ? "device" : "devices"}, {p.features.filter(f => f.enabled && TOOL_KEYS.has(f.featureKey)).length} of {TOOL_KEYS.size} tools,{" "}
+                    {p.features.filter(f => f.enabled && ACTION_KEYS.has(f.featureKey)).length} of {ACTION_KEYS.size} actions
                 </td>
                 <td>
                     <div className="qdb-btn-row">

@@ -5,7 +5,7 @@ import {
     evaluateGate,
     hasGate,
 } from "../src/lib/qdb/featureGates";
-import { EXTENSION_TOOLS } from "../src/lib/qdb/catalog";
+import { BUILTIN_FEATURE_KEYS, EXTENSION_TOOLS, PLAN_PERMISSIONS } from "../src/lib/qdb/catalog";
 import { parsePlanForm } from "../src/lib/qdb/services/planCatalogService";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
@@ -89,13 +89,13 @@ describe("plan form: feature availability fields", () => {
     const ok = (extra: Record<string, string>) =>
         parsePlanForm({ ...base, ...extra });
 
-    it("a plan has a row for every extension tool, ticked or not", () => {
+    it("a plan has a row for every extension tool and action, ticked or not", () => {
         const r = ok({ feature_query_console_enabled: "on" });
         assert.ok(r.ok);
         if (r.ok) {
             assert.deepEqual(
                 r.value.features.map(f => f.featureKey),
-                EXTENSION_TOOLS.map(t => t.key),
+                [...EXTENSION_TOOLS.map(t => t.key), ...PLAN_PERMISSIONS.map(p => p.key)],
             );
             for (const f of r.value.features) {
                 assert.equal(f.enabled, f.featureKey === "query_console");
@@ -147,5 +147,49 @@ describe("plan form: feature availability fields", () => {
         assert.equal(ok({ [`feature_${key}_from`]: "next tuesday" }).ok, false);
         assert.equal(ok({ [`feature_${key}_minver`]: "1.4" }).ok, false);
         assert.equal(ok({ [`feature_${key}_minver`]: "1.4.0-beta" }).ok, false);
+    });
+});
+
+describe("plan permissions", () => {
+    it("match the extension's permission ids, in order", () => {
+        // The extension's PERMISSIONS (src/core/licensing/features.ts) reads these ids from the
+        // lease; renaming one here would silently lock or unlock it there.
+        assert.deepEqual(
+            PLAN_PERMISSIONS.map(p => p.key),
+            [
+                "schema_create",
+                "schema_alter",
+                "schema_drop",
+                "data_insert",
+                "data_update",
+                "data_delete",
+                "data_import",
+                "data_export",
+                "visualization",
+                "export_image",
+                "mcp_write",
+            ],
+        );
+    });
+
+    it("never share a key with a tool, and every parent tool exists", () => {
+        const tools = new Set(EXTENSION_TOOLS.map(t => t.key));
+        assert.equal(new Set(BUILTIN_FEATURE_KEYS).size, BUILTIN_FEATURE_KEYS.length);
+        for (const p of PLAN_PERMISSIONS) {
+            assert.equal(tools.has(p.key), false, p.key);
+            assert.ok(p.tools.length > 0, p.key);
+            for (const t of p.tools) assert.ok(tools.has(t), `${p.key} → ${t}`);
+        }
+    });
+
+    it("a plan form reads custom features when they are passed in", () => {
+        const keys = [...BUILTIN_FEATURE_KEYS, "custom_priority_support"];
+        const r = parsePlanForm({ ...base, feature_custom_priority_support_enabled: "on" }, keys);
+        assert.ok(r.ok);
+        if (r.ok) {
+            const custom = r.value.features.find(f => f.featureKey === "custom_priority_support");
+            assert.equal(custom?.enabled, true);
+            assert.equal(r.value.features.length, keys.length);
+        }
     });
 });
