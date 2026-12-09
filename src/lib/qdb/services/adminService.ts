@@ -2,7 +2,6 @@ import { randomUuid } from "../crypto";
 import { withTransaction } from "../db";
 import { adminRepository, entitlementRepository, userRepository } from "../repositories";
 import type { SubscriberRow, SubscriberStatusFilter } from "../repositories/adminRepository";
-import { normalizeEmail } from "../sanitize";
 import { invalidateEntitlementCache } from "./entitlementService";
 import { syncUserEntitlementsFromPlan } from "./onboardingService";
 import { revokeAllUserSessions, revokeDeviceForUser } from "./sessionService";
@@ -318,53 +317,6 @@ export async function adminSetUserRole(input: {
         details: { role_code: input.roleCode, previous: target.roles },
         ipAddress: input.ipAddress,
     });
-}
-
-/**
- * Pre-creates an account so the person can sign in even while public sign-ups
- * are closed or their domain is outside the allowlist.
- */
-export async function adminInviteUser(input: {
-    actorUserId: string;
-    email: string;
-    name?: string;
-    planCode?: string;
-    ipAddress?: string;
-}): Promise<{ userId: string; existed: boolean }> {
-    const email = normalizeEmail(input.email);
-    const result = await withTransaction(async tx => {
-        const existing = await userRepository.findByEmailForUpdate(email, tx);
-        if (existing) return { userId: existing.id, existed: true };
-        const userId = randomUuid();
-        await userRepository.createUser(
-            { id: userId, email, name: input.name?.trim().slice(0, 100) || null },
-            tx,
-        );
-        await userRepository.ensureUserDefaults(userId, tx);
-        return { userId, existed: false };
-    });
-
-    if (!result.existed) {
-        await recordAuditLog({
-            actorUserId: input.actorUserId,
-            targetUserId: result.userId,
-            action: "ADMIN_USER_INVITED",
-            resourceType: "users",
-            resourceId: result.userId,
-            details: { email },
-            ipAddress: input.ipAddress,
-        });
-    }
-    if (input.planCode) {
-        await adminChangeUserPlan({
-            actorUserId: input.actorUserId,
-            targetUserId: result.userId,
-            planCode: input.planCode,
-            durationDays: null,
-            ipAddress: input.ipAddress,
-        });
-    }
-    return result;
 }
 
 export async function adminRevokeDevice(input: {

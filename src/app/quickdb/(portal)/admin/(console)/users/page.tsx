@@ -10,7 +10,6 @@ import {
     Card,
     CsrfInput,
     EmptyRow,
-    Field,
     FilterChips,
     Kpi,
     PageHeader,
@@ -312,7 +311,6 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
     const planCode = (firstParam(params.plan) ?? "").slice(0, 32) || undefined;
     const page = Number(firstParam(params.page)) || 1;
     const manageId = firstParam(params.manage) ?? null;
-    const openInvite = firstParam(params.panel) === "invite";
 
     const [overview, list, plans, policy] = await Promise.all([
         getBillingOverview(),
@@ -330,7 +328,6 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
         .map(p => `${formatNumber(p.active)} ${p.name}`)
         .join(" · ");
     const trialPlan = plans.find(p => p.code === policy.trial.planCode);
-    const canInvite = hasAdminAccess(session.user, "admin.users.manage");
     const manageRow = manageId && (
         <ManagePanel userId={manageId} session={session} plans={plans} />
     );
@@ -538,50 +535,6 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                 </div>
             </section>
 
-            {canInvite && (
-                <details className="qdb-acc" id="invite" open={openInvite}>
-                    <summary>
-                        <div className="qdb-acc-lead">
-                            <span className="qdb-acc-icon">
-                                <Icon name="mail" />
-                            </span>
-                            <span className="qdb-acc-text">
-                                <span className="qdb-h3">Invite a member</span>
-                                <span className="qdb-acc-desc">
-                                    Creates the account now, so they can sign in even while sign-ups are closed.
-                                </span>
-                            </span>
-                        </div>
-                        <span className="qdb-acc-side">
-                            <Icon name="chevron" className="qdb-acc-chevron" />
-                        </span>
-                    </summary>
-                    <form method="post" action="/api/quickdb/admin/users" className="qdb-acc-body qdb-acc-pad qdb-form">
-                        <CsrfInput token={session.csrfToken} />
-                        <div className="qdb-form-grid qdb-form-grid-3">
-                            <Field label="Email" htmlFor="invite_email">
-                                <input id="invite_email" name="email" type="email" required maxLength={255} className="qdb-input" />
-                            </Field>
-                            <Field label="Name" htmlFor="invite_name" hint="Optional.">
-                                <input id="invite_name" name="name" maxLength={100} className="qdb-input" />
-                            </Field>
-                            <Field label="Plan" htmlFor="invite_plan" hint="Optional; granted free.">
-                                <select id="invite_plan" name="plan_code" defaultValue="" className="qdb-select">
-                                    <option value="">Default for sign-ups</option>
-                                    {plans.map(p => (
-                                        <option key={p.code} value={p.code}>
-                                            {p.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </Field>
-                        </div>
-                        <div>
-                            <SubmitButton pendingLabel="Inviting">Create account</SubmitButton>
-                        </div>
-                    </form>
-                </details>
-            )}
         </>
     );
 }

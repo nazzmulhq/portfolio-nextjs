@@ -16,9 +16,13 @@ import {
 import { getPlatformPolicy } from "@src/lib/qdb/services/platformPolicyService";
 import { getWebSessionByToken } from "@src/lib/qdb/services/sessionService";
 import { MEMBER_HOME } from "@src/lib/qdb/portalPaths";
+import { QDB_AUTH_ICON_DATA_URI } from "@src/lib/qdb/authIcon";
 
 export const dynamic = "force-dynamic";
 
+// Looks exactly like the "Authentication Successful" page the extension's
+// loopback server answers with (quickdb src/auth/loginFlow.ts callbackHtml), so
+// the moment between the two pages can't be seen. Keep them in step.
 function renderDeepLinkHandoffHtml(deepLinkUrl: string, nonce: string): string {
     const safeHref = escapeHtml(deepLinkUrl);
     const safeJsUrl = JSON.stringify(deepLinkUrl).replace(/</g, "\\u003c");
@@ -27,29 +31,26 @@ function renderDeepLinkHandoffHtml(deepLinkUrl: string, nonce: string): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Complete Sign-In — QuickDB</title>
+    <title>Authentication Successful — QuickDB</title>
+    <link rel="icon" type="image/png" href="${QDB_AUTH_ICON_DATA_URI}" />
     <style nonce="${nonce}">
-      body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#05060a; color:#e6ecf5; display:grid; place-items:center; min-height:100vh; padding:24px; }
-      .card { max-width:460px; width:100%; background:#0b0e16; border:1px solid rgba(230,236,245,0.12); border-radius:16px; padding:32px; box-shadow:0 20px 60px rgba(0,0,0,0.6); }
-      .badge { display:inline-block; font-size:12px; font-weight:700; color:#3fdd9f; background:rgba(63,221,159,0.12); padding:4px 10px; border-radius:999px; margin-bottom:14px; }
-      h1 { margin:0 0 10px; font-size:22px; }
-      p { margin:0 0 20px; color:#8a97ad; font-size:14px; line-height:1.6; }
-      .actions { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
-      .btn-primary { display:inline-block; background:#3fdd9f; color:#03130d; font-weight:700; padding:10px 18px; border-radius:8px; text-decoration:none; font-size:14px; }
-      .btn-secondary { display:inline-block; color:#b6c2d6; font-size:13px; text-decoration:underline; }
+      body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#0f1117;color:#e7eaf0;font-family:system-ui,-apple-system,sans-serif}
+      .card{max-width:440px;padding:32px 28px 28px;border:1px solid #2a2f3d;border-radius:12px;background:#181b23;text-align:center}
+      .logo{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:18px;font-weight:700;font-size:18px;letter-spacing:.2px}
+      .logo img{width:44px;height:44px}
+      h2{margin:0 0 8px}
+      .btn{display:inline-block;margin-top:16px;padding:10px 18px;border-radius:8px;background:#2f6feb;color:#fff;text-decoration:none;font-weight:600}
+      p{color:#98a2b3;margin:0}
     </style>
   </head>
   <body>
-    <main class="card">
-      <span class="badge">Authorized · Returning to QuickDB</span>
-      <h1>Opening QuickDB Client</h1>
-      <p>Your account is authenticated and ready. Click the button below if your editor or desktop client did not open automatically.</p>
-      <div class="actions">
-        <a class="btn-primary" href="${safeHref}">Open QuickDB</a>
-        <a class="btn-secondary" href="/quickdb/settings/billing">Stay in Web Portal</a>
-      </div>
-    </main>
-    <script nonce="${nonce}">window.location.href = ${safeJsUrl};</script>
+    <div class="card">
+      <div class="logo"><img src="${QDB_AUTH_ICON_DATA_URI}" alt="" /><span>QuickDB</span></div>
+      <h2>Authentication Successful</h2>
+      <p>Almost done — click Open in VS Code to unlock QuickDB.</p>
+      <a class="btn" href="${safeHref}">Return to VS Code</a>
+    </div>
+    <script nonce="${nonce}">window.location.replace(${safeJsUrl});</script>
   </body>
 </html>`;
 }
@@ -109,7 +110,7 @@ export async function GET(req: NextRequest) {
         headers: {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store, no-cache, must-revalidate, private",
-            "Content-Security-Policy": `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`,
+            "Content-Security-Policy": `default-src 'none'; img-src data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`,
         },
     });
     response.cookies.set(QDB_EXT_TX_COOKIE_NAME, "", buildSecureCookieOptions(0, true));
