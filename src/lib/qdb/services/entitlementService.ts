@@ -222,19 +222,10 @@ async function computeEntitlements(
     const plan = await getUserEffectivePlanLimits(userId);
     const subEligible = plan.status === "active" || plan.status === "trialing";
 
-    const [entRows, parentalRow, deviceRows] = await Promise.all([
+    const [entRows, deviceRows] = await Promise.all([
         entitlementRepository.listUserEntitlements(userId),
-        entitlementRepository.getParentalPolicy(userId),
         entitlementRepository.listActiveDeviceIds(userId),
     ]);
-
-    const restrictedSet = new Set<string>();
-    if (parentalRow && toBool(parentalRow.is_enabled)) {
-        const list = parseJsonCol<string[]>(parentalRow.restricted_features_json, []);
-        for (const item of list) {
-            restrictedSet.add(item);
-        }
-    }
 
     const features: EffectiveEntitlements["features"] = {};
     for (const ent of entRows) {
@@ -242,8 +233,7 @@ async function computeEntitlements(
         const enabled =
             subEligible &&
             notExpired &&
-            toBool(ent.is_enabled) &&
-            !restrictedSet.has(ent.feature_key);
+            toBool(ent.is_enabled);
 
         features[ent.feature_key] = { enabled, source: ent.source };
     }

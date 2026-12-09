@@ -17,15 +17,15 @@ export default async function OnboardingStep2Page({ searchParams }: PageProps<"/
 
     return (
         <AuthCard
-            title="What do you work on?"
-            subtitle="This sets sensible defaults for your workspace. You can change it later in your profile."
+            title="About your work"
+            subtitle="Your designation and company appear on your account and in QuickDB. You can change them later in your profile."
             steps={stepper}
             vscodeActive={Boolean(extAuthTxId)}
             errorMessage={firstParam(params.error) ?? null}
         >
             <form method="post" action="/api/quickdb/onboarding/step-2" className="qdb-form">
                 <CsrfInput token={session.csrfToken} />
-                <Field label="Role" htmlFor="designation">
+                <Field label="Designation" htmlFor="designation">
                     <input
                         id="designation"
                         name="designation"
@@ -36,6 +36,19 @@ export default async function OnboardingStep2Page({ searchParams }: PageProps<"/
                         autoComplete="organization-title"
                         defaultValue={session.user.designation || ""}
                         placeholder="Backend engineer, data analyst, student"
+                        className="qdb-input"
+                    />
+                </Field>
+                <Field label="Company name" htmlFor="organization" hint="Write “Independent” if you work for yourself.">
+                    <input
+                        id="organization"
+                        name="organization"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={120}
+                        autoComplete="organization"
+                        defaultValue={meta.organization || ""}
                         className="qdb-input"
                     />
                 </Field>
@@ -55,16 +68,6 @@ export default async function OnboardingStep2Page({ searchParams }: PageProps<"/
                         type="text"
                         defaultValue={meta.primary_use_case || "Database and SQL workflow"}
                         placeholder="Schema reviews, AI-written SQL, reporting"
-                        className="qdb-input"
-                    />
-                </Field>
-                <Field label="Organization" htmlFor="organization" hint="Optional">
-                    <input
-                        id="organization"
-                        name="organization"
-                        type="text"
-                        autoComplete="organization"
-                        defaultValue={meta.organization || ""}
                         className="qdb-input"
                     />
                 </Field>

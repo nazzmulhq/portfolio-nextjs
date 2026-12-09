@@ -1,4 +1,3 @@
-import { DEFAULT_USER_PREFERENCES } from "../catalog";
 import { randomUuid } from "../crypto";
 import { executeSql, queryOne, queryRows, type QueryExecutor } from "../db";
 import type { UserRow } from "../services/types";
@@ -194,36 +193,6 @@ export const userRepository = {
                 [userId, memberRole[0].id],
             );
         }
-
-        await tx.executeSql(
-            `INSERT IGNORE INTO user_preferences
-             (id, user_id, general_json, appearance_json, notifications_json, personalization_json, pets_json, keyboard_json, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
-            [
-                randomUuid(),
-                userId,
-                JSON.stringify(DEFAULT_USER_PREFERENCES.general),
-                JSON.stringify(DEFAULT_USER_PREFERENCES.appearance),
-                JSON.stringify(DEFAULT_USER_PREFERENCES.notifications),
-                JSON.stringify(DEFAULT_USER_PREFERENCES.personalization),
-                JSON.stringify(DEFAULT_USER_PREFERENCES.pets),
-                JSON.stringify(DEFAULT_USER_PREFERENCES.keyboard),
-            ],
-        );
-
-        await tx.executeSql(
-            `INSERT IGNORE INTO data_privacy_controls
-             (id, user_id, allow_telemetry, allow_model_training, chat_retention_days, updated_at)
-             VALUES (?, ?, TRUE, FALSE, 90, UTC_TIMESTAMP(6))`,
-            [randomUuid(), userId],
-        );
-
-        await tx.executeSql(
-            `INSERT IGNORE INTO parental_control_policies
-             (id, user_id, guardian_user_id, is_enabled, restricted_features_json, daily_usage_limit_minutes, content_filter_level, updated_at)
-             VALUES (?, ?, NULL, FALSE, '[]', NULL, 'moderate', UTC_TIMESTAMP(6))`,
-            [randomUuid(), userId],
-        );
     },
 
     async insertLoginHistory(input: {

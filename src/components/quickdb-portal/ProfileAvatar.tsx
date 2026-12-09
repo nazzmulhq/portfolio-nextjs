@@ -16,7 +16,6 @@ export default function ProfileAvatar({
             aria-label={avatarUrl ? `${name || "User"} profile photo` : `${name || "User"} initials`}
         >
             {avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element -- next/image is not used in the portal under its strict CSP.
                 <img src={avatarUrl} alt="" referrerPolicy="no-referrer" />
             ) : (
                 <span aria-hidden="true">{initials(name)}</span>

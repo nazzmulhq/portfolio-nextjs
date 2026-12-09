@@ -14,6 +14,7 @@ import {
     MIGRATION_0004_NAME as MIGRATION_0004_USER_AVATAR_NAME,
     up0004 as up0004UserAvatar,
 } from "./0004_user_avatar";
+import { down0005, MIGRATION_0005_NAME, up0005 } from "./0005_remove_unused_member_settings";
 
 export interface MigrationDef {
     name: string;
@@ -46,6 +47,11 @@ export const MIGRATIONS: MigrationDef[] = [
         name: MIGRATION_0004_USER_AVATAR_NAME,
         up: up0004UserAvatar,
         down: down0004UserAvatar,
+    },
+    {
+        name: MIGRATION_0005_NAME,
+        up: up0005,
+        down: down0005,
     },
 ];
 
@@ -126,10 +132,12 @@ export async function runPendingMigrations(): Promise<string[]> {
 
 export async function rollbackLastMigration(): Promise<string | null> {
     await ensureMigrationsTable();
-    const { applied } = await getMigrationStatus();
-    if (applied.length === 0) return null;
+    const rows = await queryRows<{ name: string }>(
+        `SELECT name FROM qdb_schema_migrations ORDER BY applied_at DESC, name DESC LIMIT 1`,
+    );
+    const lastName = rows[0]?.name;
+    if (!lastName) return null;
 
-    const lastName = applied[applied.length - 1].name;
     const def = MIGRATIONS.find(m => m.name === lastName);
     if (!def || !def.down) {
         throw new Error(`Migration ${lastName} does not define a down() rollback.`);

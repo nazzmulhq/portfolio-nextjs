@@ -32,7 +32,6 @@ export default function PlanForm({
         <form method="post" action={action} className="qdb-stack">
             <CsrfInput token={csrfToken} />
             {plan && <input type="hidden" name="action" value="update" />}
-            <input type="hidden" name="storage_limit_mb" value={plan?.storageLimitMb ?? 100} />
 
             <div className="qdb-cols">
                 <Panel

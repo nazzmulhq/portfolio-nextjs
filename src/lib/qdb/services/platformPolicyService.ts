@@ -226,7 +226,7 @@ export function onboardingStepsFor(
     user: SafeUserDto,
 ): OnboardingStepDescriptor[] {
     const steps: OnboardingStepDescriptor[] = [{ key: "step-1", label: "Terms & name" }];
-    if (policy.requireProfileStep) steps.push({ key: "step-2", label: "Role & profile" });
+    if (policy.requireProfileStep) steps.push({ key: "step-2", label: "Designation & company" });
     if (isPlanStepRequired(policy, user)) steps.push({ key: "step-3", label: "Choose plan" });
     return steps;
 }

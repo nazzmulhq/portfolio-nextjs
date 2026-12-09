@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Access & sign-in" };
 
 function memberFlow(policy: PlatformPolicy, defaultPlan?: PlanWithFeatures): string[] {
     const steps = ["Sign in", "Accept terms"];
-    if (policy.requireProfileStep) steps.push("Profile");
+    if (policy.requireProfileStep) steps.push("Designation & company");
     if (policy.planMode === "plan_required") steps.push("Choose a plan");
     else steps.push(`Placed on ${defaultPlan?.name ?? policy.defaultPlanCode}`);
     steps.push("Workspace");
@@ -154,8 +154,8 @@ export default async function AdminAccessPage({ searchParams }: PageProps<"/quic
                     <Panel title="Onboarding">
                         <Switch
                             name="require_profile_step"
-                            title="Ask for role and team details"
-                            description="Adds the profile step after terms. Turn off for the shortest possible sign-up."
+                            title="Ask for designation and company"
+                            description="Asks new members for their designation and company name after the terms. Turn off for the shortest possible sign-up."
                             defaultChecked={policy.requireProfileStep}
                         />
                     </Panel>

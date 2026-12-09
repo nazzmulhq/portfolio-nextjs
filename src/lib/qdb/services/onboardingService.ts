@@ -27,7 +27,8 @@ export function getRequiredOnboardingStep(
     if (!user.termsAcceptedAt || !user.name) {
         return "step-1";
     }
-    if (policy.requireProfileStep && !user.designation) {
+    // The profile step asks every new member for their designation and company.
+    if (policy.requireProfileStep && (!user.designation || !user.onboardingMeta.organization?.trim())) {
         return "step-2";
     }
     return "step-3";
