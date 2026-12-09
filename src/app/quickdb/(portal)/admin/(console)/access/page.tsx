@@ -107,7 +107,7 @@ export default async function AdminAccessPage({ searchParams }: PageProps<"/quic
                         <Field
                             label="Tools and actions a plan doesn't include"
                             htmlFor="locked_actions"
-                            hint="How the VS Code extension shows them. Either way the extension refuses the action itself; this only changes what members see."
+                            hint="How the VS Code extension and the desktop app show them. Either way the app refuses the action itself; this only changes what members see."
                         >
                             <select
                                 id="locked_actions"
