@@ -41,7 +41,7 @@ import {
     verifyEntitlementLease,
     verifyPkceS256,
 } from "../src/lib/qdb/security";
-import { resolveSafeUserSortClause } from "../src/lib/qdb/services/adminService";
+import { parseSubscriberStatus } from "../src/lib/qdb/services/adminService";
 import {
     matchPurchasablePlan,
     verifyStripeWebhookSignature,
@@ -106,9 +106,9 @@ describe("Security & Defense-in-Depth Controls", () => {
         assert.equal(isValidExtensionRedirectUri("http://0.0.0.0:54321/callback"), false);
         assert.equal(isValidExtensionRedirectUri("http://127.0.0.1:70000/callback"), false);
 
-        assert.equal(validateSafeRelativeRedirect("/quickdb/dashboard"), "/quickdb/dashboard");
-        assert.equal(validateSafeRelativeRedirect("https://evil.com"), "/quickdb/dashboard");
-        assert.equal(validateSafeRelativeRedirect("//evil.com"), "/quickdb/dashboard");
+        assert.equal(validateSafeRelativeRedirect("/quickdb/settings/billing"), "/quickdb/settings/billing");
+        assert.equal(validateSafeRelativeRedirect("https://evil.com"), "/quickdb/login");
+        assert.equal(validateSafeRelativeRedirect("//evil.com"), "/quickdb/login");
     });
 
     it("blocks Mass Assignment, XSS payloads, and missing terms via strict Zod schemas", () => {
@@ -144,12 +144,12 @@ describe("Security & Defense-in-Depth Controls", () => {
         assert.equal(badAuthz.success, false);
     });
 
-    it("prevents SQL ORDER BY injection", () => {
-        assert.equal(resolveSafeUserSortClause("email; DROP TABLE users"), "u.created_at DESC");
-        assert.equal(resolveSafeUserSortClause("email"), "u.email ASC");
-        // Prototype keys are not allowlisted columns.
+    it("accepts only allowlisted query-string filters", () => {
+        assert.equal(parseSubscriberStatus("past_due"), "past_due");
+        assert.equal(parseSubscriberStatus("active' OR 1=1 --"), undefined);
+        // Prototype keys are not allowlisted filters.
         for (const key of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
-            assert.equal(resolveSafeUserSortClause(key), "u.created_at DESC");
+            assert.equal(parseSubscriberStatus(key), undefined);
         }
 
         // ?error= / ?ok= codes are looked up the same way: a prototype key must

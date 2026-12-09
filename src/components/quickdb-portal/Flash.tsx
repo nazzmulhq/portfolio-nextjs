@@ -38,10 +38,16 @@ const ERROR_MESSAGES: Record<string, string> = {
     user_not_found: "That user no longer exists.",
     validation: "Some fields are invalid. Check them and try again.",
     dev_auth_disabled: "The development sign-in simulator is turned off.",
+    photo_too_large: "That photo is over 1 MB. Pick a smaller image.",
+    photo_type: "Use a PNG, JPEG, WebP or GIF image.",
+    photo_missing: "Choose an image to upload first.",
 };
 
 const OK_MESSAGES: Record<string, string> = {
+    welcome: "You're all set. Install the QuickDB extension and sign in to start.",
     saved: "Changes saved.",
+    photo_saved: "Profile photo updated.",
+    photo_removed: "Profile photo removed.",
     policy_saved: "Access settings saved. They apply to the next sign-in.",
     plan_created: "Plan created.",
     plan_saved: "Plan saved. Current subscribers picked up the new limits.",

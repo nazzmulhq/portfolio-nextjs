@@ -14,6 +14,7 @@ import {
     takeRecoveryCodesForDisplay,
 } from "@src/lib/qdb/services/settingsService";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
+import { ADMIN_HOME } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -47,17 +48,17 @@ export default async function AdminMfaPage({ searchParams }: PageProps<"/quickdb
                     </ul>
                     <div className="qdb-btn-row">
                         <CopyButton text={codes.join("\n")} label="Copy all codes" />
-                        <Link href="/quickdb/admin" className="qdb-btn qdb-btn-primary">
+                        <Link href={ADMIN_HOME} className="qdb-btn qdb-btn-primary">
                             I've saved them, open the console
                         </Link>
                     </div>
                 </AuthCard>
             );
         }
-        redirect("/quickdb/admin");
+        redirect(ADMIN_HOME);
     }
 
-    if (session.mfaVerifiedAt) redirect("/quickdb/admin");
+    if (session.mfaVerifiedAt) redirect(ADMIN_HOME);
 
     if (user.mfaEnabled) {
         return (
@@ -91,7 +92,7 @@ export default async function AdminMfaPage({ searchParams }: PageProps<"/quickdb
         );
     }
 
-    if (!isAdminMfaRequired(policy, user)) redirect("/quickdb/admin");
+    if (!isAdminMfaRequired(policy, user)) redirect(ADMIN_HOME);
 
     const pendingSecret =
         firstParam(params.setup) === "1" ? await getPendingMfaEnrollmentSecret(user.id) : null;

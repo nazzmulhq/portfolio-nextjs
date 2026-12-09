@@ -29,14 +29,33 @@ const nextConfig = {
                 destination: "/quickdb/settings/:path*",
                 permanent: true,
             },
-            // Member pages that were removed.
-            { source: "/quickdb/settings/usage", destination: "/quickdb/dashboard", permanent: true },
+            // Member pages that were removed. The portal keeps four pages: Plan &
+            // billing and Profile for members, Plans & permissions and Users &
+            // billing for staff.
+            { source: "/quickdb/dashboard", destination: "/quickdb/settings/billing", permanent: false },
+            { source: "/quickdb/settings/usage", destination: "/quickdb/settings/billing", permanent: true },
+            { source: "/quickdb/settings/security", destination: "/quickdb/settings/account", permanent: true },
             ...[
                 "/quickdb/settings/app/:path*",
                 "/quickdb/settings/data/:path*",
                 "/quickdb/settings/trusted-contact",
                 "/quickdb/settings/parental-controls",
             ].map(source => ({ source, destination: "/quickdb/settings/account", permanent: true })),
+            // Admin pages folded into the two admin pages.
+            { source: "/quickdb/admin", destination: "/quickdb/admin/users", permanent: false },
+            ...["/quickdb/admin/features", "/quickdb/admin/access"].map(source => ({
+                source,
+                destination: "/quickdb/admin/plans",
+                permanent: true,
+            })),
+            ...["subscriptions", "devices", "audit-logs", "login-history", "security-events"].map(page => ({
+                source: `/quickdb/admin/${page}`,
+                destination: "/quickdb/admin/users",
+                permanent: true,
+            })),
+            { source: "/quickdb/admin/plans/:planId", destination: "/quickdb/admin/plans?plan=:planId", permanent: true },
+            { source: "/quickdb/admin/users/:userId", destination: "/quickdb/admin/users?manage=:userId", permanent: true },
+            { source: "/quickdb/api-docs", destination: "/quickdb", permanent: true },
             // The extension and desktop app open these web pages under their API
             // base (<origin>/api/quickdb), where QuickDB's FastAPI service served them.
             {
@@ -46,18 +65,8 @@ const nextConfig = {
             },
             {
                 source: "/api/quickdb/admin",
-                destination: "/quickdb/admin",
+                destination: "/quickdb/admin/users",
                 permanent: false,
-            },
-            {
-                source: "/quickdb/settings/data/storage",
-                destination: "/quickdb/settings/data/controls",
-                permanent: true,
-            },
-            {
-                source: "/quickdb/settings/app/voice",
-                destination: "/quickdb/settings/app/general",
-                permanent: true,
             },
             {
                 // The user guide moved from /quickdb/docs to /quickdb.

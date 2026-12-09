@@ -15,17 +15,34 @@ async function assertSignupAllowed(email: string): Promise<void> {
     if (reason) throw new SignupBlockedError(reason);
 }
 
+/** Same-origin URL of an uploaded photo; the timestamp busts the browser cache after a change. */
+export function resolveAvatarUrl(
+    userId: string,
+    photoStamp: Date | string | null,
+    oauthAvatarUrl: string | null,
+): string | null {
+    if (photoStamp) {
+        const version = new Date(photoStamp).getTime() || 0;
+        return `/api/quickdb/users/${encodeURIComponent(userId)}/photo?v=${version}`;
+    }
+    return normalizeOAuthAvatarUrl(oauthAvatarUrl);
+}
+
 export async function toSafeUserDto(
     row: UserRow,
     executor?: QueryExecutor,
 ): Promise<SafeUserDto> {
-    const rbac = await userRepository.getRolesAndPermissions(row.id, executor);
+    const [rbac, photoStamp] = await Promise.all([
+        userRepository.getRolesAndPermissions(row.id, executor),
+        userRepository.getPhotoStamp(row.id, executor),
+    ]);
     const meta = parseJsonCol<Record<string, unknown>>(row.onboarding_meta_json, {});
     return {
         id: row.id,
         email: row.email,
         name: row.name,
-        avatarUrl: normalizeOAuthAvatarUrl(row.avatar_url),
+        avatarUrl: resolveAvatarUrl(row.id, photoStamp, row.avatar_url),
+        hasUploadedPhoto: Boolean(photoStamp),
         designation: row.designation,
         onboardingMeta: {
             team_size: typeof meta.team_size === "string" ? meta.team_size : undefined,
@@ -169,28 +186,4 @@ export async function resolveOrCreateOAuthUser(input: {
         const dto = await toSafeUserDto(userRow, tx);
         return { user: dto, isNew: isNew || !dto.onboardingCompleted };
     });
-}
-
-export async function recordLoginHistory(input: {
-    userId?: string | null;
-    email?: string | null;
-    provider: string;
-    surface: "web" | "vscode";
-    status: string;
-    ipAddress?: string | null;
-    userAgent?: string | null;
-}): Promise<void> {
-    await userRepository.insertLoginHistory(input);
-}
-
-export async function recordAuditLog(input: {
-    actorUserId?: string | null;
-    targetUserId?: string | null;
-    action: string;
-    resourceType: string;
-    resourceId?: string | null;
-    details?: Record<string, unknown>;
-    ipAddress?: string | null;
-}): Promise<void> {
-    await userRepository.insertAuditLog(input);
 }

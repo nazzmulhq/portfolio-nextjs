@@ -15,6 +15,7 @@ import {
 } from "@src/lib/qdb/services/onboardingService";
 import { getPlatformPolicy } from "@src/lib/qdb/services/platformPolicyService";
 import { getWebSessionByToken } from "@src/lib/qdb/services/sessionService";
+import { MEMBER_HOME } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,7 @@ function renderDeepLinkHandoffHtml(deepLinkUrl: string, nonce: string): string {
       <p>Your account is authenticated and ready. Click the button below if your editor or desktop client did not open automatically.</p>
       <div class="actions">
         <a class="btn-primary" href="${safeHref}">Open QuickDB</a>
-        <a class="btn-secondary" href="/quickdb/dashboard">Stay in Web Portal</a>
+        <a class="btn-secondary" href="/quickdb/settings/billing">Stay in Web Portal</a>
       </div>
     </main>
     <script nonce="${nonce}">window.location.href = ${safeJsUrl};</script>
@@ -73,7 +74,7 @@ export async function GET(req: NextRequest) {
 
     const txId = readExtAuthTxFromRequest(req) || req.nextUrl.searchParams.get("tx_id");
     if (!txId) {
-        return redirect303("/quickdb/dashboard");
+        return redirect303(MEMBER_HOME);
     }
 
     await ensureFallbackPlan(session.user.id);
@@ -89,7 +90,7 @@ export async function GET(req: NextRequest) {
         if (issued.code === "SUBSCRIPTION_REQUIRED") {
             return redirect303(
                 policy.planMode === "login_only"
-                    ? "/quickdb/dashboard?error=no_active_plan"
+                    ? `${MEMBER_HOME}?error=no_active_plan`
                     : "/quickdb/settings/billing?error=subscription_required",
             );
         }

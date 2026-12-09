@@ -5,7 +5,6 @@ import { invalidateEntitlementCache } from "./entitlementService";
 import { syncUserEntitlementsFromPlan } from "./onboardingService";
 import { getPlatformPolicy, plansVisibleToMembers } from "./platformPolicyService";
 import { toBool } from "./types";
-import { recordAuditLog } from "./userService";
 
 type ActivateTrialOutcome =
     | {
@@ -24,7 +23,6 @@ type ActivateTrialOutcome =
 
 export async function activateTrialForUser(input: {
     userId: string;
-    ipAddress?: string;
 }): Promise<ActivateTrialOutcome> {
     const policy = await getPlatformPolicy();
     if (!policy.trial.enabled || !plansVisibleToMembers(policy)) {
@@ -102,14 +100,6 @@ export async function activateTrialForUser(input: {
     }
 
     await invalidateEntitlementCache(input.userId);
-    await recordAuditLog({
-        actorUserId: input.userId,
-        targetUserId: input.userId,
-        action: "TRIAL_ACTIVATED",
-        resourceType: "subscriptions",
-        details: { plan_code: txResult.planCode, trial_days: trialDays },
-        ipAddress: input.ipAddress,
-    });
 
     return {
         ok: true,

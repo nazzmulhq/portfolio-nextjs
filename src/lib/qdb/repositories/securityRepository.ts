@@ -60,29 +60,4 @@ export const securityRepository = {
         });
     },
 
-    async insertSecurityEvent(input: {
-        eventType: string;
-        severity: "low" | "medium" | "high" | "critical";
-        userId?: string | null;
-        ipAddress?: string | null;
-        userAgent?: string | null;
-        requestPath?: string | null;
-        metadata?: Record<string, unknown>;
-    }): Promise<void> {
-        await executeSql(
-            `INSERT INTO security_events
-             (id, event_type, severity, user_id, ip_address, user_agent, request_path, metadata_json, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
-            [
-                randomUuid(),
-                input.eventType.slice(0, 64),
-                input.severity,
-                input.userId ?? null,
-                (input.ipAddress ?? "").slice(0, 45) || null,
-                (input.userAgent ?? "").slice(0, 512) || null,
-                (input.requestPath ?? "").slice(0, 255) || null,
-                JSON.stringify(input.metadata ?? {}),
-            ],
-        );
-    },
 };

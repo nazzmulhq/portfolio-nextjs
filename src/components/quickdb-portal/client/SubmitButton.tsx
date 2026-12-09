@@ -15,6 +15,8 @@ interface SubmitButtonProps {
     /** Two-step confirmation: the first click arms the button, the second submits. */
     confirmLabel?: string;
     className?: string;
+    /** Id of a form elsewhere on the page that this button submits. */
+    form?: string;
 }
 
 const ARM_TIMEOUT_MS = 4000;
@@ -34,6 +36,7 @@ export default function SubmitButton({
     pendingLabel,
     confirmLabel,
     className,
+    form,
 }: SubmitButtonProps) {
     const ref = useRef<HTMLButtonElement>(null);
     const submitting = useRef(false);
@@ -90,6 +93,7 @@ export default function SubmitButton({
         <button
             ref={ref}
             type="submit"
+            form={form}
             name={name}
             value={value}
             className={classes}

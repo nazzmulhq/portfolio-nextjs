@@ -2,7 +2,6 @@ import { NextRequest } from "next/server";
 import { getQdbConfig } from "@src/lib/qdb/config";
 import { verifyWebFormCsrf } from "@src/lib/qdb/csrf";
 import { ensureQdbReadyForRequest, redirect303 } from "@src/lib/qdb/http";
-import { extractClientIp } from "@src/lib/qdb/rateLimit";
 import { parseFormDataPayload } from "@src/lib/qdb/routers/formHelpers";
 import { completeOAuthRedirect } from "@src/lib/qdb/routers/oauthFlow";
 import { completeDevSimulatedOAuth } from "@src/lib/qdb/services/oauthService";
@@ -36,8 +35,6 @@ export async function POST(req: NextRequest) {
                 provider,
                 email,
                 name,
-                ipAddress: extractClientIp(req),
-                userAgent: req.headers.get("user-agent") || "",
                 surface,
             }),
     });

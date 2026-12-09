@@ -96,6 +96,35 @@ export const userRepository = {
         );
     },
 
+    // ── Uploaded profile photo (user_photos) ──
+    async getPhotoStamp(userId: string, tx?: QueryExecutor): Promise<Date | string | null> {
+        const row = await runner(tx).one<{ updated_at: Date | string }>(
+            `SELECT updated_at FROM user_photos WHERE user_id = ?`,
+            [userId],
+        );
+        return row?.updated_at ?? null;
+    },
+
+    async getPhoto(userId: string): Promise<{ content_type: string; data: Buffer; updated_at: Date | string } | null> {
+        return runner().one<{ content_type: string; data: Buffer; updated_at: Date | string }>(
+            `SELECT content_type, data, updated_at FROM user_photos WHERE user_id = ?`,
+            [userId],
+        );
+    },
+
+    async savePhoto(userId: string, contentType: string, data: Buffer): Promise<void> {
+        await executeSql(
+            `INSERT INTO user_photos (user_id, content_type, data, updated_at)
+             VALUES (?, ?, ?, UTC_TIMESTAMP(6))
+             ON DUPLICATE KEY UPDATE content_type = VALUES(content_type), data = VALUES(data), updated_at = VALUES(updated_at)`,
+            [userId, contentType, data],
+        );
+    },
+
+    async deletePhoto(userId: string): Promise<void> {
+        await executeSql(`DELETE FROM user_photos WHERE user_id = ?`, [userId]);
+    },
+
     async updateAvatarUrl(userId: string, avatarUrl: string, tx: QueryExecutor): Promise<void> {
         await tx.executeSql(
             `UPDATE users SET avatar_url = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,
@@ -195,55 +224,5 @@ export const userRepository = {
         }
     },
 
-    async insertLoginHistory(input: {
-        userId?: string | null;
-        email?: string | null;
-        provider: string;
-        surface: "web" | "vscode";
-        status: string;
-        ipAddress?: string | null;
-        userAgent?: string | null;
-    }): Promise<void> {
-        await executeSql(
-            `INSERT INTO login_history
-             (id, user_id, email, provider, surface, status, ip_address, user_agent, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
-            [
-                randomUuid(),
-                input.userId ?? null,
-                input.email ?? null,
-                input.provider.slice(0, 32),
-                input.surface,
-                input.status.slice(0, 32),
-                (input.ipAddress ?? "").slice(0, 45) || null,
-                (input.userAgent ?? "").slice(0, 512) || null,
-            ],
-        );
-    },
 
-    async insertAuditLog(input: {
-        actorUserId?: string | null;
-        targetUserId?: string | null;
-        action: string;
-        resourceType: string;
-        resourceId?: string | null;
-        details?: Record<string, unknown>;
-        ipAddress?: string | null;
-    }): Promise<void> {
-        await executeSql(
-            `INSERT INTO audit_logs
-             (id, actor_user_id, target_user_id, action, resource_type, resource_id, details_json, ip_address, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
-            [
-                randomUuid(),
-                input.actorUserId ?? null,
-                input.targetUserId ?? null,
-                input.action.slice(0, 128),
-                input.resourceType.slice(0, 64),
-                input.resourceId ?? null,
-                JSON.stringify(input.details ?? {}),
-                (input.ipAddress ?? "").slice(0, 45) || null,
-            ],
-        );
-    },
 };

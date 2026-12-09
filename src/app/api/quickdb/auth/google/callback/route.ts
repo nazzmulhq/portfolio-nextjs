@@ -1,5 +1,4 @@
 import { NextRequest } from "next/server";
-import { extractClientIp } from "@src/lib/qdb/rateLimit";
 import { completeOAuthRedirect } from "@src/lib/qdb/routers/oauthFlow";
 import { completeGoogleOAuth } from "@src/lib/qdb/services/oauthService";
 
@@ -17,8 +16,6 @@ export async function GET(req: NextRequest) {
                 code,
                 codeVerifier: saved.code_verifier || "",
                 expectedNonce: saved.nonce || "",
-                ipAddress: extractClientIp(req),
-                userAgent: req.headers.get("user-agent") || "",
                 surface,
             }),
     });

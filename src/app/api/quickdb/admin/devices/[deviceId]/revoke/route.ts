@@ -3,6 +3,7 @@ import { redirect303 } from "@src/lib/qdb/http";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import { validateSafeRelativeRedirect } from "@src/lib/qdb/security";
 import { adminRevokeDevice } from "@src/lib/qdb/services/adminService";
+import { ADMIN_HOME, withFlash } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -15,18 +16,17 @@ export async function POST(
         req,
         {
             requireAdminPermission: "admin.devices.manage",
-            errorRedirectBase: "/quickdb/admin/devices",
+            errorRedirectBase: ADMIN_HOME,
         },
-        async ({ session, form, ipAddress }) => {
+        async ({ session, form }) => {
             await adminRevokeDevice({
                 actorUserId: session.user.id,
                 deviceId,
-                ipAddress,
             });
-            const back = form.return_to?.startsWith("/quickdb/admin/users/")
-                ? validateSafeRelativeRedirect(form.return_to, "/quickdb/admin/devices")
-                : "/quickdb/admin/devices";
-            return redirect303(`${back}?ok=device_revoked`);
+            const back = form.return_to?.startsWith(`${ADMIN_HOME}?`)
+                ? validateSafeRelativeRedirect(form.return_to, ADMIN_HOME)
+                : ADMIN_HOME;
+            return redirect303(withFlash(back, "ok", "device_revoked"));
         },
     );
 }

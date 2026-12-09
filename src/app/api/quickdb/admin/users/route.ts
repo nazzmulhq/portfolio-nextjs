@@ -4,6 +4,7 @@ import { redirect303 } from "@src/lib/qdb/http";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import { planCodeSchema, safeTextField } from "@src/lib/qdb/sanitize";
 import { AdminActionError, adminInviteUser } from "@src/lib/qdb/services/adminService";
+import { ADMIN_HOME, adminUserPath, withFlash } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +17,8 @@ const inviteSchema = z.object({
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
-        { requireAdminPermission: "admin.users.manage", errorRedirectBase: "/quickdb/admin/users" },
-        async ({ session, form, ipAddress }) => {
+        { requireAdminPermission: "admin.users.manage", errorRedirectBase: ADMIN_HOME },
+        async ({ session, form }) => {
             const parsed = inviteSchema.safeParse({
                 email: form.email ?? "",
                 name: form.name ?? "",
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
             });
             if (!parsed.success) {
                 const msg = parsed.error.issues[0]?.message || "Invalid invite details.";
-                return redirect303(`/quickdb/admin/users?error=${encodeURIComponent(msg)}`);
+                return redirect303(withFlash(`${ADMIN_HOME}?panel=invite`, "error", msg));
             }
             try {
                 const result = await adminInviteUser({
@@ -33,14 +34,13 @@ export async function POST(req: NextRequest) {
                     email: parsed.data.email,
                     name: parsed.data.name || undefined,
                     planCode: parsed.data.plan_code || undefined,
-                    ipAddress,
                 });
                 return redirect303(
-                    `/quickdb/admin/users/${result.userId}?ok=${result.existed ? "user_exists" : "user_invited"}`,
+                    `${adminUserPath(result.userId)}&ok=${result.existed ? "user_exists" : "user_invited"}`,
                 );
             } catch (error) {
                 if (error instanceof AdminActionError) {
-                    return redirect303(`/quickdb/admin/users?error=${error.code}`);
+                    return redirect303(withFlash(ADMIN_HOME, "error", error.code));
                 }
                 throw error;
             }

@@ -34,18 +34,6 @@ export const settingsRepository = {
                  FROM extension_devices WHERE user_id = ? ORDER BY last_seen_at DESC`,
                 [userId],
             ),
-            queryRows<{
-                id: string;
-                provider: string;
-                surface: string;
-                status: string;
-                ip_address: string | null;
-                created_at: Date | string;
-            }>(
-                `SELECT id, provider, surface, status, ip_address, created_at
-                 FROM login_history WHERE user_id = ? ORDER BY created_at DESC LIMIT 20`,
-                [userId],
-            ),
             queryOne<{ verified_at: Date | string | null }>(
                 `SELECT verified_at FROM mfa_credentials WHERE user_id = ?`,
                 [userId],

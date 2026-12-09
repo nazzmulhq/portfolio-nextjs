@@ -171,7 +171,6 @@ export async function markDevCheckoutPaid(sessionId: string, userId: string): Pr
 export async function verifyAndFulfillCheckoutSession(input: {
     sessionId: string;
     currentUserId: string;
-    ipAddress?: string;
 }): Promise<
     | { ok: true; planCode: string; extAuthTxId: string | null }
     | { ok: false; message: string }
@@ -198,7 +197,6 @@ export async function verifyAndFulfillCheckoutSession(input: {
             stripePaymentIntentId: `pi_dev_${randomToken(10)}`,
             amountCents: rec.amountCents,
             currency: rec.currency,
-            ipAddress: input.ipAddress,
         });
         return { ok: true, planCode: rec.planCode, extAuthTxId: rec.extAuthTxId };
     }
@@ -250,7 +248,6 @@ export async function verifyAndFulfillCheckoutSession(input: {
         amountCents: Number(session.amount_total ?? plan.priceCents),
         currency: session.currency || plan.currency,
         periodEndIso: periodEnd,
-        ipAddress: input.ipAddress,
     });
 
     return {
@@ -446,6 +443,12 @@ export async function processStripeWebhook(input: {
 
 export async function listUserPayments(userId: string) {
     return billingRepository.listPaymentsForUser(userId, 50);
+}
+
+/** Whether Stripe's billing portal (card, billing details, invoices) can open for this member. */
+export async function hasBillingPortal(userId: string): Promise<boolean> {
+    const customerId = await billingRepository.findStripeCustomerId(userId);
+    return Boolean(getQdbConfig().stripeSecretKey && customerId && !customerId.startsWith("cus_dev_"));
 }
 
 function formatCents(cents: number, currency = "usd"): string {

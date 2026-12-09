@@ -350,7 +350,7 @@ export function verifyPkceS256(codeVerifier: string, expectedChallenge: string):
  */
 export function validateSafeRelativeRedirect(
     candidate: string | null | undefined,
-    fallback = "/quickdb/dashboard",
+    fallback = "/quickdb/login",
 ): string {
     if (!candidate) return fallback;
     const trimmed = candidate.trim();

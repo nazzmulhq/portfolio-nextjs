@@ -10,7 +10,7 @@ import {
     type PlatformPolicy,
 } from "./platformPolicyService";
 import { parseJsonCol, toBool, type SafeUserDto } from "./types";
-import { findUserById, recordAuditLog } from "./userService";
+import { findUserById } from "./userService";
 
 export type OnboardingStepName = "step-1" | "step-2" | "step-3";
 
@@ -145,7 +145,6 @@ function onboardingRedirectFor(step: OnboardingStepName): string {
 export async function activateNoPaymentPlanAndCompleteOnboarding(input: {
     userId: string;
     planCode: string;
-    ipAddress?: string;
 }): Promise<{ ok: true } | { ok: false; redirectTo: string; error?: string }> {
     const [user, policy] = await Promise.all([findUserById(input.userId), getPlatformPolicy()]);
     if (!user) return { ok: false, redirectTo: "/quickdb/login" };
@@ -169,14 +168,6 @@ export async function activateNoPaymentPlanAndCompleteOnboarding(input: {
     });
     await invalidateEntitlementCache(input.userId);
 
-    await recordAuditLog({
-        actorUserId: input.userId,
-        targetUserId: input.userId,
-        action: "ONBOARDING_COMPLETED",
-        resourceType: "subscriptions",
-        details: { plan_code: plan.code, granted: true },
-        ipAddress: input.ipAddress,
-    });
 
     return { ok: true };
 }
@@ -187,7 +178,6 @@ export async function activateNoPaymentPlanAndCompleteOnboarding(input: {
  */
 export async function completeOnboardingWithDefaultPlan(input: {
     userId: string;
-    ipAddress?: string;
 }): Promise<void> {
     const policy = await getPlatformPolicy();
     const plan = await entitlementRepository.findActivePlanByCode(policy.defaultPlanCode);
@@ -204,14 +194,6 @@ export async function completeOnboardingWithDefaultPlan(input: {
     });
     await invalidateEntitlementCache(input.userId);
 
-    await recordAuditLog({
-        actorUserId: input.userId,
-        targetUserId: input.userId,
-        action: "ONBOARDING_COMPLETED",
-        resourceType: "subscriptions",
-        details: { plan_code: plan.code, via: "default_plan" },
-        ipAddress: input.ipAddress,
-    });
 }
 
 /** True when the member already holds a running plan (e.g. an admin grant on invite). */
@@ -227,7 +209,6 @@ export async function hasRunningPlan(userId: string): Promise<boolean> {
  */
 export async function advanceOnboarding(input: {
     userId: string;
-    ipAddress?: string;
 }): Promise<{ next: OnboardingStepName } | { next: "done" }> {
     const [user, policy] = await Promise.all([findUserById(input.userId), getPlatformPolicy()]);
     if (!user) return { next: "step-1" };
@@ -262,12 +243,6 @@ export async function ensureFallbackPlan(userId: string): Promise<boolean> {
 
     if (granted) {
         await invalidateEntitlementCache(userId);
-        await recordAuditLog({
-            targetUserId: userId,
-            action: "DEFAULT_PLAN_FALLBACK_GRANTED",
-            resourceType: "subscriptions",
-            details: { plan_code: plan.code },
-        });
     }
     return granted;
 }
@@ -282,7 +257,6 @@ export async function activatePaidPlanAndCompleteOnboarding(input: {
     amountCents: number;
     currency: string;
     periodEndIso?: string | null;
-    ipAddress?: string | null;
 }): Promise<void> {
     const plan = await entitlementRepository.findActivePlanByCode(input.planCode);
     if (!plan) {
@@ -347,12 +321,4 @@ export async function activatePaidPlanAndCompleteOnboarding(input: {
         await userRepository.markOnboardingCompleted(input.userId, tx);
     });
 
-    await recordAuditLog({
-        actorUserId: input.userId,
-        targetUserId: input.userId,
-        action: "SUBSCRIPTION_ACTIVATED",
-        resourceType: "subscriptions",
-        details: { plan_code: input.planCode, amount_cents: input.amountCents },
-        ipAddress: input.ipAddress,
-    });
 }

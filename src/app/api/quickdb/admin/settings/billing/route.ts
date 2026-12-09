@@ -17,6 +17,7 @@ import {
     createBillingPortalUrl,
     createCheckoutSessionForPlan,
 } from "@src/lib/qdb/services/stripeService";
+import { PROFILE_PAGE } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { errorRedirectBase: BILLING_PATH },
-        async ({ session, form, ipAddress }) => {
+        async ({ session, form }) => {
             const cfg = getQdbConfig();
             const action = form.action;
             const policy = await getPlatformPolicy();
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
             }
 
             if (!plansVisibleToMembers(policy)) {
-                return redirect303("/quickdb/dashboard?error=plans_disabled");
+                return redirect303(`${PROFILE_PAGE}?error=plans_disabled`);
             }
 
             const code = planCodeSchema.safeParse(form.plan_code ?? "");
@@ -79,7 +80,6 @@ export async function POST(req: NextRequest) {
                 const outcome = await activateNoPaymentPlanAndCompleteOnboarding({
                     userId: session.user.id,
                     planCode: plan.code,
-                    ipAddress,
                 });
                 return redirect303(
                     outcome.ok ? `${BILLING_PATH}?ok=plan_switched` : `${BILLING_PATH}?error=invalid_plan`,

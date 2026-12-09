@@ -1,34 +1,25 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ADMIN_HOME, MEMBER_HOME, PROFILE_PAGE } from "@src/lib/qdb/portalPaths";
 import type { WebSessionContext } from "@src/lib/qdb/services/types";
 import NavLink from "./client/NavLink";
-import NavToggle from "./client/NavToggle";
 import SubmitButton from "./client/SubmitButton";
 import { Icon } from "./icons";
-import type { NavGroup } from "./nav";
+import type { NavItem } from "./nav";
 import ProfileAvatar from "./ProfileAvatar";
-
-const ROLE_LABELS: Record<string, string> = {
-    super_admin: "Super administrator",
-    admin: "Administrator",
-    support: "Support",
-};
-
-function roleLabel(roles: string[]): string {
-    const staff = roles.filter(r => r in ROLE_LABELS).map(r => ROLE_LABELS[r]);
-    return staff[0] ?? "Member";
-}
 
 interface AppShellProps {
     session: WebSessionContext;
     variant: "member" | "admin";
-    nav: NavGroup[];
+    nav: NavItem[];
     announcement?: string;
     maintenance?: boolean;
+    /** Members with a staff role get a link across to the admin pages. */
     showConsoleLink?: boolean;
     children: ReactNode;
 }
 
+/** Top bar with the page tabs, the signed-in member and sign-out, above a centred page. */
 export default function AppShell({
     session,
     variant,
@@ -42,113 +33,74 @@ export default function AppShell({
     const displayName = user.name || user.email;
 
     return (
-        <div className="qdb-shell" id="qdb-shell" data-nav-open="false" data-variant={variant}>
-            <aside className="qdb-sidebar" id="qdb-sidebar" aria-label="Main navigation">
-                <div className="qdb-sidebar-head">
-                    <Link href={variant === "admin" ? "/quickdb/admin" : "/quickdb/dashboard"} className="qdb-brand">
+        <div className="qdb-app" data-variant={variant}>
+            <a href="#main" className="qdb-sr-only">
+                Skip to content
+            </a>
+            {maintenance && (
+                <div className="qdb-announce qdb-announce-warn" role="status">
+                    Maintenance mode is on. Members see the maintenance page; staff keep full access.
+                </div>
+            )}
+            {announcement && (
+                <div className="qdb-announce" role="status">
+                    {announcement}
+                </div>
+            )}
+            <header className="qdb-appbar">
+                <div className="qdb-appbar-inner">
+                    <Link href={variant === "admin" ? ADMIN_HOME : MEMBER_HOME} className="qdb-brand">
                         {/* Plain <img>: next/image emits an inline style that the strict CSP blocks. */}
                         <img src="/images/quickdb-portal/quickdb-mark.webp" alt="" className="qdb-brand-img" />
                         <span className="qdb-brand-name">QuickDB</span>
+                        {variant === "admin" && <span className="qdb-brand-tag">Admin</span>}
                     </Link>
-                    <NavToggle mode="close">
-                        <Icon name="close" />
-                        <span className="qdb-sr-only">Close menu</span>
-                    </NavToggle>
-                </div>
 
-                <div className="qdb-context">
-                    <span className="qdb-context-title">
-                        {variant === "admin" ? "Admin console" : "Account portal"}
-                    </span>
-                    <span className="qdb-hint">
-                        {variant === "admin" ? roleLabel(user.roles) : user.designation || "Member"}
-                    </span>
-                </div>
-
-                {nav.map(group => (
-                    <nav key={group.title} className="qdb-nav-group" aria-label={group.title}>
-                        <span className="qdb-nav-heading">{group.title}</span>
-                        {group.items.map(item => (
-                            <NavLink key={item.href} href={item.href} exact={item.exact}>
+                    <nav className="qdb-appnav" aria-label={variant === "admin" ? "Admin pages" : "Account pages"}>
+                        {nav.map(item => (
+                            <NavLink key={item.href} href={item.href}>
                                 <Icon name={item.icon} />
                                 <span>{item.label}</span>
                             </NavLink>
                         ))}
                     </nav>
-                ))}
 
-                {variant === "admin" ? (
-                    <nav className="qdb-nav-group" aria-label="Your account">
-                        <span className="qdb-nav-heading">Your account</span>
-                        <NavLink href="/quickdb/dashboard">
-                            <Icon name="door" />
-                            <span>Member portal</span>
-                        </NavLink>
-                        <NavLink href="/quickdb/settings/security">
-                            <Icon name="lock" />
-                            <span>Security & 2FA</span>
-                        </NavLink>
-                    </nav>
-                ) : (
-                    showConsoleLink && (
-                        <nav className="qdb-nav-group" aria-label="Administration">
-                            <span className="qdb-nav-heading">Administration</span>
-                            <NavLink href="/quickdb/admin">
-                                <Icon name="key" />
-                                <span>Admin console</span>
-                            </NavLink>
-                        </nav>
-                    )
-                )}
-            </aside>
+                    <div className="qdb-appbar-spacer" />
 
-            <div className="qdb-main">
-                {maintenance && (
-                    <div className="qdb-announce qdb-announce-warn" role="status">
-                        Maintenance mode is on. Members see the maintenance page; administrators keep full access.
+                    <div className="qdb-appbar-side">
+                        {variant === "admin" ? (
+                            <Link href={MEMBER_HOME} className="qdb-switch-link" title="Your own plan and profile">
+                                <Icon name="user" />
+                                <span>My account</span>
+                            </Link>
+                        ) : (
+                            showConsoleLink && (
+                                <Link href={ADMIN_HOME} className="qdb-switch-link" title="Admin pages">
+                                    <Icon name="shield" />
+                                    <span>Admin</span>
+                                </Link>
+                            )
+                        )}
+                        <Link href={PROFILE_PAGE} className="qdb-me" title="Your profile">
+                            <ProfileAvatar name={displayName} avatarUrl={user.avatarUrl} />
+                            <span className="qdb-me-text">
+                                <span className="qdb-me-name">{displayName}</span>
+                                <span className="qdb-me-mail">{user.email}</span>
+                            </span>
+                        </Link>
+                        <form method="post" action="/api/quickdb/web/logout" className="qdb-inline-form">
+                            <input type="hidden" name="csrf_token" value={session.csrfToken} />
+                            {variant === "admin" && <input type="hidden" name="return_to" value="admin" />}
+                            <SubmitButton variant="secondary" size="sm" pendingLabel="Signing out">
+                                Sign out
+                            </SubmitButton>
+                        </form>
                     </div>
-                )}
-                {announcement && (
-                    <div className="qdb-announce" role="status">
-                        {announcement}
-                    </div>
-                )}
-                <header className="qdb-topbar">
-                    <NavToggle mode="open">
-                        <Icon name="menu" />
-                        <span className="qdb-sr-only">Open menu</span>
-                    </NavToggle>
-                    {variant === "admin" && (
-                        <div className="qdb-topbar-context">
-                            <span>CONTROL PLANE</span>
-                            <strong>Administrator workspace</strong>
-                        </div>
-                    )}
-                    <div className="qdb-topbar-spacer" />
-                    {user.mfaEnabled && (
-                        <span className="qdb-badge qdb-badge-green" title="Two-factor authentication is on">
-                            2FA on
-                        </span>
-                    )}
-                    <div className="qdb-user">
-                        <ProfileAvatar name={displayName} avatarUrl={user.avatarUrl} />
-                        <span className="qdb-user-text">
-                            <span className="qdb-user-name">{displayName}</span>
-                            <span className="qdb-user-mail">{user.email}</span>
-                        </span>
-                    </div>
-                    <form method="post" action="/api/quickdb/web/logout" className="qdb-inline-form">
-                        <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                        {variant === "admin" && <input type="hidden" name="return_to" value="admin" />}
-                        <SubmitButton variant="secondary" size="sm" pendingLabel="Signing out">
-                            Sign out
-                        </SubmitButton>
-                    </form>
-                </header>
-                <main className="qdb-content" id="main">
-                    {children}
-                </main>
-            </div>
+                </div>
+            </header>
+            <main className="qdb-page" id="main">
+                {children}
+            </main>
         </div>
     );
 }

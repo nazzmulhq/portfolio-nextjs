@@ -24,8 +24,6 @@ export async function POST(req: NextRequest) {
         const rotated = await rotateExtensionRefreshToken({
             rawRefreshToken: parsed.data.refresh_token,
             expectedDeviceId: parsed.data.device_id,
-            ipAddress: ip,
-            userAgent: req.headers.get("user-agent") || "",
         });
 
         if (!rotated.ok) {

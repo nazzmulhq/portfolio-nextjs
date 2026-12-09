@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { verifyWebFormCsrf } from "@src/lib/qdb/csrf";
 import { ensureQdbReadyForRequest, readExtAuthTxFromRequest, redirect303 } from "@src/lib/qdb/http";
-import { extractClientIp, logSecurityEvent } from "@src/lib/qdb/rateLimit";
+import { extractClientIp } from "@src/lib/qdb/rateLimit";
 import { parseFormDataPayload } from "@src/lib/qdb/routers/formHelpers";
 import { parseLoginIntent } from "@src/lib/qdb/routers/webAuthHelper";
 import { magicLinkRequestSchema } from "@src/lib/qdb/sanitize";
@@ -22,14 +22,6 @@ export async function POST(req: NextRequest) {
         submittedToken: form.csrf_token,
     });
     if (!csrfCheck.ok) {
-        await logSecurityEvent({
-            eventType: "CSRF_FAIL",
-            severity: "high",
-            ipAddress,
-            userAgent: req.headers.get("user-agent") || "",
-            requestPath: req.nextUrl.pathname,
-            metadata: { reason: csrfCheck.reason },
-        });
         return redirect303(`${loginPage}?error=csrf_failed`);
     }
 

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 /**
- * Sidebar link. Lives in a persistent layout that does not re-render on
+ * Top-bar page link. Lives in a persistent layout that does not re-render on
  * navigation, so the active state has to come from the client router.
  */
 export default function NavLink({

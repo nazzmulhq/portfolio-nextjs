@@ -54,22 +54,3 @@ export async function enforceRateLimit(
         return { allowed: true, remaining: 1, retryAfterSeconds: 1 };
     }
 }
-
-export async function logSecurityEvent(input: {
-    eventType: string;
-    severity: "low" | "medium" | "high" | "critical";
-    userId?: string | null;
-    ipAddress?: string | null;
-    userAgent?: string | null;
-    requestPath?: string | null;
-    metadata?: Record<string, unknown>;
-}): Promise<void> {
-    try {
-        await securityRepository.insertSecurityEvent(input);
-    } catch (error) {
-        qdbLogger.error("security_event_insert_error", {
-            eventType: input.eventType,
-            message: error instanceof Error ? error.message : String(error),
-        });
-    }
-}

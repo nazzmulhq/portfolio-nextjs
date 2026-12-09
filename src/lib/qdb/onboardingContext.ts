@@ -3,6 +3,7 @@ import { getPortalExtAuthTxId, getPortalPolicy, requirePortalSession } from "./p
 import { getRequiredOnboardingStep, type OnboardingStepName } from "./services/onboardingService";
 import { onboardingStepsFor } from "./services/platformPolicyService";
 import { hasAdminAccess } from "./services/types";
+import { ADMIN_HOME, MEMBER_HOME } from "./portalPaths";
 
 /**
  * Shared guard for onboarding pages: sends the user to the step they actually
@@ -18,7 +19,7 @@ export async function loadOnboardingStep(step: OnboardingStepName) {
     const pending = getRequiredOnboardingStep(session.user, policy);
     if (!pending) {
         if (extAuthTxId) redirect("/quickdb/extension/callback");
-        redirect(hasAdminAccess(session.user) ? "/quickdb/admin" : "/quickdb/dashboard");
+        redirect(hasAdminAccess(session.user) ? ADMIN_HOME : MEMBER_HOME);
     }
     // Earlier steps are revisitable; later ones are not reachable before their turn.
     const order: OnboardingStepName[] = ["step-1", "step-2", "step-3"];

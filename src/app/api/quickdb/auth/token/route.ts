@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { apiError, apiJson, parseJsonBody } from "@src/lib/qdb/http";
-import { enforceRateLimit, extractClientIp, logSecurityEvent } from "@src/lib/qdb/rateLimit";
+import { enforceRateLimit, extractClientIp } from "@src/lib/qdb/rateLimit";
 import { withPublicApi } from "@src/lib/qdb/routers/apiHelpers";
 import { clientAuthTokenSchema } from "@src/lib/qdb/sanitize";
 import { exchangeExtensionAuthCode } from "@src/lib/qdb/services/extensionAuthService";
@@ -12,12 +12,6 @@ export async function POST(req: NextRequest) {
         const ip = extractClientIp(req);
         const rate = await enforceRateLimit("auth_token_exchange", ip, 30, 60);
         if (!rate.allowed) {
-            await logSecurityEvent({
-                eventType: "RATE_LIMIT",
-                severity: "medium",
-                ipAddress: ip,
-                requestPath: req.nextUrl.pathname,
-            });
             return apiError(429, "RATE_LIMITED", "Too many token exchange attempts.");
         }
 
@@ -40,8 +34,6 @@ export async function POST(req: NextRequest) {
             platform: d.device?.os || "unknown",
             extensionVersion: d.device?.version || "1.0.0",
             deviceFingerprint: d.device?.install_id,
-            ipAddress: ip,
-            userAgent: req.headers.get("user-agent") || "",
         });
 
         if (!result.ok) {

@@ -3,10 +3,9 @@ import { qdbLogger } from "../logger";
 import { randomToken, randomUuid, sha256Hex } from "../crypto";
 import { generateCsrfToken } from "../csrf";
 import { withTransaction } from "../db";
-import { logSecurityEvent } from "../rateLimit";
 import { authRepository, userRepository } from "../repositories";
 import { signAccessJwt, verifyAccessJwt } from "../security";
-import { recordAuditLog, toSafeUserDto } from "./userService";
+import { toSafeUserDto } from "./userService";
 import { toBool, toIso, type ExtensionAuthContext, type SafeUserDto, type WebSessionContext } from "./types";
 
 export async function createWebSession(input: {
@@ -211,8 +210,6 @@ type RefreshRotateResult =
 export async function rotateExtensionRefreshToken(input: {
     rawRefreshToken: string;
     expectedDeviceId?: string;
-    ipAddress?: string | null;
-    userAgent?: string | null;
 }): Promise<RefreshRotateResult> {
     const cfg = getQdbConfig();
     const tokenHash = sha256Hex(input.rawRefreshToken);
@@ -365,26 +362,6 @@ export async function rotateExtensionRefreshToken(input: {
 
     if (!txOutcome.ok) {
         if (txOutcome.reuseDetected) {
-            await logSecurityEvent({
-                eventType: "TOKEN_REUSE",
-                severity: "critical",
-                userId: txOutcome.userId,
-                ipAddress: input.ipAddress,
-                userAgent: input.userAgent,
-                requestPath: "/api/quickdb/auth/refresh",
-                metadata: {
-                    family_id: txOutcome.familyId,
-                    device_id: txOutcome.deviceId,
-                },
-            });
-            await recordAuditLog({
-                targetUserId: txOutcome.userId,
-                action: "SECURITY_REFRESH_FAMILY_REVOKED",
-                resourceType: "extension_refresh_tokens",
-                resourceId: txOutcome.familyId,
-                details: { reason: "reuse_detected", device_id: txOutcome.deviceId },
-                ipAddress: input.ipAddress,
-            });
         }
         return {
             ok: false,

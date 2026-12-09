@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getQdbConfig } from "../config";
 import { QDB_EXT_TX_COOKIE_NAME, QDB_SESSION_COOKIE_NAME } from "../csrf";
 import { buildSecureCookieOptions, redirect303 } from "../http";
-import { extractClientIp, logSecurityEvent } from "../rateLimit";
+import { extractClientIp } from "../rateLimit";
 import { signCookiePayload } from "../security";
 import { getRequiredOnboardingStep } from "../services/onboardingService";
 import { getPlatformPolicy, isAdminMfaRequired } from "../services/platformPolicyService";
 import { createWebSession } from "../services/sessionService";
 import { hasAdminAccess, type SafeUserDto } from "../services/types";
+import { ADMIN_HOME, MEMBER_HOME } from "../portalPaths";
 
 export type WebLoginIntent = "member" | "admin";
 
@@ -33,14 +34,6 @@ export async function finalizeWebAuthenticationRedirect(input: {
 
     // The admin sign-in page never mints a session for a non-admin account.
     if (intent === "admin" && !hasAdminAccess(input.user)) {
-        await logSecurityEvent({
-            eventType: "ADMIN_LOGIN_DENIED",
-            severity: "medium",
-            userId: input.user.id,
-            ipAddress: extractClientIp(input.req),
-            userAgent: input.req.headers.get("user-agent") || "",
-            requestPath: input.req.nextUrl.pathname,
-        });
         return redirect303("/quickdb/admin/login?error=not_admin");
     }
 
@@ -54,14 +47,14 @@ export async function finalizeWebAuthenticationRedirect(input: {
 
     const policy = await getPlatformPolicy();
     const pendingStep = getRequiredOnboardingStep(input.user, policy);
-    let targetPath = "/quickdb/dashboard";
+    let targetPath = MEMBER_HOME;
     if (pendingStep) {
         targetPath = `/quickdb/onboarding/${pendingStep}`;
     } else if (input.extAuthTxId && intent !== "admin") {
         targetPath = "/quickdb/extension/callback";
     } else if (hasAdminAccess(input.user)) {
         // A brand-new session is never MFA-verified yet.
-        targetPath = isAdminMfaRequired(policy, input.user) ? "/quickdb/admin/login/mfa" : "/quickdb/admin";
+        targetPath = isAdminMfaRequired(policy, input.user) ? "/quickdb/admin/login/mfa" : ADMIN_HOME;
     }
 
     const response = redirect303(targetPath);

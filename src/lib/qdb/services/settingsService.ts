@@ -11,10 +11,9 @@ import { kvDel, kvGet, kvGetDel, kvSetEx } from "../redis";
 import { settingsRepository, userRepository } from "../repositories";
 import { markWebSessionMfaVerified, revokeAllUserSessions } from "./sessionService";
 import { parseJsonCol } from "./types";
-import { recordAuditLog } from "./userService";
 
 export async function getSecuritySettingsSnapshot(userId: string) {
-    const [oauthLinks, webSessions, devices, loginHistory, mfaRow] =
+    const [oauthLinks, webSessions, devices, mfaRow] =
         await settingsRepository.getSecuritySnapshotData(userId);
 
     return {
@@ -22,7 +21,6 @@ export async function getSecuritySettingsSnapshot(userId: string) {
         oauthLinks,
         webSessions,
         devices,
-        loginHistory,
     };
 }
 
@@ -43,7 +41,6 @@ export async function confirmAndEnableMfa(input: {
     userId: string;
     sessionId: string;
     totpCode: string;
-    ipAddress?: string;
 }): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; message: string }> {
     const pendingSecret = await kvGet(`mfa_pending:${input.userId}`);
     if (!pendingSecret) {
@@ -72,13 +69,6 @@ export async function confirmAndEnableMfa(input: {
 
     await kvDel(`mfa_pending:${input.userId}`);
     await markWebSessionMfaVerified(input.sessionId);
-    await recordAuditLog({
-        actorUserId: input.userId,
-        targetUserId: input.userId,
-        action: "MFA_ENABLED",
-        resourceType: "mfa_credentials",
-        ipAddress: input.ipAddress,
-    });
 
     return { ok: true, recoveryCodes };
 }
@@ -121,7 +111,6 @@ export async function updateAccountProfile(input: {
     name: string;
     designation?: string | null;
     organization?: string;
-    ipAddress?: string;
 }): Promise<void> {
     const user = await userRepository.findById(input.userId);
     const meta = parseJsonCol<Record<string, unknown>>(user?.onboarding_meta_json, {});
@@ -133,27 +122,11 @@ export async function updateAccountProfile(input: {
         designation: input.designation?.trim() || null,
         onboardingMetaJson: JSON.stringify(meta),
     });
-    await recordAuditLog({
-        actorUserId: input.userId,
-        targetUserId: input.userId,
-        action: "ACCOUNT_PROFILE_UPDATED",
-        resourceType: "users",
-        resourceId: input.userId,
-        ipAddress: input.ipAddress,
-    });
 }
 
-export async function deactivateUserAccount(userId: string, ipAddress?: string): Promise<void> {
+export async function deactivateUserAccount(userId: string): Promise<void> {
     await userRepository.setActiveState(userId, false);
     await revokeAllUserSessions(userId);
-    await recordAuditLog({
-        actorUserId: userId,
-        targetUserId: userId,
-        action: "ACCOUNT_DEACTIVATED_BY_USER",
-        resourceType: "users",
-        resourceId: userId,
-        ipAddress,
-    });
 }
 
 /** Recovery codes are shown exactly once, right after MFA is enabled. */
@@ -170,4 +143,41 @@ export async function takeRecoveryCodesForDisplay(userId: string): Promise<strin
     } catch {
         return null;
     }
+}
+
+// ── Profile photo ──
+
+/** Largest photo a member can upload; the portal shows it at most 112 px wide. */
+export const MAX_PHOTO_BYTES = 1024 * 1024;
+
+/** The image type from the file's first bytes, never from its name or the browser's claim. SVG is refused (it can carry script). */
+function sniffPhotoType(data: Buffer): string | null {
+    if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+        return "image/png";
+    }
+    if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return "image/jpeg";
+    if (data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP") {
+        return "image/webp";
+    }
+    if (data.length >= 6 && /^GIF8[79]a$/.test(data.toString("ascii", 0, 6))) return "image/gif";
+    return null;
+}
+
+export async function saveProfilePhoto(
+    userId: string,
+    data: Buffer,
+): Promise<{ ok: true } | { ok: false; code: "photo_too_large" | "photo_type" }> {
+    if (data.length === 0 || data.length > MAX_PHOTO_BYTES) return { ok: false, code: "photo_too_large" };
+    const contentType = sniffPhotoType(data);
+    if (!contentType) return { ok: false, code: "photo_type" };
+    await userRepository.savePhoto(userId, contentType, data);
+    return { ok: true };
+}
+
+export async function removeProfilePhoto(userId: string): Promise<void> {
+    await userRepository.deletePhoto(userId);
+}
+
+export async function getProfilePhoto(userId: string) {
+    return userRepository.getPhoto(userId);
 }
