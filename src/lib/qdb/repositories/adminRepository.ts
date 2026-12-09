@@ -64,70 +64,7 @@ export interface SubscriberRow {
     devices_active: number;
 }
 
-function safeLimit(limit: number, max = 500): number {
-    return Math.max(1, Math.min(max, Math.trunc(limit) || 1));
-}
-
 export const adminRepository = {
-    async listAuditLogs(limit = 100, search = "") {
-        const term = search.trim();
-        return queryRows<{
-            id: string;
-            actor_user_id: string | null;
-            target_user_id: string | null;
-            action: string;
-            resource_type: string;
-            resource_id: string | null;
-            details_json: string | Record<string, unknown> | null;
-            ip_address: string | null;
-            created_at: Date | string;
-            actor_email: string | null;
-            target_email: string | null;
-        }>(
-            `SELECT a.*, actor.email AS actor_email, target.email AS target_email
-             FROM audit_logs a
-             LEFT JOIN users actor ON actor.id = a.actor_user_id
-             LEFT JOIN users target ON target.id = a.target_user_id
-             ${term ? "WHERE a.action LIKE ? OR a.resource_type LIKE ? OR actor.email LIKE ? OR target.email LIKE ?" : ""}
-             ORDER BY a.created_at DESC LIMIT ${safeLimit(limit)}`,
-            term ? [`%${term}%`, `%${term}%`, `%${term}%`, `%${term}%`] : [],
-        );
-    },
-
-    async listLoginHistory(limit = 100, status = "") {
-        return queryRows<{
-            id: string;
-            user_id: string | null;
-            email: string | null;
-            provider: string;
-            surface: string;
-            status: string;
-            ip_address: string | null;
-            created_at: Date | string;
-        }>(
-            `SELECT * FROM login_history
-             ${status === "success" ? "WHERE status = 'success'" : status === "failed" ? "WHERE status <> 'success'" : ""}
-             ORDER BY created_at DESC LIMIT ${safeLimit(limit)}`,
-        );
-    },
-
-    async listSecurityEvents(limit = 100, severity = "") {
-        return queryRows<{
-            id: string;
-            event_type: string;
-            severity: string;
-            user_id: string | null;
-            ip_address: string | null;
-            request_path: string | null;
-            metadata_json: string | Record<string, unknown> | null;
-            created_at: Date | string;
-        }>(
-            `SELECT * FROM security_events
-             ${severity ? "WHERE severity = ?" : ""}
-             ORDER BY created_at DESC LIMIT ${safeLimit(limit)}`,
-            severity ? [severity] : [],
-        );
-    },
     async getUserDetailCollections(userId: string) {
         return Promise.all([
             queryRows<{

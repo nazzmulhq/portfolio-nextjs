@@ -430,16 +430,3 @@ export async function adminChangeUserPlan(input: {
         ipAddress: input.ipAddress,
     });
 }
-
-export async function listAuditLogs(limit = 100, search = "") {
-    return adminRepository.listAuditLogs(limit, search);
-}
-
-export async function listGlobalLoginHistory(limit = 100, status = "") {
-    return adminRepository.listLoginHistory(limit, status);
-}
-
-export async function listSecurityEvents(limit = 100, severity = "") {
-    const allowed = ["low", "medium", "high", "critical"];
-    return adminRepository.listSecurityEvents(limit, allowed.includes(severity) ? severity : "");
-}
