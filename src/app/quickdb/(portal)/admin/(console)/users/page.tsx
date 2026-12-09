@@ -61,6 +61,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
         <>
             <PageHeader
                 title="Users & roles"
+                eyebrow="Admin console"
                 description={`${formatNumber(result.total)} ${result.total === 1 ? "account matches" : "accounts match"} these filters.`}
             />
             <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />

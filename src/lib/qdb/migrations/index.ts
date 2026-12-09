@@ -4,17 +4,26 @@ import { qdbLogger } from "../logger";
 import { down0001, MIGRATION_0001_NAME, up0001 } from "./0001_initial_platform_schema";
 import { down0002, MIGRATION_0002_NAME, up0002 } from "./0002_plan_catalog_controls";
 import { down0003, MIGRATION_0003_NAME, up0003 } from "./0003_plan_feature_gates";
-import { down0004, MIGRATION_0004_NAME, up0004 } from "./0004_plan_tools";
+import {
+    down0004 as down0004PlanTools,
+    MIGRATION_0004_NAME as MIGRATION_0004_PLAN_TOOLS_NAME,
+    up0004 as up0004PlanTools,
+} from "./0004_plan_tools";
+import {
+    down0004 as down0004UserAvatar,
+    MIGRATION_0004_NAME as MIGRATION_0004_USER_AVATAR_NAME,
+    up0004 as up0004UserAvatar,
+} from "./0004_user_avatar";
 import { down0005, MIGRATION_0005_NAME, up0005 } from "./0005_remove_unused_member_settings";
 import { down0006, MIGRATION_0006_NAME, up0006 } from "./0006_plan_permissions";
 
-interface MigrationDef {
+export interface MigrationDef {
     name: string;
     up: (db: QueryExecutor) => Promise<void>;
     down?: (db: QueryExecutor) => Promise<void>;
 }
 
-const MIGRATIONS: MigrationDef[] = [
+export const MIGRATIONS: MigrationDef[] = [
     {
         name: MIGRATION_0001_NAME,
         up: up0001,
@@ -31,9 +40,14 @@ const MIGRATIONS: MigrationDef[] = [
         down: down0003,
     },
     {
-        name: MIGRATION_0004_NAME,
-        up: up0004,
-        down: down0004,
+        name: MIGRATION_0004_PLAN_TOOLS_NAME,
+        up: up0004PlanTools,
+        down: down0004PlanTools,
+    },
+    {
+        name: MIGRATION_0004_USER_AVATAR_NAME,
+        up: up0004UserAvatar,
+        down: down0004UserAvatar,
     },
     {
         name: MIGRATION_0005_NAME,
@@ -124,10 +138,12 @@ export async function runPendingMigrations(): Promise<string[]> {
 
 export async function rollbackLastMigration(): Promise<string | null> {
     await ensureMigrationsTable();
-    const { applied } = await getMigrationStatus();
-    if (applied.length === 0) return null;
+    const rows = await queryRows<{ name: string }>(
+        `SELECT name FROM qdb_schema_migrations ORDER BY applied_at DESC, name DESC LIMIT 1`,
+    );
+    const lastName = rows[0]?.name;
+    if (!lastName) return null;
 
-    const lastName = applied[applied.length - 1].name;
     const def = MIGRATIONS.find(m => m.name === lastName);
     if (!def || !def.down) {
         throw new Error(`Migration ${lastName} does not define a down() rollback.`);

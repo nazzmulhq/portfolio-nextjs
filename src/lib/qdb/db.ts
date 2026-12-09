@@ -17,6 +17,39 @@ const globalForQdb = globalThis as unknown as {
     __qdbMigratePromise?: Promise<void>;
 };
 
+const RETRYABLE_DB_CONNECTION_CODES = new Set([
+    "EADDRNOTAVAIL",
+    "ECONNABORTED",
+    "ECONNRESET",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "EPIPE",
+    "ETIMEDOUT",
+    "PROTOCOL_CONNECTION_LOST",
+]);
+
+function dbConnectionErrorCode(error: unknown): string | null {
+    if (typeof error !== "object" || error === null || !("code" in error)) {
+        return null;
+    }
+    return typeof error.code === "string" ? error.code : null;
+}
+
+export async function withDbReadRetry<T>(query: () => Promise<T>): Promise<T> {
+    try {
+        return await query();
+    } catch (error) {
+        const code = dbConnectionErrorCode(error);
+        if (!code || !RETRYABLE_DB_CONNECTION_CODES.has(code)) {
+            throw error;
+        }
+
+        qdbLogger.warn("db_read_retry", { code });
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return query();
+    }
+}
+
 export function getDbPool(): Pool {
     if (globalForQdb.__qdbPool) {
         return globalForQdb.__qdbPool;
@@ -72,8 +105,7 @@ export async function queryRows<T = Record<string, unknown>>(
     sql: string,
     params: unknown[] = [],
 ): Promise<T[]> {
-    const pool = getDbPool();
-    return wrapConnection(pool).queryRows<T>(sql, params);
+    return withDbReadRetry(() => wrapConnection(getDbPool()).queryRows<T>(sql, params));
 }
 
 export async function queryOne<T = Record<string, unknown>>(

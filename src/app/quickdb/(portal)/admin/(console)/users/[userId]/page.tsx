@@ -36,6 +36,7 @@ export default async function AdminUserDetailPage({ params, searchParams }: Page
         <>
             <PageHeader
                 title={user.name || user.email}
+                eyebrow="Admin console"
                 description={user.name ? user.email : undefined}
                 crumbs={[{ href: "/quickdb/admin/users", label: "Users" }]}
                 actions={

@@ -2,6 +2,7 @@ export interface UserRow {
     id: string;
     email: string;
     name: string | null;
+    avatar_url: string | null;
     designation: string | null;
     onboarding_meta_json: string | Record<string, unknown> | null;
     terms_accepted_at: Date | string | null;
@@ -18,6 +19,7 @@ export interface SafeUserDto {
     id: string;
     email: string;
     name: string | null;
+    avatarUrl: string | null;
     designation: string | null;
     onboardingMeta: {
         team_size?: string;

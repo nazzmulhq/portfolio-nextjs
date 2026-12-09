@@ -50,6 +50,16 @@ const nextConfig = {
                 permanent: false,
             },
             {
+                source: "/quickdb/settings/data/storage",
+                destination: "/quickdb/settings/data/controls",
+                permanent: true,
+            },
+            {
+                source: "/quickdb/settings/app/voice",
+                destination: "/quickdb/settings/app/general",
+                permanent: true,
+            },
+            {
                 // The user guide moved from /quickdb/docs to /quickdb.
                 source: "/quickdb/docs",
                 destination: "/quickdb",

@@ -2,6 +2,7 @@ import { FieldEncryptor, randomUuid } from "../crypto";
 import { withTransaction, type QueryExecutor } from "../db";
 import { userRepository } from "../repositories";
 import { normalizeEmail } from "../sanitize";
+import { normalizeOAuthAvatarUrl } from "../oauthAvatar";
 import {
     getPlatformPolicy,
     getSignupBlockReason,
@@ -24,6 +25,7 @@ export async function toSafeUserDto(
         id: row.id,
         email: row.email,
         name: row.name,
+        avatarUrl: normalizeOAuthAvatarUrl(row.avatar_url),
         designation: row.designation,
         onboardingMeta: {
             team_size: typeof meta.team_size === "string" ? meta.team_size : undefined,
@@ -98,10 +100,12 @@ export async function resolveOrCreateOAuthUser(input: {
     providerUserId: string;
     verifiedEmail: string;
     displayName?: string | null;
+    avatarUrl?: string | null;
     oauthTokenPayload?: string | null;
 }): Promise<{ user: SafeUserDto; isNew: boolean }> {
     const email = normalizeEmail(input.verifiedEmail);
     const encryptor = new FieldEncryptor();
+    const avatarUrl = normalizeOAuthAvatarUrl(input.avatarUrl);
 
     return withTransaction(async tx => {
         const linkedUserId = await userRepository.findOAuthUserId(
@@ -151,6 +155,10 @@ export async function resolveOrCreateOAuthUser(input: {
                 },
                 tx,
             );
+        }
+
+        if (avatarUrl) {
+            await userRepository.updateAvatarUrl(userId, avatarUrl, tx);
         }
 
         await ensureUserDefaults(tx, userId);
