@@ -29,8 +29,12 @@ function renderDeepLinkHandoffHtml(deepLinkUrl: string, nonce: string): string {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Complete Sign-In — QuickDB</title>
     <style nonce="${nonce}">
-      body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#05060a; color:#e6ecf5; display:grid; place-items:center; min-height:100vh; padding:24px; }
-      .card { max-width:460px; width:100%; background:#0b0e16; border:1px solid rgba(230,236,245,0.12); border-radius:16px; padding:32px; box-shadow:0 20px 60px rgba(0,0,0,0.6); }
+      /* Same background as the extension's "Authentication Successful" page that loads next. */
+      body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#0f1117; color:#e6ecf5; display:grid; place-items:center; min-height:100vh; padding:24px; }
+      .card { max-width:460px; width:100%; background:#0b0e16; border:1px solid rgba(230,236,245,0.12); border-radius:16px; padding:32px; box-shadow:0 20px 60px rgba(0,0,0,0.6); opacity:0; animation: qdb-reveal .25s ease 2.5s forwards; }
+      /* The script below navigates away at once, so the card would only flash for a
+         split second before the extension's page. Show it only if we're still here. */
+      @keyframes qdb-reveal { to { opacity:1; } }
       .badge { display:inline-block; font-size:12px; font-weight:700; color:#3fdd9f; background:rgba(63,221,159,0.12); padding:4px 10px; border-radius:999px; margin-bottom:14px; }
       h1 { margin:0 0 10px; font-size:22px; }
       p { margin:0 0 20px; color:#8a97ad; font-size:14px; line-height:1.6; }
