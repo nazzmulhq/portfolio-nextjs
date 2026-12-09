@@ -36,12 +36,9 @@ export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
 
 const ADMIN_GROUPS: NavGroup[] = [
     {
-        title: "Console",
-        items: [{ href: "/quickdb/admin", label: "Overview", icon: "dashboard", exact: true }],
-    },
-    {
-        title: "People",
+        title: "Workspace",
         items: [
+            { href: "/quickdb/admin", label: "Overview", icon: "dashboard", exact: true },
             { href: "/quickdb/admin/users", label: "Users & roles", icon: "users", permission: "admin.users.read" },
             {
                 href: "/quickdb/admin/devices",
@@ -70,7 +67,7 @@ const ADMIN_GROUPS: NavGroup[] = [
         ],
     },
     {
-        title: "Platform",
+        title: "Access & security",
         items: [
             {
                 href: "/quickdb/admin/access",
@@ -78,11 +75,6 @@ const ADMIN_GROUPS: NavGroup[] = [
                 icon: "gate",
                 permission: "admin.settings.manage",
             },
-        ],
-    },
-    {
-        title: "Security",
-        items: [
             { href: "/quickdb/admin/audit-logs", label: "Audit log", icon: "log", permission: "admin.security.read" },
             {
                 href: "/quickdb/admin/login-history",

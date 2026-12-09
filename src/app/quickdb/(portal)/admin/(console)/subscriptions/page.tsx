@@ -31,6 +31,7 @@ export default async function AdminSubscriptionsPage({ searchParams }: PageProps
         <>
             <PageHeader
                 title="Subscriptions"
+                eyebrow="Admin console"
                 description="Every plan a member holds or has held, newest change first. Showing up to 200."
                 actions={
                     <Link href="/quickdb/admin/plans" className="qdb-btn qdb-btn-secondary">

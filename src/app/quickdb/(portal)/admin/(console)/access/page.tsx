@@ -43,6 +43,7 @@ export default async function AdminAccessPage({ searchParams }: PageProps<"/quic
         <>
             <PageHeader
                 title="Access & sign-in"
+                eyebrow="Admin console"
                 description="Who can get in, what they must do first, and which plan they land on."
             />
             <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />
@@ -60,7 +61,7 @@ export default async function AdminAccessPage({ searchParams }: PageProps<"/quic
                 )}
             </Panel>
 
-            <form method="post" action="/api/quickdb/admin/access" className="qdb-stack">
+            <form method="post" action="/api/quickdb/admin/access" className="qdb-stack qdb-admin-settings">
                 <CsrfInput token={session.csrfToken} />
 
                 <Panel

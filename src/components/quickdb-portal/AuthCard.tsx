@@ -172,7 +172,7 @@ export default function AuthCard({
 
     if (layout === "split") {
         return (
-            <main className="qdb-auth">
+            <main className="qdb-auth" data-variant={variant}>
                 <HeroAside hero={variant === "admin" ? ADMIN_HERO : MEMBER_HERO} />
                 <div className="qdb-auth-main">
                     <div className="qdb-auth-form">{body}</div>
@@ -182,7 +182,7 @@ export default function AuthCard({
     }
 
     return (
-        <main className="qdb-auth-centered">
+        <main className="qdb-auth-centered" data-variant={variant}>
             <div className={layout === "wide" ? "qdb-auth-form qdb-auth-form-wide" : "qdb-card-solo"}>
                 <Brand />
                 {steps && <Stepper steps={steps.labels} current={steps.current} />}

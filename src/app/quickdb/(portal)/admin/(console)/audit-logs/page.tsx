@@ -30,6 +30,7 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps<"/q
         <>
             <PageHeader
                 title="Audit log"
+                eyebrow="Admin console"
                 description="Every administrative and account-level change, with who made it and from where. Latest 200 shown."
             />
             <Panel flush>
