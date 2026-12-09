@@ -57,7 +57,7 @@ export const EXTENSION_TOOLS: readonly { key: string; name: string; category: To
 
 export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Core", "Productivity", "Insights", "AI"];
 
-export type PermissionGroup = "Schema" | "Data" | "Charts" | "AI agents";
+export type PermissionGroup = "Schema" | "Data" | "Charts" | "Server" | "AI agents";
 
 /**
  * What a member may do inside the tools: change schema, add, edit or delete
@@ -84,9 +84,10 @@ export const PLAN_PERMISSIONS: readonly {
     { key: "visualization", name: "Visualization", group: "Charts", description: "Turn table rows and query results into charts", tools: ["table_viewer", "query_console", "query_builder"] },
     { key: "export_image", name: "Image download", group: "Charts", description: "Download charts, dashboards and ER diagrams as PNG or SVG", tools: ["erd", "dashboards", "ml_playground"] },
     { key: "mcp_write", name: "AI agent writes", group: "AI agents", description: "Let AI agents change data or schema through QuickDB's MCP tools (reads need MCP Tools & AI Agents)", tools: ["mcp"] },
+    { key: "session_kill", name: "Stop sessions", group: "Server", description: "Stop other sessions and running queries from Server Monitor, SQL (KILL, pg_terminate_backend) or AI agents", tools: ["server_monitor", "query_console", "mcp"] },
 ];
 
-export const PERMISSION_GROUPS: readonly PermissionGroup[] = ["Schema", "Data", "Charts", "AI agents"];
+export const PERMISSION_GROUPS: readonly PermissionGroup[] = ["Schema", "Data", "Charts", "Server", "AI agents"];
 
 /** Admin-created features are stored with this prefix so they can never take a tool's or permission's id. */
 export const CUSTOM_FEATURE_PREFIX = "custom_";

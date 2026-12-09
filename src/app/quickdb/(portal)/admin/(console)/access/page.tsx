@@ -104,6 +104,21 @@ export default async function AdminAccessPage({ searchParams }: PageProps<"/quic
                                 ))}
                             </select>
                         </Field>
+                        <Field
+                            label="Tools and actions a plan doesn't include"
+                            htmlFor="locked_actions"
+                            hint="How the VS Code extension shows them. Either way the extension refuses the action itself; this only changes what members see."
+                        >
+                            <select
+                                id="locked_actions"
+                                name="locked_actions"
+                                defaultValue={policy.lockedActions}
+                                className="qdb-select"
+                            >
+                                <option value="lock">Show them with a lock, so members see what an upgrade adds</option>
+                                <option value="hide">Hide them</option>
+                            </select>
+                        </Field>
                         <p className="qdb-hint">
                             Prices, limits and features are edited on the{" "}
                             <Link href="/quickdb/admin/plans" className="qdb-link">

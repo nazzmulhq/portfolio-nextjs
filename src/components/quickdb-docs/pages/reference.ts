@@ -384,7 +384,7 @@ export const REFERENCE: DocSection = {
                 { t: "h3", text: "Is QuickDB free?" },
                 {
                     t: "p",
-                    text: "Install it free from the VS Code Marketplace or Open VSX, then sign in with a QuickDB account. Your plan decides which tools open and which actions work inside them: creating, changing or dropping tables; adding, editing or deleting rows; import and export; charts and image downloads; and changes made by AI agents. Anything your plan leaves out shows a 🔒 and tells you so when you try it. **Plans** in the QuickDB sidebar lists what each plan includes.",
+                    text: "Install it free from the VS Code Marketplace or Open VSX, then sign in with a QuickDB account. Your plan decides which tools open and which actions work inside them: creating, changing or dropping tables; adding, editing or deleting rows; import and export; charts and image downloads; stopping other sessions; and changes made by AI agents. AI agents can only use the tools your plan includes. Anything your plan leaves out shows a 🔒 and tells you so when you try it, unless your admin chose to hide it. **Plans** in the QuickDB sidebar lists what each plan includes.",
                 },
                 {
                     t: "h3",

@@ -168,6 +168,7 @@ describe("plan permissions", () => {
                 "visualization",
                 "export_image",
                 "mcp_write",
+                "session_kill",
             ],
         );
     });

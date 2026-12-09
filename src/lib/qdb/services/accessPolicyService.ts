@@ -24,8 +24,11 @@ export function allowedToolIds(entitlements: EffectiveEntitlements, policy: Plat
     return [...BUILTIN_FEATURE_KEYS.filter(k => entitlements.features[k]?.enabled), ...custom.sort()];
 }
 
-export function getAccessPolicy() {
+export async function getAccessPolicy() {
     const cfg = getQdbConfig();
+    // Lease keys must stay available while the database is down (cached
+    // leases are still verified against them), so the policy read may fail.
+    const policy = await getPlatformPolicy().catch(() => null);
     return {
         min_client_version: cfg.minClientVersion,
         lease_ttl: 120,
@@ -33,6 +36,15 @@ export function getAccessPolicy() {
         lease_keys: getLeaseJwks(),
         providers: ["github", "google"],
         server_time: Math.floor(Date.now() / 1000),
+        // The extension's platform policy. Sign-in is always required here and
+        // the lease decides every tool ("Login only" mode lists them all), so
+        // only the display choice varies: locked actions with a lock, or hidden.
+        platform: {
+            login_required: true,
+            paid_plans_enabled: true,
+            default_plan_code: policy?.defaultPlanCode ?? "free",
+            locked_actions: policy?.lockedActions ?? "lock",
+        },
     };
 }
 

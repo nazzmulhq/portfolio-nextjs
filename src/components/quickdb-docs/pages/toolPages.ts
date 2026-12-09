@@ -618,7 +618,7 @@ export const TOOL_PAGES: DocPage[] = [
             },
             {
                 t: "p",
-                text: "Kill works on MySQL, PostgreSQL and SQL Server sessions, MongoDB operations (killOp), Redis clients (CLIENT KILL), Elasticsearch tasks, RabbitMQ connections and ClickHouse queries (KILL QUERY).",
+                text: "Kill works on MySQL, PostgreSQL and SQL Server sessions, MongoDB operations (killOp), Redis clients (CLIENT KILL), Elasticsearch tasks, RabbitMQ connections and ClickHouse queries (KILL QUERY). Stopping a session is its own plan action, **Stop sessions**: without it Kill shows a 🔒 (or is hidden), and `KILL` or `pg_terminate_backend` in the SQL Console is refused the same way.",
             },
             {
                 t: "shot",
