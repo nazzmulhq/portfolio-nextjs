@@ -13,7 +13,7 @@ import {
 } from "react";
 import { DRAWER_ID, MENU_BUTTON_ID, drawerStore } from "./drawerStore";
 
-export interface DrawerNode {
+interface DrawerNode {
     title: string;
     slug?: string;
     children?: DrawerNode[];
@@ -26,7 +26,7 @@ export interface DrawerSeriesLink {
 }
 
 /** The series the reader is in, when the drawer is shown on a series page. */
-export interface DrawerSeries {
+interface DrawerSeries {
     key: string;
     base: string;
     homeTitle: string;

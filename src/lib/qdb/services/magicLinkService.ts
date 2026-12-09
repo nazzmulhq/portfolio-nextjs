@@ -18,9 +18,9 @@ import {
     toSafeUserDto,
 } from "./userService";
 
-export type LoginIntent = "member" | "admin";
+type LoginIntent = "member" | "admin";
 
-export interface RequestMagicLinkResult {
+interface RequestMagicLinkResult {
     ok: boolean;
     rateLimited?: boolean;
     devPreviewKey?: string;

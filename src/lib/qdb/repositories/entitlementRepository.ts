@@ -1,5 +1,5 @@
 import { randomUuid } from "../crypto";
-import { executeSql, queryOne, queryRows, type QueryExecutor } from "../db";
+import { queryOne, queryRows, type QueryExecutor } from "../db";
 
 export interface PlanRow {
     id: string;
@@ -10,7 +10,6 @@ export interface PlanRow {
     billing_interval: string;
     stripe_price_id: string | null;
     device_limit: number;
-    storage_limit_mb: number;
     description: string | null;
     is_active: number | boolean;
     is_public: number | boolean;
@@ -19,7 +18,7 @@ export interface PlanRow {
 }
 
 const PLAN_COLUMNS = `id, code, name, price_cents, currency, billing_interval, stripe_price_id, device_limit,
-    storage_limit_mb, description, is_active, is_public, sort_order, badge_label`;
+    description, is_active, is_public, sort_order, badge_label`;
 
 export const entitlementRepository = {
     async listPlans(filter: { includeInactive?: boolean; publicOnly?: boolean } = {}) {
@@ -41,12 +40,11 @@ export const entitlementRepository = {
             plan_id: string;
             feature_key: string;
             is_enabled: number | boolean;
-            limit_value: number | null;
             available_from: Date | string | null;
             available_until: Date | string | null;
             min_extension_version: string | null;
         }>(
-            `SELECT plan_id, feature_key, is_enabled, limit_value, available_from, available_until, min_extension_version
+            `SELECT plan_id, feature_key, is_enabled, available_from, available_until, min_extension_version
              FROM plan_features WHERE plan_id IN (${placeholders})
              ORDER BY feature_key ASC`,
             planIds,
@@ -84,11 +82,10 @@ export const entitlementRepository = {
             currency: string;
             billing_interval: string;
             device_limit: number;
-            storage_limit_mb: number;
         }>(
             `SELECT s.id AS sub_id, s.status, s.current_period_end, s.cancel_at_period_end, s.trial_end,
                     p.id AS plan_id, p.code AS plan_code, p.name AS plan_name, p.price_cents, p.currency,
-                    p.billing_interval, p.device_limit, p.storage_limit_mb
+                    p.billing_interval, p.device_limit
              FROM subscriptions s
              INNER JOIN subscription_plans p ON p.id = s.plan_id
              WHERE s.user_id = ?
@@ -156,10 +153,7 @@ export const entitlementRepository = {
         return tx.queryRows<{
             feature_key: string;
             is_enabled: number | boolean;
-            limit_value: number | null;
-        }>(`SELECT feature_key, is_enabled, limit_value FROM plan_features WHERE plan_id = ?`, [
-            planId,
-        ]);
+        }>(`SELECT feature_key, is_enabled FROM plan_features WHERE plan_id = ?`, [planId]);
     },
 
     async upsertUserEntitlement(
@@ -167,7 +161,6 @@ export const entitlementRepository = {
             userId: string;
             featureKey: string;
             isEnabled: boolean;
-            limitValue: number | null;
             source: "plan" | "trial" | "admin_override";
             expiresAt: Date | null;
         },
@@ -182,11 +175,10 @@ export const entitlementRepository = {
         }
         await tx.executeSql(
             `INSERT INTO user_entitlements
-             (id, user_id, feature_key, is_enabled, limit_value, source, expires_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
+             (id, user_id, feature_key, is_enabled, source, expires_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
              ON DUPLICATE KEY UPDATE
                is_enabled = VALUES(is_enabled),
-               limit_value = VALUES(limit_value),
                source = VALUES(source),
                expires_at = VALUES(expires_at),
                updated_at = UTC_TIMESTAMP(6)`,
@@ -195,7 +187,6 @@ export const entitlementRepository = {
                 input.userId,
                 input.featureKey,
                 input.isEnabled,
-                input.limitValue,
                 input.source,
                 input.expiresAt,
             ],
@@ -206,11 +197,10 @@ export const entitlementRepository = {
         return queryRows<{
             feature_key: string;
             is_enabled: number | boolean;
-            limit_value: number | null;
             source: string;
             expires_at: Date | string | null;
         }>(
-            `SELECT feature_key, is_enabled, limit_value, source, expires_at
+            `SELECT feature_key, is_enabled, source, expires_at
              FROM user_entitlements WHERE user_id = ?`,
             [userId],
         );
@@ -227,57 +217,6 @@ export const entitlementRepository = {
              FROM parental_control_policies WHERE user_id = ?`,
             [userId],
         );
-    },
-
-    async listUsageForDate(userId: string, periodDate: string) {
-        return queryRows<{ feature_key: string; request_count: number }>(
-            `SELECT feature_key, request_count
-             FROM usage_metrics WHERE user_id = ? AND period_date = ?`,
-            [userId, periodDate],
-        );
-    },
-
-    async incrementUsageMetric(
-        userId: string,
-        featureKey: string,
-        periodDate: string,
-        tokensUsed: number,
-    ): Promise<void> {
-        await executeSql(
-            `INSERT INTO usage_metrics
-             (id, user_id, feature_key, period_date, request_count, tokens_used, updated_at)
-             VALUES (?, ?, ?, ?, 1, ?, UTC_TIMESTAMP(6))
-             ON DUPLICATE KEY UPDATE
-               request_count = request_count + 1,
-               tokens_used = tokens_used + VALUES(tokens_used),
-               updated_at = UTC_TIMESTAMP(6)`,
-            [randomUuid(), userId, featureKey, periodDate, tokensUsed],
-        );
-    },
-
-    async listUsageHistory(userId: string, limit = 60) {
-        return queryRows<{
-            feature_key: string;
-            period_date: Date | string;
-            request_count: number;
-            tokens_used: number;
-        }>(
-            `SELECT feature_key, period_date, request_count, tokens_used
-             FROM usage_metrics
-             WHERE user_id = ?
-             ORDER BY period_date DESC, feature_key ASC
-             LIMIT ${Math.max(1, Math.min(500, Math.trunc(limit) || 1))}`,
-            [userId],
-        );
-    },
-
-    async getUserStorageBytes(userId: string): Promise<number> {
-        const row = await queryOne<{ total_bytes: number | null }>(
-            `SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes
-             FROM user_storage_files WHERE user_id = ? AND deleted_at IS NULL`,
-            [userId],
-        );
-        return Number(row?.total_bytes ?? 0);
     },
 
     async listActiveDeviceIds(userId: string) {

@@ -1,5 +1,5 @@
 import { evaluateGate, hasGate, type FeatureGate } from "../featureGates";
-import { atomicCheckAndIncrementQuota, kvDel, kvGet, kvSetEx } from "../redis";
+import { kvDel, kvGet, kvSetEx } from "../redis";
 import { entitlementRepository } from "../repositories";
 import type { PlanRow } from "../repositories/entitlementRepository";
 import { getPlatformPolicy, plansVisibleToMembers } from "./platformPolicyService";
@@ -12,10 +12,6 @@ import {
     type PlanWithFeatures,
 } from "./types";
 
-function todayDateStr(): string {
-    return new Date().toISOString().slice(0, 10);
-}
-
 function toPlanSummary(r: PlanRow): PlanSummary {
     return {
         id: r.id,
@@ -26,7 +22,6 @@ function toPlanSummary(r: PlanRow): PlanSummary {
         billingInterval: r.billing_interval,
         stripePriceId: r.stripe_price_id,
         deviceLimit: Number(r.device_limit),
-        storageLimitMb: Number(r.storage_limit_mb),
         description: r.description || "",
         isActive: toBool(r.is_active),
         isPublic: toBool(r.is_public),
@@ -59,7 +54,6 @@ async function loadActivePlanCatalog(): Promise<PlanWithFeatures[]> {
             .map(f => ({
                 featureKey: f.feature_key,
                 enabled: toBool(f.is_enabled),
-                limitValue: f.limit_value === null ? null : Number(f.limit_value),
                 availableFrom: toIso(f.available_from),
                 availableUntil: toIso(f.available_until),
                 minVersion: f.min_extension_version || null,
@@ -85,7 +79,7 @@ export async function findActivePlan(code: string): Promise<PlanWithFeatures | n
     return plans.find(p => p.code === code) ?? null;
 }
 
-export interface EffectivePlanLimits {
+interface EffectivePlanLimits {
     subscriptionId: string | null;
     planCode: string;
     planName: string;
@@ -95,7 +89,6 @@ export interface EffectivePlanLimits {
     isPaid: boolean;
     status: string;
     deviceLimit: number;
-    storageLimitMb: number;
     expiresAt: string | null;
     trialEndsAt: string | null;
     cancelAtPeriodEnd: boolean;
@@ -116,7 +109,6 @@ export async function getUserEffectivePlanLimits(userId: string): Promise<Effect
             isPaid: false,
             status: "none",
             deviceLimit: 1,
-            storageLimitMb: 100,
             expiresAt: null,
             trialEndsAt: null,
             cancelAtPeriodEnd: false,
@@ -142,7 +134,6 @@ export async function getUserEffectivePlanLimits(userId: string): Promise<Effect
         isPaid: Number(row.price_cents) > 0,
         status,
         deviceLimit: Number(row.device_limit),
-        storageLimitMb: Number(row.storage_limit_mb),
         expiresAt: toIso(row.current_period_end),
         trialEndsAt: toIso(row.trial_end),
         cancelAtPeriodEnd: toBool(row.cancel_at_period_end),
@@ -230,13 +221,10 @@ async function computeEntitlements(
 
     const plan = await getUserEffectivePlanLimits(userId);
     const subEligible = plan.status === "active" || plan.status === "trialing";
-    const today = todayDateStr();
 
-    const [entRows, parentalRow, usageRows, usedBytes, deviceRows] = await Promise.all([
+    const [entRows, parentalRow, deviceRows] = await Promise.all([
         entitlementRepository.listUserEntitlements(userId),
         entitlementRepository.getParentalPolicy(userId),
-        entitlementRepository.listUsageForDate(userId, today),
-        entitlementRepository.getUserStorageBytes(userId),
         entitlementRepository.listActiveDeviceIds(userId),
     ]);
 
@@ -248,11 +236,6 @@ async function computeEntitlements(
         }
     }
 
-    const usageMap = new Map<string, number>();
-    for (const u of usageRows) {
-        usageMap.set(u.feature_key, Number(u.request_count));
-    }
-
     const features: EffectiveEntitlements["features"] = {};
     for (const ent of entRows) {
         const notExpired = !ent.expires_at || new Date(ent.expires_at).getTime() > Date.now();
@@ -262,14 +245,7 @@ async function computeEntitlements(
             toBool(ent.is_enabled) &&
             !restrictedSet.has(ent.feature_key);
 
-        features[ent.feature_key] = {
-            enabled,
-            ...(ent.limit_value !== null ? { daily_limit: Number(ent.limit_value) } : {}),
-            ...(usageMap.has(ent.feature_key) || ent.limit_value !== null
-                ? { used_today: usageMap.get(ent.feature_key) ?? 0 }
-                : {}),
-            source: ent.source,
-        };
+        features[ent.feature_key] = { enabled, source: ent.source };
     }
 
     const activeDeviceMatch = deviceId
@@ -292,10 +268,6 @@ async function computeEntitlements(
             device_limit: plan.deviceLimit,
             active_devices_count: deviceRows.length,
         },
-        storage: {
-            used_mb: Math.round((usedBytes / (1024 * 1024)) * 100) / 100,
-            limit_mb: plan.storageLimitMb,
-        },
     };
 
     if (!deviceId) {
@@ -306,111 +278,4 @@ async function computeEntitlements(
 
 export async function invalidateEntitlementCache(userId: string): Promise<void> {
     await kvDel(`entitlements:${userId}`);
-}
-
-export type FeatureCheckOutcome =
-    | { ok: true; entitlements: EffectiveEntitlements }
-    | { ok: false; status: 403 | 429; code: string; message: string };
-
-/**
- * 6-stage server-side feature & atomic quota enforcement.
- * Never trusts client UI state or cached offline flags.
- */
-export async function requireFeatureAndConsumeQuota(
-    userId: string,
-    featureKey: string,
-    tokensUsed = 0,
-    clientVersion?: string | null,
-): Promise<FeatureCheckOutcome> {
-    const entitlements = await getEffectiveEntitlements(userId, undefined, clientVersion);
-    const subStatus = entitlements.subscription.status;
-
-    if (subStatus !== "active" && subStatus !== "trialing") {
-        return {
-            ok: false,
-            status: 403,
-            code: "SUBSCRIPTION_REQUIRED",
-            message: `Active subscription required (current status: ${subStatus}).`,
-        };
-    }
-
-    const feat = entitlements.features[featureKey];
-    if (feat?.gated) {
-        const why = {
-            not_started: "is not available yet",
-            ended: "is no longer available",
-            version: `needs QuickDB ${feat.min_version ?? "a newer version"} or later`,
-        }[feat.gated];
-        return {
-            ok: false,
-            status: 403,
-            code: "FEATURE_NOT_AVAILABLE",
-            message: `Feature "${featureKey}" ${why}.`,
-        };
-    }
-    if (!feat || !feat.enabled) {
-        return {
-            ok: false,
-            status: 403,
-            code: "FEATURE_NOT_AVAILABLE",
-            message: `Feature "${featureKey}" is disabled or not included in your plan.`,
-        };
-    }
-
-    const today = todayDateStr();
-    if (typeof feat.daily_limit === "number") {
-        const quotaKey = `quota:${userId}:${featureKey}:${today}`;
-        const quotaRes = await atomicCheckAndIncrementQuota(quotaKey, feat.daily_limit, 90_000);
-        if (!quotaRes.allowed) {
-            return {
-                ok: false,
-                status: 429,
-                code: "QUOTA_EXCEEDED",
-                message: `Daily quota (${feat.daily_limit}) reached for "${featureKey}".`,
-            };
-        }
-    }
-
-    await entitlementRepository.incrementUsageMetric(userId, featureKey, today, tokensUsed);
-    await invalidateEntitlementCache(userId);
-    return { ok: true, entitlements };
-}
-
-export async function getUserUsageSummary(userId: string) {
-    const rows = await entitlementRepository.listUsageHistory(userId, 60);
-
-    const today = todayDateStr();
-    let requestsToday = 0;
-    let tokensToday = 0;
-    let requestsTotal = 0;
-    let tokensTotal = 0;
-
-    const history = rows.map(r => {
-        const dStr =
-            r.period_date instanceof Date
-                ? r.period_date.toISOString().slice(0, 10)
-                : String(r.period_date).slice(0, 10);
-        const reqs = Number(r.request_count);
-        const toks = Number(r.tokens_used);
-        requestsTotal += reqs;
-        tokensTotal += toks;
-        if (dStr === today) {
-            requestsToday += reqs;
-            tokensToday += toks;
-        }
-        return {
-            featureKey: r.feature_key,
-            periodDate: dStr,
-            requestCount: reqs,
-            tokensUsed: toks,
-        };
-    });
-
-    return {
-        requestsToday,
-        tokensToday,
-        requestsTotal,
-        tokensTotal,
-        history,
-    };
 }

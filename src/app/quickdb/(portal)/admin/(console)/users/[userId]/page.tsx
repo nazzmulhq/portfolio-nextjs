@@ -4,8 +4,8 @@ import CopyButton from "@src/components/quickdb-portal/client/CopyButton";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
 import { formatDate, formatRelative } from "@src/components/quickdb-portal/format";
-import { featureLabel } from "@src/components/quickdb-portal/PlanCard";
 import { Badge, CsrfInput, EmptyRow, Field, PageHeader, Panel, StatusBadge } from "@src/components/quickdb-portal/ui";
+import { toolName } from "@src/lib/qdb/catalog";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
 import { getAdminUserDetail } from "@src/lib/qdb/services/adminService";
 import { listActivePlans } from "@src/lib/qdb/services/entitlementService";
@@ -208,23 +208,22 @@ export default async function AdminUserDetailPage({ params, searchParams }: Page
                     </div>
                 </Panel>
 
-                <Panel title="Effective features" flush>
+                <Panel title="Tools" flush>
                     <div className="qdb-table-wrap">
                         <table className="qdb-table">
                             <tbody>
                                 {entitlements.map(e => (
                                     <tr key={e.feature_key}>
                                         <td>
-                                            <div className="qdb-cell-main">{featureLabel(e.feature_key)}</div>
+                                            <div className="qdb-cell-main">{toolName(e.feature_key)}</div>
                                             <div className="qdb-cell-sub">from {e.source.replace("_", " ")}</div>
                                         </td>
                                         <td>
                                             {toBool(e.is_enabled) ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}
                                         </td>
-                                        <td className="qdb-num">{e.limit_value ?? "No limit"}</td>
                                     </tr>
                                 ))}
-                                {entitlements.length === 0 && <EmptyRow colSpan={3} title="No features yet" />}
+                                {entitlements.length === 0 && <EmptyRow colSpan={2} title="No tools yet" />}
                             </tbody>
                         </table>
                     </div>

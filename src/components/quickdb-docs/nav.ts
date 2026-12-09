@@ -40,7 +40,7 @@ export interface NavLeaf {
 }
 
 /** A collapsible group, like the Tools view's "Query" or "AI". */
-export interface NavGroup {
+interface NavGroup {
     title: string;
     icon: string;
     /** One of the Tools view's chart colours. */
@@ -48,7 +48,7 @@ export interface NavGroup {
     items: NavLeaf[];
 }
 
-export interface NavSection {
+interface NavSection {
     title: string;
     items: (NavLeaf | NavGroup)[];
 }

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import BlogDrawer, { type DrawerSeriesLink } from "./BlogDrawer";
 
-export interface SideNode {
+interface SideNode {
     title: string;
     slug?: string;
     children?: SideNode[];

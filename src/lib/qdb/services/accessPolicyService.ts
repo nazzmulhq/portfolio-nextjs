@@ -1,50 +1,23 @@
+import { EXTENSION_TOOLS } from "../catalog";
 import { getQdbConfig } from "../config";
 import { authRepository } from "../repositories";
 import { getLeaseJwks, signClientAccessLease } from "../security";
 import { getEffectiveEntitlements } from "./entitlementService";
 import { ensureFallbackPlan } from "./onboardingService";
-import type { ExtensionAuthContext } from "./types";
+import { getPlatformPolicy, type PlatformPolicy } from "./platformPolicyService";
+import type { EffectiveEntitlements, ExtensionAuthContext } from "./types";
 
-export const FREE_EXTENSION_FEATURES = [
-    "connections",
-    "table_viewer",
-    "query_console",
-    "query_builder",
-    "saved_queries",
-    "snippets",
-    "import_export",
-    "erd",
-    "mcp",
-    "ml_playground",
-] as const;
-
-export const PRO_PRODUCTIVITY_AND_INSIGHTS_FEATURES = [
-    "data_compare",
-    "schema_compare",
-    "pivot",
-    "aggregation_builder",
-    "code_gen",
-    "migration_generator",
-    "seed_data",
-    "schema_search",
-    "data_profile",
-    "index_analysis",
-    "database_health",
-    "query_profiler",
-    "server_monitor",
-    "query_history_dashboard",
-    "dashboards",
-    "schema_docs",
-    "user_privileges",
-] as const;
-
-export const PRO_AI_FEATURES = [
-    "ai_sql",
-    "ai_chat",
-    "ai_advisor",
-    "ai_data_quality",
-    "ai_schema_docs",
-] as const;
+/**
+ * The tool ids a member may open, as the lease lists them. "Login only" mode is
+ * the sign-in-only release: every tool for every signed-in member. Otherwise
+ * the member's plan decides (per-tool rows, gates and admin overrides applied).
+ */
+export function allowedToolIds(entitlements: EffectiveEntitlements, policy: PlatformPolicy): string[] {
+    if (policy.planMode === "login_only") return EXTENSION_TOOLS.map(t => t.key);
+    const status = entitlements.subscription.status;
+    if (status !== "active" && status !== "trialing") return [];
+    return EXTENSION_TOOLS.filter(t => entitlements.features[t.key]?.enabled).map(t => t.key);
+}
 
 export function getAccessPolicy() {
     const cfg = getQdbConfig();
@@ -95,8 +68,9 @@ export async function issueClientLease(input: {
 
     const plan = entitlements.subscription.plan;
     const status = entitlements.subscription.status;
+    const policy = await getPlatformPolicy();
     const subEligible = status === "active" || status === "trialing";
-    if (!subEligible) {
+    if (!subEligible && policy.planMode !== "login_only") {
         return {
             ok: false,
             status: 403,
@@ -105,44 +79,8 @@ export async function issueClientLease(input: {
         };
     }
 
-    const enabledSet = new Set<string>();
-
-    for (const [key, entry] of Object.entries(entitlements.features)) {
-        if (entry.enabled) {
-            enabledSet.add(key);
-        }
-    }
-
-    if (entitlements.features.basic_tools?.enabled !== false) {
-        for (const key of FREE_EXTENSION_FEATURES) {
-            enabledSet.add(key);
-        }
-    }
-
-    const isPaidOrTrial = Boolean(entitlements.subscription.isPaid) || status === "trialing";
-    if (isPaidOrTrial || entitlements.features.advanced_analysis?.enabled) {
-        if (entitlements.features.advanced_analysis?.enabled !== false) {
-            for (const key of PRO_PRODUCTIVITY_AND_INSIGHTS_FEATURES) {
-                enabledSet.add(key);
-            }
-        }
-    }
-
-    if (isPaidOrTrial && entitlements.features.ai_generation?.enabled !== false) {
-        for (const key of PRO_AI_FEATURES) {
-            enabledSet.add(key);
-        }
-    }
-
-    const limits: Record<string, number> = {
-        devices: entitlements.device.device_limit,
-        storage_mb: entitlements.storage.limit_mb,
-    };
-    if (typeof entitlements.features.ai_generation?.daily_limit === "number") {
-        limits.ai_daily = entitlements.features.ai_generation.daily_limit;
-    }
-
-    const features = Array.from(enabledSet);
+    const features = allowedToolIds(entitlements, policy);
+    const limits = { devices: entitlements.device.device_limit };
     const signed = signClientAccessLease({
         userId: input.ctx.user.id,
         sessionId: input.ctx.sessionId,

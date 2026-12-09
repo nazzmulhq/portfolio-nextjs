@@ -190,20 +190,6 @@ export const settingsRepository = {
         return res.affectedRows === 1;
     },
 
-    async insertAiConversation(input: {
-        id: string;
-        userId: string;
-        title: string;
-        summaryText: string;
-    }): Promise<void> {
-        await executeSql(
-            `INSERT INTO ai_conversations
-             (id, user_id, title, summary_text, is_archived, archived_at, deleted_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, FALSE, NULL, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
-            [input.id, input.userId, input.title, input.summaryText],
-        );
-    },
-
     async listArchivedChats(userId: string, search: string) {
         const cleaned = search.trim();
         if (cleaned) {
@@ -252,78 +238,6 @@ export const settingsRepository = {
              SET deleted_at = UTC_TIMESTAMP(6), updated_at = UTC_TIMESTAMP(6)
              WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
             [chatId, userId],
-        );
-        return res.affectedRows === 1;
-    },
-
-    async listStorageFiles(userId: string) {
-        return queryRows<{
-            id: string;
-            file_name: string;
-            mime_type: string;
-            size_bytes: number;
-            sha256_checksum: string;
-            created_at: Date | string;
-        }>(
-            `SELECT id, file_name, mime_type, size_bytes, sha256_checksum, created_at
-             FROM user_storage_files WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`,
-            [userId],
-        );
-    },
-
-    async insertStorageObjectAndFile(
-        input: {
-            fileId: string;
-            userId: string;
-            fileName: string;
-            storageKey: string;
-            mimeType: string;
-            sizeBytes: number;
-            checksum: string;
-            buffer: Buffer;
-        },
-        tx: QueryExecutor,
-    ): Promise<void> {
-        await tx.executeSql(
-            `INSERT INTO storage_objects (storage_key, content_blob, created_at) VALUES (?, ?, UTC_TIMESTAMP(6))`,
-            [input.storageKey, input.buffer],
-        );
-        await tx.executeSql(
-            `INSERT INTO user_storage_files
-             (id, user_id, file_name, storage_key, mime_type, size_bytes, sha256_checksum, created_at, deleted_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), NULL)`,
-            [
-                input.fileId,
-                input.userId,
-                input.fileName,
-                input.storageKey,
-                input.mimeType,
-                input.sizeBytes,
-                input.checksum,
-            ],
-        );
-    },
-
-    async findStorageFileBlobScoped(fileId: string, userId: string) {
-        return queryOne<{
-            id: string;
-            file_name: string;
-            mime_type: string;
-            content_blob: Buffer;
-        }>(
-            `SELECT f.id, f.file_name, f.mime_type, o.content_blob
-             FROM user_storage_files f
-             INNER JOIN storage_objects o ON o.storage_key = f.storage_key
-             WHERE f.id = ? AND f.user_id = ? AND f.deleted_at IS NULL`,
-            [fileId, userId],
-        );
-    },
-
-    async softDeleteStorageFileScoped(fileId: string, userId: string): Promise<boolean> {
-        const res = await executeSql(
-            `UPDATE user_storage_files SET deleted_at = UTC_TIMESTAMP(6)
-             WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
-            [fileId, userId],
         );
         return res.affectedRows === 1;
     },
@@ -414,11 +328,6 @@ export const settingsRepository = {
             `UPDATE ai_conversations SET deleted_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND deleted_at IS NULL`,
             [userId],
         );
-        await tx.executeSql(
-            `UPDATE user_storage_files SET deleted_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND deleted_at IS NULL`,
-            [userId],
-        );
-        await tx.executeSql(`DELETE FROM usage_metrics WHERE user_id = ?`, [userId]);
         await tx.executeSql(`DELETE FROM notification_logs WHERE user_id = ?`, [userId]);
     },
 
@@ -434,10 +343,6 @@ export const settingsRepository = {
             ),
             queryRows(
                 `SELECT id, title, is_archived, created_at FROM ai_conversations WHERE user_id = ? AND deleted_at IS NULL`,
-                [userId],
-            ),
-            queryRows(
-                `SELECT id, file_name, mime_type, size_bytes, created_at FROM user_storage_files WHERE user_id = ? AND deleted_at IS NULL`,
                 [userId],
             ),
             queryRows(

@@ -15,7 +15,6 @@ const syncPrefSchema = z.strictObject({
         "general",
         "appearance",
         "notifications",
-        "voice",
         "personalization",
         "pets",
         "keyboard",

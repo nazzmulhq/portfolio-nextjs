@@ -1,7 +1,7 @@
 import { executeSql, queryOne, queryRows, type QueryExecutor } from "../db";
 import type { UserRow } from "../services/types";
 
-export interface WebSessionRow {
+interface WebSessionRow {
     id: string;
     user_id: string;
     session_hash: string;
@@ -11,7 +11,7 @@ export interface WebSessionRow {
     revoked_at: Date | string | null;
 }
 
-export interface RefreshTokenLockRow {
+interface RefreshTokenLockRow {
     id: string;
     user_id: string;
     device_id: string;

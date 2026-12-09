@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
 
-export type AppEnv = "development" | "test" | "production";
-export type EmailProvider = "console" | "smtp" | "resend";
+type AppEnv = "development" | "test" | "production";
+type EmailProvider = "console" | "smtp" | "resend";
 
-export interface QdbConfig {
+interface QdbConfig {
     appEnv: AppEnv;
     isProd: boolean;
     siteUrl: string;
@@ -317,8 +317,4 @@ export function getQdbConfig(forceReload = false): QdbConfig {
     };
 
     return cachedConfig;
-}
-
-export function resetQdbConfigCache(): void {
-    cachedConfig = null;
 }

@@ -1,6 +1,6 @@
 import { FC, ReactNode } from "react";
 
-export interface ISectionHeading {
+interface ISectionHeading {
     /** Written as a code comment above the title, e.g. "where I've worked". */
     comment: string;
     title: string;

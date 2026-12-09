@@ -3,7 +3,7 @@
 import { FC, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
-export interface INavBar {}
+interface INavBar {}
 
 const SECTIONS = ["Home", "Skills", "Experience", "Education", "Works"];
 

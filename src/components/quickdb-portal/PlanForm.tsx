@@ -1,19 +1,16 @@
-import { FEATURE_DESCRIPTIONS } from "@src/lib/qdb/catalog";
-import { PLAN_CURRENCIES, type AdminPlanRow } from "@src/lib/qdb/services/planCatalogService";
+import { EXTENSION_TOOLS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
+import {
+    PLAN_CURRENCIES,
+    type AdminPlanRow,
+} from "@src/lib/qdb/services/planCatalogService";
 import SubmitButton from "./client/SubmitButton";
-import { featureLabel } from "./PlanCard";
+import { gateSummary } from "./format";
 import { CsrfInput, Field, Panel, Switch } from "./ui";
 
 /**
  * Create/edit form for a plan. Field names match planCatalogService.parsePlanForm.
+ * A new plan starts with the core tools ticked.
  */
-function gateSummary(f?: { availableFrom: string | null; availableUntil: string | null; minVersion: string | null }) {
-    const parts: string[] = [];
-    if (f?.availableFrom) parts.push(`from ${f.availableFrom.slice(0, 10)}`);
-    if (f?.availableUntil) parts.push(`until ${f.availableUntil.slice(0, 10)}`);
-    if (f?.minVersion) parts.push(`v${f.minVersion}+`);
-    return parts.join(" · ");
-}
 
 export default function PlanForm({
     action,
@@ -24,8 +21,12 @@ export default function PlanForm({
     csrfToken: string;
     plan?: AdminPlanRow;
 }) {
-    const featureMap = new Map(plan?.features.map(f => [f.featureKey, f]) ?? []);
-    const price = plan ? (plan.priceCents / 100).toFixed(plan.priceCents % 100 === 0 ? 0 : 2) : "";
+    const featureMap = new Map(
+        plan?.features.map(f => [f.featureKey, f]) ?? [],
+    );
+    const price = plan
+        ? (plan.priceCents / 100).toFixed(plan.priceCents % 100 === 0 ? 0 : 2)
+        : "";
 
     return (
         <form method="post" action={action} className="qdb-stack">
@@ -34,7 +35,10 @@ export default function PlanForm({
             <input type="hidden" name="storage_limit_mb" value={plan?.storageLimitMb ?? 100} />
 
             <div className="qdb-cols">
-                <Panel title="Details" description="What members see on the plan card.">
+                <Panel
+                    title="Details"
+                    description="What members see on the plan card."
+                >
                     <div className="qdb-form">
                         <div className="qdb-form-grid">
                             <Field label="Name" htmlFor="name">
@@ -51,7 +55,11 @@ export default function PlanForm({
                             <Field
                                 label="Code"
                                 htmlFor="code"
-                                hint={plan ? "Codes can't change once a plan exists." : "Lowercase, used by the API and extension."}
+                                hint={
+                                    plan
+                                        ? "Codes can't change once a plan exists."
+                                        : "Lowercase, used by the API and extension."
+                                }
                             >
                                 <input
                                     id="code"
@@ -65,7 +73,11 @@ export default function PlanForm({
                                 />
                             </Field>
                         </div>
-                        <Field label="Description" htmlFor="description" hint="One sentence. Up to 300 characters.">
+                        <Field
+                            label="Description"
+                            htmlFor="description"
+                            hint="One sentence. Up to 300 characters."
+                        >
                             <textarea
                                 id="description"
                                 name="description"
@@ -76,7 +88,11 @@ export default function PlanForm({
                             />
                         </Field>
                         <div className="qdb-form-grid">
-                            <Field label="Badge" htmlFor="badge_label" hint="Optional, for example “Popular”. Highlights the card.">
+                            <Field
+                                label="Badge"
+                                htmlFor="badge_label"
+                                hint="Optional, for example “Popular”. Highlights the card."
+                            >
                                 <input
                                     id="badge_label"
                                     name="badge_label"
@@ -85,7 +101,11 @@ export default function PlanForm({
                                     className="qdb-input"
                                 />
                             </Field>
-                            <Field label="Display order" htmlFor="sort_order" hint="Lower numbers appear first.">
+                            <Field
+                                label="Display order"
+                                htmlFor="sort_order"
+                                hint="Lower numbers appear first."
+                            >
                                 <input
                                     id="sort_order"
                                     name="sort_order"
@@ -106,10 +126,17 @@ export default function PlanForm({
                     </div>
                 </Panel>
 
-                <Panel title="Price and limits" description="Price changes apply to new checkouts; current subscribers keep their price until they renew.">
+                <Panel
+                    title="Price and devices"
+                    description="Price changes apply to new checkouts; current subscribers keep their price until they renew."
+                >
                     <div className="qdb-form">
                         <div className="qdb-form-grid-3">
-                            <Field label="Price" htmlFor="price" hint="0 makes it free.">
+                            <Field
+                                label="Price"
+                                htmlFor="price"
+                                hint="0 makes it free."
+                            >
                                 <input
                                     id="price"
                                     name="price"
@@ -122,7 +149,12 @@ export default function PlanForm({
                                 />
                             </Field>
                             <Field label="Currency" htmlFor="currency">
-                                <select id="currency" name="currency" defaultValue={plan?.currency ?? "usd"} className="qdb-select">
+                                <select
+                                    id="currency"
+                                    name="currency"
+                                    defaultValue={plan?.currency ?? "usd"}
+                                    className="qdb-select"
+                                >
                                     {PLAN_CURRENCIES.map(c => (
                                         <option key={c} value={c}>
                                             {c.toUpperCase()}
@@ -134,7 +166,11 @@ export default function PlanForm({
                                 <select
                                     id="billing_interval"
                                     name="billing_interval"
-                                    defaultValue={plan?.billingInterval === "year" ? "year" : "month"}
+                                    defaultValue={
+                                        plan?.billingInterval === "year"
+                                            ? "year"
+                                            : "month"
+                                    }
                                     className="qdb-select"
                                 >
                                     <option value="month">Monthly</option>
@@ -143,7 +179,11 @@ export default function PlanForm({
                             </Field>
                         </div>
                         <div className="qdb-form-grid">
-                            <Field label="Devices" htmlFor="device_limit" hint="VS Code installs per member.">
+                            <Field
+                                label="Devices"
+                                htmlFor="device_limit"
+                                hint="VS Code installs per member."
+                            >
                                 <input
                                     id="device_limit"
                                     name="device_limit"
@@ -174,87 +214,124 @@ export default function PlanForm({
             </div>
 
             <Panel
-                title="Features"
-                description="Tick the features this plan includes and set a daily limit where it applies. Under Availability, a feature can open or close on a date, or need a minimum extension version. Saving updates every current subscriber."
+                title="Tools"
+                description="Tick the QuickDB tools this plan includes; the extension unlocks exactly these. Under Availability, a tool can open or close on a date, or need a minimum extension version. Saving updates every current member of the plan."
                 footer={
                     <>
                         <span className="qdb-hint">
-                            Per-user overrides set by an admin are left as they are.
+                            Per-user overrides set by an admin are left as they
+                            are.
                         </span>
-                        <SubmitButton pendingLabel="Saving">{plan ? "Save plan" : "Create plan"}</SubmitButton>
+                        <SubmitButton pendingLabel="Saving">
+                            {plan ? "Save plan" : "Create plan"}
+                        </SubmitButton>
                     </>
                 }
             >
-                {Object.entries(FEATURE_DESCRIPTIONS).map(([key, description]) => {
-                    const current = featureMap.get(key);
-                    const gated = Boolean(current?.availableFrom || current?.availableUntil || current?.minVersion);
-                    return (
-                        <div key={key} className="qdb-feature-row">
-                            <label className="qdb-check">
-                                <input
-                                    type="checkbox"
-                                    name={`feature_${key}_enabled`}
-                                    defaultChecked={current?.enabled ?? key === "basic_tools"}
-                                />
-                                <span className="qdb-switch-text">
-                                    <span className="qdb-switch-title">{featureLabel(key)}</span>
-                                    <span className="qdb-hint">{description}</span>
-                                </span>
-                            </label>
-                            <Field label="Daily limit" htmlFor={`feature_${key}_limit`}>
-                                <input
-                                    id={`feature_${key}_limit`}
-                                    name={`feature_${key}_limit`}
-                                    type="number"
-                                    min={0}
-                                    placeholder="No limit"
-                                    defaultValue={current?.limitValue ?? ""}
-                                    className="qdb-input"
-                                />
-                            </Field>
-                            <details className="qdb-gate" open={gated}>
-                                <summary>
-                                    <span>Availability</span>
-                                    <span className="qdb-hint">
-                                        {gated ? gateSummary(current) : "Always on while the plan includes it"}
-                                    </span>
-                                </summary>
-                                <div className="qdb-gate-fields">
-                                    <Field label="Available from (UTC)" htmlFor={`feature_${key}_from`} hint="Blank = already on.">
+                {TOOL_CATEGORIES.map(category => (
+                    <fieldset key={category} className="qdb-tool-group">
+                        <legend>{category}</legend>
+                        {EXTENSION_TOOLS.filter(
+                            t => t.category === category,
+                        ).map(({ key, name, description }) => {
+                            const current = featureMap.get(key);
+                            const gated = Boolean(
+                                current?.availableFrom ||
+                                current?.availableUntil ||
+                                current?.minVersion,
+                            );
+                            return (
+                                <div key={key} className="qdb-feature-row">
+                                    <label className="qdb-check">
                                         <input
-                                            id={`feature_${key}_from`}
-                                            name={`feature_${key}_from`}
-                                            type="datetime-local"
-                                            defaultValue={current?.availableFrom?.slice(0, 16) ?? ""}
-                                            className="qdb-input"
+                                            type="checkbox"
+                                            name={`feature_${key}_enabled`}
+                                            defaultChecked={
+                                                current?.enabled ??
+                                                category === "Core"
+                                            }
                                         />
-                                    </Field>
-                                    <Field label="Available until (UTC)" htmlFor={`feature_${key}_until`} hint="Blank = never ends.">
-                                        <input
-                                            id={`feature_${key}_until`}
-                                            name={`feature_${key}_until`}
-                                            type="datetime-local"
-                                            defaultValue={current?.availableUntil?.slice(0, 16) ?? ""}
-                                            className="qdb-input"
-                                        />
-                                    </Field>
-                                    <Field label="Minimum extension version" htmlFor={`feature_${key}_minver`} hint="Like 1.4.0. Blank = any version.">
-                                        <input
-                                            id={`feature_${key}_minver`}
-                                            name={`feature_${key}_minver`}
-                                            type="text"
-                                            inputMode="decimal"
-                                            maxLength={17}
-                                            placeholder="Any version"
-                                            defaultValue={current?.minVersion ?? ""}
-                                            className="qdb-input"
-                                        />
-                                    </Field>
+                                        <span className="qdb-switch-text">
+                                            <span className="qdb-switch-title">
+                                                {name}
+                                            </span>
+                                            <span className="qdb-hint">
+                                                {description}
+                                            </span>
+                                        </span>
+                                    </label>
+                                    <details className="qdb-gate" open={gated}>
+                                        <summary>
+                                            <span>Availability</span>
+                                            <span className="qdb-hint">
+                                                {gated
+                                                    ? gateSummary(current)
+                                                    : "Always on while the plan includes it"}
+                                            </span>
+                                        </summary>
+                                        <div className="qdb-gate-fields">
+                                            <Field
+                                                label="Available from (UTC)"
+                                                htmlFor={`feature_${key}_from`}
+                                                hint="Blank = already on."
+                                            >
+                                                <input
+                                                    id={`feature_${key}_from`}
+                                                    name={`feature_${key}_from`}
+                                                    type="datetime-local"
+                                                    defaultValue={
+                                                        current?.availableFrom?.slice(
+                                                            0,
+                                                            16,
+                                                        ) ?? ""
+                                                    }
+                                                    className="qdb-input"
+                                                />
+                                            </Field>
+                                            <Field
+                                                label="Available until (UTC)"
+                                                htmlFor={`feature_${key}_until`}
+                                                hint="Blank = never ends."
+                                            >
+                                                <input
+                                                    id={`feature_${key}_until`}
+                                                    name={`feature_${key}_until`}
+                                                    type="datetime-local"
+                                                    defaultValue={
+                                                        current?.availableUntil?.slice(
+                                                            0,
+                                                            16,
+                                                        ) ?? ""
+                                                    }
+                                                    className="qdb-input"
+                                                />
+                                            </Field>
+                                            <Field
+                                                label="Minimum extension version"
+                                                htmlFor={`feature_${key}_minver`}
+                                                hint="Like 1.4.0. Blank = any version."
+                                            >
+                                                <input
+                                                    id={`feature_${key}_minver`}
+                                                    name={`feature_${key}_minver`}
+                                                    type="text"
+                                                    inputMode="decimal"
+                                                    maxLength={17}
+                                                    placeholder="Any version"
+                                                    defaultValue={
+                                                        current?.minVersion ??
+                                                        ""
+                                                    }
+                                                    className="qdb-input"
+                                                />
+                                            </Field>
+                                        </div>
+                                    </details>
                                 </div>
-                            </details>
-                        </div>
-                    );
-                })}
+                            );
+                        })}
+                    </fieldset>
+                ))}
             </Panel>
         </form>
     );

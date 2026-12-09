@@ -508,7 +508,6 @@ export async function getBillingSummary(userId: string) {
             currency: p.currency,
             billing_interval: p.billingInterval,
             device_limit: p.deviceLimit,
-            storage_limit_mb: p.storageLimitMb,
             description: p.description,
             badge: p.badgeLabel,
             purchasable: p.priceCents > 0,

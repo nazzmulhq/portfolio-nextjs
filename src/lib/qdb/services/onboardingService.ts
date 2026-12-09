@@ -103,7 +103,6 @@ export async function syncUserEntitlementsFromPlan(
                 userId,
                 featureKey: feat.feature_key,
                 isEnabled: toBool(feat.is_enabled),
-                limitValue: feat.limit_value,
                 source,
                 expiresAt,
             },

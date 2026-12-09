@@ -1,6 +1,6 @@
 import type { IconName } from "./icons";
 
-export interface NavItem {
+interface NavItem {
     href: string;
     label: string;
     icon: IconName;
@@ -19,7 +19,6 @@ export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
             title: "Workspace",
             items: [
                 { href: "/quickdb/dashboard", label: "Overview", icon: "dashboard" },
-                { href: "/quickdb/settings/usage", label: "Usage & limits", icon: "gauge" },
                 ...(options.plansVisible
                     ? [{ href: "/quickdb/settings/billing", label: "Plan & billing", icon: "card" as const }]
                     : []),

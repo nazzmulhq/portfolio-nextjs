@@ -1,3 +1,4 @@
+import { EXTENSION_TOOLS } from "../catalog";
 import { randomUuid } from "../crypto";
 import { withTransaction } from "../db";
 import { adminRepository, entitlementRepository, userRepository } from "../repositories";
@@ -8,7 +9,7 @@ import { revokeAllUserSessions, revokeDeviceForUser } from "./sessionService";
 import { toBool, toIso } from "./types";
 import { findUserById, recordAuditLog, toSafeUserDto } from "./userService";
 
-export const USERS_PAGE_SIZE = 25;
+const USERS_PAGE_SIZE = 25;
 
 // Strict allowlist for dynamic ORDER BY (prevents SQLi)
 const ALLOWED_USER_SORT_COLUMNS: Record<string, string> = {
@@ -80,8 +81,6 @@ export async function getAdminOverviewStats() {
         recentEvents,
     };
 }
-
-export type AdminUserStatusFilter = "active" | "suspended" | "pending" | "admins";
 
 export async function listAdminUsersPage(input: {
     search?: string;
@@ -327,25 +326,19 @@ export async function adminChangeUserPlan(input: {
     });
 }
 
-export async function listPlanFeaturesMatrix() {
-    return adminRepository.listPlanFeaturesMatrix();
-}
-
-export async function adminTogglePlanFeature(input: {
+/** Feature matrix: switch one tool on or off for a whole plan and its current members. */
+export async function adminSetPlanTool(input: {
     actorUserId: string;
-    featureId: string;
+    planId: string;
+    featureKey: string;
+    enabled: boolean;
     ipAddress?: string;
-}): Promise<void> {
-    const row = await adminRepository.findPlanFeatureById(input.featureId);
-    if (!row) throw new Error("Feature flag not found.");
-    const nextEnabled = !toBool(row.is_enabled);
+}): Promise<boolean> {
+    if (!EXTENSION_TOOLS.some(t => t.key === input.featureKey)) return false;
+    const plan = await entitlementRepository.findPlanById(input.planId);
+    if (!plan) return false;
 
-    const affectedUsers = await adminRepository.updatePlanFeatureFlag(
-        input.featureId,
-        row.plan_id,
-        row.feature_key,
-        nextEnabled,
-    );
+    const affectedUsers = await adminRepository.setPlanFeatureEnabled(input.planId, input.featureKey, input.enabled);
     invalidatePlanCatalogCache();
     for (const userId of affectedUsers) {
         await invalidateEntitlementCache(userId);
@@ -355,10 +348,11 @@ export async function adminTogglePlanFeature(input: {
         actorUserId: input.actorUserId,
         action: "ADMIN_PLAN_FEATURE_TOGGLED",
         resourceType: "plan_features",
-        resourceId: input.featureId,
-        details: { feature_key: row.feature_key, is_enabled: nextEnabled },
+        resourceId: input.planId,
+        details: { plan_code: plan.code, feature_key: input.featureKey, is_enabled: input.enabled },
         ipAddress: input.ipAddress,
     });
+    return true;
 }
 
 export async function listAuditLogs(limit = 100, search = "") {

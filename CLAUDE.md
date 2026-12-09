@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run dev      # Start dev server at http://localhost:3000
 npm run build    # Production build (next build --webpack)
 npm run start    # Serve the production build
-npm run lint     # ESLint flat config + Prettier
+npm run lint     # ESLint flat config (Prettier formats; lint doesn't enforce it)
 
 # QuickDB backend (MySQL) — see "QuickDB backend" below
 npm run qdb:migrate                   # apply pending migrations (also auto-runs on server start)
@@ -67,17 +67,16 @@ Single-developer portfolio site plus the QuickDB account backend. Next.js 16 (Ap
 - Tailwind v4 (PostCSS plugin, no `tailwind.config.js`). Everything lives in **[src/app/globals.css](src/app/globals.css)**.
 - **Theming is token-based.** Semantic CSS variables (`--canvas`, `--surface`, `--fg`, `--muted`, `--line`, `--accent`, `--glow`, …) are defined for dark (`:root`) and light (`:root[data-theme="light"]` + a `prefers-color-scheme: light` block for the system default). They are exposed to Tailwind via `@theme inline` so utilities like `bg-surface`, `text-fg`, `text-muted`, `border-line`, `text-accent` re-resolve live on theme flip. **Use these tokens, not literal `slate-*`/`white`/`emerald-*` classes** — hardcoded colors break light mode and the single-accent (emerald/teal) consistency across all pages.
 - Theme is chosen by system preference by default; a manual override is persisted to `localStorage` under `theme` and applied as `data-theme` on `<html>` by an inline no-FOUC script in [layout.tsx](src/app/layout.tsx). [ThemeToggle.tsx](src/components/ThemeToggle.tsx) flips it; doc pages mount it via [DocThemeToggle.tsx](src/components/DocThemeToggle.tsx).
-- **Shared component utilities** keep markup lean and consistent: `.glass`, `.glass-card`, `.rail` (hover accent rail), `.eyebrow`, `.chip`, `.btn-accent`/`.btn-ghost`, `.sheen` (hover sweep), `.text-gradient`, `.aurora` + `.aurora-grid` (themed ambient background). Prefer these over re-deriving long class strings.
-- **Animation is CSS scroll-driven** (`animation-timeline: view()/scroll()`) for performance — compositor-only, no JS. Reveal classes: `.reveal`, `.reveal-left/right`, `.reveal-scale`, `.reveal-blur`; a `[data-stagger]` parent staggers its children by a `--i` index var; `.scroll-progress` (top bar) and `.scrub-out`/`.parallax` use the scroll timeline. All gated behind `@supports` (visible fallback) and disabled under `prefers-reduced-motion`. Hover lifts on `.glass-card` use the `translate` longhand so they compose with `transform`-based reveals instead of being overridden.
+- **Shared component utilities** keep markup lean and consistent: `.glass`, `.glass-card`, `.rail` (hover accent rail), `.label`, `.chip`, `.btn-accent`/`.btn-ghost`, `.sheen` (hover sweep), `.text-gradient`, `.aurora` + `.aurora-grid` (themed ambient background). Prefer these over re-deriving long class strings.
+- **Scroll reveals** are CSS animations started by [ScrollReveal.tsx](src/components/ScrollReveal.tsx), mounted once in the root layout: it adds `.js-reveal` to `<html>` and toggles `.in` on elements as an IntersectionObserver sees them (CSS scroll-driven timelines are Chromium-only), re-scanning on every route change. It also scales the `.scroll-progress` top bar. Reveal classes: `.reveal`, `.reveal-left/right`, `.reveal-scale`, `.reveal-blur`; a `[data-stagger]` parent staggers its children by a `--i` index var. Content inside `[data-motion]` is left to HomeMotion's GSAP. Without JS, or under `prefers-reduced-motion`, everything is simply visible. Hover lifts on `.glass-card` use the `translate` longhand so they compose with `transform`-based reveals instead of being overridden.
 - **GSAP & @gsap/react**: `gsap` and `@gsap/react` are installed for complex UI animations and scroll triggers. Official GSAP skills are configured in `.agents/skills/` and `.claude/skills/`.
-- [src/components/ScrollAnimate.tsx](src/components/ScrollAnimate.tsx) is the legacy JS IntersectionObserver reveal wrapper — superseded by the CSS reveal classes; no longer used.
 
 ### Conventions
 
 - Path aliases (see [tsconfig.json](tsconfig.json)): `@src/*`, `@components/*`, `@public/*`. Note some files import via relative paths (`../../../components/...`); both styles exist.
-- Section/page components are React Server Components by default; only files needing hooks/interactivity (e.g. `ScrollAnimate`, `InfiniteCounter`, `doc/index.jsx`) carry `"use client"`.
+- Section/page components are React Server Components by default; only files needing hooks/interactivity (e.g. `ScrollReveal`, `ThemeToggle`, `doc/index.jsx`) carry `"use client"`.
 - `src/components/PdfGenerator.tsx.disabled` is intentionally disabled (the `.disabled` extension keeps it out of the build); don't re-enable without reason.
-- ESLint uses a flat config ([eslint.config.mjs](eslint.config.mjs)) extending Airbnb + Next + Prettier; formatting is enforced via `eslint-plugin-prettier` ([.prettierrc.js](.prettierrc.js)).
+- ESLint uses a flat config ([eslint.config.mjs](eslint.config.mjs)): `eslint-config-next` (which brings the React, hooks, import and a11y plugins) plus `eslint-config-prettier` to switch off formatting rules. Prettier ([.prettierrc.js](.prettierrc.js)) formats; lint doesn't enforce it, and many older files aren't formatted, so format only what you touch.
 </content>
 </invoke>
 

@@ -14,9 +14,9 @@ import { getPlatformPolicy, SignupBlockedError } from "../services/platformPolic
 import type { SafeUserDto } from "../services/types";
 import { finalizeWebAuthenticationRedirect, parseLoginIntent, type WebLoginIntent } from "./webAuthHelper";
 
-export type OAuthProvider = "google" | "github";
+type OAuthProvider = "google" | "github";
 
-export type SavedOAuthState = {
+type SavedOAuthState = {
     provider?: string;
     state?: string;
     nonce?: string;
@@ -28,7 +28,7 @@ function loginPageFor(intent: WebLoginIntent): string {
     return intent === "admin" ? "/quickdb/admin/login" : "/quickdb/login";
 }
 
-export function readSavedOAuthState(req: NextRequest): SavedOAuthState | null {
+function readSavedOAuthState(req: NextRequest): SavedOAuthState | null {
     return verifyCookiePayload<SavedOAuthState>(req.cookies.get(QDB_OAUTH_STATE_COOKIE_NAME)?.value);
 }
 

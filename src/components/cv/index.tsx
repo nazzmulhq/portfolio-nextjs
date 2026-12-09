@@ -5,7 +5,7 @@ import { useReactToPrint } from "react-to-print";
 import Link from "next/link";
 import info from "../home/data";
 
-export interface ICVProps {}
+interface ICVProps {}
 
 const themeConfig = {
     dark: {

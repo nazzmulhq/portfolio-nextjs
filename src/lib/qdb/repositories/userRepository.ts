@@ -197,15 +197,14 @@ export const userRepository = {
 
         await tx.executeSql(
             `INSERT IGNORE INTO user_preferences
-             (id, user_id, general_json, appearance_json, notifications_json, voice_json, personalization_json, pets_json, keyboard_json, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
+             (id, user_id, general_json, appearance_json, notifications_json, personalization_json, pets_json, keyboard_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
             [
                 randomUuid(),
                 userId,
                 JSON.stringify(DEFAULT_USER_PREFERENCES.general),
                 JSON.stringify(DEFAULT_USER_PREFERENCES.appearance),
                 JSON.stringify(DEFAULT_USER_PREFERENCES.notifications),
-                JSON.stringify(DEFAULT_USER_PREFERENCES.voice),
                 JSON.stringify(DEFAULT_USER_PREFERENCES.personalization),
                 JSON.stringify(DEFAULT_USER_PREFERENCES.pets),
                 JSON.stringify(DEFAULT_USER_PREFERENCES.keyboard),

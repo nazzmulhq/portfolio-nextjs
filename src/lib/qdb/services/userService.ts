@@ -52,13 +52,7 @@ export async function findUserById(userId: string): Promise<SafeUserDto | null> 
     return toSafeUserDto(row);
 }
 
-export async function findUserByEmail(email: string): Promise<SafeUserDto | null> {
-    const row = await userRepository.findByEmail(normalizeEmail(email));
-    if (!row) return null;
-    return toSafeUserDto(row);
-}
-
-export async function ensureUserDefaults(tx: QueryExecutor, userId: string): Promise<void> {
+async function ensureUserDefaults(tx: QueryExecutor, userId: string): Promise<void> {
     await userRepository.ensureUserDefaults(userId, tx);
 }
 

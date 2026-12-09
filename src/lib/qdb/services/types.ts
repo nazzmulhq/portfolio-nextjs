@@ -60,7 +60,6 @@ export interface PlanSummary {
     billingInterval: string;
     stripePriceId: string | null;
     deviceLimit: number;
-    storageLimitMb: number;
     description: string;
     isActive: boolean;
     isPublic: boolean;
@@ -68,10 +67,9 @@ export interface PlanSummary {
     badgeLabel: string | null;
 }
 
-export interface PlanFeatureSummary {
+interface PlanFeatureSummary {
     featureKey: string;
     enabled: boolean;
-    limitValue: number | null;
     /** UTC ISO instant the feature switches on; null = already on. */
     availableFrom: string | null;
     /** UTC ISO instant the feature switches off; null = never. */
@@ -98,8 +96,6 @@ export interface EffectiveEntitlements {
         string,
         {
             enabled: boolean;
-            daily_limit?: number | null;
-            used_today?: number;
             source?: string;
             /** Why a plan-enabled feature is off right now. */
             gated?: "not_started" | "ended" | "version";
@@ -113,13 +109,7 @@ export interface EffectiveEntitlements {
         device_limit: number;
         active_devices_count: number;
     };
-    storage: {
-        used_mb: number;
-        limit_mb: number;
-    };
 }
-
-export const ADMIN_ROLE_CODES = ["super_admin", "admin", "support"] as const;
 
 export function hasAdminAccess(user: SafeUserDto, permission = "admin.access"): boolean {
     return user.roles.includes("super_admin") || user.permissions.includes(permission);

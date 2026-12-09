@@ -99,7 +99,7 @@ function HeroAside({ hero }: { hero: Hero }) {
     );
 }
 
-export function Brand({ href = "/quickdb" }: { href?: string }) {
+function Brand({ href = "/quickdb" }: { href?: string }) {
     return (
         <Link href={href} className="qdb-brand">
             {/* Plain <img>: next/image emits an inline style that the strict CSP blocks. */}
@@ -111,7 +111,7 @@ export function Brand({ href = "/quickdb" }: { href?: string }) {
     );
 }
 
-export function Stepper({ steps, current }: { steps: string[]; current: number }) {
+function Stepper({ steps, current }: { steps: string[]; current: number }) {
     return (
         <ol className="qdb-stepper" aria-label="Setup progress">
             {steps.map((label, i) => (

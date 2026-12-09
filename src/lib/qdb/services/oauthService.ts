@@ -3,7 +3,7 @@ import { randomToken, sha256Base64Url } from "../crypto";
 import { recordLoginHistory, resolveOrCreateOAuthUser } from "./userService";
 import type { SafeUserDto } from "./types";
 
-export interface OAuthStartPayload {
+interface OAuthStartPayload {
     authUrl: string;
     state: string;
     nonce: string;

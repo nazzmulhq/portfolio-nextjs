@@ -3,7 +3,7 @@ import { sha256Hex } from "./crypto";
 import { qdbLogger } from "./logger";
 import { securityRepository } from "./repositories";
 
-export interface RateLimitResult {
+interface RateLimitResult {
     allowed: boolean;
     remaining: number;
     retryAfterSeconds: number;

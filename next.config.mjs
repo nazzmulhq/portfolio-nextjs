@@ -29,6 +29,22 @@ const nextConfig = {
                 destination: "/quickdb/settings/:path*",
                 permanent: true,
             },
+            // Member pages that were removed.
+            { source: "/quickdb/settings/usage", destination: "/quickdb/dashboard", permanent: true },
+            { source: "/quickdb/settings/data/storage", destination: "/quickdb/settings/data/controls", permanent: true },
+            { source: "/quickdb/settings/app/voice", destination: "/quickdb/settings/app/general", permanent: true },
+            // The extension and desktop app open these web pages under their API
+            // base (<origin>/api/quickdb), where QuickDB's FastAPI service served them.
+            {
+                source: "/api/quickdb/billing",
+                destination: "/quickdb/settings/billing",
+                permanent: false,
+            },
+            {
+                source: "/api/quickdb/admin",
+                destination: "/quickdb/admin",
+                permanent: false,
+            },
             {
                 source: "/quickdb/settings/data/storage",
                 destination: "/quickdb/settings/data/controls",
@@ -70,13 +86,16 @@ const nextConfig = {
                 source: "/p/quickdb/:path*",
                 destination: "/quickdb/:path*",
             },
+            // The extension and desktop app call the paths of QuickDB's original
+            // FastAPI service (/v1/auth/me, /api/v1/oauth/token, …), so one client
+            // build works against either server. The handlers here have no prefix.
             {
-                source: "/quickdb/telemetry",
-                destination: "/quickdb/activity",
+                source: "/api/quickdb/v1/:path*",
+                destination: "/api/quickdb/:path*",
             },
             {
-                source: "/quickdb/analytics",
-                destination: "/quickdb/activity",
+                source: "/api/quickdb/api/v1/:path*",
+                destination: "/api/quickdb/:path*",
             },
         ];
     },

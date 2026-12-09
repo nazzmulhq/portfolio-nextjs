@@ -25,9 +25,9 @@ export async function seedCatalogAndRbac(): Promise<void> {
             if (existing.length === 0) {
                 await tx.executeSql(
                     `INSERT INTO subscription_plans
-                     (id, name, code, price_cents, currency, billing_interval, stripe_price_id, device_limit, storage_limit_mb,
+                     (id, name, code, price_cents, currency, billing_interval, stripe_price_id, device_limit,
                       description, is_active, is_public, sort_order, badge_label, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, TRUE, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, TRUE, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
                     [
                         planId,
                         plan.name,
@@ -37,7 +37,6 @@ export async function seedCatalogAndRbac(): Promise<void> {
                         plan.billingInterval,
                         stripePriceId,
                         plan.deviceLimit,
-                        plan.storageLimitMb,
                         plan.description,
                         plan.sortOrder,
                         plan.badgeLabel,
@@ -53,16 +52,16 @@ export async function seedCatalogAndRbac(): Promise<void> {
                 );
             }
 
-            for (const [featureKey, fDef] of Object.entries(plan.features)) {
+            for (const [featureKey, enabled] of Object.entries(plan.features)) {
                 const featRows = await tx.queryRows<{ id: string }>(
                     `SELECT id FROM plan_features WHERE plan_id = ? AND feature_key = ?`,
                     [planId, featureKey],
                 );
                 if (featRows.length === 0) {
                     await tx.executeSql(
-                        `INSERT INTO plan_features (id, plan_id, feature_key, is_enabled, limit_value, created_at, updated_at)
-                         VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
-                        [randomUuid(), planId, featureKey, fDef.enabled, fDef.limitValue],
+                        `INSERT INTO plan_features (id, plan_id, feature_key, is_enabled, created_at, updated_at)
+                         VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
+                        [randomUuid(), planId, featureKey, enabled],
                     );
                 }
             }
@@ -107,20 +106,6 @@ export async function seedCatalogAndRbac(): Promise<void> {
                 );
             }
         }
-
-        await tx.executeSql(
-            `INSERT IGNORE INTO system_settings (setting_key, value_json, updated_by, updated_at)
-             VALUES ('app_defaults', ?, NULL, UTC_TIMESTAMP(6))`,
-            [
-                JSON.stringify({
-                    default_language: "en",
-                    default_timezone: "UTC",
-                    allow_pets_globally: true,
-                    allow_voice_globally: true,
-                    maintenance_mode: false,
-                }),
-            ],
-        );
     });
 
     qdbLogger.info("catalog_rbac_seeded");

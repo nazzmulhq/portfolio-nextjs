@@ -4,7 +4,7 @@
  * share one definition.
  */
 
-export type GateReason = "not_started" | "ended" | "version";
+type GateReason = "not_started" | "ended" | "version";
 
 export interface FeatureGate {
     /** UTC ISO instant the feature switches on; null = already on. */

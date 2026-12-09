@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { getQdbConfig } from "./config";
 import { hmacSha256Hex, randomUuid, sha256Base64Url, timingSafeEqualStr } from "./crypto";
 
-export interface AccessJwtClaims {
+interface AccessJwtClaims {
     iss: string;
     aud: string;
     sub: string;
@@ -14,7 +14,7 @@ export interface AccessJwtClaims {
     exp: number;
 }
 
-export interface LeaseJwtClaims {
+interface LeaseJwtClaims {
     iss: string;
     aud: string;
     sub: string;
@@ -26,7 +26,7 @@ export interface LeaseJwtClaims {
     nonce?: string;
 }
 
-export interface Ed25519Jwk {
+interface Ed25519Jwk {
     kty: "OKP";
     crv: "Ed25519";
     x: string;
@@ -34,7 +34,7 @@ export interface Ed25519Jwk {
     alg: "EdDSA";
 }
 
-export interface ClientLeaseClaims {
+interface ClientLeaseClaims {
     iss: string;
     aud: string;
     sub: string;
@@ -63,7 +63,7 @@ function decodeB64Json<T>(segment: string): T | null {
     }
 }
 
-export function signEd25519Jwt(
+function signEd25519Jwt(
     payload: Record<string, unknown>,
     privateKeyPem: string,
     kid: string,
@@ -77,7 +77,7 @@ export function signEd25519Jwt(
     return `${signingInput}.${signature.toString("base64url")}`;
 }
 
-export function verifyEd25519Jwt<T extends { exp?: number; iss?: string; aud?: string }>(
+function verifyEd25519Jwt<T extends { exp?: number; iss?: string; aud?: string }>(
     token: string,
     privateOrPublicPem: string,
     expectedIss: string,
@@ -202,7 +202,7 @@ export function verifyEntitlementLease(token: string): LeaseJwtClaims | null {
     );
 }
 
-export function exportPublicEd25519Jwk(privateOrPublicPem: string, kid: string): Ed25519Jwk | null {
+function exportPublicEd25519Jwk(privateOrPublicPem: string, kid: string): Ed25519Jwk | null {
     if (!privateOrPublicPem) return null;
     try {
         const pubKey = privateOrPublicPem.includes("BEGIN PRIVATE KEY")
