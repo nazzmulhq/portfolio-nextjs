@@ -3,6 +3,7 @@ export { adminRepository } from "./adminRepository";
 export { authRepository } from "./authRepository";
 export { billingRepository } from "./billingRepository";
 export { customFeatureRepository } from "./customFeatureRepository";
+export { dashboardRepository } from "./dashboardRepository";
 export { entitlementRepository } from "./entitlementRepository";
 export { securityRepository } from "./securityRepository";
 export { settingsRepository } from "./settingsRepository";

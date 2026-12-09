@@ -42,7 +42,6 @@ const nextConfig = {
                 "/quickdb/settings/parental-controls",
             ].map(source => ({ source, destination: "/quickdb/settings/account", permanent: true })),
             // Admin pages folded into the two admin pages.
-            { source: "/quickdb/admin", destination: "/quickdb/admin/users", permanent: false },
             ...["/quickdb/admin/features", "/quickdb/admin/access"].map(source => ({
                 source,
                 destination: "/quickdb/admin/plans",

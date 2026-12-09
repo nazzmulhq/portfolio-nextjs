@@ -9,7 +9,7 @@ import { CsrfInput, Field } from "@src/components/quickdb-portal/ui";
 import { getPortalCsrfToken, getPortalPolicy, getPortalSession } from "@src/lib/qdb/portalAuth";
 import { isAdminMfaRequired } from "@src/lib/qdb/services/platformPolicyService";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
-import { ADMIN_HOME, MEMBER_HOME } from "@src/lib/qdb/portalPaths";
+import { ADMIN_OVERVIEW, MEMBER_HOME } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,7 @@ export default async function AdminLoginPage({ searchParams }: PageProps<"/quick
         redirect(
             isAdminMfaRequired(policy, session.user) && !session.mfaVerifiedAt
                 ? "/quickdb/admin/login/mfa"
-                : ADMIN_HOME,
+                : ADMIN_OVERVIEW,
         );
     }
 

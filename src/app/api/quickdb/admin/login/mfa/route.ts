@@ -9,7 +9,7 @@ import {
     verifyUserMfaChallenge,
 } from "@src/lib/qdb/services/settingsService";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
-import { ADMIN_HOME } from "@src/lib/qdb/portalPaths";
+import { ADMIN_OVERVIEW } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
                     });
                     return redirect303(`${MFA_PAGE}?error=invalid_mfa_code`);
                 }
-                return redirect303(`${ADMIN_HOME}?ok=mfa_verified`);
+                return redirect303(`${ADMIN_OVERVIEW}?ok=mfa_verified`);
             }
 
             if (action === "start") {
