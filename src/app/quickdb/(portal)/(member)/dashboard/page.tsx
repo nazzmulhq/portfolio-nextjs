@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
-import { formatDate, formatNumber, formatStorage } from "@src/components/quickdb-portal/format";
-import { featureLabel } from "@src/components/quickdb-portal/PlanCard";
+import { formatDate } from "@src/components/quickdb-portal/format";
 import { Badge, PageHeader, Panel, Readout, ReadoutCell, StatusBadge } from "@src/components/quickdb-portal/ui";
+import { EXTENSION_TOOLS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
 import { getPortalPolicy, requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
+import { allowedToolIds } from "@src/lib/qdb/services/accessPolicyService";
 import { getEffectiveEntitlements } from "@src/lib/qdb/services/entitlementService";
 import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyService";
 
@@ -17,16 +18,15 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
     const [session, policy] = await Promise.all([requireOnboardedPortalSession(), getPortalPolicy()]);
     const entitlements = await getEffectiveEntitlements(session.user.id);
     const plansVisible = plansVisibleToMembers(policy);
-    const { subscription, device, storage, features } = entitlements;
-    const ai = features.ai_generation;
+    const { subscription, device, features } = entitlements;
+    const allowed = new Set(allowedToolIds(entitlements, policy));
     const firstName = (session.user.name || "").split(" ")[0];
-    const featureRows = Object.entries(features).sort(([a], [b]) => a.localeCompare(b));
 
     return (
         <>
             <PageHeader
                 title={firstName ? `Hi ${firstName}` : "Overview"}
-                description="Your plan, devices and today's usage across the QuickDB extension and web portal."
+                description="Your plan, devices and the QuickDB tools you can open in the extension."
                 actions={
                     plansVisible && (
                         <Link href="/quickdb/settings/billing" className="qdb-btn qdb-btn-secondary">
@@ -61,67 +61,60 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
                     meter={{ value: device.active_devices_count, max: device.device_limit }}
                 />
                 <ReadoutCell
-                    label="AI requests today"
-                    value={formatNumber(ai?.used_today ?? 0)}
-                    unit={typeof ai?.daily_limit === "number" ? `of ${formatNumber(ai.daily_limit)}` : undefined}
-                    meter={
-                        typeof ai?.daily_limit === "number" ? { value: ai.used_today ?? 0, max: ai.daily_limit } : undefined
-                    }
-                    note={ai && !ai.enabled ? "Not included" : undefined}
-                />
-                <ReadoutCell
-                    label="Cloud storage"
-                    value={formatStorage(Math.round(storage.used_mb))}
-                    unit={`of ${formatStorage(storage.limit_mb)}`}
-                    meter={{ value: storage.used_mb, max: storage.limit_mb }}
+                    label="Tools"
+                    value={allowed.size}
+                    unit={`of ${EXTENSION_TOOLS.length}`}
+                    note={allowed.size === EXTENSION_TOOLS.length ? "Every tool included" : undefined}
                 />
             </Readout>
 
             <div className="qdb-cols-side">
                 <Panel
-                    title="Your features"
-                    description="Checked by the server on every request, so these match what the extension can do."
+                    title="Your tools"
+                    description="The extension unlocks exactly these, from the access it receives each time it checks in."
                     flush
                 >
                     <div className="qdb-table-wrap">
                         <table className="qdb-table">
                             <thead>
                                 <tr>
-                                    <th>Feature</th>
-                                    <th>Status</th>
-                                    <th className="qdb-num">Used today</th>
+                                    <th scope="col">Tool</th>
+                                    <th scope="col">Status</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                {featureRows.map(([key, val]) => (
-                                    <tr key={key}>
-                                        <td>
-                                            <div className="qdb-cell-main">{featureLabel(key)}</div>
-                                            <div className="qdb-cell-sub qdb-data">{key}</div>
-                                        </td>
-                                        <td>
-                                            {val.enabled ? (
-                                                <Badge tone="green">Included</Badge>
-                                            ) : val.gated === "not_started" ? (
-                                                <Badge tone="amber">Opens {val.available_from?.slice(0, 10)}</Badge>
-                                            ) : val.gated === "ended" ? (
-                                                <Badge tone="slate">Ended {val.available_until?.slice(0, 10)}</Badge>
-                                            ) : val.gated === "version" ? (
-                                                <Badge tone="amber">Needs v{val.min_version}+</Badge>
-                                            ) : (
-                                                <Badge tone="slate">Not included</Badge>
-                                            )}
-                                        </td>
-                                        <td className="qdb-num">
-                                            {typeof val.daily_limit === "number"
-                                                ? `${formatNumber(val.used_today ?? 0)} / ${formatNumber(val.daily_limit)}`
-                                                : val.enabled
-                                                  ? "No limit"
-                                                  : "—"}
-                                        </td>
+                            {TOOL_CATEGORIES.map(category => (
+                                <tbody key={category}>
+                                    <tr className="qdb-table-group">
+                                        <th scope="colgroup" colSpan={2}>
+                                            {category}
+                                        </th>
                                     </tr>
-                                ))}
-                            </tbody>
+                                    {EXTENSION_TOOLS.filter(t => t.category === category).map(tool => {
+                                        const val = features[tool.key];
+                                        return (
+                                            <tr key={tool.key}>
+                                                <td>
+                                                    <div className="qdb-cell-main">{tool.name}</div>
+                                                    <div className="qdb-cell-sub">{tool.description}</div>
+                                                </td>
+                                                <td>
+                                                    {allowed.has(tool.key) ? (
+                                                        <Badge tone="green">Included</Badge>
+                                                    ) : val?.gated === "not_started" ? (
+                                                        <Badge tone="amber">Opens {val.available_from?.slice(0, 10)}</Badge>
+                                                    ) : val?.gated === "ended" ? (
+                                                        <Badge tone="slate">Ended {val.available_until?.slice(0, 10)}</Badge>
+                                                    ) : val?.gated === "version" ? (
+                                                        <Badge tone="amber">Needs v{val.min_version}+</Badge>
+                                                    ) : (
+                                                        <Badge tone="slate">Not in your plan</Badge>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            ))}
                         </table>
                     </div>
                 </Panel>

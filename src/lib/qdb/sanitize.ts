@@ -181,12 +181,6 @@ export const billingCheckoutFlexibleSchema = z
         "plan_code or package_code is required.",
     );
 
-export const aiGenerateSchema = z.strictObject({
-    prompt: z.string().trim().min(1).max(4000),
-    context_snippet: z.string().max(8000).optional().default(""),
-    dialect: z.enum(["mysql", "postgres", "sqlite", "mongodb"]).optional().default("mysql"),
-});
-
 export const accountProfileSchema = z.strictObject({
     name: safeTextField(2, 100, "Full name"),
     designation: safeTextField(2, 120, "Role / Designation").optional().or(z.literal("")),
@@ -196,7 +190,7 @@ export const accountProfileSchema = z.strictObject({
 
 export const parentalControlsSchema = z.strictObject({
     is_enabled: z.boolean(),
-    restricted_features: z.array(z.string().trim().min(1).max(64)).max(20),
+    restricted_features: z.array(z.string().trim().min(1).max(64)).max(64),
     daily_usage_limit_minutes: z.number().int().min(5).max(1440).nullable(),
     content_filter_level: z.enum(["none", "moderate", "strict"]),
     csrf_token: z.string().min(10).max(256),
@@ -215,105 +209,6 @@ export const dataPrivacyControlsSchema = z.strictObject({
     chat_retention_days: z.number().int().min(0).max(3650),
     csrf_token: z.string().min(10).max(256),
 });
-
-interface MagicByteValidationResult {
-    valid: boolean;
-    detectedMime: string;
-    reason?: string;
-}
-
-const BLOCKED_EXTENSIONS = new Set([
-    ".html",
-    ".htm",
-    ".svg",
-    ".php",
-    ".js",
-    ".mjs",
-    ".cjs",
-    ".exe",
-    ".sh",
-    ".bat",
-    ".cmd",
-    ".ps1",
-]);
-
-export function inspectUploadedFile(
-    buffer: Buffer,
-    declaredMime: string,
-    originalFileName: string,
-): MagicByteValidationResult {
-    const cleanName = originalFileName.trim().toLowerCase();
-    const dotIdx = cleanName.lastIndexOf(".");
-    const ext = dotIdx >= 0 ? cleanName.slice(dotIdx) : "";
-    if (BLOCKED_EXTENSIONS.has(ext)) {
-        return { valid: false, detectedMime: "application/octet-stream", reason: "blocked_extension" };
-    }
-    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
-        return { valid: false, detectedMime: "application/octet-stream", reason: "invalid_file_size" };
-    }
-
-    // PNG: 89 50 4E 47 0D 0A 1A 0A
-    if (
-        buffer.length >= 8 &&
-        buffer[0] === 0x89 &&
-        buffer[1] === 0x50 &&
-        buffer[2] === 0x4e &&
-        buffer[3] === 0x47
-    ) {
-        return declaredMime === "image/png" || !declaredMime
-            ? { valid: true, detectedMime: "image/png" }
-            : { valid: false, detectedMime: "image/png", reason: "mime_mismatch" };
-    }
-
-    // JPEG: FF D8 FF
-    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-        return declaredMime === "image/jpeg" || !declaredMime
-            ? { valid: true, detectedMime: "image/jpeg" }
-            : { valid: false, detectedMime: "image/jpeg", reason: "mime_mismatch" };
-    }
-
-    // PDF: %PDF-
-    if (buffer.subarray(0, 5).toString("ascii") === "%PDF-") {
-        return declaredMime === "application/pdf" || !declaredMime
-            ? { valid: true, detectedMime: "application/pdf" }
-            : { valid: false, detectedMime: "application/pdf", reason: "mime_mismatch" };
-    }
-
-    // ZIP: PK\x03\x04
-    if (
-        buffer.length >= 4 &&
-        buffer[0] === 0x50 &&
-        buffer[1] === 0x4b &&
-        buffer[2] === 0x03 &&
-        buffer[3] === 0x04
-    ) {
-        return { valid: true, detectedMime: "application/zip" };
-    }
-
-    // Plain UTF-8 text / JSON / SQL / CSV (reject null bytes & HTML/script headers)
-    if (!buffer.includes(0x00)) {
-        const preview = buffer.subarray(0, 512).toString("utf8").trim().toLowerCase();
-        if (
-            preview.startsWith("<!doctype") ||
-            preview.startsWith("<html") ||
-            preview.startsWith("<script") ||
-            preview.startsWith("<svg")
-        ) {
-            return { valid: false, detectedMime: "text/html", reason: "active_markup_blocked" };
-        }
-        if (ext === ".json" || declaredMime === "application/json") {
-            return { valid: true, detectedMime: "application/json" };
-        }
-        if (ext === ".csv" || declaredMime === "text/csv") {
-            return { valid: true, detectedMime: "text/csv" };
-        }
-        if (ext === ".sql" || ext === ".txt" || ext === ".md") {
-            return { valid: true, detectedMime: "text/plain" };
-        }
-    }
-
-    return { valid: false, detectedMime: "application/octet-stream", reason: "unrecognized_magic_bytes" };
-}
 
 const PROMPT_INJECTION_PATTERNS = [
     /ignore\s+(all\s+)?previous\s+instructions/i,

@@ -5,21 +5,70 @@ interface PlanCatalogEntry {
     currency: string;
     billingInterval: "month" | "year" | "custom";
     deviceLimit: number;
-    storageLimitMb: number;
     description: string;
     sortOrder: number;
     badgeLabel: string | null;
-    features: Record<string, { enabled: boolean; limitValue: number | null }>;
+    /** Tool id → included. Every tool gets a row so the feature matrix has a cell for it. */
+    features: Record<string, boolean>;
 }
 
-export const FEATURE_DESCRIPTIONS: Record<string, string> = {
-    basic_tools: "Core SQL & NoSQL explorer, schema browser, and safe query runner",
-    ai_generation: "AI query assistant, schema-aware SQL generation, and explanations",
-    advanced_analysis: "Query profiler, index advisor, and execution plan visualizer",
-    voice_assistant: "Hands-free AI voice assistant inside the workspace",
-    team_features: "Team policies, parental/governance controls, and shared workspace presets",
-    pets_companion: "Interactive workspace companion / Pets mode",
-};
+export type ToolCategory = "Core" | "Productivity" | "Insights" | "AI";
+
+/**
+ * The extension tools a plan can include: plan feature keys are these ids, and
+ * the signed lease lists the ones a member may open. Mirrors QuickDB's
+ * `src/core/licensing/features.ts` (FEATURES): add a tool in both places.
+ */
+export const EXTENSION_TOOLS: readonly { key: string; name: string; category: ToolCategory; description: string }[] = [
+    { key: "connections", name: "Connections & Explorer", category: "Core", description: "Add connections; browse, create and change databases, tables and indexes" },
+    { key: "table_viewer", name: "Table Viewer", category: "Core", description: "Spreadsheet view of table rows with editing, filters and charts" },
+    { key: "query_console", name: "SQL Console", category: "Core", description: "Write and run SQL with autocomplete and query history" },
+    { key: "query_builder", name: "Query Builder", category: "Core", description: "Build queries visually: joins, filters, groups" },
+    { key: "saved_queries", name: "Saved Queries", category: "Core", description: "Saved query library and workspaces" },
+    { key: "snippets", name: "SQL Snippets", category: "Core", description: "Reusable SQL library, also offered in the console" },
+    { key: "import_export", name: "Import, Export, Backup & Transfer", category: "Core", description: "CSV, JSON, SQL and Excel import/export, backups, restores and cross-engine transfer" },
+    { key: "erd", name: "ERD Diagram", category: "Core", description: "Entity-relationship diagrams and table design" },
+    { key: "mcp", name: "MCP Tools & AI Agents", category: "Core", description: "QuickDB's tools for Copilot, Cursor, Claude and other AI agents" },
+    { key: "data_compare", name: "Data Compare", category: "Productivity", description: "Diff two tables row by row" },
+    { key: "schema_compare", name: "Schema Compare", category: "Productivity", description: "Diff two schemas and generate the migration DDL" },
+    { key: "pivot", name: "Pivot Table", category: "Productivity", description: "Cross-tab a table into a pivot grid" },
+    { key: "aggregation_builder", name: "Aggregation Builder", category: "Productivity", description: "Group and aggregate rows without SQL" },
+    { key: "code_gen", name: "Code Generator", category: "Productivity", description: "Types, validators, ORM models and schemas from tables" },
+    { key: "migration_generator", name: "Migration Generator", category: "Productivity", description: "Up/down migrations for 11 migration tools" },
+    { key: "seed_data", name: "Seed Data", category: "Productivity", description: "Generate realistic fake rows" },
+    { key: "schema_search", name: "Find in Database", category: "Productivity", description: "Search names and values across a database" },
+    { key: "data_profile", name: "Data Profile", category: "Insights", description: "Per-column nulls, distinct values, min and max" },
+    { key: "index_analysis", name: "Index Analysis", category: "Insights", description: "Find redundant or missing indexes" },
+    { key: "database_health", name: "Database Health", category: "Insights", description: "Table sizes, row counts and totals" },
+    { key: "query_profiler", name: "Query Profiler", category: "Insights", description: "EXPLAIN plans with timings" },
+    { key: "server_monitor", name: "Server Monitor", category: "Insights", description: "Live server status and sessions" },
+    { key: "scheduled_jobs", name: "Scheduled Jobs", category: "Insights", description: "Run SQL on a schedule with retries and run history" },
+    { key: "monitoring_history", name: "Monitoring History", category: "Insights", description: "Server metrics sampled over time, with charts and alerts" },
+    { key: "dashboards", name: "Dashboards", category: "Insights", description: "Multi-chart dashboards from queries" },
+    { key: "schema_docs", name: "Schema Docs", category: "Insights", description: "Data dictionary as Markdown, HTML or JSON" },
+    { key: "user_privileges", name: "Users & Privileges", category: "Insights", description: "Database users, roles and grants" },
+    { key: "ai_sql", name: "AI SQL Assistant", category: "AI", description: "Write and explain SQL from plain language" },
+    { key: "ai_chat", name: "AI Chat", category: "AI", description: "Chat about a database, grounded in its schema" },
+    { key: "ai_advisor", name: "AI Advisor", category: "AI", description: "Index and performance advice" },
+    { key: "ai_data_quality", name: "AI Data Quality", category: "AI", description: "Find data quality problems" },
+    { key: "ai_schema_docs", name: "AI Schema Descriptions", category: "AI", description: "AI-written table and column descriptions in Schema Docs" },
+    { key: "ml_playground", name: "ML Playground", category: "AI", description: "In-process AutoML with SQL deployment" },
+];
+
+export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Core", "Productivity", "Insights", "AI"];
+
+const TOOL_NAMES = new Map(EXTENSION_TOOLS.map(t => [t.key, t.name]));
+
+export function toolName(key: string): string {
+    return TOOL_NAMES.get(key) ?? key;
+}
+
+const CORE_TOOLS = EXTENSION_TOOLS.filter(t => t.category === "Core").map(t => t.key);
+
+/** Seed features: `included` tools on, every other tool present but off. */
+function toolFeatures(included: readonly string[] | "all"): PlanCatalogEntry["features"] {
+    return Object.fromEntries(EXTENSION_TOOLS.map(t => [t.key, included === "all" || included.includes(t.key)]));
+}
 
 export const PLAN_CATALOG: PlanCatalogEntry[] = [
     {
@@ -29,18 +78,10 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
         currency: "usd",
         billingInterval: "month",
         deviceLimit: 1,
-        storageLimitMb: 100,
-        description: "Essential tools for individual developers exploring QuickDB.",
+        description: "The core tools for individual developers exploring QuickDB.",
         sortOrder: 10,
         badgeLabel: null,
-        features: {
-            basic_tools: { enabled: true, limitValue: null },
-            ai_generation: { enabled: true, limitValue: 10 },
-            advanced_analysis: { enabled: false, limitValue: null },
-            voice_assistant: { enabled: false, limitValue: null },
-            team_features: { enabled: false, limitValue: null },
-            pets_companion: { enabled: true, limitValue: null },
-        },
+        features: toolFeatures([...CORE_TOOLS, "ml_playground"]),
     },
     {
         code: "pro",
@@ -49,18 +90,10 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
         currency: "usd",
         billingInterval: "month",
         deviceLimit: 3,
-        storageLimitMb: 5120,
-        description: "Full AI generation, advanced code/query analysis, voice, and 3 devices.",
+        description: "Every QuickDB tool, including productivity, insights and AI, on 3 devices.",
         sortOrder: 20,
         badgeLabel: "Popular",
-        features: {
-            basic_tools: { enabled: true, limitValue: null },
-            ai_generation: { enabled: true, limitValue: 100 },
-            advanced_analysis: { enabled: true, limitValue: null },
-            voice_assistant: { enabled: true, limitValue: null },
-            team_features: { enabled: false, limitValue: null },
-            pets_companion: { enabled: true, limitValue: null },
-        },
+        features: toolFeatures("all"),
     },
     {
         code: "enterprise",
@@ -69,18 +102,10 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
         currency: "usd",
         billingInterval: "month",
         deviceLimit: 15,
-        storageLimitMb: 51200,
-        description: "Organization governance, policy controls, expanded quotas, and 15 devices.",
+        description: "Every QuickDB tool on 15 devices.",
         sortOrder: 30,
         badgeLabel: null,
-        features: {
-            basic_tools: { enabled: true, limitValue: null },
-            ai_generation: { enabled: true, limitValue: 1000 },
-            advanced_analysis: { enabled: true, limitValue: null },
-            voice_assistant: { enabled: true, limitValue: null },
-            team_features: { enabled: true, limitValue: null },
-            pets_companion: { enabled: true, limitValue: null },
-        },
+        features: toolFeatures("all"),
     },
 ];
 
@@ -143,13 +168,6 @@ export const DEFAULT_USER_PREFERENCES = {
         in_app_alerts: true,
         product_announcements: false,
         webhook_alerts: false,
-    },
-    voice: {
-        enabled: true,
-        voice_model: "alloy-studio",
-        input_language: "en-US",
-        output_language: "en-US",
-        speech_speed: 1.0,
     },
     personalization: {
         custom_instructions: "",

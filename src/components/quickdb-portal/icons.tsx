@@ -75,12 +75,6 @@ const PATHS: Record<string, ReactNode> = {
             <path d="M4 21c1-4 4.2-6 8-6s7 2 8 6" />
         </>
     ),
-    gauge: (
-        <>
-            <path d="M4 18a8 8 0 1 1 16 0" />
-            <path d="m12 18 4-6" />
-        </>
-    ),
     lock: (
         <>
             <rect x="4.5" y="10" width="15" height="11" rx="2" />
@@ -99,12 +93,6 @@ const PATHS: Record<string, ReactNode> = {
             <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
             <circle cx="16" cy="7" r="2" />
             <circle cx="10" cy="17" r="2" />
-        </>
-    ),
-    database: (
-        <>
-            <ellipse cx="12" cy="5.5" rx="7.5" ry="2.8" />
-            <path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8" />
         </>
     ),
     archive: (
@@ -131,12 +119,6 @@ const PATHS: Record<string, ReactNode> = {
         <>
             <rect x="3" y="5" width="18" height="14" rx="2" />
             <path d="m3.5 6.5 8.5 6.5 8.5-6.5" />
-        </>
-    ),
-    copy: (
-        <>
-            <rect x="8" y="8" width="12" height="12" rx="2" />
-            <path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" />
         </>
     ),
     gate: (

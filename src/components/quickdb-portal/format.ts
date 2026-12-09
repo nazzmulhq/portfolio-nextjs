@@ -47,18 +47,13 @@ export function formatMoney(cents: number, currency = "usd"): string {
     }
 }
 
-export function formatStorage(mb: number): string {
-    if (mb >= 1024) {
-        const gb = mb / 1024;
-        return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB`;
-    }
-    return `${mb} MB`;
-}
-
-export function formatBytes(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+/** A plan tool's availability gate in a few words, e.g. "from 2026-01-01 · v1.4.0+". */
+export function gateSummary(f?: { availableFrom: string | null; availableUntil: string | null; minVersion: string | null }) {
+    const parts: string[] = [];
+    if (f?.availableFrom) parts.push(`from ${f.availableFrom.slice(0, 10)}`);
+    if (f?.availableUntil) parts.push(`until ${f.availableUntil.slice(0, 10)}`);
+    if (f?.minVersion) parts.push(`v${f.minVersion}+`);
+    return parts.join(" · ");
 }
 
 /** "csrf_failed" → "Csrf failed" for codes without a curated message. */

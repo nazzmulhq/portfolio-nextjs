@@ -126,20 +126,6 @@ class MinimalRedisClient {
     }
 }
 
-const ATOMIC_QUOTA_LUA = `
-local current = tonumber(redis.call('GET', KEYS[1]) or '0')
-local limit = tonumber(ARGV[1])
-local ttl = tonumber(ARGV[2])
-if current >= limit then
-    return -1
-end
-local updated = redis.call('INCR', KEYS[1])
-if updated == 1 then
-    redis.call('EXPIRE', KEYS[1], ttl)
-end
-return updated
-`;
-
 function getRedisClient(): MinimalRedisClient | null {
     const cfg = getQdbConfig();
     if (!cfg.redisUrl) return null;
@@ -244,48 +230,4 @@ export async function kvDel(key: string): Promise<void> {
         }
     }
     await executeSql(`DELETE FROM ephemeral_kv_store WHERE kv_key = ?`, [key]);
-}
-
-export async function atomicCheckAndIncrementQuota(
-    key: string,
-    limit: number,
-    ttlSeconds: number,
-): Promise<{ allowed: boolean; current: number }> {
-    const client = getRedisClient();
-    if (client) {
-        try {
-            const res = await client.command(["EVAL", ATOMIC_QUOTA_LUA, 1, key, limit, ttlSeconds]);
-            const num = typeof res === "number" ? res : Number(res);
-            if (num === -1) return { allowed: false, current: limit };
-            return { allowed: true, current: num };
-        } catch (err) {
-            qdbLogger.warn("redis_quota_fallback_mysql", {
-                key,
-                message: err instanceof Error ? err.message : String(err),
-            });
-        }
-    }
-
-    return withTransaction(async tx => {
-        const rows = await tx.queryRows<{ kv_value: string }>(
-            `SELECT kv_value FROM ephemeral_kv_store
-             WHERE kv_key = ? AND expires_at > UTC_TIMESTAMP(6)
-             FOR UPDATE`,
-            [key],
-        );
-        const current = rows.length > 0 ? Number(rows[0].kv_value) || 0 : 0;
-        if (current >= limit) {
-            return { allowed: false, current };
-        }
-        const nextVal = current + 1;
-        await tx.executeSql(
-            `INSERT INTO ephemeral_kv_store (kv_key, kv_value, expires_at, created_at)
-             VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND), UTC_TIMESTAMP(6))
-             ON DUPLICATE KEY UPDATE
-               kv_value = VALUES(kv_value),
-               expires_at = IF(expires_at <= UTC_TIMESTAMP(6), VALUES(expires_at), expires_at)`,
-            [key, String(nextVal), ttlSeconds],
-        );
-        return { allowed: true, current: nextVal };
-    });
 }

@@ -12,7 +12,6 @@ import {
 import { withTransaction } from "../db";
 import { kvDel, kvGet, kvGetDel, kvSetEx } from "../redis";
 import { entitlementRepository, settingsRepository, userRepository } from "../repositories";
-import { inspectUploadedFile } from "../sanitize";
 import {
     getEffectiveEntitlements,
     invalidateEntitlementCache,
@@ -25,7 +24,6 @@ export type AppPreferenceCategory =
     | "general"
     | "appearance"
     | "notifications"
-    | "voice"
     | "personalization"
     | "pets"
     | "keyboard";
@@ -34,7 +32,6 @@ const PREF_COLUMN_MAP: Record<AppPreferenceCategory, string> = {
     general: "general_json",
     appearance: "appearance_json",
     notifications: "notifications_json",
-    voice: "voice_json",
     personalization: "personalization_json",
     pets: "pets_json",
     keyboard: "keyboard_json",
@@ -49,7 +46,6 @@ export async function getUserPreferencesBundle(userId: string) {
         general: parseJsonCol(row.general_json, DEFAULT_USER_PREFERENCES.general),
         appearance: parseJsonCol(row.appearance_json, DEFAULT_USER_PREFERENCES.appearance),
         notifications: parseJsonCol(row.notifications_json, DEFAULT_USER_PREFERENCES.notifications),
-        voice: parseJsonCol(row.voice_json, DEFAULT_USER_PREFERENCES.voice),
         personalization: parseJsonCol(
             row.personalization_json,
             DEFAULT_USER_PREFERENCES.personalization,
@@ -330,99 +326,6 @@ export async function deleteChatForUser(chatId: string, userId: string): Promise
     return settingsRepository.softDeleteChat(chatId, userId);
 }
 
-export async function listUserStorageFiles(userId: string) {
-    return settingsRepository.listStorageFiles(userId);
-}
-
-export async function uploadUserStorageFile(input: {
-    userId: string;
-    fileName: string;
-    declaredMime: string;
-    buffer: Buffer;
-    ipAddress?: string;
-}): Promise<{ ok: true; fileId: string } | { ok: false; status: 400 | 403; message: string }> {
-    const inspection = inspectUploadedFile(input.buffer, input.declaredMime, input.fileName);
-    if (!inspection.valid) {
-        return {
-            ok: false,
-            status: 400,
-            message: `File rejected by magic-byte security inspection (${inspection.reason}).`,
-        };
-    }
-
-    const entitlements = await getEffectiveEntitlements(input.userId);
-    const nextUsedMb = entitlements.storage.used_mb + input.buffer.length / (1024 * 1024);
-    if (nextUsedMb > entitlements.storage.limit_mb) {
-        return {
-            ok: false,
-            status: 403,
-            message: `Storage limit (${entitlements.storage.limit_mb} MB) exceeded.`,
-        };
-    }
-
-    const fileId = randomUuid();
-    const storageKey = `obj_${randomUuid()}`;
-    const checksum = sha256Hex(input.buffer);
-    // Strip path traversal segments cleanly for display name only (never used as path)
-    const safeDisplayName = input.fileName.replace(/[/\\]/g, "_").slice(0, 200) || "upload.bin";
-
-    await withTransaction(async tx => {
-        await settingsRepository.insertStorageObjectAndFile(
-            {
-                fileId,
-                userId: input.userId,
-                fileName: safeDisplayName,
-                storageKey,
-                mimeType: inspection.detectedMime,
-                sizeBytes: input.buffer.length,
-                checksum,
-                buffer: input.buffer,
-            },
-            tx,
-        );
-    });
-
-    await invalidateEntitlementCache(input.userId);
-    await recordAuditLog({
-        actorUserId: input.userId,
-        targetUserId: input.userId,
-        action: "STORAGE_FILE_UPLOADED",
-        resourceType: "user_storage_files",
-        resourceId: fileId,
-        details: { mime_type: inspection.detectedMime, size_bytes: input.buffer.length },
-        ipAddress: input.ipAddress,
-    });
-
-    return { ok: true, fileId };
-}
-
-/**
- * IDOR-guarded storage file download: strictly scopes WHERE id = ? AND user_id = ?
- */
-export async function getUserStorageFileBlob(fileId: string, userId: string) {
-    return settingsRepository.findStorageFileBlobScoped(fileId, userId);
-}
-
-export async function deleteUserStorageFile(
-    fileId: string,
-    userId: string,
-    ipAddress?: string,
-): Promise<boolean> {
-    const ok = await settingsRepository.softDeleteStorageFileScoped(fileId, userId);
-    if (ok) {
-        await invalidateEntitlementCache(userId);
-        await recordAuditLog({
-            actorUserId: userId,
-            targetUserId: userId,
-            action: "STORAGE_FILE_DELETED",
-            resourceType: "user_storage_files",
-            resourceId: fileId,
-            ipAddress,
-        });
-    }
-    return ok;
-}
-
 export async function getDataPrivacyControls(userId: string) {
     const [row, exportsList] = await Promise.all([
         settingsRepository.findPrivacyControls(userId),
@@ -471,7 +374,7 @@ export async function updateDataPrivacyControls(input: {
 }
 
 export async function createGdprExportJob(userId: string, ipAddress?: string): Promise<string> {
-    const [[user, privacy, chats, files, payments], prefs] = await Promise.all([
+    const [[user, privacy, chats, payments], prefs] = await Promise.all([
         settingsRepository.collectUserExportRows(userId),
         getUserPreferencesBundle(userId),
     ]);
@@ -484,7 +387,6 @@ export async function createGdprExportJob(userId: string, ipAddress?: string): P
                 preferences: prefs,
                 privacy,
                 ai_conversations: chats,
-                storage_files: files,
                 payments,
             },
             null,

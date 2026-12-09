@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FEATURE_DESCRIPTIONS } from "../catalog";
+import { EXTENSION_TOOLS } from "../catalog";
 import { randomUuid } from "../crypto";
 import { VERSION_RE } from "../featureGates";
 import { adminRepository, entitlementRepository } from "../repositories";
@@ -10,7 +10,7 @@ import { editablePolicy, getPlatformPolicy, savePlatformPolicy } from "./platfor
 import { toBool, toIso, type PlanWithFeatures } from "./types";
 import { recordAuditLog } from "./userService";
 
-export const PLAN_FEATURE_KEYS = Object.keys(FEATURE_DESCRIPTIONS);
+const PLAN_FEATURE_KEYS = EXTENSION_TOOLS.map(t => t.key);
 export const PLAN_CURRENCIES = ["usd", "eur", "gbp", "inr", "bdt", "cad", "aud"] as const;
 const PLAN_INTERVALS = ["month", "year"] as const;
 
@@ -38,7 +38,6 @@ export async function listPlansForAdmin(): Promise<AdminPlanRow[]> {
         billingInterval: r.billing_interval,
         stripePriceId: r.stripe_price_id,
         deviceLimit: Number(r.device_limit),
-        storageLimitMb: Number(r.storage_limit_mb),
         description: r.description || "",
         isActive: toBool(r.is_active),
         isPublic: toBool(r.is_public),
@@ -49,7 +48,6 @@ export async function listPlansForAdmin(): Promise<AdminPlanRow[]> {
             .map(f => ({
                 featureKey: f.feature_key,
                 enabled: toBool(f.is_enabled),
-                limitValue: f.limit_value === null ? null : Number(f.limit_value),
                 availableFrom: toIso(f.available_from),
                 availableUntil: toIso(f.available_until),
                 minVersion: f.min_extension_version || null,
@@ -64,15 +62,6 @@ export async function getPlanForAdmin(planId: string): Promise<AdminPlanRow | nu
     const plans = await listPlansForAdmin();
     return plans.find(p => p.id === planId) ?? null;
 }
-
-const optionalInt = (min: number, max: number) =>
-    z
-        .string()
-        .trim()
-        .transform(v => (v === "" ? null : Number(v)))
-        .refine(v => v === null || (Number.isInteger(v) && v >= min && v <= max), {
-            message: `Must be a whole number between ${min} and ${max}, or blank for unlimited.`,
-        });
 
 const planFormSchema = z.object({
     code: z
@@ -95,7 +84,6 @@ const planFormSchema = z.object({
     currency: z.enum(PLAN_CURRENCIES),
     billing_interval: z.enum(PLAN_INTERVALS),
     device_limit: z.coerce.number().int().min(1, "Device limit must be at least 1.").max(1000),
-    storage_limit_mb: z.coerce.number().int().min(0).max(10_000_000),
     stripe_price_id: z
         .string()
         .trim()
@@ -159,7 +147,6 @@ export function parsePlanForm(form: Record<string, string>): PlanFormResult {
         currency: form.currency || "usd",
         billing_interval: form.billing_interval || "month",
         device_limit: form.device_limit || "1",
-        storage_limit_mb: form.storage_limit_mb || "0",
         stripe_price_id: form.stripe_price_id ?? "",
         badge_label: form.badge_label ?? "",
         sort_order: form.sort_order || "0",
@@ -169,19 +156,13 @@ export function parsePlanForm(form: Record<string, string>): PlanFormResult {
         return { ok: false, message: parsed.error.issues[0]?.message || "Invalid plan details." };
     }
 
-    const limitSchema = optionalInt(0, 10_000_000);
     const features: PlanFeatureInput[] = [];
     for (const key of PLAN_FEATURE_KEYS) {
-        const limit = limitSchema.safeParse(form[`feature_${key}_limit`] ?? "");
-        if (!limit.success) {
-            return { ok: false, message: `${key}: ${limit.error.issues[0]?.message}` };
-        }
         const gate = parseGateFields(key, form);
         if (!gate.ok) return gate;
         features.push({
             featureKey: key,
             enabled: form[`feature_${key}_enabled`] === "on",
-            limitValue: limit.data,
             ...gate.value,
         });
     }
@@ -218,7 +199,6 @@ export async function createPlan(input: {
         billingInterval: v.billing_interval,
         stripePriceId: v.stripe_price_id,
         deviceLimit: v.device_limit,
-        storageLimitMb: v.storage_limit_mb,
         description: v.description,
         isPublic: v.is_public,
         sortOrder: v.sort_order,
@@ -263,7 +243,6 @@ export async function updatePlan(input: {
         billingInterval: v.billing_interval,
         stripePriceId: v.stripe_price_id,
         deviceLimit: v.device_limit,
-        storageLimitMb: v.storage_limit_mb,
         description: v.description,
         isPublic: v.is_public,
         sortOrder: v.sort_order,

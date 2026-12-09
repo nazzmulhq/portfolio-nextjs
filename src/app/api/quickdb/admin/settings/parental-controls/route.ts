@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { EXTENSION_TOOLS } from "@src/lib/qdb/catalog";
 import { redirect303 } from "@src/lib/qdb/http";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import { parentalControlsSchema } from "@src/lib/qdb/sanitize";
@@ -11,10 +12,7 @@ export async function POST(req: NextRequest) {
         req,
         { errorRedirectBase: "/quickdb/settings/parental-controls" },
         async ({ session, form, ipAddress }) => {
-            const rawRestricted = (form.restricted_features || "")
-                .split(",")
-                .map(s => s.trim())
-                .filter(Boolean);
+            const rawRestricted = EXTENSION_TOOLS.filter(t => form[`restricted_${t.key}`] === "on").map(t => t.key);
             const dailyMinutesRaw = form.daily_usage_limit_minutes?.trim();
             const parsed = parentalControlsSchema.safeParse({
                 is_enabled: form.is_enabled === "on" || form.is_enabled === "true",

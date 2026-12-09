@@ -1,13 +1,42 @@
 import { randomUuid } from "../crypto";
-import { executeSql, queryOne, queryRows, withTransaction } from "../db";
+import { executeSql, queryOne, queryRows, type QueryExecutor, withTransaction } from "../db";
 
 export interface PlanFeatureInput {
     featureKey: string;
     enabled: boolean;
-    limitValue: number | null;
     availableFrom: Date | null;
     availableUntil: Date | null;
     minVersion: string | null;
+}
+
+/**
+ * Plan edits flow to the plan's current members. Upserts, so a tool newly
+ * added to a plan reaches them too; per-user admin overrides stay untouched.
+ */
+async function pushPlanFeaturesToMembers(
+    tx: QueryExecutor,
+    planId: string,
+    features: { featureKey: string; enabled: boolean }[],
+): Promise<string[]> {
+    const members = await tx.queryRows<{ user_id: string; status: string }>(
+        `SELECT user_id, MAX(status) AS status FROM subscriptions
+         WHERE plan_id = ? AND status IN ('active', 'trialing')
+         GROUP BY user_id`,
+        [planId],
+    );
+    for (const m of members) {
+        for (const f of features) {
+            await tx.executeSql(
+                `INSERT INTO user_entitlements (id, user_id, feature_key, is_enabled, source, expires_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, NULL, UTC_TIMESTAMP(6))
+                 ON DUPLICATE KEY UPDATE
+                   is_enabled = IF(source = 'admin_override', is_enabled, VALUES(is_enabled)),
+                   updated_at = IF(source = 'admin_override', updated_at, UTC_TIMESTAMP(6))`,
+                [randomUuid(), m.user_id, f.featureKey, f.enabled, m.status === "trialing" ? "trial" : "plan"],
+            );
+        }
+    }
+    return members.map(m => m.user_id);
 }
 
 function safeLimit(limit: number, max = 500): number {
@@ -112,10 +141,9 @@ export const adminRepository = {
             queryRows<{
                 feature_key: string;
                 is_enabled: number | boolean;
-                limit_value: number | null;
                 source: string;
             }>(
-                `SELECT feature_key, is_enabled, limit_value, source
+                `SELECT feature_key, is_enabled, source
                  FROM user_entitlements WHERE user_id = ? ORDER BY feature_key ASC`,
                 [userId],
             ),
@@ -183,56 +211,17 @@ export const adminRepository = {
         );
     },
 
-    async listPlanFeaturesMatrix() {
-        return queryRows<{
-            id: string;
-            plan_code: string;
-            plan_name: string;
-            feature_key: string;
-            is_enabled: number | boolean;
-            limit_value: number | null;
-        }>(
-            `SELECT pf.id, p.code AS plan_code, p.name AS plan_name, pf.feature_key, pf.is_enabled, pf.limit_value
-             FROM plan_features pf
-             INNER JOIN subscription_plans p ON p.id = pf.plan_id
-             ORDER BY p.price_cents ASC, pf.feature_key ASC`,
-        );
-    },
-
-    async findPlanFeatureById(featureId: string) {
-        return queryOne<{
-            id: string;
-            plan_id: string;
-            feature_key: string;
-            is_enabled: number | boolean;
-        }>(`SELECT id, plan_id, feature_key, is_enabled FROM plan_features WHERE id = ?`, [
-            featureId,
-        ]);
-    },
-
-    async updatePlanFeatureFlag(
-        featureId: string,
-        planId: string,
-        featureKey: string,
-        nextEnabled: boolean,
-    ): Promise<string[]> {
-        await executeSql(
-            `UPDATE plan_features SET is_enabled = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,
-            [nextEnabled, featureId],
-        );
-        const affected = await queryRows<{ user_id: string }>(
-            `SELECT DISTINCT user_id FROM subscriptions WHERE plan_id = ? AND status IN ('active', 'trialing')`,
-            [planId],
-        );
-        for (const u of affected) {
-            await executeSql(
-                `UPDATE user_entitlements
-                 SET is_enabled = ?, updated_at = UTC_TIMESTAMP(6)
-                 WHERE user_id = ? AND feature_key = ? AND source != 'admin_override'`,
-                [nextEnabled, u.user_id, featureKey],
+    /** Turns one tool on or off for a plan, creating its row if the plan has none yet. */
+    async setPlanFeatureEnabled(planId: string, featureKey: string, enabled: boolean): Promise<string[]> {
+        return withTransaction(async tx => {
+            await tx.executeSql(
+                `INSERT INTO plan_features (id, plan_id, feature_key, is_enabled, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                 ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled), updated_at = UTC_TIMESTAMP(6)`,
+                [randomUuid(), planId, featureKey, enabled],
             );
-        }
-        return affected.map(u => u.user_id);
+            return pushPlanFeaturesToMembers(tx, planId, [{ featureKey, enabled }]);
+        });
     },
 
     async listAuditLogs(limit = 100, search = "") {
@@ -497,7 +486,6 @@ export const adminRepository = {
         billingInterval: string;
         stripePriceId: string | null;
         deviceLimit: number;
-        storageLimitMb: number;
         description: string;
         isPublic: boolean;
         sortOrder: number;
@@ -508,8 +496,8 @@ export const adminRepository = {
             await tx.executeSql(
                 `INSERT INTO subscription_plans
                  (id, name, code, price_cents, currency, billing_interval, stripe_price_id, device_limit,
-                  storage_limit_mb, description, is_active, is_public, sort_order, badge_label, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
+                  description, is_active, is_public, sort_order, badge_label, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
                 [
                     input.id,
                     input.name,
@@ -519,7 +507,6 @@ export const adminRepository = {
                     input.billingInterval,
                     input.stripePriceId,
                     input.deviceLimit,
-                    input.storageLimitMb,
                     input.description,
                     input.isPublic,
                     input.sortOrder,
@@ -529,9 +516,9 @@ export const adminRepository = {
             for (const f of input.features) {
                 await tx.executeSql(
                     `INSERT INTO plan_features
-                     (id, plan_id, feature_key, is_enabled, limit_value, available_from, available_until, min_extension_version, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
-                    [randomUuid(), input.id, f.featureKey, f.enabled, f.limitValue, f.availableFrom, f.availableUntil, f.minVersion],
+                     (id, plan_id, feature_key, is_enabled, available_from, available_until, min_extension_version, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
+                    [randomUuid(), input.id, f.featureKey, f.enabled, f.availableFrom, f.availableUntil, f.minVersion],
                 );
             }
         });
@@ -545,7 +532,6 @@ export const adminRepository = {
         billingInterval: string;
         stripePriceId: string | null;
         deviceLimit: number;
-        storageLimitMb: number;
         description: string;
         isPublic: boolean;
         sortOrder: number;
@@ -556,7 +542,7 @@ export const adminRepository = {
             await tx.executeSql(
                 `UPDATE subscription_plans
                  SET name = ?, price_cents = ?, currency = ?, billing_interval = ?, stripe_price_id = ?,
-                     device_limit = ?, storage_limit_mb = ?, description = ?, is_public = ?, sort_order = ?,
+                     device_limit = ?, description = ?, is_public = ?, sort_order = ?,
                      badge_label = ?, updated_at = UTC_TIMESTAMP(6)
                  WHERE id = ?`,
                 [
@@ -566,7 +552,6 @@ export const adminRepository = {
                     input.billingInterval,
                     input.stripePriceId,
                     input.deviceLimit,
-                    input.storageLimitMb,
                     input.description,
                     input.isPublic,
                     input.sortOrder,
@@ -577,32 +562,17 @@ export const adminRepository = {
             for (const f of input.features) {
                 await tx.executeSql(
                     `INSERT INTO plan_features
-                     (id, plan_id, feature_key, is_enabled, limit_value, available_from, available_until, min_extension_version, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
-                     ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled), limit_value = VALUES(limit_value),
+                     (id, plan_id, feature_key, is_enabled, available_from, available_until, min_extension_version, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                     ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled),
                                              available_from = VALUES(available_from),
                                              available_until = VALUES(available_until),
                                              min_extension_version = VALUES(min_extension_version),
                                              updated_at = UTC_TIMESTAMP(6)`,
-                    [randomUuid(), input.id, f.featureKey, f.enabled, f.limitValue, f.availableFrom, f.availableUntil, f.minVersion],
+                    [randomUuid(), input.id, f.featureKey, f.enabled, f.availableFrom, f.availableUntil, f.minVersion],
                 );
             }
-            const subscribers = await tx.queryRows<{ user_id: string }>(
-                `SELECT DISTINCT user_id FROM subscriptions WHERE plan_id = ? AND status IN ('active', 'trialing')`,
-                [input.id],
-            );
-            // Plan edits flow to current subscribers; admin per-user overrides stay untouched.
-            for (const sub of subscribers) {
-                for (const f of input.features) {
-                    await tx.executeSql(
-                        `UPDATE user_entitlements
-                         SET is_enabled = ?, limit_value = ?, updated_at = UTC_TIMESTAMP(6)
-                         WHERE user_id = ? AND feature_key = ? AND source != 'admin_override'`,
-                        [f.enabled, f.limitValue, sub.user_id, f.featureKey],
-                    );
-                }
-            }
-            return subscribers.map(r => r.user_id);
+            return pushPlanFeaturesToMembers(tx, input.id, input.features);
         });
     },
 

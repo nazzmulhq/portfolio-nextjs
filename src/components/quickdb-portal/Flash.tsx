@@ -34,10 +34,10 @@ const ERROR_MESSAGES: Record<string, string> = {
     super_admin_required: "Only a super administrator can grant or remove administrator roles.",
     last_super_admin: "At least one active super administrator must remain.",
     invalid_role: "Choose a valid role.",
+    invalid_tool: "That plan or tool no longer exists. Reload the page.",
     user_not_found: "That user no longer exists.",
     disallowed_instructions: "Those instructions were blocked by the prompt-injection filter. Rephrase them.",
     validation: "Some fields are invalid. Check them and try again.",
-    missing_file: "Choose a file to upload.",
     missing_chat: "That conversation no longer exists.",
     dev_auth_disabled: "The development sign-in simulator is turned off.",
 };
@@ -60,19 +60,18 @@ const OK_MESSAGES: Record<string, string> = {
     user_exists: "That email already has an account, so nothing new was created.",
     device_revoked: "Device revoked.",
     session_revoked: "Session revoked.",
-    feature_toggled: "Feature updated for the plan and its subscribers.",
+    feature_toggled: "Tool updated for the plan and its members.",
     mfa_enabled: "Two-factor authentication is on.",
     mfa_verified: "Verified. Welcome back.",
     canceled_at_period_end: "Subscription will end at the close of the current billing period.",
     logged_out_all: "Every web and extension session was signed out.",
-    uploaded: "File uploaded.",
     deleted: "Deleted.",
     restored: "Restored.",
     added: "Contact added.",
     verified: "Contact verified.",
     revoked: "Revoked.",
     export_ready: "Your data export is ready below.",
-    history_cleared: "History and stored files were deleted.",
+    history_cleared: "History was deleted.",
 };
 
 function resolve(code: string, dict: Record<string, string>): string {

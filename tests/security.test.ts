@@ -24,10 +24,8 @@ import {
 } from "../src/lib/qdb/csrf";
 import { redactSensitiveData } from "../src/lib/qdb/logger";
 import {
-    aiGenerateSchema,
     billingCheckoutFlexibleSchema,
     extensionAuthorizeSchema,
-    inspectUploadedFile,
     onboardingStep1Schema,
     sanitizeAiPrompt,
 } from "../src/lib/qdb/sanitize";
@@ -145,22 +143,6 @@ describe("Security & Defense-in-Depth Controls", () => {
             state: "s".repeat(20),
         });
         assert.equal(badAuthz.success, false);
-
-        const okAi = aiGenerateSchema.safeParse({ prompt: "List active users", dialect: "mysql" });
-        assert.equal(okAi.success, true);
-    });
-
-    it("enforces magic-byte file inspection and blocks disguised active HTML/SVG uploads", () => {
-        const realPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
-        assert.equal(inspectUploadedFile(realPng, "image/png", "avatar.png").valid, true);
-
-        const fakePngHtml = Buffer.from("<script>alert(1)</script>", "utf8");
-        assert.equal(inspectUploadedFile(fakePngHtml, "image/png", "evil.png").valid, false);
-        assert.equal(inspectUploadedFile(fakePngHtml, "text/plain", "note.txt").valid, false);
-        assert.equal(
-            inspectUploadedFile(Buffer.from("<svg></svg>"), "image/svg+xml", "icon.svg").valid,
-            false,
-        );
     });
 
     it("detects AI prompt-injection attempts and prevents SQL ORDER BY injection", () => {
@@ -255,7 +237,7 @@ describe("Security & Defense-in-Depth Controls", () => {
             plan: "pro",
             status: "active",
             features: ["connections", "data_compare", "ai_sql"],
-            limits: { devices: 3, storage_mb: 5120, ai_daily: 100 },
+            limits: { devices: 3 },
             minClientVersion: "1.2.26",
             nonce: "nonce-12345678",
         });

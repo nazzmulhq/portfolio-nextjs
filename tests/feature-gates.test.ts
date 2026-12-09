@@ -5,10 +5,8 @@ import {
     evaluateGate,
     hasGate,
 } from "../src/lib/qdb/featureGates";
-import {
-    parsePlanForm,
-    PLAN_FEATURE_KEYS,
-} from "../src/lib/qdb/services/planCatalogService";
+import { EXTENSION_TOOLS } from "../src/lib/qdb/catalog";
+import { parsePlanForm } from "../src/lib/qdb/services/planCatalogService";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
 const base = {
@@ -16,7 +14,6 @@ const base = {
     name: "Pro",
     price: "19",
     device_limit: "3",
-    storage_limit_mb: "100",
 };
 
 describe("feature gates", () => {
@@ -92,6 +89,20 @@ describe("plan form: feature availability fields", () => {
     const ok = (extra: Record<string, string>) =>
         parsePlanForm({ ...base, ...extra });
 
+    it("a plan has a row for every extension tool, ticked or not", () => {
+        const r = ok({ feature_query_console_enabled: "on" });
+        assert.ok(r.ok);
+        if (r.ok) {
+            assert.deepEqual(
+                r.value.features.map(f => f.featureKey),
+                EXTENSION_TOOLS.map(t => t.key),
+            );
+            for (const f of r.value.features) {
+                assert.equal(f.enabled, f.featureKey === "query_console");
+            }
+        }
+    });
+
     it("blank gate fields mean no gate", () => {
         const r = ok({});
         assert.ok(r.ok);
@@ -105,7 +116,7 @@ describe("plan form: feature availability fields", () => {
     });
 
     it("reads dates as UTC and a minimum version", () => {
-        const key = PLAN_FEATURE_KEYS[0];
+        const key = EXTENSION_TOOLS[0].key;
         const r = ok({
             [`feature_${key}_from`]: "2026-07-01T09:30",
             [`feature_${key}_until`]: "2026-08-01T00:00",
@@ -127,7 +138,7 @@ describe("plan form: feature availability fields", () => {
     });
 
     it("rejects an end before the start, a bad date and a bad version", () => {
-        const key = PLAN_FEATURE_KEYS[0];
+        const key = EXTENSION_TOOLS[0].key;
         const endBeforeStart = ok({
             [`feature_${key}_from`]: "2026-08-01T00:00",
             [`feature_${key}_until`]: "2026-07-01T00:00",

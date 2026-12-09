@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
-import { FEATURE_LABELS } from "@src/components/quickdb-portal/PlanCard";
 import { CsrfInput, Field, PageHeader, Panel, Switch } from "@src/components/quickdb-portal/ui";
+import { EXTENSION_TOOLS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
 import { requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import { getParentalControls } from "@src/lib/qdb/services/settingsService";
 
@@ -16,6 +16,7 @@ export default async function SettingsParentalControlsPage({
     const params = await searchParams;
     const session = await requireOnboardedPortalSession();
     const policy = await getParentalControls(session.user.id);
+    const blocked = new Set(policy.restrictedFeatures);
 
     return (
         <>
@@ -35,19 +36,23 @@ export default async function SettingsParentalControlsPage({
                             description="When off, the settings below are kept but not enforced."
                             defaultChecked={policy.isEnabled}
                         />
-                        <Field
-                            label="Blocked features"
-                            htmlFor="restricted_features"
-                            hint={`Comma-separated feature keys: ${Object.keys(FEATURE_LABELS).join(", ")}`}
-                        >
-                            <input
-                                id="restricted_features"
-                                name="restricted_features"
-                                defaultValue={policy.restrictedFeatures.join(", ")}
-                                placeholder="ai_generation, voice_assistant"
-                                className="qdb-input qdb-data"
-                            />
-                        </Field>
+                        {TOOL_CATEGORIES.map(category => (
+                            <fieldset key={category} className="qdb-tool-group">
+                                <legend>Block {category.toLowerCase()} tools</legend>
+                                <div className="qdb-check-grid">
+                                    {EXTENSION_TOOLS.filter(t => t.category === category).map(tool => (
+                                        <label key={tool.key} className="qdb-check">
+                                            <input
+                                                type="checkbox"
+                                                name={`restricted_${tool.key}`}
+                                                defaultChecked={blocked.has(tool.key)}
+                                            />
+                                            <span>{tool.name}</span>
+                                        </label>
+                                    ))}
+                                </div>
+                            </fieldset>
+                        ))}
                         <div className="qdb-form-grid">
                             <Field label="Daily time limit" htmlFor="daily_usage_limit_minutes" hint="Minutes per day. Leave blank for no limit.">
                                 <input
