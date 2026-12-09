@@ -5,6 +5,7 @@ import { down0001, MIGRATION_0001_NAME, up0001 } from "./0001_initial_platform_s
 import { down0002, MIGRATION_0002_NAME, up0002 } from "./0002_plan_catalog_controls";
 import { down0003, MIGRATION_0003_NAME, up0003 } from "./0003_plan_feature_gates";
 import { down0004, MIGRATION_0004_NAME, up0004 } from "./0004_plan_tools";
+import { down0005, MIGRATION_0005_NAME, up0005 } from "./0005_remove_unused_member_settings";
 
 interface MigrationDef {
     name: string;
@@ -32,6 +33,11 @@ const MIGRATIONS: MigrationDef[] = [
         name: MIGRATION_0004_NAME,
         up: up0004,
         down: down0004,
+    },
+    {
+        name: MIGRATION_0005_NAME,
+        up: up0005,
+        down: down0005,
     },
 ];
 

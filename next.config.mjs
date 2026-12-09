@@ -31,8 +31,12 @@ const nextConfig = {
             },
             // Member pages that were removed.
             { source: "/quickdb/settings/usage", destination: "/quickdb/dashboard", permanent: true },
-            { source: "/quickdb/settings/data/storage", destination: "/quickdb/settings/data/controls", permanent: true },
-            { source: "/quickdb/settings/app/voice", destination: "/quickdb/settings/app/general", permanent: true },
+            ...[
+                "/quickdb/settings/app/:path*",
+                "/quickdb/settings/data/:path*",
+                "/quickdb/settings/trusted-contact",
+                "/quickdb/settings/parental-controls",
+            ].map(source => ({ source, destination: "/quickdb/settings/account", permanent: true })),
             // The extension and desktop app open these web pages under their API
             // base (<origin>/api/quickdb), where QuickDB's FastAPI service served them.
             {

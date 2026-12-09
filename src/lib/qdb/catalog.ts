@@ -117,7 +117,6 @@ export const RBAC_PERMISSIONS: { code: string; description: string }[] = [
     { code: "admin.subscriptions.manage", description: "Manage subscriptions, plans, and billing overrides" },
     { code: "admin.features.manage", description: "Toggle feature flags and user entitlements" },
     { code: "admin.settings.manage", description: "Manage system and user portal settings" },
-    { code: "admin.privacy.audit", description: "Audit user privacy controls, exports, and archived chats" },
     { code: "admin.security.read", description: "View audit logs and security anomaly events" },
 ];
 
@@ -147,43 +146,3 @@ export const RBAC_ROLES: {
         permissions: [],
     },
 ];
-
-export const DEFAULT_USER_PREFERENCES = {
-    general: {
-        language: "en",
-        timezone: "UTC",
-        locale: "en-US",
-        default_workspace_behavior: "restore_last",
-        auto_update_channel: "stable",
-    },
-    appearance: {
-        theme: "dark",
-        accent_color: "#3fdd9f",
-        sidebar_density: "comfortable",
-        code_font_size: 14,
-    },
-    notifications: {
-        email_security_alerts: true,
-        email_billing_alerts: true,
-        in_app_alerts: true,
-        product_announcements: false,
-        webhook_alerts: false,
-    },
-    personalization: {
-        custom_instructions: "",
-        coding_style: "clean-typed",
-        tone: "concise",
-        verbosity: "balanced",
-    },
-    pets: {
-        enabled: true,
-        companion_theme: "mint-byte",
-        animation_speed: "normal",
-    },
-    keyboard: {
-        open_palette: "Ctrl+Shift+Q",
-        run_query: "Ctrl+Enter",
-        ai_assist: "Ctrl+Shift+A",
-        toggle_sidebar: "Ctrl+B",
-    },
-};

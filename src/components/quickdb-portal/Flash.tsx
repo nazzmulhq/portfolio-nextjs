@@ -36,9 +36,7 @@ const ERROR_MESSAGES: Record<string, string> = {
     invalid_role: "Choose a valid role.",
     invalid_tool: "That plan or tool no longer exists. Reload the page.",
     user_not_found: "That user no longer exists.",
-    disallowed_instructions: "Those instructions were blocked by the prompt-injection filter. Rephrase them.",
     validation: "Some fields are invalid. Check them and try again.",
-    missing_chat: "That conversation no longer exists.",
     dev_auth_disabled: "The development sign-in simulator is turned off.",
 };
 
@@ -65,13 +63,6 @@ const OK_MESSAGES: Record<string, string> = {
     mfa_verified: "Verified. Welcome back.",
     canceled_at_period_end: "Subscription will end at the close of the current billing period.",
     logged_out_all: "Every web and extension session was signed out.",
-    deleted: "Deleted.",
-    restored: "Restored.",
-    added: "Contact added.",
-    verified: "Contact verified.",
-    revoked: "Revoked.",
-    export_ready: "Your data export is ready below.",
-    history_cleared: "History was deleted.",
 };
 
 function resolve(code: string, dict: Record<string, string>): string {

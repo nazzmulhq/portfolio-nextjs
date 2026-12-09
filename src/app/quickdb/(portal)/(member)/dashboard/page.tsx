@@ -138,8 +138,10 @@ export default async function QuickDbDashboardPage({ searchParams }: PageProps<"
                         <dl className="qdb-spec">
                             <dt>Name</dt>
                             <dd>{session.user.name || "—"}</dd>
-                            <dt>Role</dt>
+                            <dt>Designation</dt>
                             <dd>{session.user.designation || "—"}</dd>
+                            <dt>Company</dt>
+                            <dd>{session.user.onboardingMeta.organization || "—"}</dd>
                             <dt>Member since</dt>
                             <dd>{formatDate(session.user.createdAt)}</dd>
                             <dt>Two-factor</dt>

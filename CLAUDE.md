@@ -41,7 +41,7 @@ Single-developer portfolio site plus the QuickDB account backend. Next.js 16 (Ap
 - **Plans are DB-owned:** admins create/edit/archive plans at `/quickdb/admin/plans` ([planCatalogService.ts](src/lib/qdb/services/planCatalogService.ts)); plan codes are arbitrary slugs, "paid" means `price_cents > 0`. [catalog.ts](src/lib/qdb/catalog.ts) only seeds missing plans. Feature keys come from `FEATURE_DESCRIPTIONS`. Active plans are cached in memory for 30 s (`invalidatePlanCatalogCache()` after writes).
 - **Admin sign-in** (`/quickdb/admin/login`) reuses the passwordless methods with `intent=admin`; non-admin accounts are refused before a session is created, and admins needing 2FA go to `/quickdb/admin/login/mfa`. Bootstrap the first admin with `npm run qdb:make-admin <email>`.
 - **DB:** MySQL/MariaDB via `mysql2` ([db.ts](src/lib/qdb/db.ts)); env vars are all `QUICKDB_*` ([.env.example](.env.example)). Migrations are TS files in [src/lib/qdb/migrations/](src/lib/qdb/migrations/) tracked in `qdb_schema_migrations`, serialized with `GET_LOCK`, auto-applied from [src/instrumentation.ts](src/instrumentation.ts) and lazily before the first query. Never edit an applied migration — add a new one (`NNNN_name.ts`, registered in [migrations/index.ts](src/lib/qdb/migrations/index.ts)). MySQL 8 has no `ADD COLUMN IF NOT EXISTS`, and mysql2 prepared statements reject numeric `LIMIT ?` on MySQL 8.0.22+, so inline validated integers instead.
-- No Redis: rate limits are per-instance memory, except magic-link limits (`rate_limit_counters` table); uploads/exports live in `storage_objects` (no local disk).
+- No Redis: rate limits are per-instance memory, except magic-link limits (`rate_limit_counters` table). Nothing is stored on local disk.
 
 ### Routing & pages
 

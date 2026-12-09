@@ -45,12 +45,6 @@ const PATHS: Record<string, ReactNode> = {
             <path d="m11 12 9-9M17 6l2.5 2.5M14.5 8.5 17 11" />
         </>
     ),
-    shield: (
-        <>
-            <path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5V6L12 3Z" />
-            <path d="m9 12 2 2 4-4" />
-        </>
-    ),
     log: (
         <>
             <path d="M6 3h9l4 4v14H6z" />
@@ -79,26 +73,6 @@ const PATHS: Record<string, ReactNode> = {
         <>
             <rect x="4.5" y="10" width="15" height="11" rx="2" />
             <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-        </>
-    ),
-    contact: (
-        <>
-            <circle cx="12" cy="9" r="3" />
-            <path d="M6.5 19c.9-2.8 3-4.2 5.5-4.2s4.6 1.4 5.5 4.2" />
-            <rect x="3" y="3" width="18" height="18" rx="2" />
-        </>
-    ),
-    sliders: (
-        <>
-            <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-            <circle cx="16" cy="7" r="2" />
-            <circle cx="10" cy="17" r="2" />
-        </>
-    ),
-    archive: (
-        <>
-            <rect x="3" y="4" width="18" height="4.5" rx="1" />
-            <path d="M5 8.5V20h14V8.5M10 12h4" />
         </>
     ),
     door: (

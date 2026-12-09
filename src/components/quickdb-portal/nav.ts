@@ -29,26 +29,6 @@ export function memberNav(options: { plansVisible: boolean }): NavGroup[] {
             items: [
                 { href: "/quickdb/settings/account", label: "Profile", icon: "user" },
                 { href: "/quickdb/settings/security", label: "Security & devices", icon: "lock" },
-                { href: "/quickdb/settings/trusted-contact", label: "Trusted contacts", icon: "contact" },
-                { href: "/quickdb/settings/parental-controls", label: "Feature restrictions", icon: "shield" },
-            ],
-        },
-        {
-            title: "Preferences",
-            items: [
-                { href: "/quickdb/settings/app/general", label: "General", icon: "sliders" },
-                { href: "/quickdb/settings/app/appearance", label: "Appearance", icon: "sliders" },
-                { href: "/quickdb/settings/app/notifications", label: "Notifications", icon: "mail" },
-                { href: "/quickdb/settings/app/personalization", label: "AI personalization", icon: "sliders" },
-                { href: "/quickdb/settings/app/keyboard", label: "Keyboard", icon: "sliders" },
-                { href: "/quickdb/settings/app/pets", label: "Companion", icon: "sliders" },
-            ],
-        },
-        {
-            title: "Data & privacy",
-            items: [
-                { href: "/quickdb/settings/data/archived-chats", label: "Archived chats", icon: "archive" },
-                { href: "/quickdb/settings/data/controls", label: "Privacy & export", icon: "shield" },
             ],
         },
     ];

@@ -206,19 +206,6 @@ export const entitlementRepository = {
         );
     },
 
-    async getParentalPolicy(userId: string) {
-        return queryOne<{
-            is_enabled: number | boolean;
-            restricted_features_json: string | string[];
-            daily_usage_limit_minutes: number | null;
-            content_filter_level: string;
-        }>(
-            `SELECT is_enabled, restricted_features_json, daily_usage_limit_minutes, content_filter_level
-             FROM parental_control_policies WHERE user_id = ?`,
-            [userId],
-        );
-    },
-
     async listActiveDeviceIds(userId: string) {
         return queryRows<{ id: string; is_active: number | boolean }>(
             `SELECT id, is_active FROM extension_devices WHERE user_id = ? AND is_active = TRUE`,
