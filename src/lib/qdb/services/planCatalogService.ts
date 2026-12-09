@@ -9,6 +9,7 @@ import { listCustomFeatures } from "./customFeatureService";
 import { invalidateEntitlementCache, invalidatePlanCatalogCache } from "./entitlementService";
 import { editablePolicy, getPlatformPolicy, savePlatformPolicy } from "./platformPolicyService";
 import { toBool, toIso, type PlanWithFeatures } from "./types";
+import { recordAuditLog } from "./userService";
 
 /** Every feature a plan can switch on: tools, permissions inside tools, and admin-created features. */
 async function planFeatureKeys(): Promise<string[]> {
@@ -64,6 +65,11 @@ export async function listPlansForAdmin(): Promise<AdminPlanRow[]> {
         isDefault: r.code === policy.defaultPlanCode,
         isTrialPlan: r.code === policy.trial.planCode,
     }));
+}
+
+export async function getPlanForAdmin(planId: string): Promise<AdminPlanRow | null> {
+    const plans = await listPlansForAdmin();
+    return plans.find(p => p.id === planId) ?? null;
 }
 
 const planFormSchema = z.object({
@@ -189,6 +195,7 @@ async function refreshSubscriberCaches(userIds: string[]) {
 export async function createPlan(input: {
     form: Record<string, string>;
     actorUserId: string;
+    ipAddress?: string;
 }): Promise<{ ok: true; planId: string } | { ok: false; message: string }> {
     const parsed = parsePlanForm(input.form, await planFeatureKeys());
     if (!parsed.ok) return parsed;
@@ -215,8 +222,16 @@ export async function createPlan(input: {
         features: v.features,
     });
     invalidatePlanCatalogCache();
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_PLAN_CREATED",
+        resourceType: "subscription_plans",
+        resourceId: planId,
+        details: { code: v.code, price_cents: v.price, interval: v.billing_interval },
+        ipAddress: input.ipAddress,
+    });
     if (input.form.make_default === "on") {
-        await makeDefaultPlan({ planId, actorUserId: input.actorUserId });
+        await makeDefaultPlan({ planId, actorUserId: input.actorUserId, ipAddress: input.ipAddress });
     }
     return { ok: true, planId };
 }
@@ -225,6 +240,7 @@ export async function updatePlan(input: {
     planId: string;
     form: Record<string, string>;
     actorUserId: string;
+    ipAddress?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
     const existing = await entitlementRepository.findPlanById(input.planId);
     if (!existing) return { ok: false, message: "Plan not found." };
@@ -254,10 +270,22 @@ export async function updatePlan(input: {
     });
     await refreshSubscriberCaches(affected);
 
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_PLAN_UPDATED",
+        resourceType: "subscription_plans",
+        resourceId: input.planId,
+        details: {
+            code: existing.code,
+            price_cents: { from: Number(existing.price_cents), to: v.price },
+            subscribers_updated: affected.length,
+        },
+        ipAddress: input.ipAddress,
+    });
     // Unticking the box doesn't clear the default: there must always be one,
     // so it moves only when another plan is made the default.
     if (input.form.make_default === "on" && existing.code !== policy.defaultPlanCode) {
-        const made = await makeDefaultPlan({ planId: input.planId, actorUserId: input.actorUserId });
+        const made = await makeDefaultPlan({ planId: input.planId, actorUserId: input.actorUserId, ipAddress: input.ipAddress });
         if (!made.ok) return made;
     }
     return { ok: true };
@@ -271,6 +299,7 @@ export async function updatePlan(input: {
 export async function deletePlan(input: {
     planId: string;
     actorUserId: string;
+    ipAddress?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
     const plan = await entitlementRepository.findPlanById(input.planId);
     if (!plan) return { ok: false, message: "Plan not found." };
@@ -281,6 +310,14 @@ export async function deletePlan(input: {
         return { ok: false, message: "Someone subscribed to this plan a moment ago, so it was not deleted. Archive it instead." };
     }
     invalidatePlanCatalogCache();
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_PLAN_DELETED",
+        resourceType: "subscription_plans",
+        resourceId: plan.id,
+        details: { code: plan.code, name: plan.name },
+        ipAddress: input.ipAddress,
+    });
     return { ok: true };
 }
 
@@ -309,6 +346,7 @@ export async function setPlanArchived(input: {
     planId: string;
     archived: boolean;
     actorUserId: string;
+    ipAddress?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
     const plan = await entitlementRepository.findPlanById(input.planId);
     if (!plan) return { ok: false, message: "Plan not found." };
@@ -322,12 +360,21 @@ export async function setPlanArchived(input: {
 
     await adminRepository.setPlanActive(input.planId, !input.archived);
     invalidatePlanCatalogCache();
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        action: input.archived ? "ADMIN_PLAN_ARCHIVED" : "ADMIN_PLAN_RESTORED",
+        resourceType: "subscription_plans",
+        resourceId: input.planId,
+        details: { code: plan.code },
+        ipAddress: input.ipAddress,
+    });
     return { ok: true };
 }
 
 export async function makeDefaultPlan(input: {
     planId: string;
     actorUserId: string;
+    ipAddress?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
     const plan = await entitlementRepository.findPlanById(input.planId);
     if (!plan || !toBool(plan.is_active)) {
@@ -337,6 +384,7 @@ export async function makeDefaultPlan(input: {
     await savePlatformPolicy({
         next: { ...editablePolicy(policy), defaultPlanCode: plan.code },
         actorUserId: input.actorUserId,
+        ipAddress: input.ipAddress,
     });
     return { ok: true };
 }

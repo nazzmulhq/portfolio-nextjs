@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { errorRedirectBase: "/quickdb/onboarding/step-1" },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const parsed = onboardingStep1Schema.safeParse({
                 full_name: form.full_name,
                 terms_accepted: form.terms_accepted === "on" || form.terms_accepted === "true",
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
                 termsAccepted: parsed.data.terms_accepted,
             });
 
-            return redirectToNextOnboardingStep({ req, session });
+            return redirectToNextOnboardingStep({ req, session, ipAddress });
         },
     );
 }

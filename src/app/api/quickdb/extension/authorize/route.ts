@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { apiError, apiJson, parseJsonBody } from "@src/lib/qdb/http";
-import { enforceRateLimit, extractClientIp } from "@src/lib/qdb/rateLimit";
+import { enforceRateLimit, extractClientIp, logSecurityEvent } from "@src/lib/qdb/rateLimit";
 import { withPublicApi } from "@src/lib/qdb/routers/apiHelpers";
 import { extensionAuthorizeSchema } from "@src/lib/qdb/sanitize";
 import { createExtensionAuthTransaction } from "@src/lib/qdb/services/extensionAuthService";
@@ -12,6 +12,12 @@ export async function POST(req: NextRequest) {
         const ip = extractClientIp(req);
         const rate = await enforceRateLimit("ext_authorize", ip, 20, 60);
         if (!rate.allowed) {
+            await logSecurityEvent({
+                eventType: "RATE_LIMIT",
+                severity: "medium",
+                ipAddress: ip,
+                requestPath: req.nextUrl.pathname,
+            });
             return apiError(429, "RATE_LIMITED", "Too many authorization attempts.");
         }
 

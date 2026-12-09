@@ -11,7 +11,7 @@ import {
 import { getUserEffectivePlanLimits } from "./entitlementService";
 import { registerExtensionDeviceAndIssueTokens } from "./sessionService";
 import { toBool } from "./types";
-import { toSafeUserDto } from "./userService";
+import { recordLoginHistory, toSafeUserDto } from "./userService";
 
 export async function createExtensionAuthTransaction(input: {
     clientId: string;
@@ -154,6 +154,8 @@ export async function exchangeExtensionAuthCode(input: {
     platform: string;
     extensionVersion: string;
     deviceFingerprint?: string;
+    ipAddress?: string;
+    userAgent?: string;
 }): Promise<
     | {
           ok: true;
@@ -243,6 +245,15 @@ export async function exchangeExtensionAuthCode(input: {
         return { ok: false, status: 403, code: issued.code, message: issued.message };
     }
 
+    await recordLoginHistory({
+        userId: userDto.id,
+        email: userDto.email,
+        provider: "vscode_pkce",
+        surface: "vscode",
+        status: "success",
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+    });
 
     return {
         ok: true,

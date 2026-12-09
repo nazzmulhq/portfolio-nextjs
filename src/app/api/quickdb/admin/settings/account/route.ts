@@ -14,9 +14,9 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-    return withPortalSessionPost(req, { errorRedirectBase: PROFILE_PAGE }, async ({ session, form, files }) => {
+    return withPortalSessionPost(req, { errorRedirectBase: PROFILE_PAGE }, async ({ session, form, files, ipAddress }) => {
         if (form.action === "deactivate") {
-            await deactivateUserAccount(session.user.id);
+            await deactivateUserAccount(session.user.id, ipAddress);
             const res = redirect303("/quickdb/login?error=account_deactivated");
             res.cookies.set(QDB_SESSION_COOKIE_NAME, "", buildSecureCookieOptions(0, true));
             return res;
@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
             name: parsed.data.name,
             designation: parsed.data.designation,
             organization: parsed.data.organization,
+            ipAddress,
         });
         return redirect303(withFlash(PROFILE_PAGE, "ok", "saved"));
     });

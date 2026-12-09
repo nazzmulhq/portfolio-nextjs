@@ -15,7 +15,7 @@ export async function POST(
     return withPortalSessionPost(
         req,
         { requireAdminPermission: "admin.users.manage", errorRedirectBase: base },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const roleCode = (form.role_code || "").trim();
             if (!["super_admin", "admin", "support", "user"].includes(roleCode)) {
                 return redirect303(`${base}&error=invalid_role`);
@@ -26,6 +26,7 @@ export async function POST(
                     actorRoles: session.user.roles,
                     targetUserId: userId,
                     roleCode,
+                    ipAddress,
                 });
             } catch (error) {
                 if (error instanceof AdminActionError) {

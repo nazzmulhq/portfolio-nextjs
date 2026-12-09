@@ -1,7 +1,7 @@
 import { getQdbConfig } from "../config";
 import { randomToken, randomUuid, sha256Hex } from "../crypto";
 import { withTransaction } from "../db";
-import { enforceRateLimit } from "../rateLimit";
+import { enforceRateLimit, logSecurityEvent } from "../rateLimit";
 import { authRepository, userRepository } from "../repositories";
 import { normalizeEmail } from "../sanitize";
 import { sendMagicLoginEmail } from "./emailService";
@@ -13,6 +13,7 @@ import {
 } from "./platformPolicyService";
 import { hasAdminAccess, toBool, type SafeUserDto } from "./types";
 import {
+    recordLoginHistory,
     resolveOrCreatePasswordlessUser,
     toSafeUserDto,
 } from "./userService";
@@ -59,12 +60,26 @@ export async function requestMagicLink(input: {
     const emailHourLimit = await enforceRateLimit("magic_email_1h", email, 5, 3600);
 
     if (!ipLimit.allowed || !emailMinuteLimit.allowed || !emailHourLimit.allowed) {
+        await logSecurityEvent({
+            eventType: "RATE_LIMIT",
+            severity: "medium",
+            ipAddress: input.ipAddress,
+            requestPath: "/api/quickdb/auth/email/request",
+            metadata: { scope: !ipLimit.allowed ? "ip" : "email" },
+        });
         return { ok: false, rateLimited: true };
     }
 
     const intent: LoginIntent = input.intent === "admin" ? "admin" : "member";
     const decision = await shouldSendMagicLink(email, intent);
     if (!decision.send) {
+        await logSecurityEvent({
+            eventType: intent === "admin" ? "ADMIN_LOGIN_LINK_REFUSED" : "SIGNUP_BLOCKED",
+            severity: intent === "admin" ? "medium" : "low",
+            ipAddress: input.ipAddress,
+            requestPath: "/api/quickdb/auth/email/request",
+            metadata: { reason: decision.reason },
+        });
         return { ok: true };
     }
 
@@ -104,6 +119,8 @@ export async function checkMagicLinkPreviewStatus(rawToken: string): Promise<boo
 
 export async function consumeMagicLink(input: {
     rawToken: string;
+    ipAddress: string;
+    userAgent: string;
 }): Promise<
     | { ok: true; user: SafeUserDto; isNew: boolean; extAuthTxId: string | null }
     | { ok: false; reason: "expired_or_used" | "suspended" | SignupBlockReason }
@@ -129,6 +146,15 @@ export async function consumeMagicLink(input: {
         return { ok: false, reason: "suspended" };
     }
 
+    await recordLoginHistory({
+        userId: user.id,
+        email: user.email,
+        provider: "email_magic_link",
+        surface: claimed.ext_auth_tx_id ? "vscode" : "web",
+        status: "success",
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+    });
 
     return {
         ok: true,

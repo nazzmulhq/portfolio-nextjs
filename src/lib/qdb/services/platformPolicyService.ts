@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getQdbConfig } from "../config";
-import { systemSettingsRepository } from "../repositories";
+import { systemSettingsRepository, userRepository } from "../repositories";
 import { hasAdminAccess, parseJsonCol, type SafeUserDto } from "./types";
 
 export const PLAN_MODES = ["login_only", "default_plan", "plan_required"] as const;
@@ -142,9 +142,25 @@ export async function getPlatformPolicy(): Promise<PlatformPolicy> {
 export async function savePlatformPolicy(input: {
     next: Omit<PlatformPolicy, "updatedAt">;
     actorUserId: string;
+    ipAddress?: string | null;
 }): Promise<void> {
-    await systemSettingsRepository.upsertSetting(POLICY_KEY, JSON.stringify(input.next), input.actorUserId);
+    const previous = await getPlatformPolicy();
+    const json = JSON.stringify(input.next);
+
+    await systemSettingsRepository.upsertSetting(POLICY_KEY, json, input.actorUserId);
     invalidatePlatformPolicyCache();
+
+    const changedKeys = (Object.keys(input.next) as (keyof typeof input.next)[]).filter(
+        key => JSON.stringify(previous[key]) !== JSON.stringify(input.next[key]),
+    );
+    await userRepository.insertAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_PLATFORM_POLICY_UPDATED",
+        resourceType: "system_settings",
+        resourceId: POLICY_KEY,
+        details: { changed: changedKeys },
+        ipAddress: input.ipAddress,
+    });
 }
 
 export function editablePolicy(policy: PlatformPolicy): Omit<PlatformPolicy, "updatedAt"> {

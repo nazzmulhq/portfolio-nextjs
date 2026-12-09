@@ -187,3 +187,27 @@ export async function resolveOrCreateOAuthUser(input: {
         return { user: dto, isNew: isNew || !dto.onboardingCompleted };
     });
 }
+
+export async function recordLoginHistory(input: {
+    userId?: string | null;
+    email?: string | null;
+    provider: string;
+    surface: "web" | "vscode";
+    status: string;
+    ipAddress?: string | null;
+    userAgent?: string | null;
+}): Promise<void> {
+    await userRepository.insertLoginHistory(input);
+}
+
+export async function recordAuditLog(input: {
+    actorUserId?: string | null;
+    targetUserId?: string | null;
+    action: string;
+    resourceType: string;
+    resourceId?: string | null;
+    details?: Record<string, unknown>;
+    ipAddress?: string | null;
+}): Promise<void> {
+    await userRepository.insertAuditLog(input);
+}

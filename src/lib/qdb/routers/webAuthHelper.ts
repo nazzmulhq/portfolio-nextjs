@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getQdbConfig } from "../config";
 import { QDB_EXT_TX_COOKIE_NAME, QDB_SESSION_COOKIE_NAME } from "../csrf";
 import { buildSecureCookieOptions, redirect303 } from "../http";
-import { extractClientIp } from "../rateLimit";
+import { extractClientIp, logSecurityEvent } from "../rateLimit";
 import { signCookiePayload } from "../security";
 import { getRequiredOnboardingStep } from "../services/onboardingService";
 import { getPlatformPolicy, isAdminMfaRequired } from "../services/platformPolicyService";
@@ -34,6 +34,14 @@ export async function finalizeWebAuthenticationRedirect(input: {
 
     // The admin sign-in page never mints a session for a non-admin account.
     if (intent === "admin" && !hasAdminAccess(input.user)) {
+        await logSecurityEvent({
+            eventType: "ADMIN_LOGIN_DENIED",
+            severity: "medium",
+            userId: input.user.id,
+            ipAddress: extractClientIp(input.req),
+            userAgent: input.req.headers.get("user-agent") || "",
+            requestPath: input.req.nextUrl.pathname,
+        });
         return redirect303("/quickdb/admin/login?error=not_admin");
     }
 

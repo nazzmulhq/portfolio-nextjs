@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { requireAdminPermission: "admin.users.manage", errorRedirectBase: ADMIN_HOME },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const parsed = inviteSchema.safeParse({
                 email: form.email ?? "",
                 name: form.name ?? "",
@@ -34,6 +34,7 @@ export async function POST(req: NextRequest) {
                     email: parsed.data.email,
                     name: parsed.data.name || undefined,
                     planCode: parsed.data.plan_code || undefined,
+                    ipAddress,
                 });
                 return redirect303(
                     `${adminUserPath(result.userId)}&ok=${result.existed ? "user_exists" : "user_invited"}`,

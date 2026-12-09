@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { errorRedirectBase: "/quickdb/settings/account" },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const action = form.action;
 
             if (action === "mfa_start") {
@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
                     userId: session.user.id,
                     sessionId: session.sessionId,
                     totpCode: form.totp_code || "",
+                    ipAddress,
                 });
                 if (!res.ok) {
                     return redirect303(

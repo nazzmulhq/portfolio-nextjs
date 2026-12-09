@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { errorRedirectBase: "/quickdb/onboarding/step-3" },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const policy = await getPlatformPolicy();
             const pending = getRequiredOnboardingStep(session.user, policy);
             if (!pending) {
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
 
             // No plan choice required: finish on the admin-configured default plan.
             if (!isPlanStepRequired(policy, session.user) || (await hasRunningPlan(session.user.id))) {
-                await completeOnboardingWithDefaultPlan({ userId: session.user.id });
+                await completeOnboardingWithDefaultPlan({ userId: session.user.id, ipAddress });
                 return completedOnboardingRedirect(req, session);
             }
 
@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
                 const outcome = await activateNoPaymentPlanAndCompleteOnboarding({
                     userId: session.user.id,
                     planCode: plan.code,
+                    ipAddress,
                 });
                 if (!outcome.ok) {
                     const suffix = outcome.error ? `?error=${outcome.error}` : "";

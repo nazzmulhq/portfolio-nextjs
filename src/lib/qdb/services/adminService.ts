@@ -7,7 +7,7 @@ import { invalidateEntitlementCache } from "./entitlementService";
 import { syncUserEntitlementsFromPlan } from "./onboardingService";
 import { revokeAllUserSessions, revokeDeviceForUser } from "./sessionService";
 import { parseJsonCol, toBool, toIso } from "./types";
-import { findUserById, resolveAvatarUrl, toSafeUserDto } from "./userService";
+import { findUserById, recordAuditLog, resolveAvatarUrl, toSafeUserDto } from "./userService";
 
 const SUBSCRIBERS_PAGE_SIZE = 25;
 const STAFF_ROLES = new Set(["super_admin", "admin", "support"]);
@@ -246,6 +246,7 @@ export async function adminSetUserActiveState(input: {
     actorUserId: string;
     targetUserId: string;
     isActive: boolean;
+    ipAddress?: string;
 }): Promise<void> {
     if (input.actorUserId === input.targetUserId && !input.isActive) {
         throw new AdminActionError("self_suspend", "Administrators cannot suspend their own account.");
@@ -254,6 +255,14 @@ export async function adminSetUserActiveState(input: {
     if (!input.isActive) {
         await revokeAllUserSessions(input.targetUserId);
     }
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        targetUserId: input.targetUserId,
+        action: input.isActive ? "ADMIN_USER_ACTIVATED" : "ADMIN_USER_SUSPENDED",
+        resourceType: "users",
+        resourceId: input.targetUserId,
+        ipAddress: input.ipAddress,
+    });
 }
 
 export class AdminActionError extends Error {
@@ -272,6 +281,7 @@ export async function adminSetUserRole(input: {
     actorRoles: string[];
     targetUserId: string;
     roleCode: string;
+    ipAddress?: string;
 }): Promise<void> {
     if (input.actorUserId === input.targetUserId) {
         throw new AdminActionError("self_role_change", "Administrators cannot change their own role.");
@@ -300,6 +310,14 @@ export async function adminSetUserRole(input: {
     if (!role) throw new AdminActionError("invalid_role", "Role not found.");
 
     await adminRepository.replaceUserRoles(input.targetUserId, role.id);
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        targetUserId: input.targetUserId,
+        action: "ADMIN_ROLE_SET",
+        resourceType: "user_roles",
+        details: { role_code: input.roleCode, previous: target.roles },
+        ipAddress: input.ipAddress,
+    });
 }
 
 /**
@@ -311,6 +329,7 @@ export async function adminInviteUser(input: {
     email: string;
     name?: string;
     planCode?: string;
+    ipAddress?: string;
 }): Promise<{ userId: string; existed: boolean }> {
     const email = normalizeEmail(input.email);
     const result = await withTransaction(async tx => {
@@ -325,12 +344,24 @@ export async function adminInviteUser(input: {
         return { userId, existed: false };
     });
 
+    if (!result.existed) {
+        await recordAuditLog({
+            actorUserId: input.actorUserId,
+            targetUserId: result.userId,
+            action: "ADMIN_USER_INVITED",
+            resourceType: "users",
+            resourceId: result.userId,
+            details: { email },
+            ipAddress: input.ipAddress,
+        });
+    }
     if (input.planCode) {
         await adminChangeUserPlan({
             actorUserId: input.actorUserId,
             targetUserId: result.userId,
             planCode: input.planCode,
             durationDays: null,
+            ipAddress: input.ipAddress,
         });
     }
     return result;
@@ -339,10 +370,19 @@ export async function adminInviteUser(input: {
 export async function adminRevokeDevice(input: {
     actorUserId: string;
     deviceId: string;
+    ipAddress?: string;
 }): Promise<void> {
     const dev = await adminRepository.findDeviceOwner(input.deviceId);
     if (!dev) throw new Error("Device not found.");
     await revokeDeviceForUser(input.deviceId, dev.user_id);
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        targetUserId: dev.user_id,
+        action: "ADMIN_DEVICE_REVOKED",
+        resourceType: "extension_devices",
+        resourceId: input.deviceId,
+        ipAddress: input.ipAddress,
+    });
 }
 
 /**
@@ -354,6 +394,7 @@ export async function adminChangeUserPlan(input: {
     targetUserId: string;
     planCode: string;
     durationDays: number | null;
+    ipAddress?: string;
 }): Promise<void> {
     const plan = await entitlementRepository.findActivePlanByCode(input.planCode);
     if (!plan) throw new AdminActionError("invalid_plan", "Target plan not found or archived.");
@@ -380,4 +421,25 @@ export async function adminChangeUserPlan(input: {
     });
 
     await invalidateEntitlementCache(input.targetUserId);
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        targetUserId: input.targetUserId,
+        action: "ADMIN_PLAN_CHANGED",
+        resourceType: "subscriptions",
+        details: { plan_code: input.planCode, duration_days: input.durationDays },
+        ipAddress: input.ipAddress,
+    });
+}
+
+export async function listAuditLogs(limit = 100, search = "") {
+    return adminRepository.listAuditLogs(limit, search);
+}
+
+export async function listGlobalLoginHistory(limit = 100, status = "") {
+    return adminRepository.listLoginHistory(limit, status);
+}
+
+export async function listSecurityEvents(limit = 100, severity = "") {
+    const allowed = ["low", "medium", "high", "critical"];
+    return adminRepository.listSecurityEvents(limit, allowed.includes(severity) ? severity : "");
 }

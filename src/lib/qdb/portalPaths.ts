@@ -1,11 +1,14 @@
 /**
- * The portal's four pages. Members land on Plan & billing (which forwards to
+ * The portal's pages. Members land on Plan & billing (which forwards to
  * Profile while plans are hidden); staff land on Users & billing.
  */
 export const MEMBER_HOME = "/quickdb/settings/billing";
 export const PROFILE_PAGE = "/quickdb/settings/account";
 export const ADMIN_HOME = "/quickdb/admin/users";
 export const ADMIN_PLANS = "/quickdb/admin/plans";
+export const ADMIN_AUDIT = "/quickdb/admin/audit-logs";
+export const ADMIN_LOGINS = "/quickdb/admin/login-history";
+export const ADMIN_SECURITY = "/quickdb/admin/security-events";
 
 /** A member's row in Users & billing, opened in its Manage panel. */
 export function adminUserPath(userId: string): string {

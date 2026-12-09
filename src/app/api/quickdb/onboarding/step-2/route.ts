@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { errorRedirectBase: "/quickdb/onboarding/step-2" },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const parsed = onboardingStep2Schema.safeParse({
                 designation: form.designation,
                 team_size: form.team_size || "solo",
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
             if (!result.ok) {
                 return redirect303(result.redirectTo);
             }
-            return redirectToNextOnboardingStep({ req, session });
+            return redirectToNextOnboardingStep({ req, session, ipAddress });
         },
     );
 }

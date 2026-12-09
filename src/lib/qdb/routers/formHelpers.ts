@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { QDB_SESSION_COOKIE_NAME, verifyWebFormCsrf } from "../csrf";
 import { ensureQdbReadyForRequest, redirect303 } from "../http";
 import { qdbLogger } from "../logger";
+import { extractClientIp, logSecurityEvent } from "../rateLimit";
 import { getPlatformPolicy, isAdminMfaRequired } from "../services/platformPolicyService";
 import { getWebSessionByToken } from "../services/sessionService";
 import { hasAdminAccess, type WebSessionContext } from "../services/types";
@@ -49,6 +50,8 @@ export async function withPortalSessionPost(
         session: WebSessionContext;
         form: Record<string, string>;
         files: Record<string, File>;
+        ipAddress: string;
+        userAgent: string;
     }) => Promise<Response>,
 ): Promise<Response> {
     try {
@@ -72,6 +75,9 @@ export async function withPortalSessionPost(
             return redirect303("/quickdb/maintenance");
         }
 
+        const ipAddress = extractClientIp(req);
+        const userAgent = req.headers.get("user-agent") || "";
+
         // Refuse before buffering: browsers always send Content-Length for form posts.
         if (Number(req.headers.get("content-length") || 0) > MAX_FORM_BYTES) {
             return redirect303(withFlash(options.errorRedirectBase, "error", "photo_too_large"));
@@ -83,11 +89,28 @@ export async function withPortalSessionPost(
             sessionCsrfToken: session.csrfToken,
         });
         if (!csrfCheck.ok) {
+            await logSecurityEvent({
+                eventType: "CSRF_FAIL",
+                severity: "high",
+                userId: session.user.id,
+                ipAddress,
+                userAgent,
+                requestPath: req.nextUrl.pathname,
+                metadata: { reason: csrfCheck.reason },
+            });
             return redirect303(withFlash(options.errorRedirectBase, "error", "csrf_failed"));
         }
 
         if (options.requireAdminPermission) {
             if (!hasAdminAccess(session.user, options.requireAdminPermission)) {
+                await logSecurityEvent({
+                    eventType: "ADMIN_ESCALATION_BLOCKED",
+                    severity: "high",
+                    userId: session.user.id,
+                    ipAddress,
+                    userAgent,
+                    requestPath: req.nextUrl.pathname,
+                });
                 return redirect303(withFlash(PROFILE_PAGE, "error", "forbidden"));
             }
             if (isAdminMfaRequired(policy, session.user) && !session.mfaVerifiedAt) {
@@ -95,7 +118,7 @@ export async function withPortalSessionPost(
             }
         }
 
-        return await handler({ session, form, files });
+        return await handler({ session, form, files, ipAddress, userAgent });
     } catch (error) {
         qdbLogger.error("portal_post_error", {
             path: req.nextUrl.pathname,

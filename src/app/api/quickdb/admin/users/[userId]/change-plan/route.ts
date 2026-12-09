@@ -23,7 +23,7 @@ export async function POST(
     return withPortalSessionPost(
         req,
         { requireAdminPermission: "admin.subscriptions.manage", errorRedirectBase: base },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const planCode = planCodeSchema.safeParse(form.plan_code ?? "");
             const duration = form.duration ?? "never";
             if (!planCode.success || !Object.hasOwn(DURATIONS, duration)) {
@@ -35,6 +35,7 @@ export async function POST(
                     targetUserId: userId,
                     planCode: planCode.data,
                     durationDays: DURATIONS[duration],
+                    ipAddress,
                 });
             } catch (error) {
                 if (error instanceof AdminActionError) {

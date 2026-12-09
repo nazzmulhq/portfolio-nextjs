@@ -17,12 +17,13 @@ export async function POST(
             requireAdminPermission: "admin.users.manage",
             errorRedirectBase: adminUserPath(userId),
         },
-        async ({ session }) => {
+        async ({ session, ipAddress }) => {
             try {
                 await adminSetUserActiveState({
                     actorUserId: session.user.id,
                     targetUserId: userId,
                     isActive: false,
+                    ipAddress,
                 });
             } catch (error) {
                 if (error instanceof AdminActionError) {

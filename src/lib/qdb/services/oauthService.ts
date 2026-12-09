@@ -1,6 +1,6 @@
 import { getQdbConfig } from "../config";
 import { randomToken, sha256Base64Url } from "../crypto";
-import { resolveOrCreateOAuthUser } from "./userService";
+import { recordLoginHistory, resolveOrCreateOAuthUser } from "./userService";
 import type { SafeUserDto } from "./types";
 
 interface OAuthStartPayload {
@@ -84,6 +84,8 @@ export async function completeGoogleOAuth(input: {
     code: string;
     codeVerifier: string;
     expectedNonce: string;
+    ipAddress: string;
+    userAgent: string;
     surface: "web" | "vscode";
 }): Promise<{ user: SafeUserDto; isNew: boolean }> {
     const cfg = getQdbConfig();
@@ -150,12 +152,23 @@ export async function completeGoogleOAuth(input: {
         avatarUrl: profile.picture,
     });
 
+    await recordLoginHistory({
+        userId: res.user.id,
+        email: res.user.email,
+        provider: "google",
+        surface: input.surface,
+        status: res.user.isActive ? "success" : "suspended",
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+    });
 
     return res;
 }
 
 export async function completeGitHubOAuth(input: {
     code: string;
+    ipAddress: string;
+    userAgent: string;
     surface: "web" | "vscode";
 }): Promise<{ user: SafeUserDto; isNew: boolean }> {
     const cfg = getQdbConfig();
@@ -223,6 +236,15 @@ export async function completeGitHubOAuth(input: {
         avatarUrl: ghUser.avatar_url,
     });
 
+    await recordLoginHistory({
+        userId: res.user.id,
+        email: res.user.email,
+        provider: "github",
+        surface: input.surface,
+        status: res.user.isActive ? "success" : "suspended",
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+    });
 
     return res;
 }
@@ -231,6 +253,8 @@ export async function completeDevSimulatedOAuth(input: {
     provider: "google" | "github";
     email: string;
     name: string;
+    ipAddress: string;
+    userAgent: string;
     surface: "web" | "vscode";
 }): Promise<{ user: SafeUserDto; isNew: boolean }> {
     const cfg = getQdbConfig();
@@ -245,6 +269,15 @@ export async function completeDevSimulatedOAuth(input: {
         displayName: input.name,
     });
 
+    await recordLoginHistory({
+        userId: res.user.id,
+        email: res.user.email,
+        provider: `${input.provider}_dev`,
+        surface: input.surface,
+        status: res.user.isActive ? "success" : "suspended",
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+    });
 
     return res;
 }

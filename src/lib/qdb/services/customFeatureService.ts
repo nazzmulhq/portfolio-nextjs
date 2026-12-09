@@ -4,6 +4,7 @@ import { randomUuid } from "../crypto";
 import { customFeatureRepository } from "../repositories";
 import { SAFE_TEXT_RE } from "../sanitize";
 import { invalidateEntitlementCache, invalidatePlanCatalogCache } from "./entitlementService";
+import { recordAuditLog } from "./userService";
 
 /**
  * Plan features an admin adds beside the built-in tools and permissions:
@@ -62,6 +63,7 @@ function invalidateAll(userIds: string[] = []): Promise<void[]> {
 export async function createCustomFeature(input: {
     form: Record<string, string>;
     actorUserId: string;
+    ipAddress?: string;
 }): Promise<Result<{ key: string }>> {
     const rawKey = (input.form.key ?? "").trim().toLowerCase();
     const slug = slugSchema.safeParse(rawKey.startsWith(CUSTOM_FEATURE_PREFIX) ? rawKey.slice(CUSTOM_FEATURE_PREFIX.length) : rawKey);
@@ -78,6 +80,14 @@ export async function createCustomFeature(input: {
     const id = randomUuid();
     await customFeatureRepository.insert({ id, featureKey: key, name: name.data, description: description.data || null });
     await invalidateAll();
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_CUSTOM_FEATURE_CREATED",
+        resourceType: "custom_features",
+        resourceId: id,
+        details: { feature_key: key, name: name.data },
+        ipAddress: input.ipAddress,
+    });
     return { ok: true, key };
 }
 
@@ -85,6 +95,7 @@ export async function updateCustomFeature(input: {
     id: string;
     form: Record<string, string>;
     actorUserId: string;
+    ipAddress?: string;
 }): Promise<Result> {
     const existing = await customFeatureRepository.findById(input.id);
     if (!existing) return { ok: false, message: "Feature not found." };
@@ -95,16 +106,33 @@ export async function updateCustomFeature(input: {
 
     await customFeatureRepository.update({ id: input.id, name: name.data, description: description.data || null });
     await invalidateAll();
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_CUSTOM_FEATURE_UPDATED",
+        resourceType: "custom_features",
+        resourceId: input.id,
+        details: { feature_key: existing.feature_key, name: name.data },
+        ipAddress: input.ipAddress,
+    });
     return { ok: true };
 }
 
 export async function deleteCustomFeature(input: {
     id: string;
     actorUserId: string;
+    ipAddress?: string;
 }): Promise<Result> {
     const existing = await customFeatureRepository.findById(input.id);
     if (!existing) return { ok: false, message: "Feature not found." };
     const members = await customFeatureRepository.delete(existing.id, existing.feature_key);
     await invalidateAll(members);
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_CUSTOM_FEATURE_DELETED",
+        resourceType: "custom_features",
+        resourceId: input.id,
+        details: { feature_key: existing.feature_key, name: existing.name, members_updated: members.length },
+        ipAddress: input.ipAddress,
+    });
     return { ok: true };
 }

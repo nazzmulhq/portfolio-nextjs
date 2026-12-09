@@ -149,12 +149,13 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 
 export const RBAC_PERMISSIONS: { code: string; description: string }[] = [
     { code: "admin.access", description: "Access the platform admin management portal" },
-    { code: "admin.users.read", description: "View user accounts, plans and billing" },
+    { code: "admin.users.read", description: "View user accounts, plans, billing and profile photos" },
     { code: "admin.users.manage", description: "Suspend or activate user accounts and manage roles" },
     { code: "admin.devices.manage", description: "View and revoke extension devices and sessions" },
     { code: "admin.subscriptions.manage", description: "Manage subscriptions, plans, and billing overrides" },
     { code: "admin.features.manage", description: "Toggle feature flags and user entitlements" },
     { code: "admin.settings.manage", description: "Manage system and user portal settings" },
+    { code: "admin.security.read", description: "View audit logs, sign-in history and security events" },
 ];
 
 export const RBAC_ROLES: {
@@ -175,7 +176,7 @@ export const RBAC_ROLES: {
     {
         code: "support",
         name: "Support Specialist",
-        permissions: ["admin.access", "admin.users.read", "admin.devices.manage"],
+        permissions: ["admin.access", "admin.users.read", "admin.devices.manage", "admin.security.read"],
     },
     {
         code: "user",

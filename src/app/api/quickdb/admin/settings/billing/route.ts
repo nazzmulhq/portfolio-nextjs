@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { errorRedirectBase: BILLING_PATH },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress }) => {
             const cfg = getQdbConfig();
             const action = form.action;
             const policy = await getPlatformPolicy();
@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
                 const outcome = await activateNoPaymentPlanAndCompleteOnboarding({
                     userId: session.user.id,
                     planCode: plan.code,
+                    ipAddress,
                 });
                 return redirect303(
                     outcome.ok ? `${BILLING_PATH}?ok=plan_switched` : `${BILLING_PATH}?error=invalid_plan`,

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { verifyWebFormCsrf } from "@src/lib/qdb/csrf";
 import { ensureQdbReadyForRequest, readExtAuthTxFromRequest, redirect303 } from "@src/lib/qdb/http";
+import { extractClientIp, logSecurityEvent } from "@src/lib/qdb/rateLimit";
 import { parseFormDataPayload } from "@src/lib/qdb/routers/formHelpers";
 import {
     finalizeWebAuthenticationRedirect,
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
     await ensureQdbReadyForRequest();
+    const ipAddress = extractClientIp(req);
+    const userAgent = req.headers.get("user-agent") || "";
     const form = await parseFormDataPayload(req);
     const intent = parseLoginIntent(form.intent);
     const loginPage = intent === "admin" ? "/quickdb/admin/login" : "/quickdb/login";
@@ -21,6 +24,14 @@ export async function POST(req: NextRequest) {
         submittedToken: form.csrf_token,
     });
     if (!csrfCheck.ok) {
+        await logSecurityEvent({
+            eventType: "CSRF_FAIL",
+            severity: "high",
+            ipAddress,
+            userAgent,
+            requestPath: req.nextUrl.pathname,
+            metadata: { reason: csrfCheck.reason },
+        });
         return redirect303(`${loginPage}?error=csrf_failed`);
     }
 
@@ -31,6 +42,8 @@ export async function POST(req: NextRequest) {
 
     const verified = await consumeMagicLink({
         rawToken,
+        ipAddress,
+        userAgent,
     });
 
     if (!verified.ok) {

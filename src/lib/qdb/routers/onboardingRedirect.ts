@@ -14,9 +14,11 @@ export function completedOnboardingRedirect(req: NextRequest, session: WebSessio
 export async function redirectToNextOnboardingStep(input: {
     req: NextRequest;
     session: WebSessionContext;
+    ipAddress: string;
 }) {
     const outcome = await advanceOnboarding({
         userId: input.session.user.id,
+        ipAddress: input.ipAddress,
     });
     if (outcome.next === "done") {
         return completedOnboardingRedirect(input.req, input.session);

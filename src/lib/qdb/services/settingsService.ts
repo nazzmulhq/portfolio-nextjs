@@ -11,9 +11,10 @@ import { kvDel, kvGet, kvGetDel, kvSetEx } from "../redis";
 import { settingsRepository, userRepository } from "../repositories";
 import { markWebSessionMfaVerified, revokeAllUserSessions } from "./sessionService";
 import { parseJsonCol } from "./types";
+import { recordAuditLog } from "./userService";
 
 export async function getSecuritySettingsSnapshot(userId: string) {
-    const [oauthLinks, webSessions, devices, mfaRow] =
+    const [oauthLinks, webSessions, devices, loginHistory, mfaRow] =
         await settingsRepository.getSecuritySnapshotData(userId);
 
     return {
@@ -21,6 +22,7 @@ export async function getSecuritySettingsSnapshot(userId: string) {
         oauthLinks,
         webSessions,
         devices,
+        loginHistory,
     };
 }
 
@@ -41,6 +43,7 @@ export async function confirmAndEnableMfa(input: {
     userId: string;
     sessionId: string;
     totpCode: string;
+    ipAddress?: string;
 }): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; message: string }> {
     const pendingSecret = await kvGet(`mfa_pending:${input.userId}`);
     if (!pendingSecret) {
@@ -69,6 +72,13 @@ export async function confirmAndEnableMfa(input: {
 
     await kvDel(`mfa_pending:${input.userId}`);
     await markWebSessionMfaVerified(input.sessionId);
+    await recordAuditLog({
+        actorUserId: input.userId,
+        targetUserId: input.userId,
+        action: "MFA_ENABLED",
+        resourceType: "mfa_credentials",
+        ipAddress: input.ipAddress,
+    });
 
     return { ok: true, recoveryCodes };
 }
@@ -111,6 +121,7 @@ export async function updateAccountProfile(input: {
     name: string;
     designation?: string | null;
     organization?: string;
+    ipAddress?: string;
 }): Promise<void> {
     const user = await userRepository.findById(input.userId);
     const meta = parseJsonCol<Record<string, unknown>>(user?.onboarding_meta_json, {});
@@ -122,11 +133,27 @@ export async function updateAccountProfile(input: {
         designation: input.designation?.trim() || null,
         onboardingMetaJson: JSON.stringify(meta),
     });
+    await recordAuditLog({
+        actorUserId: input.userId,
+        targetUserId: input.userId,
+        action: "ACCOUNT_PROFILE_UPDATED",
+        resourceType: "users",
+        resourceId: input.userId,
+        ipAddress: input.ipAddress,
+    });
 }
 
-export async function deactivateUserAccount(userId: string): Promise<void> {
+export async function deactivateUserAccount(userId: string, ipAddress?: string): Promise<void> {
     await userRepository.setActiveState(userId, false);
     await revokeAllUserSessions(userId);
+    await recordAuditLog({
+        actorUserId: userId,
+        targetUserId: userId,
+        action: "ACCOUNT_DEACTIVATED_BY_USER",
+        resourceType: "users",
+        resourceId: userId,
+        ipAddress,
+    });
 }
 
 /** Recovery codes are shown exactly once, right after MFA is enabled. */

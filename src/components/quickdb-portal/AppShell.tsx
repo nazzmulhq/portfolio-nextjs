@@ -19,7 +19,7 @@ interface AppShellProps {
     children: ReactNode;
 }
 
-/** Top bar with the page tabs, the signed-in member and sign-out, above a centred page. */
+/** Left sidebar with the page links, the signed-in member and sign-out, beside the page. */
 export default function AppShell({
     session,
     variant,
@@ -31,6 +31,13 @@ export default function AppShell({
 }: AppShellProps) {
     const { user } = session;
     const displayName = user.name || user.email;
+    const groups: { name: string; items: NavItem[] }[] = [];
+    for (const item of nav) {
+        const name = item.group ?? "Pages";
+        const group = groups.find(g => g.name === name);
+        if (group) group.items.push(item);
+        else groups.push({ name, items: [item] });
+    }
 
     return (
         <div className="qdb-app" data-variant={variant}>
@@ -47,57 +54,58 @@ export default function AppShell({
                     {announcement}
                 </div>
             )}
-            <header className="qdb-appbar">
-                <div className="qdb-appbar-inner">
-                    <Link href={variant === "admin" ? ADMIN_HOME : MEMBER_HOME} className="qdb-brand">
-                        {/* Plain <img>: next/image emits an inline style that the strict CSP blocks. */}
-                        <img src="/images/quickdb-portal/quickdb-mark.webp" alt="" className="qdb-brand-img" />
-                        <span className="qdb-brand-name">QuickDB</span>
-                        {variant === "admin" && <span className="qdb-brand-tag">Admin</span>}
-                    </Link>
+            <aside className="qdb-sidebar">
+                <Link href={variant === "admin" ? ADMIN_HOME : MEMBER_HOME} className="qdb-brand">
+                    {/* Plain <img>: next/image emits an inline style that the strict CSP blocks. */}
+                    <img src="/images/quickdb-portal/quickdb-mark.webp" alt="" className="qdb-brand-img" />
+                    <span className="qdb-brand-name">QuickDB</span>
+                    {variant === "admin" && <span className="qdb-brand-tag">Admin</span>}
+                </Link>
 
-                    <nav className="qdb-appnav" aria-label={variant === "admin" ? "Admin pages" : "Account pages"}>
-                        {nav.map(item => (
-                            <NavLink key={item.href} href={item.href}>
-                                <Icon name={item.icon} />
-                                <span>{item.label}</span>
-                            </NavLink>
-                        ))}
-                    </nav>
+                <nav className="qdb-sidenav" aria-label={variant === "admin" ? "Admin pages" : "Account pages"}>
+                    {groups.map(group => (
+                        <div key={group.name} className="qdb-navgroup">
+                            {groups.length > 1 && <span className="qdb-navgroup-title">{group.name}</span>}
+                            {group.items.map(item => (
+                                <NavLink key={item.href} href={item.href}>
+                                    <Icon name={item.icon} />
+                                    <span>{item.label}</span>
+                                </NavLink>
+                            ))}
+                        </div>
+                    ))}
+                </nav>
 
-                    <div className="qdb-appbar-spacer" />
-
-                    <div className="qdb-appbar-side">
-                        {variant === "admin" ? (
-                            <Link href={MEMBER_HOME} className="qdb-switch-link" title="Your own plan and profile">
-                                <Icon name="user" />
-                                <span>My account</span>
-                            </Link>
-                        ) : (
-                            showConsoleLink && (
-                                <Link href={ADMIN_HOME} className="qdb-switch-link" title="Admin pages">
-                                    <Icon name="shield" />
-                                    <span>Admin</span>
-                                </Link>
-                            )
-                        )}
-                        <Link href={PROFILE_PAGE} className="qdb-me" title="Your profile">
-                            <ProfileAvatar name={displayName} avatarUrl={user.avatarUrl} />
-                            <span className="qdb-me-text">
-                                <span className="qdb-me-name">{displayName}</span>
-                                <span className="qdb-me-mail">{user.email}</span>
-                            </span>
+                <div className="qdb-sidebar-foot">
+                    {variant === "admin" ? (
+                        <Link href={MEMBER_HOME} className="qdb-switch-link" title="Your own plan and profile">
+                            <Icon name="user" />
+                            <span>My account</span>
                         </Link>
-                        <form method="post" action="/api/quickdb/web/logout" className="qdb-inline-form">
-                            <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                            {variant === "admin" && <input type="hidden" name="return_to" value="admin" />}
-                            <SubmitButton variant="secondary" size="sm" pendingLabel="Signing out">
-                                Sign out
-                            </SubmitButton>
-                        </form>
-                    </div>
+                    ) : (
+                        showConsoleLink && (
+                            <Link href={ADMIN_HOME} className="qdb-switch-link" title="Admin pages">
+                                <Icon name="shield" />
+                                <span>Admin</span>
+                            </Link>
+                        )
+                    )}
+                    <Link href={PROFILE_PAGE} className="qdb-me" title="Your profile">
+                        <ProfileAvatar name={displayName} avatarUrl={user.avatarUrl} />
+                        <span className="qdb-me-text">
+                            <span className="qdb-me-name">{displayName}</span>
+                            <span className="qdb-me-mail">{user.email}</span>
+                        </span>
+                    </Link>
+                    <form method="post" action="/api/quickdb/web/logout" className="qdb-inline-form">
+                        <input type="hidden" name="csrf_token" value={session.csrfToken} />
+                        {variant === "admin" && <input type="hidden" name="return_to" value="admin" />}
+                        <SubmitButton variant="secondary" size="sm" pendingLabel="Signing out">
+                            Sign out
+                        </SubmitButton>
+                    </form>
                 </div>
-            </header>
+            </aside>
             <main className="qdb-page" id="main">
                 {children}
             </main>

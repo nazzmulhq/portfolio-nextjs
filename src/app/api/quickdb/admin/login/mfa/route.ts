@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { redirect303 } from "@src/lib/qdb/http";
+import { logSecurityEvent } from "@src/lib/qdb/rateLimit";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import {
     beginMfaEnrollment,
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
         { errorRedirectBase: MFA_PAGE, allowDuringMaintenance: true },
-        async ({ session, form }) => {
+        async ({ session, form, ipAddress, userAgent }) => {
             if (!hasAdminAccess(session.user)) {
                 return redirect303("/quickdb/admin/login?error=not_admin");
             }
@@ -33,6 +34,14 @@ export async function POST(req: NextRequest) {
                     code: form.totp_code || "",
                 });
                 if (!ok) {
+                    await logSecurityEvent({
+                        eventType: "ADMIN_MFA_FAILED",
+                        severity: "medium",
+                        userId: session.user.id,
+                        ipAddress,
+                        userAgent,
+                        requestPath: req.nextUrl.pathname,
+                    });
                     return redirect303(`${MFA_PAGE}?error=invalid_mfa_code`);
                 }
                 return redirect303(`${ADMIN_HOME}?ok=mfa_verified`);
@@ -48,6 +57,7 @@ export async function POST(req: NextRequest) {
                     userId: session.user.id,
                     sessionId: session.sessionId,
                     totpCode: form.totp_code || "",
+                    ipAddress,
                 });
                 if (!res.ok) {
                     return redirect303(`${MFA_PAGE}?setup=1&error=${encodeURIComponent(res.message)}`);

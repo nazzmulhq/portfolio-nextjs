@@ -224,5 +224,55 @@ export const userRepository = {
         }
     },
 
+    async insertLoginHistory(input: {
+        userId?: string | null;
+        email?: string | null;
+        provider: string;
+        surface: "web" | "vscode";
+        status: string;
+        ipAddress?: string | null;
+        userAgent?: string | null;
+    }): Promise<void> {
+        await executeSql(
+            `INSERT INTO login_history
+             (id, user_id, email, provider, surface, status, ip_address, user_agent, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
+            [
+                randomUuid(),
+                input.userId ?? null,
+                input.email ?? null,
+                input.provider.slice(0, 32),
+                input.surface,
+                input.status.slice(0, 32),
+                (input.ipAddress ?? "").slice(0, 45) || null,
+                (input.userAgent ?? "").slice(0, 512) || null,
+            ],
+        );
+    },
 
+    async insertAuditLog(input: {
+        actorUserId?: string | null;
+        targetUserId?: string | null;
+        action: string;
+        resourceType: string;
+        resourceId?: string | null;
+        details?: Record<string, unknown>;
+        ipAddress?: string | null;
+    }): Promise<void> {
+        await executeSql(
+            `INSERT INTO audit_logs
+             (id, actor_user_id, target_user_id, action, resource_type, resource_id, details_json, ip_address, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
+            [
+                randomUuid(),
+                input.actorUserId ?? null,
+                input.targetUserId ?? null,
+                input.action.slice(0, 128),
+                input.resourceType.slice(0, 64),
+                input.resourceId ?? null,
+                JSON.stringify(input.details ?? {}),
+                (input.ipAddress ?? "").slice(0, 45) || null,
+            ],
+        );
+    },
 };

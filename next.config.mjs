@@ -48,7 +48,7 @@ const nextConfig = {
                 destination: "/quickdb/admin/plans",
                 permanent: true,
             })),
-            ...["subscriptions", "devices", "audit-logs", "login-history", "security-events"].map(page => ({
+            ...["subscriptions", "devices"].map(page => ({
                 source: `/quickdb/admin/${page}`,
                 destination: "/quickdb/admin/users",
                 permanent: true,
