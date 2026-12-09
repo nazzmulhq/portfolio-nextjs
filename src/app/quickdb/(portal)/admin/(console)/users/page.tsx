@@ -18,6 +18,7 @@ import {
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
 import { listAdminUsersPage } from "@src/lib/qdb/services/adminService";
 import { listActivePlans } from "@src/lib/qdb/services/entitlementService";
+import { getPlatformPolicy } from "@src/lib/qdb/services/platformPolicyService";
 import { hasAdminAccess, toBool } from "@src/lib/qdb/services/types";
 
 export const dynamic = "force-dynamic";
@@ -43,10 +44,17 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
 
     const session = await requireAdminPortalSession("admin.users.read");
     const canManage = hasAdminAccess(session.user, "admin.users.manage");
-    const [result, plans] = await Promise.all([
+    const [result, plans, policy] = await Promise.all([
         listAdminUsersPage({ search: q, sort, status, planCode: plan, page }),
         listActivePlans(),
+        getPlatformPolicy(),
     ]);
+    const defaultPlan = plans.find(p => p.code === policy.defaultPlanCode);
+    // An empty choice leaves the plan to onboarding, which follows the access policy.
+    const signUpChoice =
+        policy.planMode === "plan_required"
+            ? "They choose on the plan step"
+            : `Default plan (${defaultPlan?.name ?? policy.defaultPlanCode})`;
     const keep = { q, sort, plan };
 
     return (
@@ -214,7 +222,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                 </Field>
                                 <Field label="Start on plan" htmlFor="invite-plan" hint="Optional. Granted without payment.">
                                     <select id="invite-plan" name="plan_code" defaultValue="" className="qdb-select">
-                                        <option value="">Decide at sign-up</option>
+                                        <option value="">{signUpChoice}</option>
                                         {plans.map(p => (
                                             <option key={p.code} value={p.code}>
                                                 {p.name}

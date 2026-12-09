@@ -5,7 +5,7 @@ import { adminSetPlanTool } from "@src/lib/qdb/services/adminService";
 
 export const dynamic = "force-dynamic";
 
-/** Feature matrix cell: sets one tool on or off for one plan (the form sends the state it wants). */
+/** Feature matrix cell: sets one tool, permission or custom feature on or off for one plan (the form sends the state it wants). */
 export async function POST(req: NextRequest) {
     return withPortalSessionPost(
         req,
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
                 enabled: form.enabled === "on",
                 ipAddress,
             });
-            const anchor = form.feature_key && /^[a-z_]+$/.test(form.feature_key) ? `#tool-${form.feature_key}` : "";
+            const anchor = form.feature_key && /^[a-z][a-z0-9_]*$/.test(form.feature_key) ? `#feature-${form.feature_key}` : "";
             return redirect303(`/quickdb/admin/features?${ok ? "ok=feature_toggled" : "error=invalid_tool"}${anchor}`);
         },
     );

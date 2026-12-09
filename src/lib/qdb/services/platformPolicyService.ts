@@ -24,6 +24,9 @@ export const PLAN_MODE_META: Record<PlanMode, { label: string; summary: string }
     },
 };
 
+export const LOCKED_ACTION_MODES = ["lock", "hide"] as const;
+export type LockedActionMode = (typeof LOCKED_ACTION_MODES)[number];
+
 export interface PlatformPolicy {
     planMode: PlanMode;
     defaultPlanCode: string;
@@ -36,6 +39,11 @@ export interface PlatformPolicy {
     maintenanceMessage: string;
     announcement: string;
     trial: { enabled: boolean; days: number; planCode: string };
+    /**
+     * How the extension shows tools and actions a member's plan doesn't
+     * include: "lock" = disabled with a lock and the reason, "hide" = left out.
+     */
+    lockedActions: LockedActionMode;
     updatedAt: string | null;
 }
 
@@ -62,6 +70,7 @@ function defaultPolicy(): PlatformPolicy {
             days: Math.max(1, Math.min(365, cfg.trialDays || 14)),
             planCode: "pro",
         },
+        lockedActions: "lock",
         updatedAt: null,
     };
 }
@@ -92,6 +101,7 @@ function buildStoredPolicySchema(d: PlatformPolicy) {
                 planCode: z.string().min(1).max(64).catch(d.trial.planCode),
             })
             .catch(d.trial),
+        lockedActions: z.enum(LOCKED_ACTION_MODES).catch(d.lockedActions),
     });
 }
 

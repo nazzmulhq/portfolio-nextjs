@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { redirect303 } from "@src/lib/qdb/http";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import {
+    deletePlan,
     makeDefaultPlan,
     setPlanArchived,
     updatePlan,
@@ -14,6 +15,7 @@ const OK_CODES: Record<string, string> = {
     archive: "plan_archived",
     restore: "plan_restored",
     make_default: "default_plan_set",
+    delete: "plan_deleted",
 };
 
 export async function POST(
@@ -38,6 +40,10 @@ export async function POST(
                 result = await makeDefaultPlan(actor);
             } else if (action === "update") {
                 result = await updatePlan({ ...actor, form });
+            } else if (action === "delete") {
+                result = await deletePlan(actor);
+                // The plan page is gone once it succeeds.
+                if (result.ok) return redirect303(`/quickdb/admin/plans?ok=${OK_CODES.delete}`);
             } else {
                 return redirect303(returnTo);
             }

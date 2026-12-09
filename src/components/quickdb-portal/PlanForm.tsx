@@ -1,4 +1,6 @@
-import { EXTENSION_TOOLS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
+import Link from "next/link";
+import { EXTENSION_TOOLS, PERMISSION_GROUPS, PLAN_PERMISSIONS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
+import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import {
     PLAN_CURRENCIES,
     type AdminPlanRow,
@@ -9,10 +11,78 @@ import { CsrfInput, Field, Panel, Switch } from "./ui";
 
 /**
  * Create/edit form for a plan. Field names match planCatalogService.parsePlanForm.
- * A new plan starts with the core tools ticked.
+ * A new plan starts with the core tools and every action ticked.
  */
 
-export default function PlanForm({
+type FeatureState = AdminPlanRow["features"][number];
+
+/** One plan feature: its on/off box and, folded away, its availability window and minimum version. */
+function FeatureRow({
+    item: { key, name, description },
+    current,
+    defaultOn,
+}: {
+    item: { key: string; name: string; description: string };
+    current?: FeatureState;
+    defaultOn: boolean;
+}) {
+    const gated = Boolean(current?.availableFrom || current?.availableUntil || current?.minVersion);
+    return (
+        <div className="qdb-feature-row">
+            <label className="qdb-check">
+                <input type="checkbox" name={`feature_${key}_enabled`} defaultChecked={current?.enabled ?? defaultOn} />
+                <span className="qdb-switch-text">
+                    <span className="qdb-switch-title">{name}</span>
+                    {description && <span className="qdb-hint">{description}</span>}
+                </span>
+            </label>
+            <details className="qdb-gate" open={gated}>
+                <summary>
+                    <span>Availability</span>
+                    <span className="qdb-hint">{gated ? gateSummary(current) : "Always on while the plan includes it"}</span>
+                </summary>
+                <div className="qdb-gate-fields">
+                    <Field label="Available from (UTC)" htmlFor={`feature_${key}_from`} hint="Blank = already on.">
+                        <input
+                            id={`feature_${key}_from`}
+                            name={`feature_${key}_from`}
+                            type="datetime-local"
+                            defaultValue={current?.availableFrom?.slice(0, 16) ?? ""}
+                            className="qdb-input"
+                        />
+                    </Field>
+                    <Field label="Available until (UTC)" htmlFor={`feature_${key}_until`} hint="Blank = never ends.">
+                        <input
+                            id={`feature_${key}_until`}
+                            name={`feature_${key}_until`}
+                            type="datetime-local"
+                            defaultValue={current?.availableUntil?.slice(0, 16) ?? ""}
+                            className="qdb-input"
+                        />
+                    </Field>
+                    <Field
+                        label="Minimum extension version"
+                        htmlFor={`feature_${key}_minver`}
+                        hint="Like 1.4.0. Blank = any version."
+                    >
+                        <input
+                            id={`feature_${key}_minver`}
+                            name={`feature_${key}_minver`}
+                            type="text"
+                            inputMode="decimal"
+                            maxLength={17}
+                            placeholder="Any version"
+                            defaultValue={current?.minVersion ?? ""}
+                            className="qdb-input"
+                        />
+                    </Field>
+                </div>
+            </details>
+        </div>
+    );
+}
+
+export default async function PlanForm({
     action,
     csrfToken,
     plan,
@@ -21,9 +91,8 @@ export default function PlanForm({
     csrfToken: string;
     plan?: AdminPlanRow;
 }) {
-    const featureMap = new Map(
-        plan?.features.map(f => [f.featureKey, f]) ?? [],
-    );
+    const featureMap = new Map(plan?.features.map(f => [f.featureKey, f]) ?? []);
+    const customFeatures = await listCustomFeatures();
     const price = plan
         ? (plan.priceCents / 100).toFixed(plan.priceCents % 100 === 0 ? 0 : 2)
         : "";
@@ -122,6 +191,18 @@ export default function PlanForm({
                             description="Hidden plans can still be the default plan or be granted by an admin."
                             defaultChecked={plan?.isPublic ?? true}
                         />
+                        {plan?.isDefault ? (
+                            <p className="qdb-hint">
+                                <strong>Default plan for new sign-ups.</strong> To change that, make another plan the
+                                default.
+                            </p>
+                        ) : (
+                            <Switch
+                                name="make_default"
+                                title="Default plan for new sign-ups"
+                                description="New members get this plan when they sign up. In “Plan required” mode they choose on the plan step, where this plan is always offered."
+                            />
+                        )}
                     </div>
                 </Panel>
 
@@ -214,123 +295,73 @@ export default function PlanForm({
 
             <Panel
                 title="Tools"
-                description="Tick the QuickDB tools this plan includes; the extension unlocks exactly these. Under Availability, a tool can open or close on a date, or need a minimum extension version. Saving updates every current member of the plan."
-                footer={
-                    <>
-                        <span className="qdb-hint">
-                            Per-user overrides set by an admin are left as they
-                            are.
-                        </span>
-                        <SubmitButton pendingLabel="Saving">
-                            {plan ? "Save plan" : "Create plan"}
-                        </SubmitButton>
-                    </>
-                }
+                description="Tick the QuickDB tools this plan includes; the extension unlocks exactly these. Under Availability, a tool can open or close on a date, or need a minimum extension version."
             >
                 {TOOL_CATEGORIES.map(category => (
                     <fieldset key={category} className="qdb-tool-group">
                         <legend>{category}</legend>
-                        {EXTENSION_TOOLS.filter(
-                            t => t.category === category,
-                        ).map(({ key, name, description }) => {
-                            const current = featureMap.get(key);
-                            const gated = Boolean(
-                                current?.availableFrom ||
-                                current?.availableUntil ||
-                                current?.minVersion,
-                            );
-                            return (
-                                <div key={key} className="qdb-feature-row">
-                                    <label className="qdb-check">
-                                        <input
-                                            type="checkbox"
-                                            name={`feature_${key}_enabled`}
-                                            defaultChecked={
-                                                current?.enabled ??
-                                                category === "Core"
-                                            }
-                                        />
-                                        <span className="qdb-switch-text">
-                                            <span className="qdb-switch-title">
-                                                {name}
-                                            </span>
-                                            <span className="qdb-hint">
-                                                {description}
-                                            </span>
-                                        </span>
-                                    </label>
-                                    <details className="qdb-gate" open={gated}>
-                                        <summary>
-                                            <span>Availability</span>
-                                            <span className="qdb-hint">
-                                                {gated
-                                                    ? gateSummary(current)
-                                                    : "Always on while the plan includes it"}
-                                            </span>
-                                        </summary>
-                                        <div className="qdb-gate-fields">
-                                            <Field
-                                                label="Available from (UTC)"
-                                                htmlFor={`feature_${key}_from`}
-                                                hint="Blank = already on."
-                                            >
-                                                <input
-                                                    id={`feature_${key}_from`}
-                                                    name={`feature_${key}_from`}
-                                                    type="datetime-local"
-                                                    defaultValue={
-                                                        current?.availableFrom?.slice(
-                                                            0,
-                                                            16,
-                                                        ) ?? ""
-                                                    }
-                                                    className="qdb-input"
-                                                />
-                                            </Field>
-                                            <Field
-                                                label="Available until (UTC)"
-                                                htmlFor={`feature_${key}_until`}
-                                                hint="Blank = never ends."
-                                            >
-                                                <input
-                                                    id={`feature_${key}_until`}
-                                                    name={`feature_${key}_until`}
-                                                    type="datetime-local"
-                                                    defaultValue={
-                                                        current?.availableUntil?.slice(
-                                                            0,
-                                                            16,
-                                                        ) ?? ""
-                                                    }
-                                                    className="qdb-input"
-                                                />
-                                            </Field>
-                                            <Field
-                                                label="Minimum extension version"
-                                                htmlFor={`feature_${key}_minver`}
-                                                hint="Like 1.4.0. Blank = any version."
-                                            >
-                                                <input
-                                                    id={`feature_${key}_minver`}
-                                                    name={`feature_${key}_minver`}
-                                                    type="text"
-                                                    inputMode="decimal"
-                                                    maxLength={17}
-                                                    placeholder="Any version"
-                                                    defaultValue={
-                                                        current?.minVersion ??
-                                                        ""
-                                                    }
-                                                    className="qdb-input"
-                                                />
-                                            </Field>
-                                        </div>
-                                    </details>
-                                </div>
-                            );
-                        })}
+                        {EXTENSION_TOOLS.filter(t => t.category === category).map(t => (
+                            <FeatureRow
+                                key={t.key}
+                                item={t}
+                                current={featureMap.get(t.key)}
+                                defaultOn={category === "Core"}
+                            />
+                        ))}
                     </fieldset>
                 ))}
+            </Panel>
+
+            <Panel
+                title="Actions inside the tools"
+                description="What members may do in the tools above: change schema, add, edit or delete rows, import, export, chart, download images, let AI agents write. A locked action shows a lock in the extension and is refused there, in the SQL Console and through AI agents too."
+            >
+                {PERMISSION_GROUPS.map(group => (
+                    <fieldset key={group} className="qdb-tool-group">
+                        <legend>{group}</legend>
+                        {PLAN_PERMISSIONS.filter(p => p.group === group).map(p => (
+                            <FeatureRow key={p.key} item={p} current={featureMap.get(p.key)} defaultOn />
+                        ))}
+                    </fieldset>
+                ))}
+            </Panel>
+
+            <Panel
+                title="Custom features"
+                description={
+                    <>
+                        Features you added on the{" "}
+                        <Link href="/quickdb/admin/features#custom" className="qdb-link">
+                            feature matrix
+                        </Link>
+                        , such as priority support. They show on the plan card and are listed in the member&apos;s access.
+                    </>
+                }
+                footer={
+                    <>
+                        <span className="qdb-hint">
+                            Saving updates every current member of the plan. Per-user overrides set by an admin are
+                            left as they are.
+                        </span>
+                        <SubmitButton pendingLabel="Saving">{plan ? "Save plan" : "Create plan"}</SubmitButton>
+                    </>
+                }
+            >
+                {customFeatures.length === 0 ? (
+                    <p className="qdb-hint">No custom features yet.</p>
+                ) : (
+                    <fieldset className="qdb-tool-group">
+                        <legend>Custom</legend>
+                        {customFeatures.map(f => (
+                            <FeatureRow
+                                key={f.key}
+                                item={{ key: f.key, name: f.name, description: f.description }}
+                                current={featureMap.get(f.key)}
+                                defaultOn={false}
+                            />
+                        ))}
+                    </fieldset>
+                )}
             </Panel>
         </form>
     );

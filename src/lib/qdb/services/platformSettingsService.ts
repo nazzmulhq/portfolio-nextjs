@@ -2,6 +2,7 @@ import { listActivePlans } from "./entitlementService";
 import {
     editablePolicy,
     getPlatformPolicy,
+    LOCKED_ACTION_MODES,
     parseDomainList,
     PLAN_MODES,
     savePlatformPolicy,
@@ -89,6 +90,9 @@ export async function updatePlatformPolicyFromForm(input: {
         maintenanceMessage,
         announcement,
         trial: { enabled: trialEnabled, days: trialDays, planCode: trialPlanCode },
+        lockedActions: (LOCKED_ACTION_MODES as readonly string[]).includes(form.locked_actions)
+            ? (form.locked_actions as PlatformPolicy["lockedActions"])
+            : current.lockedActions,
     };
 
     await savePlatformPolicy({ next, actorUserId: input.actorUserId, ipAddress: input.ipAddress });

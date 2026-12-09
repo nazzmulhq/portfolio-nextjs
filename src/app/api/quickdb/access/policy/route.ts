@@ -7,6 +7,6 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
     return withPublicApi(req, async () => {
-        return apiJson(getAccessPolicy());
+        return apiJson(await getAccessPolicy());
     });
 }

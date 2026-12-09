@@ -1,33 +1,41 @@
 import { z } from "zod";
-import { EXTENSION_TOOLS } from "../catalog";
+import { BUILTIN_FEATURE_KEYS } from "../catalog";
 import { randomUuid } from "../crypto";
 import { VERSION_RE } from "../featureGates";
 import { adminRepository, entitlementRepository } from "../repositories";
 import type { PlanFeatureInput } from "../repositories/adminRepository";
 import { SAFE_TEXT_RE } from "../sanitize";
+import { listCustomFeatures } from "./customFeatureService";
 import { invalidateEntitlementCache, invalidatePlanCatalogCache } from "./entitlementService";
 import { editablePolicy, getPlatformPolicy, savePlatformPolicy } from "./platformPolicyService";
 import { toBool, toIso, type PlanWithFeatures } from "./types";
 import { recordAuditLog } from "./userService";
 
-const PLAN_FEATURE_KEYS = EXTENSION_TOOLS.map(t => t.key);
+/** Every feature a plan can switch on: tools, permissions inside tools, and admin-created features. */
+async function planFeatureKeys(): Promise<string[]> {
+    return [...BUILTIN_FEATURE_KEYS, ...(await listCustomFeatures()).map(f => f.key)];
+}
 export const PLAN_CURRENCIES = ["usd", "eur", "gbp", "inr", "bdt", "cad", "aud"] as const;
 const PLAN_INTERVALS = ["month", "year"] as const;
 
 export interface AdminPlanRow extends PlanWithFeatures {
     activeSubscribers: number;
+    /** Every subscription on the plan, past ones included: a plan with any can't be deleted. */
+    totalSubscriptions: number;
     isDefault: boolean;
     isTrialPlan: boolean;
 }
 
 export async function listPlansForAdmin(): Promise<AdminPlanRow[]> {
-    const [rows, counts, policy] = await Promise.all([
+    const [rows, counts, totals, policy] = await Promise.all([
         entitlementRepository.listPlans({ includeInactive: true }),
         adminRepository.countActiveSubscribersByPlan(),
+        adminRepository.countSubscriptionsByPlan(),
         getPlatformPolicy(),
     ]);
     const features = await entitlementRepository.listFeaturesForPlans(rows.map(r => r.id));
     const countMap = new Map(counts.map(c => [c.plan_id, Number(c.cnt)]));
+    const totalMap = new Map(totals.map(c => [c.plan_id, Number(c.cnt)]));
 
     return rows.map(r => ({
         id: r.id,
@@ -53,6 +61,7 @@ export async function listPlansForAdmin(): Promise<AdminPlanRow[]> {
                 minVersion: f.min_extension_version || null,
             })),
         activeSubscribers: countMap.get(r.id) ?? 0,
+        totalSubscriptions: totalMap.get(r.id) ?? 0,
         isDefault: r.code === policy.defaultPlanCode,
         isTrialPlan: r.code === policy.trial.planCode,
     }));
@@ -138,7 +147,14 @@ function parseGateFields(
     return { ok: true, value: { availableFrom: from, availableUntil: until, minVersion: minVersion || null } };
 }
 
-export function parsePlanForm(form: Record<string, string>): PlanFormResult {
+/**
+ * `featureKeys` are the features the form lists (tools, permissions and custom
+ * features); a key the form doesn't send is saved as off.
+ */
+export function parsePlanForm(
+    form: Record<string, string>,
+    featureKeys: readonly string[] = BUILTIN_FEATURE_KEYS,
+): PlanFormResult {
     const parsed = planFormSchema.safeParse({
         code: form.code ?? "",
         name: form.name ?? "",
@@ -157,7 +173,7 @@ export function parsePlanForm(form: Record<string, string>): PlanFormResult {
     }
 
     const features: PlanFeatureInput[] = [];
-    for (const key of PLAN_FEATURE_KEYS) {
+    for (const key of featureKeys) {
         const gate = parseGateFields(key, form);
         if (!gate.ok) return gate;
         features.push({
@@ -181,7 +197,7 @@ export async function createPlan(input: {
     actorUserId: string;
     ipAddress?: string;
 }): Promise<{ ok: true; planId: string } | { ok: false; message: string }> {
-    const parsed = parsePlanForm(input.form);
+    const parsed = parsePlanForm(input.form, await planFeatureKeys());
     if (!parsed.ok) return parsed;
     const v = parsed.value;
 
@@ -214,6 +230,9 @@ export async function createPlan(input: {
         details: { code: v.code, price_cents: v.price, interval: v.billing_interval },
         ipAddress: input.ipAddress,
     });
+    if (input.form.make_default === "on") {
+        await makeDefaultPlan({ planId, actorUserId: input.actorUserId, ipAddress: input.ipAddress });
+    }
     return { ok: true, planId };
 }
 
@@ -226,7 +245,7 @@ export async function updatePlan(input: {
     const existing = await entitlementRepository.findPlanById(input.planId);
     if (!existing) return { ok: false, message: "Plan not found." };
 
-    const parsed = parsePlanForm({ ...input.form, code: existing.code });
+    const parsed = parsePlanForm({ ...input.form, code: existing.code }, await planFeatureKeys());
     if (!parsed.ok) return parsed;
     const v = parsed.value;
 
@@ -263,7 +282,64 @@ export async function updatePlan(input: {
         },
         ipAddress: input.ipAddress,
     });
+    // Unticking the box doesn't clear the default: there must always be one,
+    // so it moves only when another plan is made the default.
+    if (input.form.make_default === "on" && existing.code !== policy.defaultPlanCode) {
+        const made = await makeDefaultPlan({ planId: input.planId, actorUserId: input.actorUserId, ipAddress: input.ipAddress });
+        if (!made.ok) return made;
+    }
     return { ok: true };
+}
+
+/**
+ * Deletes a plan for good. Only a plan nobody has ever subscribed to can go:
+ * the subscription and billing history point at it. Otherwise the message
+ * says who is on it and to archive it (or move its members) instead.
+ */
+export async function deletePlan(input: {
+    planId: string;
+    actorUserId: string;
+    ipAddress?: string;
+}): Promise<{ ok: true } | { ok: false; message: string }> {
+    const plan = await entitlementRepository.findPlanById(input.planId);
+    if (!plan) return { ok: false, message: "Plan not found." };
+    const block = await planDeleteBlocker(plan.id, plan.code);
+    if (block) return { ok: false, message: block };
+
+    if (!(await adminRepository.deletePlan(plan.id))) {
+        return { ok: false, message: "Someone subscribed to this plan a moment ago, so it was not deleted. Archive it instead." };
+    }
+    invalidatePlanCatalogCache();
+    await recordAuditLog({
+        actorUserId: input.actorUserId,
+        action: "ADMIN_PLAN_DELETED",
+        resourceType: "subscription_plans",
+        resourceId: plan.id,
+        details: { code: plan.code, name: plan.name },
+        ipAddress: input.ipAddress,
+    });
+    return { ok: true };
+}
+
+/** Why a plan can't be deleted right now, or null when it can. Shown on the plan page before anyone tries. */
+export async function planDeleteBlocker(planId: string, code: string): Promise<string | null> {
+    const policy = await getPlatformPolicy();
+    if (code === policy.defaultPlanCode) {
+        return "This is the default plan for new sign-ups. Make another plan the default before deleting it.";
+    }
+    if (code === policy.trial.planCode && policy.trial.enabled) {
+        return "This plan is used for free trials. Choose another trial plan on Access & sign-in first.";
+    }
+    const subs = await adminRepository.countSubscriptionsForPlan(planId);
+    if (subs.current > 0) {
+        const who = subs.current === 1 ? "1 member is" : `${subs.current} members are`;
+        return `${who} on this plan. Move them to another plan from their user page, or archive the plan so nobody new can choose it.`;
+    }
+    if (subs.total > 0) {
+        const n = subs.total === 1 ? "1 past subscription" : `${subs.total} past subscriptions`;
+        return `This plan has ${n} in its billing history, so it can't be deleted. Archive it instead.`;
+    }
+    return null;
 }
 
 export async function setPlanArchived(input: {

@@ -43,6 +43,12 @@ interface ClientLeaseClaims {
     plan: string;
     status: string;
     features: string[];
+    /**
+     * Lease features version. 2: `features` lists permissions inside tools
+     * too, so a permission missing from it is withheld. Clients treat a lease
+     * without it as allowing every permission (older servers sent tools only).
+     */
+    fv: number;
     limits?: Record<string, number>;
     minv?: string;
     nonce: string;
@@ -264,6 +270,8 @@ export function signClientAccessLease(input: {
         plan: input.plan,
         status: input.status,
         features: input.features,
+        // 2: features also list the in-tool permissions; 3: including session_kill.
+        fv: 3,
         ...(input.limits ? { limits: input.limits } : {}),
         ...(input.minClientVersion ? { minv: input.minClientVersion } : {}),
         nonce: input.nonce,

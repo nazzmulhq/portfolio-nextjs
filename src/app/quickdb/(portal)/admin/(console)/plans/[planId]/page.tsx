@@ -4,10 +4,11 @@ import { notFound } from "next/navigation";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
 import { formatNumber } from "@src/components/quickdb-portal/format";
+import { Icon } from "@src/components/quickdb-portal/icons";
 import PlanForm from "@src/components/quickdb-portal/PlanForm";
 import { Badge, CsrfInput, PageHeader, Panel } from "@src/components/quickdb-portal/ui";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { getPlanForAdmin } from "@src/lib/qdb/services/planCatalogService";
+import { getPlanForAdmin, planDeleteBlocker } from "@src/lib/qdb/services/planCatalogService";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,8 @@ export default async function AdminEditPlanPage({ params, searchParams }: PagePr
     const session = await requireAdminPortalSession("admin.subscriptions.manage");
     const plan = await getPlanForAdmin(planId);
     if (!plan) notFound();
+    // Checked before anyone presses Delete, so the warning shows up front.
+    const deleteBlocker = await planDeleteBlocker(plan.id, plan.code);
 
     const action = `/api/quickdb/admin/plans/${plan.id}`;
 
@@ -79,6 +82,34 @@ export default async function AdminEditPlanPage({ params, searchParams }: PagePr
                         </SubmitButton>
                     )}
                 </form>
+            </Panel>
+
+            <Panel
+                title="Delete this plan"
+                description="Removes the plan and its feature settings for good. Only a plan nobody has ever been on can be deleted; otherwise archive it."
+                tone="danger"
+            >
+                {deleteBlocker ? (
+                    <div className="qdb-alert qdb-alert-warn" role="note">
+                        <Icon name="alert" />
+                        <span>
+                            {deleteBlocker}{" "}
+                            {plan.activeSubscribers > 0 && (
+                                <Link href={`/quickdb/admin/subscriptions?plan=${plan.code}`} className="qdb-link">
+                                    See who is on it
+                                </Link>
+                            )}
+                        </span>
+                    </div>
+                ) : (
+                    <form method="post" action={action}>
+                        <CsrfInput token={session.csrfToken} />
+                        <input type="hidden" name="action" value="delete" />
+                        <SubmitButton variant="danger" confirmLabel="Click again to delete for good" pendingLabel="Deleting">
+                            Delete plan
+                        </SubmitButton>
+                    </form>
+                )}
             </Panel>
         </>
     );
