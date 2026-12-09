@@ -214,7 +214,7 @@ export async function completeOnboardingWithDefaultPlan(input: {
     });
 }
 
-/** True when the member already holds a running plan (e.g. an admin grant on invite). */
+/** True when the member already holds a running plan (e.g. a plan an admin granted). */
 export async function hasRunningPlan(userId: string): Promise<boolean> {
     const limits = await getUserEffectivePlanLimits(userId);
     return limits.status === "active" || limits.status === "trialing";

@@ -105,7 +105,7 @@ export default function AccessSettings({
                         <Switch
                             name="allow_signups"
                             title="Anyone can create an account"
-                            description="When off, only existing and invited accounts can sign in."
+                            description="When off, only existing accounts can sign in."
                             defaultChecked={policy.allowSignups}
                         />
                         <Field
