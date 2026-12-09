@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
                 email: ctx.user.email,
                 name: ctx.user.name,
                 designation: ctx.user.designation,
+                company: ctx.user.onboardingMeta.organization || null,
                 onboarding_completed: ctx.user.onboardingCompleted,
             },
             subscription: entitlements.subscription,

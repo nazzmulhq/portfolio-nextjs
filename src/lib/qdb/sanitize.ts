@@ -49,7 +49,7 @@ export const onboardingStep1Schema = z.strictObject({
 });
 
 export const onboardingStep2Schema = z.strictObject({
-    designation: safeTextField(2, 120, "Role / Designation"),
+    designation: safeTextField(2, 120, "Designation"),
     team_size: z
         .enum(["solo", "2-10", "11-50", "51-200", "200+"])
         .optional()
@@ -57,7 +57,7 @@ export const onboardingStep2Schema = z.strictObject({
     primary_use_case: safeTextField(2, 120, "Primary use case")
         .optional()
         .default("Database & SQL workflow"),
-    organization: safeTextField(1, 120, "Organization").optional().or(z.literal("")),
+    organization: safeTextField(2, 120, "Company name"),
     csrf_token: z.string().min(10).max(256),
 });
 
@@ -183,8 +183,8 @@ export const billingCheckoutFlexibleSchema = z
 
 export const accountProfileSchema = z.strictObject({
     name: safeTextField(2, 100, "Full name"),
-    designation: safeTextField(2, 120, "Role / Designation").optional().or(z.literal("")),
-    organization: safeTextField(1, 120, "Organization").optional().or(z.literal("")),
+    designation: safeTextField(2, 120, "Designation").optional().or(z.literal("")),
+    organization: safeTextField(1, 120, "Company name").optional().or(z.literal("")),
     csrf_token: z.string().min(10).max(256),
 });
 

@@ -16,12 +16,12 @@ export async function POST(req: NextRequest) {
                 designation: form.designation,
                 team_size: form.team_size || "solo",
                 primary_use_case: form.primary_use_case || "Database & SQL workflow",
-                organization: form.organization || "",
+                organization: form.organization ?? "",
                 csrf_token: form.csrf_token,
             });
             if (!parsed.success) {
                 const msg = encodeURIComponent(
-                    parsed.error.issues[0]?.message || "Please enter a valid Role / Designation.",
+                    parsed.error.issues[0]?.message || "Please enter your designation and company name.",
                 );
                 return redirect303(`/quickdb/onboarding/step-2?error=${msg}`);
             }

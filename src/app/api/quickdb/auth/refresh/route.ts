@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
                 email: rotated.user.email,
                 name: rotated.user.name,
                 designation: rotated.user.designation,
+                company: rotated.user.onboardingMeta.organization || null,
                 onboarding_completed: rotated.user.onboardingCompleted,
                 role,
             },

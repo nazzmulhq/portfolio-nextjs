@@ -53,9 +53,9 @@ export default async function AdminUserDetailPage({ params, searchParams }: Page
                     <dl className="qdb-spec">
                         <dt>Role</dt>
                         <dd>{user.roles.join(", ") || "user"}</dd>
-                        <dt>Job title</dt>
+                        <dt>Designation</dt>
                         <dd>{user.designation || "—"}</dd>
-                        <dt>Organization</dt>
+                        <dt>Company</dt>
                         <dd>{user.onboardingMeta.organization || "—"}</dd>
                         <dt>Joined</dt>
                         <dd>{formatDate(user.createdAt)}</dd>

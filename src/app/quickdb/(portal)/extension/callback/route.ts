@@ -96,21 +96,21 @@ export async function GET(req: NextRequest) {
         return redirect303("/quickdb/link-expired");
     }
 
-    if (!issued.redirectUrl.startsWith("http://127.0.0.1:")) {
-        const nonce = req.headers.get("x-nonce") || crypto.randomBytes(16).toString("base64");
-        const response = new NextResponse(renderDeepLinkHandoffHtml(issued.redirectUrl, nonce), {
-            status: 200,
-            headers: {
-                "Content-Type": "text/html; charset=utf-8",
-                "Cache-Control": "no-store, no-cache, must-revalidate, private",
-                "Content-Security-Policy": `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`,
-            },
-        });
-        response.cookies.set(QDB_EXT_TX_COOKIE_NAME, "", buildSecureCookieOptions(0, true));
-        return response;
-    }
-
-    const response = redirect303(issued.redirectUrl);
+    // Always a page that hands off by script, never a 303 to the client. A new
+    // member reaches this route by submitting their last onboarding form, and the
+    // portal CSP's form-action covers every redirect after a form submission: a
+    // 303 to the extension's http://127.0.0.1 loopback (or a vscode:// link) would
+    // be blocked silently, leaving them on the onboarding page instead of back in
+    // VS Code. A script navigation isn't a form submission.
+    const nonce = req.headers.get("x-nonce") || crypto.randomBytes(16).toString("base64");
+    const response = new NextResponse(renderDeepLinkHandoffHtml(issued.redirectUrl, nonce), {
+        status: 200,
+        headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store, no-cache, must-revalidate, private",
+            "Content-Security-Policy": `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`,
+        },
+    });
     response.cookies.set(QDB_EXT_TX_COOKIE_NAME, "", buildSecureCookieOptions(0, true));
     return response;
 }

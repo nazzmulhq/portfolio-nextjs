@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
                 email: result.user.email,
                 name: result.user.name,
                 designation: result.user.designation,
+                company: result.user.onboardingMeta.organization || null,
                 onboarding_completed: result.user.onboardingCompleted,
                 role,
             },

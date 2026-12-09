@@ -49,7 +49,7 @@ export default async function SettingsAccountPage({ searchParams }: PageProps<"/
                                         className="qdb-input"
                                     />
                                 </Field>
-                                <Field label="Role" htmlFor="designation" hint="Optional">
+                                <Field label="Designation" htmlFor="designation" hint="Optional">
                                     <input
                                         id="designation"
                                         name="designation"
@@ -58,7 +58,7 @@ export default async function SettingsAccountPage({ searchParams }: PageProps<"/
                                     />
                                 </Field>
                             </div>
-                            <Field label="Organization" htmlFor="organization" hint="Optional">
+                            <Field label="Company name" htmlFor="organization" hint="Optional">
                                 <input
                                     id="organization"
                                     name="organization"
