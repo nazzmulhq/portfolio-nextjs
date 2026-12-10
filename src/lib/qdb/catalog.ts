@@ -57,12 +57,13 @@ export const EXTENSION_TOOLS: readonly { key: string; name: string; category: To
 
 export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Core", "Productivity", "Insights", "AI"];
 
-export type PermissionGroup = "Schema" | "Data" | "Charts" | "Server" | "AI agents";
+export type PermissionGroup = "Schema" | "Data" | "Queries" | "Dashboards" | "Charts" | "Server" | "AI agents";
 
 /**
  * What a member may do inside the tools: change schema, add, edit or delete
  * rows, import, export, chart, download images, let AI agents write. A plan
- * lists these next to its tools and the lease carries them (with `fv: 2`).
+ * lists these next to its tools and the lease carries them (`fv` says which:
+ * 2 = the first eleven, 3 = with session_kill, 4 = all of them).
  * Mirrors PERMISSIONS in QuickDB's `src/core/licensing/features.ts`, which
  * enforces them; `tools` is only where the admin console explains them.
  */
@@ -85,9 +86,21 @@ export const PLAN_PERMISSIONS: readonly {
     { key: "export_image", name: "Image download", group: "Charts", description: "Download charts, dashboards and ER diagrams as PNG or SVG", tools: ["erd", "dashboards", "ml_playground"] },
     { key: "mcp_write", name: "AI agent writes", group: "AI agents", description: "Let AI agents change data or schema through QuickDB's MCP tools (reads need MCP Tools & AI Agents)", tools: ["mcp"] },
     { key: "session_kill", name: "Stop sessions", group: "Server", description: "Stop other sessions and running queries from Server Monitor, SQL (KILL, pg_terminate_backend) or AI agents", tools: ["server_monitor", "query_console", "mcp"] },
+    // fv 4: the grid actions, create scripts, saved queries and dashboards.
+    { key: "data_clone", name: "Clone & duplicate rows", group: "Data", description: "Duplicate a row or clone the selected rows as new rows in the table grid (saving them also needs Add rows)", tools: ["table_viewer"] },
+    { key: "data_paste", name: "Paste rows", group: "Data", description: "Paste rows from the clipboard or the Paste Playground into the table grid (saving them also needs Add rows)", tools: ["table_viewer"] },
+    { key: "data_filter", name: "Filter rows", group: "Data", description: "Filter the table grid: filter bar, column filters, WHERE clauses, Filter / Exclude by value and related-row links", tools: ["table_viewer"] },
+    { key: "data_copy", name: "Copy data", group: "Data", description: "Copy cells and rows from the table grid and SQL Console results to the clipboard", tools: ["table_viewer", "query_console"] },
+    { key: "schema_script", name: "Create scripts", group: "Schema", description: "See and copy a table's CREATE script, with its indexes, in Table Manager's SQL preview", tools: ["connections"] },
+    { key: "query_save", name: "Save queries", group: "Queries", description: "Save new or duplicated queries from SQL Console, Query Builder and Saved Queries, and save snippets", tools: ["query_console", "query_builder", "saved_queries", "snippets"] },
+    { key: "query_edit", name: "Edit saved queries", group: "Queries", description: "Rename or change saved queries and snippets", tools: ["query_console", "query_builder", "saved_queries", "snippets"] },
+    { key: "query_delete", name: "Delete saved queries", group: "Queries", description: "Delete saved queries and snippets, and clear the saved list and query history", tools: ["query_console", "query_builder", "saved_queries", "snippets"] },
+    { key: "dashboard_create", name: "Create dashboards", group: "Dashboards", description: "Create new dashboards", tools: ["dashboards"] },
+    { key: "dashboard_edit", name: "Edit dashboards", group: "Dashboards", description: "Add, change, resize, arrange and remove widgets, and rename dashboards", tools: ["dashboards"] },
+    { key: "dashboard_delete", name: "Delete dashboards", group: "Dashboards", description: "Delete dashboards", tools: ["dashboards"] },
 ];
 
-export const PERMISSION_GROUPS: readonly PermissionGroup[] = ["Schema", "Data", "Charts", "Server", "AI agents"];
+export const PERMISSION_GROUPS: readonly PermissionGroup[] = ["Schema", "Data", "Queries", "Dashboards", "Charts", "Server", "AI agents"];
 
 /** Admin-created features are stored with this prefix so they can never take a tool's or permission's id. */
 export const CUSTOM_FEATURE_PREFIX = "custom_";

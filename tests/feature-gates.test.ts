@@ -169,6 +169,17 @@ describe("plan permissions", () => {
                 "export_image",
                 "mcp_write",
                 "session_kill",
+                "data_clone",
+                "data_paste",
+                "data_filter",
+                "data_copy",
+                "schema_script",
+                "query_save",
+                "query_edit",
+                "query_delete",
+                "dashboard_create",
+                "dashboard_edit",
+                "dashboard_delete",
             ],
         );
     });

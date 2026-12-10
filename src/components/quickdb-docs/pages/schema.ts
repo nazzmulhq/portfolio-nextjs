@@ -123,7 +123,7 @@ export const SCHEMA: DocSection = {
                         },
                         {
                             title: "Review the SQL",
-                            body: "Open **SQL Preview** (or click **Review SQL**). It lists the statements in the order they will run; only what you changed is included. Here, one new column becomes a single `ALTER TABLE … ADD COLUMN`.",
+                            body: "Open **SQL Preview** (or click **Review SQL**). It lists the statements in the order they will run; only what you changed is included. Here, one new column becomes a single `ALTER TABLE … ADD COLUMN`. Below the change, **Create script** shows the whole table as the database has it now, ready to copy: for PostgreSQL the same layout as pgAdmin's SQL tab (columns, constraints, tablespace, owner, comments and grants, then each index, trigger and policy with its own `DROP` line), for MySQL `SHOW CREATE TABLE` with its triggers. It's a plan action, **Create scripts**.",
                             shot: "design-05-sql",
                         },
                         {

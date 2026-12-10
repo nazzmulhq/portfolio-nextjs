@@ -159,6 +159,7 @@ const PATHS = {
         </>
     ),
     trash: <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" />,
+    code: <path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

@@ -20,6 +20,7 @@ import { down0007, MIGRATION_0007_NAME, up0007 } from "./0007_session_kill_permi
 import { down0008, MIGRATION_0008_NAME, up0008 } from "./0008_remove_unused_logs";
 import { down0009, MIGRATION_0009_NAME, up0009 } from "./0009_user_photos";
 import { down0010, MIGRATION_0010_NAME, up0010 } from "./0010_restore_activity_logs";
+import { down0011, MIGRATION_0011_NAME, up0011 } from "./0011_action_permissions_v4";
 
 export interface MigrationDef {
     name: string;
@@ -82,6 +83,11 @@ export const MIGRATIONS: MigrationDef[] = [
         name: MIGRATION_0010_NAME,
         up: up0010,
         down: down0010,
+    },
+    {
+        name: MIGRATION_0011_NAME,
+        up: up0011,
+        down: down0011,
     },
 ];
 
