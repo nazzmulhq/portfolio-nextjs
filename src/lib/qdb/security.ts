@@ -270,8 +270,10 @@ export function signClientAccessLease(input: {
         plan: input.plan,
         status: input.status,
         features: input.features,
-        // 2: features also list the in-tool permissions; 3: including session_kill.
-        fv: 3,
+        // 2: features also list the in-tool permissions; 3: including session_kill;
+        // 4: also the grid actions, create scripts, saved queries and dashboards;
+        // 5: also connections, users and privileges, jobs, monitoring, saved charts and ER diagrams.
+        fv: 5,
         ...(input.limits ? { limits: input.limits } : {}),
         ...(input.minClientVersion ? { minv: input.minClientVersion } : {}),
         nonce: input.nonce,
