@@ -10,7 +10,7 @@ export const PLAN_MODE_META: Record<PlanMode, { label: string; summary: string }
     login_only: {
         label: "Login only",
         summary:
-            "Members just sign in. Plans and billing stay hidden and everyone is placed on the default plan automatically.",
+            "Members just sign in. Plans and billing stay hidden and everyone is placed on the default plan automatically: the tools and actions switched off on it are off for them.",
     },
     default_plan: {
         label: "Login + default plan, upgrades optional",
