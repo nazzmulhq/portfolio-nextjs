@@ -44,6 +44,19 @@ const ACTION_SCOPE: Record<string, Scope> = {
     dashboard_create: "write",
     dashboard_edit: "write",
     dashboard_delete: "write",
+    connection_create: "write",
+    connection_edit: "write",
+    connection_delete: "write",
+    chart_save: "write",
+    chart_delete: "write",
+    diagram_save: "write",
+    diagram_edit: "write",
+    diagram_delete: "write",
+    job_create: "write",
+    job_edit: "write",
+    job_delete: "write",
+    monitor_edit: "write",
+    monitor_delete: "write",
     data_insert: "write",
     data_update: "write",
     data_delete: "write",
@@ -53,6 +66,9 @@ const ACTION_SCOPE: Record<string, Scope> = {
     schema_alter: "exec",
     schema_drop: "exec",
     session_kill: "exec",
+    user_manage: "exec",
+    privilege_manage: "exec",
+    job_run: "exec",
 };
 
 const TOOL_GROUPS: Record<string, { icon: IconName; description: string }> = {
@@ -65,11 +81,25 @@ const TOOL_GROUPS: Record<string, { icon: IconName; description: string }> = {
 /** Action groups; Server and AI agents share one accordion. */
 const ACTION_GROUPS: { id: string; title: string; icon: IconName; description: string; groups: string[] }[] = [
     {
+        id: "connections",
+        title: "Connections",
+        icon: "database",
+        description: "Add, edit and remove saved database connections.",
+        groups: ["Connections"],
+    },
+    {
         id: "schema",
         title: "Schema changes",
         icon: "table",
         description: "Create, change, drop and empty databases, tables, views and indexes; see create scripts.",
         groups: ["Schema"],
+    },
+    {
+        id: "users",
+        title: "Users & privileges",
+        icon: "users",
+        description: "Create, change and drop database users and roles; grant and revoke privileges.",
+        groups: ["Users & privileges"],
     },
     {
         id: "data",
@@ -87,10 +117,17 @@ const ACTION_GROUPS: { id: string; title: string; icon: IconName; description: s
     },
     {
         id: "charts",
-        title: "Charts & images",
+        title: "Charts, diagrams & images",
         icon: "chart",
-        description: "Chart table rows and results, and download charts and diagrams.",
-        groups: ["Charts"],
+        description: "Chart table rows and results, save and delete charts and ER diagrams, and download images.",
+        groups: ["Charts", "ER diagrams"],
+    },
+    {
+        id: "jobs",
+        title: "Jobs & monitoring",
+        icon: "clock",
+        description: "Create, edit, delete and run scheduled jobs; manage and clear Monitoring History.",
+        groups: ["Jobs & monitoring"],
     },
     {
         id: "server",

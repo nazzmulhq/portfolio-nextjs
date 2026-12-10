@@ -57,13 +57,25 @@ export const EXTENSION_TOOLS: readonly { key: string; name: string; category: To
 
 export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Core", "Productivity", "Insights", "AI"];
 
-export type PermissionGroup = "Schema" | "Data" | "Queries" | "Dashboards" | "Charts" | "Server" | "AI agents";
+export type PermissionGroup =
+    | "Connections"
+    | "Schema"
+    | "Users & privileges"
+    | "Data"
+    | "Queries"
+    | "Dashboards"
+    | "Charts"
+    | "ER diagrams"
+    | "Jobs & monitoring"
+    | "Server"
+    | "AI agents";
 
 /**
  * What a member may do inside the tools: change schema, add, edit or delete
  * rows, import, export, chart, download images, let AI agents write. A plan
  * lists these next to its tools and the lease carries them (`fv` says which:
- * 2 = the first eleven, 3 = with session_kill, 4 = all of them).
+ * 2 = the first eleven, 3 = with session_kill, 4 = with the grid, script,
+ * saved-query and dashboard actions, 5 = all of them).
  * Mirrors PERMISSIONS in QuickDB's `src/core/licensing/features.ts`, which
  * enforces them; `tools` is only where the admin console explains them.
  */
@@ -75,7 +87,7 @@ export const PLAN_PERMISSIONS: readonly {
     tools: readonly string[];
 }[] = [
     { key: "schema_create", name: "Create databases & tables", group: "Schema", description: "Create databases, schemas, tables, views and indexes, from the sidebar, Table Manager, ERD or SQL", tools: ["connections", "erd", "query_console"] },
-    { key: "schema_alter", name: "Change table structure", group: "Schema", description: "Add, change, rename or move columns and tables, and manage users, roles and privileges", tools: ["connections", "user_privileges", "schema_compare"] },
+    { key: "schema_alter", name: "Change table structure", group: "Schema", description: "Add, change, rename or move columns and tables", tools: ["connections", "schema_compare", "query_console"] },
     { key: "schema_drop", name: "Drop & empty", group: "Schema", description: "Drop or empty databases, schemas, tables, views and indexes", tools: ["connections", "query_console"] },
     { key: "data_insert", name: "Add rows", group: "Data", description: "Insert rows in the table grid, Seed Data, SQL Console and AI agents", tools: ["table_viewer", "seed_data", "query_console"] },
     { key: "data_update", name: "Edit rows", group: "Data", description: "Change cell values in the table grid, and run UPDATE, MERGE or procedures", tools: ["table_viewer", "query_console"] },
@@ -91,16 +103,45 @@ export const PLAN_PERMISSIONS: readonly {
     { key: "data_paste", name: "Paste rows", group: "Data", description: "Paste rows from the clipboard or the Paste Playground into the table grid (saving them also needs Add rows)", tools: ["table_viewer"] },
     { key: "data_filter", name: "Filter rows", group: "Data", description: "Filter the table grid: filter bar, column filters, WHERE clauses, Filter / Exclude by value and related-row links", tools: ["table_viewer"] },
     { key: "data_copy", name: "Copy data", group: "Data", description: "Copy cells and rows from the table grid and SQL Console results to the clipboard", tools: ["table_viewer", "query_console"] },
-    { key: "schema_script", name: "Create scripts", group: "Schema", description: "See and copy a table's CREATE script, with its indexes, in Table Manager's SQL preview", tools: ["connections"] },
+    { key: "schema_script", name: "Create scripts", group: "Schema", description: "See and copy CREATE scripts: a table's in Table Manager's SQL preview, object definitions in Database Objects, CREATE statements in Schema Docs, Code Generator's SQL DDL and AI agents", tools: ["connections", "schema_docs", "code_gen", "mcp"] },
     { key: "query_save", name: "Save queries", group: "Queries", description: "Save new or duplicated queries from SQL Console, Query Builder and Saved Queries, and save snippets", tools: ["query_console", "query_builder", "saved_queries", "snippets"] },
     { key: "query_edit", name: "Edit saved queries", group: "Queries", description: "Rename or change saved queries and snippets", tools: ["query_console", "query_builder", "saved_queries", "snippets"] },
     { key: "query_delete", name: "Delete saved queries", group: "Queries", description: "Delete saved queries and snippets, and clear the saved list and query history", tools: ["query_console", "query_builder", "saved_queries", "snippets"] },
     { key: "dashboard_create", name: "Create dashboards", group: "Dashboards", description: "Create new dashboards", tools: ["dashboards"] },
     { key: "dashboard_edit", name: "Edit dashboards", group: "Dashboards", description: "Add, change, resize, arrange and remove widgets, and rename dashboards", tools: ["dashboards"] },
     { key: "dashboard_delete", name: "Delete dashboards", group: "Dashboards", description: "Delete dashboards", tools: ["dashboards"] },
+    // fv 5: connections, users and privileges, jobs and monitoring, saved charts and ER diagrams.
+    { key: "connection_create", name: "Add connections", group: "Connections", description: "Add database connections from the sidebar, the connection form or a sample database", tools: ["connections"] },
+    { key: "connection_edit", name: "Edit connections", group: "Connections", description: "Change a saved connection's settings", tools: ["connections"] },
+    { key: "connection_delete", name: "Remove connections", group: "Connections", description: "Remove saved connections", tools: ["connections"] },
+    { key: "user_manage", name: "Manage database users", group: "Users & privileges", description: "Create, change and drop database users, roles and logins in Users & Privileges, SQL or AI agents", tools: ["user_privileges", "query_console", "mcp"] },
+    { key: "privilege_manage", name: "Grant & revoke", group: "Users & privileges", description: "Grant and revoke privileges and roles in Users & Privileges, SQL or AI agents", tools: ["user_privileges", "query_console", "mcp"] },
+    { key: "job_create", name: "Create jobs", group: "Jobs & monitoring", description: "Create scheduled jobs and import them from a file", tools: ["scheduled_jobs"] },
+    { key: "job_edit", name: "Edit jobs", group: "Jobs & monitoring", description: "Change, pause and resume scheduled jobs", tools: ["scheduled_jobs"] },
+    { key: "job_delete", name: "Delete jobs", group: "Jobs & monitoring", description: "Delete scheduled jobs and their run history", tools: ["scheduled_jobs"] },
+    { key: "job_run", name: "Run jobs now", group: "Jobs & monitoring", description: "Run a scheduled job on demand, or every due job from the command palette (scheduled runs keep their schedule)", tools: ["scheduled_jobs"] },
+    { key: "monitor_edit", name: "Manage monitoring", group: "Jobs & monitoring", description: "Choose the connections Monitoring History watches, change their interval and alerts, and capture a snapshot now", tools: ["monitoring_history"] },
+    { key: "monitor_delete", name: "Clear monitoring history", group: "Jobs & monitoring", description: "Delete monitoring snapshots", tools: ["monitoring_history"] },
+    { key: "chart_save", name: "Save charts", group: "Charts", description: "Save charts in Visualization", tools: ["table_viewer", "query_console"] },
+    { key: "chart_delete", name: "Delete saved charts", group: "Charts", description: "Delete saved charts", tools: ["table_viewer", "query_console"] },
+    { key: "diagram_save", name: "Save ER diagrams", group: "ER diagrams", description: "Save new or duplicated ER diagrams, in the ERD tool or by AI agents", tools: ["erd", "mcp"] },
+    { key: "diagram_edit", name: "Edit saved ER diagrams", group: "ER diagrams", description: "Rename saved ER diagrams and save changes into them", tools: ["erd", "mcp"] },
+    { key: "diagram_delete", name: "Delete saved ER diagrams", group: "ER diagrams", description: "Delete saved ER diagrams", tools: ["erd", "mcp"] },
 ];
 
-export const PERMISSION_GROUPS: readonly PermissionGroup[] = ["Schema", "Data", "Queries", "Dashboards", "Charts", "Server", "AI agents"];
+export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
+    "Connections",
+    "Schema",
+    "Users & privileges",
+    "Data",
+    "Queries",
+    "Dashboards",
+    "Charts",
+    "ER diagrams",
+    "Jobs & monitoring",
+    "Server",
+    "AI agents",
+];
 
 /** Admin-created features are stored with this prefix so they can never take a tool's or permission's id. */
 export const CUSTOM_FEATURE_PREFIX = "custom_";
