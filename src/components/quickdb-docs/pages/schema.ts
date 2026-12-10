@@ -60,7 +60,7 @@ export const SCHEMA: DocSection = {
                         },
                         {
                             title: "Bring in existing tables, or design new ones",
-                            body: "**＋ Add table…** (top left) searches the database and pulls existing tables onto the canvas. **＋ Add table** in the toolbar creates a new **DRAFT** table: name it, add columns with **+ column**, set types and mark the primary key.",
+                            body: "**＋ Add table…** (top left) searches the database and pulls existing tables onto the canvas. **＋ Add table** in the toolbar creates a new **DRAFT** table with a key column: name it, add columns with **+ column**, pick each type from the database's own types (write the length or precision in, like `VARCHAR(120)` or `NUMERIC(12,2)`), and tick **PK** and **NN** (not null). Badges on a column show its other options: **UQ** unique, **AI** auto-increment, **DF** default, **CK** check.",
                             shot: "erd-04-make-draft",
                         },
                         {
@@ -68,14 +68,28 @@ export const SCHEMA: DocSection = {
                             body: "Pick a cardinality (**one-to-one**, **one-to-many**, **many-to-one** or **many-to-many**), then right-click a column and click a column on another table. The relationship line appears; click it to change or remove it.",
                         },
                         {
-                            title: "Submit",
-                            body: "**✓ Submit (n)** shows the number of new tables and relationships. Click it to review the generated DDL; after you confirm, QuickDB creates the tables and foreign keys.",
+                            title: "Set every option in the table designer",
+                            body: "**Design** on a draft's header, or ⚙ on a column, opens the table designer, the same one Table Manager uses. Its tabs: **Columns**, **Foreign keys**, **Indexes**, **Checks**, **Options** and **SQL**, which shows the statements that will run and anything the database would refuse. Renaming a table or a column carries its relationships along.",
                         },
+                        {
+                            title: "Submit",
+                            body: "**✓ Submit (n)** shows the number of new tables and relationships. It checks the whole design first and opens the table that needs fixing. Then it shows the generated DDL; after you confirm, QuickDB runs it in order (tables that others reference first, then junction tables, then keys added to existing tables) and tells you which statement failed, if one does.",
+                        },
+                    ],
+                },
+                { t: "h3", text: "What the table designer covers" },
+                {
+                    t: "list",
+                    items: [
+                        "**Columns**: length, precision and scale, primary key (several make a composite key), not null, unique, auto-increment or identity with its start and step, default, comment, check, enum values, unsigned and zerofill, ON UPDATE, character set, collation and generated columns, as your database supports them.",
+                        "**Foreign keys**: name, composite columns, ON DELETE and ON UPDATE, deferrable, and each link's relationship type (many-to-one, one-to-many, one-to-one, or many-to-many, which adds a junction table).",
+                        "**Indexes**: unique, method, descending columns and partial indexes. Unnamed indexes get a name like `idx_orders_status`.",
+                        "**Checks** for the table, and **Options**: table comment, engine and character set.",
                     ],
                 },
                 {
                     t: "tip",
-                    text: "AI agents can start a design for you: the `quickdb_design_erd` tool (Copilot and MCP) opens this designer pre-loaded with a proposed schema for you to review and submit.",
+                    text: "AI agents can start a design for you: the `quickdb_design_erd` tool (Copilot and MCP) opens this designer pre-loaded with a proposed schema, including column options, foreign-key actions, indexes and checks, for you to review and submit.",
                 },
             ],
         },
