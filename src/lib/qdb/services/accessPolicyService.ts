@@ -2,26 +2,45 @@ import { BUILTIN_FEATURE_KEYS, CUSTOM_FEATURE_PREFIX } from "../catalog";
 import { getQdbConfig } from "../config";
 import { authRepository } from "../repositories";
 import { getLeaseJwks, signClientAccessLease } from "../security";
-import { getEffectiveEntitlements } from "./entitlementService";
+import { findActivePlan, getEffectiveEntitlements } from "./entitlementService";
 import { ensureFallbackPlan } from "./onboardingService";
 import { getPlatformPolicy, type PlatformPolicy } from "./platformPolicyService";
-import type { EffectiveEntitlements, ExtensionAuthContext } from "./types";
+import type { EffectiveEntitlements, ExtensionAuthContext, PlanWithFeatures } from "./types";
+
+/** The ids a set of enabled features grants: built-in tools and permissions in catalog order, then custom features. */
+function grantedIds(enabled: (key: string) => boolean, keys: Iterable<string>): string[] {
+    const custom = [...keys].filter(k => k.startsWith(CUSTOM_FEATURE_PREFIX) && enabled(k));
+    return [...BUILTIN_FEATURE_KEYS.filter(enabled), ...custom.sort()];
+}
 
 /**
  * The ids the lease lists: tools a member may open, permissions inside them
  * (add/edit/delete rows, schema changes, export, charts…) and enabled custom
- * features. "Login only" mode is the sign-in-only release: every tool and
- * permission for every signed-in member. Otherwise the member's plan decides
- * (per-feature rows, gates and admin overrides applied).
+ * features. The member's plan decides (per-feature rows, gates and admin
+ * overrides applied) in every plan mode. "Login only" hides plans and billing
+ * but still puts every member on the default plan, so the tools and actions
+ * the admin switches off there are off in the extension too.
+ *
+ * Login only never turns a signed-in member away: one without a plan of their
+ * own (the default plan couldn't be assigned) gets `loginOnlyFallback`, the
+ * default plan's ids, or every id when there is no active default plan.
  */
-export function allowedToolIds(entitlements: EffectiveEntitlements, policy: PlatformPolicy): string[] {
-    if (policy.planMode === "login_only") return [...BUILTIN_FEATURE_KEYS];
+export function allowedToolIds(
+    entitlements: EffectiveEntitlements,
+    policy: PlatformPolicy,
+    loginOnlyFallback?: readonly string[] | null,
+): string[] {
     const status = entitlements.subscription.status;
-    if (status !== "active" && status !== "trialing") return [];
-    const custom = Object.keys(entitlements.features).filter(
-        k => k.startsWith(CUSTOM_FEATURE_PREFIX) && entitlements.features[k]?.enabled,
-    );
-    return [...BUILTIN_FEATURE_KEYS.filter(k => entitlements.features[k]?.enabled), ...custom.sort()];
+    if (status !== "active" && status !== "trialing") {
+        return policy.planMode === "login_only" ? [...(loginOnlyFallback ?? BUILTIN_FEATURE_KEYS)] : [];
+    }
+    return grantedIds(k => !!entitlements.features[k]?.enabled, Object.keys(entitlements.features));
+}
+
+/** A plan's ids as a lease lists them (its switches only; for members without a plan in Login only mode). */
+export function planToolIds(plan: Pick<PlanWithFeatures, "features">): string[] {
+    const on = new Set(plan.features.filter(f => f.enabled).map(f => f.featureKey));
+    return grantedIds(k => on.has(k), on);
 }
 
 export async function getAccessPolicy() {
@@ -37,8 +56,9 @@ export async function getAccessPolicy() {
         providers: ["github", "google"],
         server_time: Math.floor(Date.now() / 1000),
         // The extension's platform policy. Sign-in is always required here and
-        // the lease decides every tool ("Login only" mode lists them all), so
-        // only the display choice varies: locked actions with a lock, or hidden.
+        // the lease decides every tool and action (the member's plan, in every
+        // plan mode), so only the display choice varies: locked actions with a
+        // lock, or hidden.
         platform: {
             login_required: true,
             paid_plans_enabled: true,
@@ -96,7 +116,12 @@ export async function issueClientLease(input: {
         };
     }
 
-    const features = allowedToolIds(entitlements, policy);
+    let loginOnlyFallback: string[] | null = null;
+    if (!subEligible && policy.planMode === "login_only") {
+        const defaultPlan = await findActivePlan(policy.defaultPlanCode);
+        loginOnlyFallback = defaultPlan ? planToolIds(defaultPlan) : null;
+    }
+    const features = allowedToolIds(entitlements, policy, loginOnlyFallback);
     const limits = { devices: entitlements.device.device_limit };
     const signed = signClientAccessLease({
         userId: input.ctx.user.id,
