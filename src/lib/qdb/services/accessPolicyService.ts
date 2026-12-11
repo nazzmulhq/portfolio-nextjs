@@ -4,7 +4,8 @@ import { authRepository } from "../repositories";
 import { getLeaseJwks, signClientAccessLease } from "../security";
 import { findActivePlan, getEffectiveEntitlements } from "./entitlementService";
 import { ensureFallbackPlan } from "./onboardingService";
-import { getPlatformPolicy, type PlatformPolicy } from "./platformPolicyService";
+import { getAccessRevision } from "./accessRevision";
+import { getPlatformPolicy, plansVisibleToMembers, type PlatformPolicy } from "./platformPolicyService";
 import type { EffectiveEntitlements, ExtensionAuthContext, PlanWithFeatures } from "./types";
 
 /** The ids a set of enabled features grants: built-in tools and permissions in catalog order, then custom features. */
@@ -47,7 +48,7 @@ export async function getAccessPolicy() {
     const cfg = getQdbConfig();
     // Lease keys must stay available while the database is down (cached
     // leases are still verified against them), so the policy read may fail.
-    const policy = await getPlatformPolicy().catch(() => null);
+    const [policy, revision] = await Promise.all([getPlatformPolicy().catch(() => null), getAccessRevision()]);
     return {
         min_client_version: cfg.minClientVersion,
         lease_ttl: 120,
@@ -58,12 +59,18 @@ export async function getAccessPolicy() {
         // The extension's platform policy. Sign-in is always required here and
         // the lease decides every tool and action (the member's plan, in every
         // plan mode), so only the display choice varies: locked actions with a
-        // lock, or hidden.
+        // lock, or hidden. `access_revision` moves with every change that
+        // shapes a lease (accessRevision.ts): the extension renews when it
+        // does. `plans_visible` is false in "Login only" mode, where members
+        // can't pick a plan, so lock tooltips say to ask the admin instead of
+        // to upgrade.
         platform: {
             login_required: true,
             paid_plans_enabled: true,
             default_plan_code: policy?.defaultPlanCode ?? "free",
             locked_actions: policy?.lockedActions ?? "lock",
+            plans_visible: policy ? plansVisibleToMembers(policy) : true,
+            access_revision: revision,
         },
     };
 }

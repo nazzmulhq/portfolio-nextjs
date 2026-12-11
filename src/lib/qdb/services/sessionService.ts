@@ -6,6 +6,7 @@ import { withTransaction } from "../db";
 import { logSecurityEvent } from "../rateLimit";
 import { authRepository, userRepository } from "../repositories";
 import { signAccessJwt, verifyAccessJwt } from "../security";
+import { bumpAccessRevision } from "./accessRevision";
 import { recordAuditLog, toSafeUserDto } from "./userService";
 import { toBool, toIso, type ExtensionAuthContext, type SafeUserDto, type WebSessionContext } from "./types";
 
@@ -495,14 +496,19 @@ export async function revokeByRefreshToken(rawRefreshToken: string): Promise<boo
     });
 }
 
+// Both bump the access revision: an editor signed in on the revoked device or
+// session renews within seconds, gets refused, and shows the sign-in wall.
 export async function revokeDeviceForUser(deviceId: string, userId: string): Promise<boolean> {
-    return withTransaction(async tx =>
+    const revoked = await withTransaction(async tx =>
         authRepository.revokeDeviceAndTokens(deviceId, userId, tx),
     );
+    await bumpAccessRevision();
+    return revoked;
 }
 
 export async function revokeAllUserSessions(userId: string): Promise<void> {
     await withTransaction(async tx => {
         await authRepository.revokeAllForUser(userId, tx);
     });
+    await bumpAccessRevision();
 }
