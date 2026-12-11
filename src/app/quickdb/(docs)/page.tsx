@@ -5,6 +5,7 @@ import { CLIPS } from "@src/components/quickdb-docs/clips";
 import Codicon from "@src/components/quickdb-docs/Codicon";
 import DocsPage from "@src/components/quickdb-docs/DocsPage";
 import { plain } from "@src/components/quickdb-docs/Inline";
+import PlansLink from "@src/components/quickdb-docs/PlansLink";
 import {
     ALL_PAGES,
     DOCS_BASE,
@@ -146,6 +147,8 @@ export default function QuickDbDocsHome() {
                     </li>
                 ))}
             </ol>
+
+            <PlansLink variant="callout" />
 
             <h2 className="qd-h2" id="tour">
                 See it in action

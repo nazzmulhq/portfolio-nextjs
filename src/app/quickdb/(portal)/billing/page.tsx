@@ -12,7 +12,19 @@ import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyServi
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "QuickDB plans" };
+/**
+ * The portal is noindex; this page is meant to be found, so search engines
+ * may index it while plans are on sale.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+    const visible = plansVisibleToMembers(await getPortalPolicy());
+    return {
+        title: "QuickDB plans",
+        description: "Compare QuickDB plans for VS Code and the desktop app, then pick one: sign in and pay by card through Stripe.",
+        alternates: { canonical: PUBLIC_PLANS },
+        robots: visible ? { index: true, follow: true } : { index: false, follow: false },
+    };
+}
 
 /**
  * The public plans page: anyone, signed in or not, can compare the plans here
