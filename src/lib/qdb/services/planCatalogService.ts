@@ -186,9 +186,10 @@ export function parsePlanForm(
 }
 
 async function refreshSubscriberCaches(userIds: string[]) {
-    invalidatePlanCatalogCache();
+    // One access-revision bump (in invalidatePlanCatalogCache) covers them all.
+    await invalidatePlanCatalogCache();
     for (const id of userIds) {
-        await invalidateEntitlementCache(id);
+        await invalidateEntitlementCache(id, { notifyClients: false });
     }
 }
 
@@ -221,7 +222,7 @@ export async function createPlan(input: {
         badgeLabel: v.badge_label,
         features: v.features,
     });
-    invalidatePlanCatalogCache();
+    await invalidatePlanCatalogCache();
     await recordAuditLog({
         actorUserId: input.actorUserId,
         action: "ADMIN_PLAN_CREATED",
@@ -309,7 +310,7 @@ export async function deletePlan(input: {
     if (!(await adminRepository.deletePlan(plan.id))) {
         return { ok: false, message: "Someone subscribed to this plan a moment ago, so it was not deleted. Archive it instead." };
     }
-    invalidatePlanCatalogCache();
+    await invalidatePlanCatalogCache();
     await recordAuditLog({
         actorUserId: input.actorUserId,
         action: "ADMIN_PLAN_DELETED",
@@ -359,7 +360,7 @@ export async function setPlanArchived(input: {
     }
 
     await adminRepository.setPlanActive(input.planId, !input.archived);
-    invalidatePlanCatalogCache();
+    await invalidatePlanCatalogCache();
     await recordAuditLog({
         actorUserId: input.actorUserId,
         action: input.archived ? "ADMIN_PLAN_ARCHIVED" : "ADMIN_PLAN_RESTORED",

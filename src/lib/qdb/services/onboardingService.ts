@@ -261,7 +261,9 @@ export async function ensureFallbackPlan(userId: string): Promise<boolean> {
     });
 
     if (granted) {
-        await invalidateEntitlementCache(userId);
+        // Its callers (lease issue, sign-in, a cancelled subscription) hand
+        // out a fresh lease or bump the revision themselves.
+        await invalidateEntitlementCache(userId, { notifyClients: false });
         await recordAuditLog({
             targetUserId: userId,
             action: "DEFAULT_PLAN_FALLBACK_GRANTED",

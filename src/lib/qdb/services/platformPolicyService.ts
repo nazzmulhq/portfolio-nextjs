@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getQdbConfig } from "../config";
 import { systemSettingsRepository, userRepository } from "../repositories";
+import { bumpAccessRevision, getAccessRevision } from "./accessRevision";
 import { hasAdminAccess, parseJsonCol, type SafeUserDto } from "./types";
 
 export const PLAN_MODES = ["login_only", "default_plan", "plan_required"] as const;
@@ -106,7 +107,7 @@ function buildStoredPolicySchema(d: PlatformPolicy) {
 }
 
 const globalForPolicy = globalThis as unknown as {
-    __qdbPolicyCache?: { value: PlatformPolicy; expiresAt: number };
+    __qdbPolicyCache?: { value: PlatformPolicy; expiresAt: number; revision: string };
 };
 
 function invalidatePlatformPolicyCache(): void {
@@ -114,8 +115,10 @@ function invalidatePlatformPolicyCache(): void {
 }
 
 export async function getPlatformPolicy(): Promise<PlatformPolicy> {
+    // A save on another instance moves the access revision: drop the copy then.
+    const revision = await getAccessRevision();
     const cached = globalForPolicy.__qdbPolicyCache;
-    if (cached && cached.expiresAt > Date.now()) {
+    if (cached && cached.expiresAt > Date.now() && cached.revision === revision) {
         return cached.value;
     }
 
@@ -135,7 +138,7 @@ export async function getPlatformPolicy(): Promise<PlatformPolicy> {
         };
     }
 
-    globalForPolicy.__qdbPolicyCache = { value, expiresAt: Date.now() + CACHE_TTL_MS };
+    globalForPolicy.__qdbPolicyCache = { value, expiresAt: Date.now() + CACHE_TTL_MS, revision };
     return value;
 }
 
@@ -149,6 +152,8 @@ export async function savePlatformPolicy(input: {
 
     await systemSettingsRepository.upsertSetting(POLICY_KEY, json, input.actorUserId);
     invalidatePlatformPolicyCache();
+    // The plan mode, default plan and display choice all shape leases.
+    await bumpAccessRevision();
 
     const changedKeys = (Object.keys(input.next) as (keyof typeof input.next)[]).filter(
         key => JSON.stringify(previous[key]) !== JSON.stringify(input.next[key]),

@@ -54,10 +54,10 @@ const slugSchema = z
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
 
-function invalidateAll(userIds: string[] = []): Promise<void[]> {
+async function invalidateAll(userIds: string[] = []): Promise<void> {
     invalidateCustomFeatureCache();
-    invalidatePlanCatalogCache();
-    return Promise.all(userIds.map(id => invalidateEntitlementCache(id)));
+    await invalidatePlanCatalogCache(); // bumps the access revision once for all of them
+    await Promise.all(userIds.map(id => invalidateEntitlementCache(id, { notifyClients: false })));
 }
 
 export async function createCustomFeature(input: {

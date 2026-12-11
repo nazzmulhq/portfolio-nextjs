@@ -2,6 +2,7 @@ import { evaluateGate, hasGate, type FeatureGate } from "../featureGates";
 import { kvDel, kvGet, kvSetEx } from "../redis";
 import { entitlementRepository } from "../repositories";
 import type { PlanRow } from "../repositories/entitlementRepository";
+import { bumpAccessRevision, getAccessRevision } from "./accessRevision";
 import { getPlatformPolicy, plansVisibleToMembers } from "./platformPolicyService";
 import {
     parseJsonCol,
@@ -31,19 +32,24 @@ function toPlanSummary(r: PlanRow): PlanSummary {
 }
 
 // Plan catalog changes only through the admin console, which calls
-// invalidatePlanCatalogCache(); the TTL bounds staleness on other instances.
+// invalidatePlanCatalogCache(). That and invalidateEntitlementCache() bump the
+// access revision (accessRevision.ts): open extensions renew their lease
+// within seconds, and other instances drop a copy built under an older
+// revision instead of waiting for the TTL.
 const PLAN_CACHE_TTL_MS = 30_000;
 const globalForPlans = globalThis as unknown as {
-    __qdbPlanCache?: { value: PlanWithFeatures[]; expiresAt: number };
+    __qdbPlanCache?: { value: PlanWithFeatures[]; expiresAt: number; revision: string };
 };
 
-export function invalidatePlanCatalogCache(): void {
+export function invalidatePlanCatalogCache(): Promise<void> {
     globalForPlans.__qdbPlanCache = undefined;
+    return bumpAccessRevision();
 }
 
 async function loadActivePlanCatalog(): Promise<PlanWithFeatures[]> {
+    const revision = await getAccessRevision();
     const cached = globalForPlans.__qdbPlanCache;
-    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    if (cached && cached.expiresAt > Date.now() && cached.revision === revision) return cached.value;
 
     const rows = await entitlementRepository.listPlans();
     const featureRows = await entitlementRepository.listFeaturesForPlans(rows.map(r => r.id));
@@ -59,7 +65,7 @@ async function loadActivePlanCatalog(): Promise<PlanWithFeatures[]> {
                 minVersion: f.min_extension_version || null,
             })),
     }));
-    globalForPlans.__qdbPlanCache = { value, expiresAt: Date.now() + PLAN_CACHE_TTL_MS };
+    globalForPlans.__qdbPlanCache = { value, expiresAt: Date.now() + PLAN_CACHE_TTL_MS, revision };
     return value;
 }
 
@@ -210,10 +216,14 @@ async function computeEntitlements(
     deviceId?: string,
 ): Promise<EffectiveEntitlements> {
     const cacheKey = `entitlements:${userId}`;
+    // Cached with the revision it was computed under: a copy another
+    // instance computed just before an admin change is never served after it.
+    const revision = await getAccessRevision();
     const cachedRaw = !deviceId ? await kvGet(cacheKey) : null;
     if (cachedRaw) {
         try {
-            return JSON.parse(cachedRaw) as EffectiveEntitlements;
+            const cached = JSON.parse(cachedRaw) as { revision?: string; value?: EffectiveEntitlements };
+            if (cached.revision === revision && cached.value) return cached.value;
         } catch {
             // Recompute on corrupt cache
         }
@@ -261,11 +271,21 @@ async function computeEntitlements(
     };
 
     if (!deviceId) {
-        await kvSetEx(cacheKey, JSON.stringify(result), 60);
+        await kvSetEx(cacheKey, JSON.stringify({ revision, value: result }), 60);
     }
     return result;
 }
 
-export async function invalidateEntitlementCache(userId: string): Promise<void> {
+/**
+ * Drops a member's cached entitlements and bumps the access revision, so their
+ * open editors renew within seconds. `notifyClients: false` skips the bump
+ * where the member is getting a fresh lease anyway, or where the caller bumps
+ * once for many members (invalidatePlanCatalogCache).
+ */
+export async function invalidateEntitlementCache(
+    userId: string,
+    opts: { notifyClients?: boolean } = {},
+): Promise<void> {
     await kvDel(`entitlements:${userId}`);
+    if (opts.notifyClients !== false) await bumpAccessRevision();
 }
