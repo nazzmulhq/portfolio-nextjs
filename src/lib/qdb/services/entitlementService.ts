@@ -22,6 +22,7 @@ function toPlanSummary(r: PlanRow): PlanSummary {
         currency: r.currency,
         billingInterval: r.billing_interval,
         stripePriceId: r.stripe_price_id,
+        paddlePriceId: r.paddle_price_id ?? null,
         deviceLimit: Number(r.device_limit),
         description: r.description || "",
         isActive: toBool(r.is_active),

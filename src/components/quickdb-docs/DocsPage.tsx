@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { LINKS } from "./product";
 import Inline from "./Inline";
+import { LEGAL_PAGES } from "./legalPages";
 import { DOCS_VERSION, docHref } from "./nav";
 import type { DocPage as DocPageData } from "./types";
 
@@ -74,6 +75,13 @@ export default function DocsPage({ children, toc = [], prev, next }: Props) {
                         </a>{" "}
                         · Built by <Link href="/">Nazmul Haque</Link>
                     </span>
+                    <nav className="qd-footer-legal" aria-label="Legal">
+                        {LEGAL_PAGES.map(p => (
+                            <Link key={p.slug} href={docHref(p.slug)}>
+                                {p.title}
+                            </Link>
+                        ))}
+                    </nav>
                     <span>
                         Sidebar icons:{" "}
                         <a

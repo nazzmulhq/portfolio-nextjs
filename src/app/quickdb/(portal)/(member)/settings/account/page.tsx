@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import CopyButton from "@src/components/quickdb-portal/client/CopyButton";
+import DesignationField from "@src/components/quickdb-portal/DesignationField";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
 import { formatDate, formatRelative } from "@src/components/quickdb-portal/format";
@@ -194,16 +195,7 @@ export default async function SettingsAccountPage({ searchParams }: PageProps<"/
                                     className="qdb-input"
                                 />
                             </Field>
-                            <Field label="Job title" htmlFor="designation" hint="Optional.">
-                                <input
-                                    id="designation"
-                                    name="designation"
-                                    maxLength={100}
-                                    autoComplete="organization-title"
-                                    defaultValue={user.designation || ""}
-                                    className="qdb-input"
-                                />
-                            </Field>
+                            <DesignationField value={user.designation} label="Job title" hint="Optional." />
                         </div>
                         <div className="qdb-btn-row qdb-form-end">
                             <SubmitButton pendingLabel="Saving">Save profile</SubmitButton>

@@ -612,6 +612,19 @@ export default function PlanEditor({
                             </Field>
                         </div>
                         <Field
+                            label="Paddle price ID"
+                            htmlFor="paddle_price_id"
+                            hint="Needed to sell a paid plan through Paddle. Paddle charges this price, so it must match the price, currency and billing interval above (checked when you save)."
+                        >
+                            <input
+                                id="paddle_price_id"
+                                name="paddle_price_id"
+                                defaultValue={plan?.paddlePriceId ?? ""}
+                                placeholder="pri_01h8xce4x86pq3eppcmsch3nx"
+                                className="qdb-input qdb-data"
+                            />
+                        </Field>
+                        <Field
                             label="Stripe price ID"
                             htmlFor="stripe_price_id"
                             hint="Optional. When set, Stripe charges that price instead of the amount above, so keep them in sync."

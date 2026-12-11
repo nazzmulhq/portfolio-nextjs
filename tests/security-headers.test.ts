@@ -9,6 +9,7 @@ import {
     SITE_HEADERS_SOURCE,
     SITE_SECURITY_HEADERS,
 } from "../security-headers.mjs";
+import { LEGAL_PAGES } from "../src/components/quickdb-docs/legalPages";
 import { ALL_PAGES } from "../src/components/quickdb-docs/nav";
 import { config as proxyConfig } from "../src/proxy";
 
@@ -49,7 +50,11 @@ const isProxied = (p: string) => proxied.some(re => re.test(p));
 
 describe("Site security headers", () => {
     it("guide areas match the guide's pages and the proxy matcher", () => {
-        const fromNav = [...new Set(ALL_PAGES.map(p => p.slug.split("/")[0]))];
+        const fromNav = [
+            ...new Set(
+                [...ALL_PAGES, ...LEGAL_PAGES].map(p => p.slug.split("/")[0]),
+            ),
+        ];
         assert.deepEqual([...fromNav].sort(), [...GUIDE_AREAS].sort());
         const quickdb = proxyConfig.matcher.filter(m =>
             m.includes("quickdb/(("),
@@ -74,8 +79,8 @@ describe("Site security headers", () => {
             "/manifest.webmanifest",
             "/images/person.png",
             "/some/missing/page",
-            ...ALL_PAGES.map(p => `/quickdb/${p.slug}`),
-            ...ALL_PAGES.map(p => `/p/quickdb/${p.slug}`),
+            ...[...ALL_PAGES, ...LEGAL_PAGES].map(p => `/quickdb/${p.slug}`),
+            ...[...ALL_PAGES, ...LEGAL_PAGES].map(p => `/p/quickdb/${p.slug}`),
         ];
         for (const p of pages) {
             assert.ok(covered(p), `${p} gets no security headers`);

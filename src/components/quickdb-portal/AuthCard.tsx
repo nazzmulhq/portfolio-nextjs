@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Flash } from "./Flash";
 import { Icon } from "./icons";
+import LegalLinks from "./LegalLinks";
 
 interface HeroRow {
     cells: string[];
@@ -167,6 +168,7 @@ export default function AuthCard({
             {notice}
             <Flash ok={okMessage} error={errorMessage} />
             {children}
+            {variant === "member" && <LegalLinks />}
         </>
     );
 

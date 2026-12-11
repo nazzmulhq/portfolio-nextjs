@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { TERMS_VERSION } from "./legal";
 
 type AppEnv = "development" | "test" | "production";
 type EmailProvider = "console" | "smtp" | "resend";
@@ -36,6 +37,14 @@ interface QdbConfig {
     stripeWebhookSecret: string;
     stripePricePro: string;
     stripePriceEnterprise: string;
+    /** Paddle Billing server key (pdl_live_apikey_… or pdl_sdbx_apikey_…). */
+    paddleApiKey: string;
+    /** Paddle.js client-side token (live_… or test_…); safe to publish. */
+    paddleClientToken: string;
+    /** The notification destination's secret (pdl_ntfset_…). */
+    paddleWebhookSecret: string;
+    /** "sandbox" when the API key is a sandbox key, else "production". */
+    paddleEnvironment: "sandbox" | "production";
     trialDays: number;
     minClientVersion: string;
     requireAdminMfa: boolean;
@@ -294,6 +303,17 @@ export function getQdbConfig(forceReload = false): QdbConfig {
         stripePriceEnterprise: (
             process.env.QUICKDB_STRIPE_PRICE_ENTERPRISE || ""
         ).trim(),
+        paddleApiKey: (process.env.QUICKDB_PADDLE_API_KEY || "").trim(),
+        paddleClientToken: (process.env.QUICKDB_PADDLE_CLIENT_TOKEN || "").trim(),
+        paddleWebhookSecret: (
+            process.env.QUICKDB_PADDLE_WEBHOOK_SECRET || ""
+        ).trim(),
+        // Sandbox keys only work against the sandbox API, so the key decides.
+        paddleEnvironment: (process.env.QUICKDB_PADDLE_API_KEY || "")
+            .trim()
+            .startsWith("pdl_sdbx_")
+            ? "sandbox"
+            : "production",
         trialDays: Number(process.env.QUICKDB_TRIAL_DAYS || 90),
         minClientVersion: (
             process.env.QUICKDB_MIN_CLIENT_VERSION || "1.2.26"
@@ -313,7 +333,7 @@ export function getQdbConfig(forceReload = false): QdbConfig {
         refreshTokenTtlSeconds: 2592000,
         webSessionTtlSeconds: 604800,
         refreshRaceGraceSeconds: 10,
-        termsVersion: "v1.0",
+        termsVersion: TERMS_VERSION,
     };
 
     return cachedConfig;

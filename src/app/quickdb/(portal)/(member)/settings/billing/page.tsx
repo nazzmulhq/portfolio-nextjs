@@ -9,6 +9,7 @@ import { Icon } from "@src/components/quickdb-portal/icons";
 import PlanCard from "@src/components/quickdb-portal/PlanCard";
 import { Badge, Card, CsrfInput, EmptyRow, PageHeader, StatusBadge, UsageMeter, withQuery } from "@src/components/quickdb-portal/ui";
 import { EXTENSION_TOOLS, PLAN_PERMISSIONS } from "@src/lib/qdb/catalog";
+import { REFUND_DAYS, REFUND_PAGE } from "@src/lib/qdb/legal";
 import { getPortalPolicy, requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import { MEMBER_HOME, PROFILE_PAGE, withFlash } from "@src/lib/qdb/portalPaths";
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
@@ -20,7 +21,12 @@ import {
 } from "@src/lib/qdb/services/entitlementService";
 import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyService";
 import { getSecuritySettingsSnapshot } from "@src/lib/qdb/services/settingsService";
-import { hasBillingPortal, listUserPayments } from "@src/lib/qdb/services/stripeService";
+import {
+    billingProvider,
+    hasBillingPortal,
+    listUserPayments,
+    planOnSale,
+} from "@src/lib/qdb/services/stripeService";
 import { toBool } from "@src/lib/qdb/services/types";
 
 export const dynamic = "force-dynamic";
@@ -108,6 +114,9 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
     const pickCode = firstParam(params.plan)?.trim().toLowerCase();
     const picked = pickCode ? plans.find(p => p.code === pickCode) : undefined;
     const pickedIsCurrent = Boolean(picked && running && picked.code === current.planCode);
+    // A paid plan that can't be bought (no payment gateway, or no Paddle price) says
+    // so instead of showing a button that fails.
+    const payWith = billingProvider() === "paddle" ? "Paddle" : "Stripe";
     const per = current.billingInterval === "year" ? "year" : "month";
 
     // What the member can use right now (admin overrides and date gates included).
@@ -161,7 +170,7 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                                 </SubmitButton>
                             </BillingForm>
                         )}
-                        {upgrade && upgrade.priceCents > 0 && (
+                        {upgrade && upgrade.priceCents > 0 && planOnSale(upgrade) && (
                             <BillingForm csrf={session.csrfToken} action="checkout" planCode={upgrade.code}>
                                 <SubmitButton pendingLabel="Opening checkout">Upgrade to {upgrade.name}</SubmitButton>
                             </BillingForm>
@@ -202,6 +211,14 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                         <div className="qdb-checkout-pay">
                             {pickedIsCurrent ? (
                                 <p className="qdb-hint">This is already your plan: nothing to pay.</p>
+                            ) : !planOnSale(picked) ? (
+                                <div className="qdb-alert qdb-alert-warn">
+                                    <Icon name="alert" />
+                                    <span>
+                                        This plan isn&apos;t on sale yet: online payment isn&apos;t set up. Nothing was
+                                        charged.
+                                    </span>
+                                </div>
                             ) : picked.priceCents > 0 ? (
                                 <>
                                     <span className="qdb-eyebrow">Payment</span>
@@ -209,9 +226,17 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                                         <li>
                                             <Icon name="card" className="qdb-list-icon" />
                                             <span className="qdb-list-main">
-                                                <span className="qdb-list-title">Card, through Stripe</span>
+                                                <span className="qdb-list-title">
+                                                    {payWith === "Paddle"
+                                                        ? "Card, PayPal, Apple Pay or Google Pay, through Paddle"
+                                                        : "Card, through Stripe"}
+                                                </span>
                                                 <span className="qdb-list-sub">
-                                                    Receipt to {user.email}. QuickDB never sees your card number.
+                                                    Receipt to {user.email}.{" "}
+                                                    {payWith === "Paddle"
+                                                        ? "Paddle is our reseller and adds any sales tax. "
+                                                        : ""}
+                                                    QuickDB never sees your card number.
                                                 </span>
                                             </span>
                                         </li>
@@ -221,7 +246,13 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                                             Continue to payment
                                         </SubmitButton>
                                     </BillingForm>
-                                    <span className="qdb-hint">You can cancel any time from this page.</span>
+                                    <span className="qdb-hint">
+                                        You can cancel any time from this page, and get a full refund within{" "}
+                                        {REFUND_DAYS} days.{" "}
+                                        <Link href={REFUND_PAGE} prefetch={false} className="qdb-link">
+                                            Refund Policy
+                                        </Link>
+                                    </span>
                                 </>
                             ) : runningPaid ? (
                                 <p className="qdb-hint">Cancel your paid plan to move here when it ends.</p>
@@ -405,6 +436,10 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                                     <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
                                         Current plan
                                     </span>
+                                ) : !planOnSale(plan) ? (
+                                    <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
+                                        Not on sale yet
+                                    </span>
                                 ) : plan.priceCents > 0 ? (
                                     <BillingForm csrf={session.csrfToken} action="checkout" planCode={plan.code}>
                                         <SubmitButton block pendingLabel="Opening checkout">
@@ -434,7 +469,7 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                                 <li>
                                     <Icon name="card" className="qdb-list-icon" />
                                     <span className="qdb-list-main">
-                                        <span className="qdb-list-title">Card on file with Stripe</span>
+                                        <span className="qdb-list-title">Card on file with {payWith}</span>
                                         <span className="qdb-list-sub">QuickDB never sees or stores your card number.</span>
                                     </span>
                                     <Badge tone="slate">Default</Badge>
@@ -456,8 +491,8 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                         </div>
                     ) : (
                         <p className="qdb-hint">
-                            No card on file. You add one at checkout, and Stripe keeps it: QuickDB never sees your card
-                            number.
+                            No card on file. You add one at checkout, and {payWith} keeps it: QuickDB never sees your
+                            card number.
                         </p>
                     )}
                 </Card>
@@ -481,7 +516,7 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                             <tbody>
                                 {payments.slice(0, 12).map(pay => (
                                     <tr key={pay.id}>
-                                        <td className="qdb-mono">{(pay.stripe_invoice_id || pay.id).slice(-12).toUpperCase()}</td>
+                                        <td className="qdb-mono">{(pay.paddle_transaction_id || pay.stripe_invoice_id || pay.id).slice(-12).toUpperCase()}</td>
                                         <td>{formatDate(pay.paid_at || pay.created_at)}</td>
                                         <td>{pay.plan_name ?? "—"}</td>
                                         <td className="qdb-mono">{formatMoney(Number(pay.amount_cents), pay.currency)}</td>
@@ -499,7 +534,7 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                         </table>
                     </div>
                     {portal && payments.length > 0 && (
-                        <p className="qdb-hint qdb-card-foot">Invoice PDFs and receipts are in Stripe: use Edit billing details.</p>
+                        <p className="qdb-hint qdb-card-foot">Invoice PDFs and receipts are in {payWith}: use Edit billing details.</p>
                     )}
                 </Card>
             </div>

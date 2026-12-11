@@ -4,6 +4,7 @@ import {
     DOCS_BASE,
     docHref,
 } from "@src/components/quickdb-docs/nav";
+import { LEGAL_PAGES } from "@src/components/quickdb-docs/legalPages";
 import { allPostParams } from "@src/lib/blog/content";
 import { BLOG_BASE, postHref } from "@src/lib/blog/series";
 
@@ -15,6 +16,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     const docs: MetadataRoute.Sitemap = [
         DOCS_BASE,
         ...ALL_PAGES.map(p => docHref(p.slug)),
+        ...LEGAL_PAGES.map(p => docHref(p.slug)),
     ].map(path => ({
         url: `${baseUrl}${path}`,
         lastModified: new Date(),

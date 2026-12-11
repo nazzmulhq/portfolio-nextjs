@@ -12,6 +12,14 @@ import {
     listPublicPlans,
 } from "./entitlementService";
 import { activatePaidPlanAndCompleteOnboarding, ensureFallbackPlan } from "./onboardingService";
+import {
+    cancelPaddleSubscription,
+    createPaddlePortalUrl,
+    paddleCheckoutUrl,
+    paddleReady,
+    startPaddlePurchase,
+    verifyPaddleTransaction,
+} from "./paddleService";
 import { getPlatformPolicy, plansVisibleToMembers } from "./platformPolicyService";
 import { toIso, type PlanWithFeatures } from "./types";
 
@@ -78,11 +86,41 @@ async function stripeRequest<T = Record<string, unknown>>(
 }
 
 /**
+ * Who takes payments: Paddle once its key and Paddle.js token are set (it wins,
+ * see paddleService.ts), else Stripe, else development's simulated checkout.
+ * The functions below are the one billing entry point the routes use; each
+ * hands Paddle members to paddleService.
+ */
+export type BillingProvider = "paddle" | "stripe" | "dev";
+
+export function billingProvider(): BillingProvider | null {
+    const cfg = getQdbConfig();
+    if (paddleReady()) return "paddle";
+    if (cfg.stripeSecretKey) return "stripe";
+    return cfg.allowDevAuth ? "dev" : null;
+}
+
+/**
+ * Whether a paid plan can be bought right now. Through Paddle each plan also
+ * needs its Paddle price (set on the admin Plans page); without one it shows
+ * "Not on sale yet" like every paid plan does while no payments are set up.
+ */
+export function planOnSale(plan: { priceCents: number; paddlePriceId: string | null }): boolean {
+    if (plan.priceCents <= 0) return true;
+    const provider = billingProvider();
+    if (provider === "paddle") return Boolean(plan.paddlePriceId);
+    return provider !== null;
+}
+
+/**
  * Authoritative server-side plan price lookup (client NEVER sends price_id or amount).
+ * Returns where to send the member: Paddle's checkout page, Stripe Checkout, the
+ * dev checkout, or back to billing when a Paddle plan change needed no payment page.
  */
 export async function createCheckoutSessionForPlan(input: {
     userId: string;
     userEmail: string;
+    userName?: string | null;
     planCode: string;
     successUrl: string;
     cancelUrl: string;
@@ -93,6 +131,31 @@ export async function createCheckoutSessionForPlan(input: {
 
     if (!plan || Number(plan.price_cents) <= 0) {
         throw new Error(`Plan ${input.planCode} is not purchasable.`);
+    }
+
+    if (paddleReady()) {
+        const started = await startPaddlePurchase({
+            userId: input.userId,
+            userEmail: input.userEmail,
+            userName: input.userName ?? null,
+            plan,
+            extAuthTxId: input.extAuthTxId,
+        });
+        const billing = `${cfg.siteUrl}/quickdb/settings/billing`;
+        switch (started.kind) {
+            case "checkout":
+                return {
+                    checkoutUrl: paddleCheckoutUrl(cfg.siteUrl, started.transactionId),
+                    sessionId: started.transactionId,
+                    isDevSimulated: false,
+                };
+            case "switched":
+                return { checkoutUrl: `${billing}?ok=plan_switched`, sessionId: "", isDevSimulated: false };
+            case "same_plan":
+                return { checkoutUrl: billing, sessionId: "", isDevSimulated: false };
+            case "past_due":
+                return { checkoutUrl: `${billing}?error=payment_past_due`, sessionId: "", isDevSimulated: false };
+        }
     }
 
     if (cfg.stripeSecretKey) {
@@ -176,6 +239,11 @@ export async function verifyAndFulfillCheckoutSession(input: {
     | { ok: false; message: string }
 > {
     const cfg = getQdbConfig();
+
+    // Paddle transactions come back here too (paddleCheckoutUrl's return).
+    if (input.sessionId.startsWith("txn_")) {
+        return verifyPaddleTransaction({ transactionId: input.sessionId, currentUserId: input.currentUserId });
+    }
 
     if (input.sessionId.startsWith("cs_dev_")) {
         if (!cfg.allowDevAuth) {
@@ -262,6 +330,10 @@ export async function createBillingPortalUrl(input: {
     returnUrl: string;
 }): Promise<{ url: string; simulated: boolean }> {
     const cfg = getQdbConfig();
+    if (paddleReady()) {
+        const url = await createPaddlePortalUrl(input.userId);
+        if (url) return { url, simulated: false };
+    }
     const customerId = await billingRepository.findStripeCustomerId(input.userId);
 
     if (cfg.stripeSecretKey && customerId && !customerId.startsWith("cus_dev_")) {
@@ -282,6 +354,10 @@ export async function createBillingPortalUrl(input: {
 
 export async function cancelActiveSubscription(userId: string): Promise<boolean> {
     const cfg = getQdbConfig();
+    if (paddleReady()) {
+        const paddle = await cancelPaddleSubscription(userId);
+        if (paddle !== null) return paddle;
+    }
     const sub = await billingRepository.findActiveStripeSub(userId);
     if (!sub) return false;
 
@@ -445,8 +521,19 @@ export async function listUserPayments(userId: string) {
     return billingRepository.listPaymentsForUser(userId, 50);
 }
 
-/** Whether Stripe's billing portal (card, billing details, invoices) can open for this member. */
+/**
+ * Whether paid plans can be bought at all: Paddle or Stripe is set up, or
+ * development's simulated checkout is on (`billingProvider()`). Without it, pages show paid plans
+ * as "Not on sale yet" and the checkout routes answer `payments_unavailable`,
+ * instead of a button that fails with a server error.
+ */
+export function paymentsReady(): boolean {
+    return billingProvider() !== null;
+}
+
+/** Whether a billing portal (card, billing details, invoices) can open for this member. */
 export async function hasBillingPortal(userId: string): Promise<boolean> {
+    if (paddleReady() && (await billingRepository.findPaddleCustomerId(userId))) return true;
     const customerId = await billingRepository.findStripeCustomerId(userId);
     return Boolean(getQdbConfig().stripeSecretKey && customerId && !customerId.startsWith("cus_dev_"));
 }
@@ -460,13 +547,15 @@ export async function getBillingSummary(userId: string) {
     const cfg = getQdbConfig();
     const policy = await getPlatformPolicy();
     const visible = plansVisibleToMembers(policy);
-    const [limits, plans, payments, trialEligible, stripeCustomerId] = await Promise.all([
+    const [limits, plans, payments, trialEligible, stripeCustomerId, paddleCustomerId] = await Promise.all([
         getUserEffectivePlanLimits(userId),
         visible ? listPublicPlans() : Promise.resolve([]),
         billingRepository.listPaymentsForUser(userId, 20),
         isTrialEligible(userId),
         billingRepository.findStripeCustomerId(userId),
+        billingRepository.findPaddleCustomerId(userId),
     ]);
+    const paddleMember = paddleReady() && Boolean(paddleCustomerId);
 
     return {
         plan: limits.planCode,
@@ -482,17 +571,15 @@ export async function getBillingSummary(userId: string) {
                   plan: limits.planCode,
                   plan_name: limits.planName,
                   status: limits.status,
-                  provider: stripeCustomerId ? "stripe" : "system",
+                  provider: paddleMember ? "paddle" : stripeCustomerId ? "stripe" : "system",
                   package_code: limits.planCode,
                   package_name: limits.planName,
                   expires_at: limits.expiresAt,
                   current_period_end: limits.expiresAt,
                   cancel_at_period_end: limits.cancelAtPeriodEnd,
-                  has_portal: Boolean(
-                      cfg.stripeSecretKey &&
-                          stripeCustomerId &&
-                          !stripeCustomerId.startsWith("cus_dev_"),
-                  ),
+                  has_portal:
+                      paddleMember ||
+                      Boolean(cfg.stripeSecretKey && stripeCustomerId && !stripeCustomerId.startsWith("cus_dev_")),
               }
             : null,
         packages: plans.map(p => ({
@@ -513,12 +600,12 @@ export async function getBillingSummary(userId: string) {
             device_limit: p.deviceLimit,
             description: p.description,
             badge: p.badgeLabel,
-            purchasable: p.priceCents > 0,
+            purchasable: p.priceCents > 0 && planOnSale(p),
         })),
         payments: payments.map(p => ({
             id: p.id,
             kind: "subscription",
-            provider: "stripe",
+            provider: p.paddle_transaction_id ? "paddle" : "stripe",
             amount_cents: Number(p.amount_cents),
             amount_display: formatCents(Number(p.amount_cents), p.currency),
             currency: p.currency,

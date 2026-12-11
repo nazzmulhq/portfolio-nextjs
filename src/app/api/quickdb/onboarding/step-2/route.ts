@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { redirect303 } from "@src/lib/qdb/http";
+import { designationFromForm } from "@src/lib/qdb/designations";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
 import { onboardingStep2Schema } from "@src/lib/qdb/sanitize";
 import { redirectToNextOnboardingStep } from "@src/lib/qdb/routers/onboardingRedirect";
@@ -13,7 +14,7 @@ export async function POST(req: NextRequest) {
         { errorRedirectBase: "/quickdb/onboarding/step-2" },
         async ({ session, form, ipAddress }) => {
             const parsed = onboardingStep2Schema.safeParse({
-                designation: form.designation,
+                designation: designationFromForm(form),
                 team_size: form.team_size || "solo",
                 primary_use_case: form.primary_use_case || "Database & SQL workflow",
                 organization: form.organization ?? "",

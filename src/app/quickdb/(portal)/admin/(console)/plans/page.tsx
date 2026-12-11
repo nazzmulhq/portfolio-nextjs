@@ -13,6 +13,7 @@ import { adminPlanPath } from "@src/lib/qdb/portalPaths";
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { listActivePlans } from "@src/lib/qdb/services/entitlementService";
 import { listPlansForAdmin, planDeleteBlocker, type AdminPlanRow } from "@src/lib/qdb/services/planCatalogService";
+import { billingProvider, planOnSale } from "@src/lib/qdb/services/stripeService";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
 
 export const dynamic = "force-dynamic";
@@ -106,6 +107,10 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
     const deleteBlocker = selected ? await planDeleteBlocker(selected.id, selected.code) : null;
     const ordered = [...plans.filter(p => p.isActive), ...plans.filter(p => !p.isActive)];
 
+    // Through Paddle a paid plan sells only with its Paddle price.
+    const unpriced =
+        billingProvider() === "paddle" ? plans.filter(p => p.isActive && p.isPublic && !planOnSale(p)) : [];
+
     return (
         <>
             <PageHeader
@@ -134,6 +139,30 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
             />
 
             <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />
+
+            {billingProvider() === null && plans.some(p => p.isActive && p.isPublic && p.priceCents > 0) && (
+                <div className="qdb-alert qdb-alert-warn">
+                    <Icon name="alert" />
+                    <span>
+                        Online payment isn&apos;t set up, so members can&apos;t buy paid plans: they show as &ldquo;Not on
+                        sale yet&rdquo;. For Paddle, add <code>QUICKDB_PADDLE_API_KEY</code>,{" "}
+                        <code>QUICKDB_PADDLE_CLIENT_TOKEN</code> and <code>QUICKDB_PADDLE_WEBHOOK_SECRET</code> to the
+                        server&apos;s environment and redeploy. In Paddle, set the default payment link to{" "}
+                        <code>/quickdb/checkout</code> and send notifications to <code>/api/quickdb/webhooks/paddle</code>.
+                    </span>
+                </div>
+            )}
+            {unpriced.length > 0 && (
+                <div className="qdb-alert qdb-alert-warn">
+                    <Icon name="alert" />
+                    <span>
+                        Paddle is set up, but {unpriced.map(p => p.name).join(", ")}{" "}
+                        {unpriced.length === 1 ? "has no Paddle price ID, so it shows" : "have no Paddle price ID, so they show"}{" "}
+                        as &ldquo;Not on sale yet&rdquo;. Create the price in Paddle (Catalog → Products) and paste its{" "}
+                        <code>pri_…</code> ID into the plan.
+                    </span>
+                </div>
+            )}
 
             <nav className="qdb-tabs" aria-label="Plans">
                 {ordered.map(p => (

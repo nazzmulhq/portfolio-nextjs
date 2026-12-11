@@ -9,6 +9,7 @@ import {
 } from "@src/lib/qdb/services/platformPolicyService";
 import {
     createCheckoutSessionForPlan,
+    planOnSale,
     resolvePurchasablePlan,
 } from "@src/lib/qdb/services/stripeService";
 
@@ -32,10 +33,15 @@ export async function POST(req: NextRequest) {
             return apiError(404, "PLAN_NOT_FOUND", "That plan is not available for purchase.");
         }
 
+        if (!planOnSale(plan)) {
+            return apiError(409, "PAYMENTS_UNAVAILABLE", "That plan can't be bought online yet.");
+        }
+
         const cfg = getQdbConfig();
         const checkout = await createCheckoutSessionForPlan({
             userId: ctx.user.id,
             userEmail: ctx.user.email,
+            userName: ctx.user.name,
             planCode: plan.code,
             successUrl: `${cfg.siteUrl}/quickdb/onboarding/step-3/complete?session_id={CHECKOUT_SESSION_ID}`,
             cancelUrl: `${cfg.siteUrl}/quickdb/settings/billing`,

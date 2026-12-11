@@ -7,6 +7,7 @@ import type { PlanFeatureInput } from "../repositories/adminRepository";
 import { SAFE_TEXT_RE } from "../sanitize";
 import { listCustomFeatures } from "./customFeatureService";
 import { invalidateEntitlementCache, invalidatePlanCatalogCache } from "./entitlementService";
+import { checkPaddlePrice, PADDLE_PRICE_ID_RE } from "./paddleService";
 import { editablePolicy, getPlatformPolicy, savePlatformPolicy } from "./platformPolicyService";
 import { toBool, toIso, type PlanWithFeatures } from "./types";
 import { recordAuditLog } from "./userService";
@@ -45,6 +46,7 @@ export async function listPlansForAdmin(): Promise<AdminPlanRow[]> {
         currency: r.currency,
         billingInterval: r.billing_interval,
         stripePriceId: r.stripe_price_id,
+        paddlePriceId: r.paddle_price_id ?? null,
         deviceLimit: Number(r.device_limit),
         description: r.description || "",
         isActive: toBool(r.is_active),
@@ -97,6 +99,11 @@ const planFormSchema = z.object({
         .string()
         .trim()
         .refine(v => v === "" || /^price_[A-Za-z0-9]{6,}$/.test(v), "Stripe price IDs look like price_123ABC.")
+        .transform(v => v || null),
+    paddle_price_id: z
+        .string()
+        .trim()
+        .refine(v => v === "" || PADDLE_PRICE_ID_RE.test(v), "Paddle price IDs look like pri_01h8xce4x86pq3eppcmsch3nx.")
         .transform(v => v || null),
     badge_label: z
         .string()
@@ -164,6 +171,7 @@ export function parsePlanForm(
         billing_interval: form.billing_interval || "month",
         device_limit: form.device_limit || "1",
         stripe_price_id: form.stripe_price_id ?? "",
+        paddle_price_id: form.paddle_price_id ?? "",
         badge_label: form.badge_label ?? "",
         sort_order: form.sort_order || "0",
         is_public: form.is_public === "on" || form.is_public === "true",
@@ -205,6 +213,14 @@ export async function createPlan(input: {
     if (await entitlementRepository.findPlanByCode(v.code)) {
         return { ok: false, message: `A plan with code "${v.code}" already exists.` };
     }
+    if (v.paddle_price_id) {
+        const mismatch = await checkPaddlePrice(v.paddle_price_id, {
+            priceCents: v.price,
+            currency: v.currency,
+            billingInterval: v.billing_interval,
+        });
+        if (mismatch) return { ok: false, message: mismatch };
+    }
 
     const planId = randomUuid();
     await adminRepository.insertPlan({
@@ -215,6 +231,7 @@ export async function createPlan(input: {
         currency: v.currency,
         billingInterval: v.billing_interval,
         stripePriceId: v.stripe_price_id,
+        paddlePriceId: v.paddle_price_id,
         deviceLimit: v.device_limit,
         description: v.description,
         isPublic: v.is_public,
@@ -250,6 +267,23 @@ export async function updatePlan(input: {
     if (!parsed.ok) return parsed;
     const v = parsed.value;
 
+    // Paddle charges its own price, so it must match what the plan shows. Checked
+    // when the price, currency, interval or Paddle price changes (not on every
+    // feature toggle, so an unreachable Paddle doesn't block other edits).
+    const paddleChanged =
+        v.paddle_price_id !== (existing.paddle_price_id ?? null) ||
+        v.price !== Number(existing.price_cents) ||
+        v.currency !== existing.currency ||
+        v.billing_interval !== existing.billing_interval;
+    if (v.paddle_price_id && paddleChanged) {
+        const mismatch = await checkPaddlePrice(v.paddle_price_id, {
+            priceCents: v.price,
+            currency: v.currency,
+            billingInterval: v.billing_interval,
+        });
+        if (mismatch) return { ok: false, message: mismatch };
+    }
+
     const policy = await getPlatformPolicy();
     if (!v.is_public && existing.code === policy.trial.planCode && policy.trial.enabled) {
         return { ok: false, message: "This plan is used for free trials; disable trials or pick another trial plan before hiding it." };
@@ -262,6 +296,7 @@ export async function updatePlan(input: {
         currency: v.currency,
         billingInterval: v.billing_interval,
         stripePriceId: v.stripe_price_id,
+        paddlePriceId: v.paddle_price_id,
         deviceLimit: v.device_limit,
         description: v.description,
         isPublic: v.is_public,

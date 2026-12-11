@@ -29,7 +29,7 @@ export default async function OnboardingStep3CompletePage({
         return (
             <AuthCard
                 title="We couldn't confirm that payment"
-                subtitle="Your card may not have been charged. If it was, the plan activates as soon as Stripe confirms it."
+                subtitle="Your card may not have been charged. If it was, the plan activates as soon as the payment is confirmed."
                 errorMessage={result.message}
             >
                 <Link
