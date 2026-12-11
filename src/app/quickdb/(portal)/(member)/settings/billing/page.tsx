@@ -20,7 +20,7 @@ import {
 } from "@src/lib/qdb/services/entitlementService";
 import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyService";
 import { getSecuritySettingsSnapshot } from "@src/lib/qdb/services/settingsService";
-import { hasBillingPortal, listUserPayments } from "@src/lib/qdb/services/stripeService";
+import { hasBillingPortal, listUserPayments, paymentsReady } from "@src/lib/qdb/services/stripeService";
 import { toBool } from "@src/lib/qdb/services/types";
 
 export const dynamic = "force-dynamic";
@@ -108,6 +108,8 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
     const pickCode = firstParam(params.plan)?.trim().toLowerCase();
     const picked = pickCode ? plans.find(p => p.code === pickCode) : undefined;
     const pickedIsCurrent = Boolean(picked && running && picked.code === current.planCode);
+    // Without a payment gateway a paid plan can't be bought: say so instead of a button that fails.
+    const canPay = paymentsReady();
     const per = current.billingInterval === "year" ? "year" : "month";
 
     // What the member can use right now (admin overrides and date gates included).
@@ -161,7 +163,7 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                                 </SubmitButton>
                             </BillingForm>
                         )}
-                        {upgrade && upgrade.priceCents > 0 && (
+                        {canPay && upgrade && upgrade.priceCents > 0 && (
                             <BillingForm csrf={session.csrfToken} action="checkout" planCode={upgrade.code}>
                                 <SubmitButton pendingLabel="Opening checkout">Upgrade to {upgrade.name}</SubmitButton>
                             </BillingForm>
@@ -202,6 +204,14 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                         <div className="qdb-checkout-pay">
                             {pickedIsCurrent ? (
                                 <p className="qdb-hint">This is already your plan: nothing to pay.</p>
+                            ) : picked.priceCents > 0 && !canPay ? (
+                                <div className="qdb-alert qdb-alert-warn">
+                                    <Icon name="alert" />
+                                    <span>
+                                        This plan isn&apos;t on sale yet: online payment isn&apos;t set up. Nothing was
+                                        charged.
+                                    </span>
+                                </div>
                             ) : picked.priceCents > 0 ? (
                                 <>
                                     <span className="qdb-eyebrow">Payment</span>
@@ -404,6 +414,10 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                                 {isCurrent ? (
                                     <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
                                         Current plan
+                                    </span>
+                                ) : plan.priceCents > 0 && !canPay ? (
+                                    <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
+                                        Not on sale yet
                                     </span>
                                 ) : plan.priceCents > 0 ? (
                                     <BillingForm csrf={session.csrfToken} action="checkout" planCode={plan.code}>

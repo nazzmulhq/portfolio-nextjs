@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
+import DesignationField from "@src/components/quickdb-portal/DesignationField";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
 import { CsrfInput, Field } from "@src/components/quickdb-portal/ui";
@@ -25,20 +26,7 @@ export default async function OnboardingStep2Page({ searchParams }: PageProps<"/
         >
             <form method="post" action="/api/quickdb/onboarding/step-2" className="qdb-form">
                 <CsrfInput token={session.csrfToken} />
-                <Field label="Designation" htmlFor="designation">
-                    <input
-                        id="designation"
-                        name="designation"
-                        type="text"
-                        required
-                        minLength={2}
-                        maxLength={120}
-                        autoComplete="organization-title"
-                        defaultValue={session.user.designation || ""}
-                        placeholder="Backend engineer, data analyst, student"
-                        className="qdb-input"
-                    />
-                </Field>
+                <DesignationField value={session.user.designation} required />
                 <Field label="Company name" htmlFor="organization" hint="Write “Independent” if you work for yourself.">
                     <input
                         id="organization"

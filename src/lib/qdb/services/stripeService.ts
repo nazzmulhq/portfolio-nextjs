@@ -445,6 +445,17 @@ export async function listUserPayments(userId: string) {
     return billingRepository.listPaymentsForUser(userId, 50);
 }
 
+/**
+ * Whether a paid plan can be bought: Stripe is set up (QUICKDB_STRIPE_SECRET_KEY),
+ * or development's simulated checkout is on. Without it, pages show paid plans
+ * as "Not on sale yet" and the checkout routes answer `payments_unavailable`,
+ * instead of a button that fails with a server error.
+ */
+export function paymentsReady(): boolean {
+    const cfg = getQdbConfig();
+    return Boolean(cfg.stripeSecretKey) || cfg.allowDevAuth;
+}
+
 /** Whether Stripe's billing portal (card, billing details, invoices) can open for this member. */
 export async function hasBillingPortal(userId: string): Promise<boolean> {
     const customerId = await billingRepository.findStripeCustomerId(userId);

@@ -16,6 +16,7 @@ import {
     cancelActiveSubscription,
     createBillingPortalUrl,
     createCheckoutSessionForPlan,
+    paymentsReady,
 } from "@src/lib/qdb/services/stripeService";
 import { PROFILE_PAGE } from "@src/lib/qdb/portalPaths";
 
@@ -58,6 +59,9 @@ export async function POST(req: NextRequest) {
             }
 
             if (action === "checkout" && plan.priceCents > 0) {
+                if (!paymentsReady()) {
+                    return redirect303(`${BILLING_PATH}?error=payments_unavailable&plan=${encodeURIComponent(plan.code)}`);
+                }
                 const checkout = await createCheckoutSessionForPlan({
                     userId: session.user.id,
                     userEmail: session.user.email,

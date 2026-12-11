@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { QDB_SESSION_COOKIE_NAME } from "@src/lib/qdb/csrf";
+import { designationFromForm } from "@src/lib/qdb/designations";
 import { buildSecureCookieOptions, redirect303 } from "@src/lib/qdb/http";
 import { PROFILE_PAGE, withFlash } from "@src/lib/qdb/portalPaths";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
 
         const parsed = accountProfileSchema.safeParse({
             name: form.name,
-            designation: form.designation,
+            designation: designationFromForm(form),
             organization: form.organization || "",
             csrf_token: form.csrf_token,
         });

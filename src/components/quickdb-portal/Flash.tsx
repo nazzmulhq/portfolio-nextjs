@@ -20,6 +20,7 @@ const ERROR_MESSAGES: Record<string, string> = {
     forbidden_section: "Your role doesn't include that section of the admin console.",
     invalid_mfa_code: "That code didn't match. Enter the current 6-digit code or a recovery code.",
     invalid_plan: "That plan isn't available. Pick another plan.",
+    payments_unavailable: "Paid plans can't be bought yet: online payment isn't set up. Pick a free plan for now.",
     plans_disabled: "Plans are managed by your administrator.",
     cancel_paid_first: "Cancel your paid subscription first; you can switch to a free plan when it ends.",
     no_active_subscription: "There's no active subscription to cancel.",

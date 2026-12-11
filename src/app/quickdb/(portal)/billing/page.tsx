@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
+import { Icon } from "@src/components/quickdb-portal/icons";
 import PlanCard from "@src/components/quickdb-portal/PlanCard";
 import { withQuery } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, getPortalSession } from "@src/lib/qdb/portalAuth";
@@ -9,6 +10,7 @@ import { CHOOSE_PLAN, MEMBER_HOME, PROFILE_PAGE, PUBLIC_PLANS } from "@src/lib/q
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { getUserEffectivePlanLimits, listPublicPlans } from "@src/lib/qdb/services/entitlementService";
 import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyService";
+import { paymentsReady } from "@src/lib/qdb/services/stripeService";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +59,8 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
         member ? getUserEffectivePlanLimits(member.id) : Promise.resolve(null),
     ]);
     const running = current !== null && (current.status === "active" || current.status === "trialing");
+    // Without a payment gateway a paid plan can't be bought: say so instead of a button that fails.
+    const payments = paymentsReady();
 
     // Monthly / yearly switch only when both kinds of paid plan exist.
     const intervals = new Set(plans.filter(p => p.priceCents > 0).map(p => p.billingInterval));
@@ -100,6 +104,12 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
                     </Link>
                 </nav>
             )}
+            {!payments && plans.some(p => p.priceCents > 0) && (
+                <div className="qdb-alert qdb-alert-warn">
+                    <Icon name="alert" />
+                    <span>Paid plans aren&apos;t on sale yet: online payment isn&apos;t set up. Free plans work now.</span>
+                </div>
+            )}
             {plans.length === 0 ? (
                 <div className="qdb-alert qdb-alert-warn">
                     <span>No plans are open for sign-up right now. Please check back later.</span>
@@ -113,6 +123,10 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
                                 {isCurrent ? (
                                     <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
                                         Current plan
+                                    </span>
+                                ) : plan.priceCents > 0 && !payments ? (
+                                    <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
+                                        Not on sale yet
                                     </span>
                                 ) : (
                                     // A plain link, not <Link>: prefetching would run the route handler.

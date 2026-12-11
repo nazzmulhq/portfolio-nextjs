@@ -13,6 +13,7 @@ import { adminPlanPath } from "@src/lib/qdb/portalPaths";
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { listActivePlans } from "@src/lib/qdb/services/entitlementService";
 import { listPlansForAdmin, planDeleteBlocker, type AdminPlanRow } from "@src/lib/qdb/services/planCatalogService";
+import { paymentsReady } from "@src/lib/qdb/services/stripeService";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
 
 export const dynamic = "force-dynamic";
@@ -134,6 +135,18 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
             />
 
             <Flash ok={firstParam(params.ok) ?? null} error={firstParam(params.error) ?? null} />
+
+            {!paymentsReady() && plans.some(p => p.isActive && p.isPublic && p.priceCents > 0) && (
+                <div className="qdb-alert qdb-alert-warn">
+                    <Icon name="alert" />
+                    <span>
+                        Online payment isn&apos;t set up, so members can&apos;t buy paid plans: they show as &ldquo;Not on
+                        sale yet&rdquo;. Add <code>QUICKDB_STRIPE_SECRET_KEY</code> and{" "}
+                        <code>QUICKDB_STRIPE_WEBHOOK_SECRET</code> to the server&apos;s environment (Stripe webhook:{" "}
+                        <code>/api/quickdb/webhooks/stripe</code>), then redeploy.
+                    </span>
+                </div>
+            )}
 
             <nav className="qdb-tabs" aria-label="Plans">
                 {ordered.map(p => (
