@@ -9,12 +9,16 @@ import { Icon } from "@src/components/quickdb-portal/icons";
 import PlanEditor, { PLAN_FORM_ID, planItems } from "@src/components/quickdb-portal/PlanEditor";
 import { Badge, Card, CsrfInput, PageHeader, Tag } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { adminPlanPath } from "@src/lib/qdb/portalPaths";
+import { ADMIN_PLANS, adminPlanPath } from "@src/lib/qdb/portalPaths";
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { listActivePlans } from "@src/lib/qdb/services/entitlementService";
 import { listPlansForAdmin, planDeleteBlocker, type AdminPlanRow } from "@src/lib/qdb/services/planCatalogService";
 import { billingProvider, planOnSale } from "@src/lib/qdb/services/stripeService";
+import { getPaddleSetupStatus } from "@src/lib/qdb/services/paddleSetupService";
+import PaddleSetup from "@src/components/quickdb-portal/PaddleSetup";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
+
+const PADDLE_SETUP = `${ADMIN_PLANS}?panel=payments#payments`;
 
 export const dynamic = "force-dynamic";
 
@@ -110,6 +114,11 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
     // Through Paddle a paid plan sells only with its Paddle price.
     const unpriced =
         billingProvider() === "paddle" ? plans.filter(p => p.isActive && p.isPublic && !planOnSale(p)) : [];
+    // The Paddle checklist calls Paddle, so only when its section is opened from its link.
+    const paddleStatus =
+        canAccess && panel === "payments"
+            ? await getPaddleSetupStatus(plans.filter(p => p.isActive && p.priceCents > 0))
+            : null;
 
     return (
         <>
@@ -145,21 +154,26 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
                     <Icon name="alert" />
                     <span>
                         Online payment isn&apos;t set up, so members can&apos;t buy paid plans: they show as &ldquo;Not on
-                        sale yet&rdquo;. For Paddle, add <code>QUICKDB_PADDLE_API_KEY</code>,{" "}
-                        <code>QUICKDB_PADDLE_CLIENT_TOKEN</code> and <code>QUICKDB_PADDLE_WEBHOOK_SECRET</code> to the
-                        server&apos;s environment and redeploy. In Paddle, set the default payment link to{" "}
-                        <code>/quickdb/checkout</code> and send notifications to <code>/api/quickdb/webhooks/paddle</code>.
+                        sale yet&rdquo;.{" "}
+                        {canAccess && (
+                            <Link href={PADDLE_SETUP} className="qdb-link" scroll={false}>
+                                Set up Paddle
+                            </Link>
+                        )}
                     </span>
                 </div>
             )}
-            {unpriced.length > 0 && (
+            {unpriced.length > 0 && panel !== "payments" && (
                 <div className="qdb-alert qdb-alert-warn">
                     <Icon name="alert" />
                     <span>
-                        Paddle is set up, but {unpriced.map(p => p.name).join(", ")}{" "}
-                        {unpriced.length === 1 ? "has no Paddle price ID, so it shows" : "have no Paddle price ID, so they show"}{" "}
-                        as &ldquo;Not on sale yet&rdquo;. Create the price in Paddle (Catalog → Products) and paste its{" "}
-                        <code>pri_…</code> ID into the plan.
+                        {unpriced.map(p => p.name).join(", ")} {unpriced.length === 1 ? "has" : "have"} no Paddle price,
+                        so {unpriced.length === 1 ? "it shows" : "they show"} as &ldquo;Not on sale yet&rdquo;.{" "}
+                        {canAccess && (
+                            <Link href={PADDLE_SETUP} className="qdb-link" scroll={false}>
+                                Create the prices in Paddle setup
+                            </Link>
+                        )}
                     </span>
                 </div>
             )}
@@ -202,6 +216,9 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
 
             {(canAccess || canCustom) && (
                 <section className="qdb-acc-group" aria-label="Workspace settings">
+                    {canAccess && (
+                        <PaddleSetup csrfToken={session.csrfToken} status={paddleStatus} open={panel === "payments"} />
+                    )}
                     {canAccess && (
                         <AccessSettings csrfToken={session.csrfToken} policy={policy} plans={activePlans} open={panel === "access"} />
                     )}

@@ -30,6 +30,8 @@ import { recordAuditLog } from "./userService";
 export const PADDLE_PRICE_ID_RE = /^pri_[a-z0-9]{10,40}$/;
 /** Our page that opens Paddle's checkout; set it as Paddle's default payment link. */
 export const PADDLE_CHECKOUT_PATH = "/quickdb/checkout";
+/** Where Paddle sends notifications (webhooks/paddle/route.ts). */
+export const PADDLE_WEBHOOK_PATH = "/api/quickdb/webhooks/paddle";
 /** Accepted clock difference on webhook signatures. Event ids are also deduplicated. */
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 
@@ -54,7 +56,7 @@ export class PaddleApiError extends Error {
     }
 }
 
-async function paddleRequest<T>(path: string, method: "GET" | "POST" | "PATCH", body?: unknown): Promise<T> {
+export async function paddleRequest<T>(path: string, method: "GET" | "POST" | "PATCH", body?: unknown): Promise<T> {
     const cfg = getQdbConfig();
     if (!cfg.paddleApiKey) throw new Error("Paddle is not configured.");
     const res = await fetch(`${paddleApiBase(cfg.paddleEnvironment)}${path}`, {
@@ -568,6 +570,56 @@ export async function checkPaddlePrice(
 
 /* ── Webhooks ── */
 
+/** A Paddle notification destination (the fields QuickDB reads). */
+export interface PaddleNotificationSetting {
+    id: string;
+    type?: string;
+    destination?: string;
+    active?: boolean;
+    endpoint_secret_key?: string;
+    subscribed_events?: { name?: string }[];
+}
+
+const sameUrl = (a: string | undefined, b: string) => (a ?? "").replace(/\/+$/, "") === b.replace(/\/+$/, "");
+
+/** The destination that points at this site's webhook route, active ones first. */
+export async function findPaddleWebhookDestination(): Promise<PaddleNotificationSetting | null> {
+    const url = `${getQdbConfig().siteUrl}${PADDLE_WEBHOOK_PATH}`;
+    const res = await paddleRequest<{ data: PaddleNotificationSetting[] }>("/notification-settings", "GET");
+    const mine = res.data.filter(n => n.type === "url" && sameUrl(n.destination, url));
+    return mine.find(n => n.active) ?? mine[0] ?? null;
+}
+
+/**
+ * Without QUICKDB_PADDLE_WEBHOOK_SECRET the secret is read from Paddle (the
+ * destination for this site's webhook URL), cached for ten minutes. A
+ * signature that fails re-reads it at most once a minute, in case the secret
+ * was rotated, so forged requests can't make us call Paddle more than that.
+ */
+const SECRET_TTL_MS = 10 * 60_000;
+const SECRET_REFRESH_GAP_MS = 60_000;
+let webhookSecretCache: { secret: string | null; at: number } | null = null;
+
+async function paddleWebhookSecret(refresh: boolean): Promise<string | null> {
+    const cfg = getQdbConfig();
+    if (cfg.paddleWebhookSecret) return cfg.paddleWebhookSecret;
+    if (!cfg.paddleApiKey) return null;
+    const now = Date.now();
+    const cached = webhookSecretCache;
+    if (cached && now - cached.at < (refresh ? SECRET_REFRESH_GAP_MS : SECRET_TTL_MS)) return cached.secret;
+    try {
+        const dest = await findPaddleWebhookDestination();
+        webhookSecretCache = { secret: dest?.endpoint_secret_key || null, at: now };
+    } catch (err) {
+        qdbLogger.warn("paddle_webhook_secret_lookup_failed", {
+            message: err instanceof Error ? err.message : String(err),
+        });
+        // Keep a secret we already had; Paddle retries the delivery either way.
+        webhookSecretCache = { secret: cached?.secret ?? null, at: now };
+    }
+    return webhookSecretCache.secret;
+}
+
 const SUBSCRIPTION_EVENTS = new Set([
     "subscription.created",
     "subscription.activated",
@@ -587,11 +639,16 @@ export async function processPaddleWebhook(input: {
     rawBody: string;
     signatureHeader: string | null;
 }): Promise<{ ok: boolean; status: number; message: string }> {
-    const cfg = getQdbConfig();
-    if (!cfg.paddleWebhookSecret) {
+    let secret = await paddleWebhookSecret(false);
+    if (!secret) {
         return { ok: false, status: 400, message: "Paddle webhook secret not configured." };
     }
-    if (!verifyPaddleSignature(input.rawBody, input.signatureHeader, cfg.paddleWebhookSecret)) {
+    let verified = verifyPaddleSignature(input.rawBody, input.signatureHeader, secret);
+    if (!verified && !getQdbConfig().paddleWebhookSecret) {
+        secret = await paddleWebhookSecret(true);
+        verified = Boolean(secret) && verifyPaddleSignature(input.rawBody, input.signatureHeader, secret as string);
+    }
+    if (!verified) {
         return { ok: false, status: 400, message: "Invalid Paddle signature." };
     }
 
