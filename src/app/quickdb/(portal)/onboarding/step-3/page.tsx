@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
+import { Icon } from "@src/components/quickdb-portal/icons";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
 import PlanCompare from "@src/components/quickdb-portal/PlanCompare";
 import { IntervalSwitch, PlanFacts, plansForInterval } from "@src/components/quickdb-portal/PlanPageParts";
+import PlanPicker from "@src/components/quickdb-portal/PlanPicker";
 import { CsrfInput } from "@src/components/quickdb-portal/ui";
 import { loadOnboardingStep } from "@src/lib/qdb/onboardingContext";
 import { QDB_PLAN_PICK_COOKIE_NAME, readPlanPick } from "@src/lib/qdb/planPick";
@@ -13,7 +15,6 @@ import { listPublicPlans } from "@src/lib/qdb/services/entitlementService";
 import { hasRunningPlan } from "@src/lib/qdb/services/onboardingService";
 import { isPlanStepRequired } from "@src/lib/qdb/services/platformPolicyService";
 import { billingProvider, planOnSale } from "@src/lib/qdb/services/stripeService";
-import type { PlanWithFeatures } from "@src/lib/qdb/services/types";
 import { REFUND_DAYS } from "@src/lib/qdb/legal";
 
 export const dynamic = "force-dynamic";
@@ -60,30 +61,11 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
         pickedPlan?.billingInterval === "year" ? "year" : "month",
     );
 
-    /** A plan's button, at the top and bottom of the comparison: it posts the choice. */
-    const action = (plan: PlanWithFeatures) => {
-        if (!planOnSale(plan)) {
-            return (
-                <span className="qdb-btn qdb-btn-sm qdb-btn-block qdb-btn-muted" aria-disabled="true">
-                    Not on sale yet
-                </span>
-            );
-        }
-        return (
-            <form method="post" action={ACTION}>
-                <CsrfInput token={session.csrfToken} />
-                <input type="hidden" name="plan_code" value={plan.code} />
-                <SubmitButton
-                    block
-                    size="sm"
-                    variant={plan.code === picked || (!pickedPlan && plan.badgeLabel) ? "primary" : "secondary"}
-                    pendingLabel={plan.priceCents === 0 ? "Setting up" : "Opening checkout"}
-                >
-                    {plan.priceCents === 0 ? `Start with ${plan.name}` : `Choose ${plan.name}`}
-                </SubmitButton>
-            </form>
-        );
-    };
+    // Open with the picked plan, else the one the admin badged, else the first on sale.
+    const onSale = shown.filter(planOnSale);
+    const defaultCode =
+        onSale.find(p => p.code === picked)?.code ?? onSale.find(p => p.badgeLabel)?.code ?? onSale[0]?.code ?? null;
+    const paddle = billingProvider() === "paddle";
 
     return (
         <AuthCard
@@ -91,8 +73,8 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
             title="Choose a plan"
             subtitle={
                 pickedPlan
-                    ? `You picked ${pickedPlan.name}. Compare it with the other plans below, then confirm or choose another.`
-                    : "Compare what each plan includes, then choose one. You can change or cancel a paid plan any time from Plan & billing."
+                    ? `You picked ${pickedPlan.name} on the plans page. Continue with it, or choose another plan.`
+                    : "Every plan works in VS Code and the QuickDB desktop app. You can change or cancel later from Plan & billing."
             }
             steps={stepper}
             vscodeActive={Boolean(extAuthTxId)}
@@ -103,17 +85,27 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
                     <span>No plans are open for sign-up right now. Contact your administrator.</span>
                 </div>
             ) : (
-                <>
+                <div className="qdb-pick-page">
                     {hasBoth && <IntervalSwitch basePath={STEP_PATH} interval={interval} />}
-                    <PlanCompare
+                    <PlanPicker
                         plans={shown}
                         customFeatures={customFeatures}
+                        defaultCode={defaultCode}
+                        csrfToken={session.csrfToken}
+                        action={ACTION}
                         refundDays={REFUND_DAYS}
-                        selectedCode={picked}
-                        action={action}
+                        paddle={paddle}
                     />
-                    <PlanFacts paddle={billingProvider() === "paddle"} />
-                </>
+                    <details className="qdb-pick-more">
+                        <summary>
+                            <Icon name="chevron" />
+                            Compare every tool and action
+                            <small>Each square above is one tool</small>
+                        </summary>
+                        <PlanCompare plans={shown} customFeatures={customFeatures} refundDays={REFUND_DAYS} showHeading={false} />
+                    </details>
+                    <PlanFacts paddle={paddle} />
+                </div>
             )}
         </AuthCard>
     );

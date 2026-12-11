@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compareSections, featureCell, rowIsSame } from "../src/components/quickdb-portal/PlanCompare";
+import { gainsRemainder, planGains, toolCoverage } from "../src/components/quickdb-portal/PlanPicker";
 import { hmacSha256Hex } from "../src/lib/qdb/crypto";
 import {
     mapPaddleStatus,
@@ -156,5 +157,37 @@ describe("Plan comparison", () => {
         assert.equal(featureCell(gated, "erd", now).kind, "soon");
         assert.equal(featureCell(gated, "pivot", now).kind, "no");
         assert.equal(featureCell(gated, "missing", now).kind, "no");
+    });
+});
+
+describe("Onboarding plan picker", () => {
+    const free = basePlan({ id: "f", name: "Free", features: [on("connections"), on("query_console"), on("data_export")] });
+    const pro = basePlan({
+        id: "x",
+        name: "Pro",
+        priceCents: 1900,
+        features: [on("connections"), on("query_console"), on("data_export"), on("erd"), on("data_delete"), on("data_insert")],
+    });
+
+    it("says what each plan adds over the next cheaper one", () => {
+        const gains = planGains([pro, free], []);
+        assert.equal(gains.get("f")?.base, null);
+        assert.deepEqual(gains.get("x")?.items, ["ERD Diagram"]);
+        assert.equal(gains.get("x")?.base, "Free");
+        assert.equal(gains.get("x")?.actions.length, 2);
+    });
+    it("words what didn't fit", () => {
+        assert.equal(gainsRemainder({ base: null, items: ["a"], actions: [] }), null);
+        assert.equal(gainsRemainder({ base: null, items: [], actions: ["Export & backup"] }), "And the export & backup action.");
+        assert.equal(
+            gainsRemainder({ base: "Free", items: ["a", "b", "c", "d", "e", "f"], actions: ["Add rows", "Delete rows", "Edit rows"] }),
+            "And 2 more tools, plus 3 more actions, such as add rows and delete rows.",
+        );
+    });
+    it("fills the tool grid by group", () => {
+        const cov = toolCoverage(free);
+        assert.equal(cov.included, 2);
+        assert.equal(cov.rows.map(r => r.category).join(","), "Core,Productivity,Insights,AI");
+        assert.equal(cov.rows.flatMap(r => r.tools).length, cov.total);
     });
 });

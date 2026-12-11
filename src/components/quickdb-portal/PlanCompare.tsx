@@ -203,52 +203,57 @@ export default function PlanCompare({
     customFeatures,
     refundDays,
     currentCode,
-    selectedCode,
     action,
+    showHeading = true,
 }: {
     plans: PlanWithFeatures[];
     customFeatures: readonly CustomFeature[];
     refundDays: number;
     /** The signed-in member's running plan, marked in the header. */
     currentCode?: string | null;
-    /** The plan the visitor picked earlier (public plans page), outlined and badged "Selected". */
-    selectedCode?: string | null;
-    /** The plan's buy (or "Current plan" / "Not on sale yet") control. */
-    action: (plan: PlanWithFeatures) => ReactNode;
+    /** The plan's buy (or "Current plan" / "Not on sale yet") control; none in onboarding's picker. */
+    action?: (plan: PlanWithFeatures) => ReactNode;
+    /** False inside a disclosure that already names the table. */
+    showHeading?: boolean;
 }) {
     if (plans.length === 0) return null;
     const sections = compareSections(plans, customFeatures, { refundDays });
-    const selected = (p: PlanWithFeatures) => p.code === selectedCode && p.code !== currentCode;
-    const colClass = (p: PlanWithFeatures, base?: string) =>
-        [base, selected(p) ? "qdb-compare-sel" : null].filter(Boolean).join(" ") || undefined;
 
+    // `data-col` lets onboarding's picker highlight the chosen plan's column (portal.css).
+    const col = (i: number) => (i < 10 ? String(i) : undefined);
     return (
-        <section className="qdb-compare" aria-labelledby="qdb-compare-heading" id="compare">
+        <section
+            className="qdb-compare"
+            id="compare"
+            aria-labelledby={showHeading ? "qdb-compare-heading" : undefined}
+            aria-label={showHeading ? undefined : "Compare plans"}
+        >
             <div className="qdb-compare-top">
-                <h2 className="qdb-h2" id="qdb-compare-heading">
-                    Compare plans
-                </h2>
+                {showHeading && (
+                    <h2 className="qdb-h2" id="qdb-compare-heading">
+                        Compare plans
+                    </h2>
+                )}
                 <label className="qdb-check qdb-compare-diff">
                     <input type="checkbox" id="qdb-compare-diff" />
                     <span>Show only differences</span>
                 </label>
             </div>
             <div className="qdb-compare-scroll">
-                <table className="qdb-compare-table" style={{ ["--qdb-cmp-plans" as string]: plans.length }}>
+                {/* The plan count sizes the table (portal.css); the CSP forbids style attributes. */}
+                <table className="qdb-compare-table" data-plans={Math.min(plans.length, 6)}>
                     <caption className="qdb-sr-only">What each QuickDB plan includes</caption>
                     <thead>
                         <tr>
                             <th scope="col" className="qdb-compare-corner">
                                 <span className="qdb-sr-only">Feature</span>
                             </th>
-                            {plans.map(p => (
-                                <th scope="col" key={p.id} className={colClass(p, "qdb-compare-plan")}>
+                            {plans.map((p, i) => (
+                                <th scope="col" key={p.id} className="qdb-compare-plan" data-col={col(i)}>
                                     <span className="qdb-compare-name">
                                         {p.name}
                                         {currentCode === p.code ? (
                                             <Badge tone="green">Active</Badge>
-                                        ) : selected(p) ? (
-                                            <Badge tone="sky">Selected</Badge>
                                         ) : (
                                             p.badgeLabel && <Badge tone="teal">{p.badgeLabel}</Badge>
                                         )}
@@ -257,7 +262,7 @@ export default function PlanCompare({
                                         {formatMoney(p.priceCents, p.currency)}
                                         {p.priceCents > 0 && <small> / {per(p)}</small>}
                                     </span>
-                                    {action(p)}
+                                    {action?.(p)}
                                 </th>
                             ))}
                         </tr>
@@ -276,7 +281,7 @@ export default function PlanCompare({
                                         {row.hint && <span className="qdb-compare-hint">{row.hint}</span>}
                                     </th>
                                     {row.cells.map((cell, i) => (
-                                        <td key={plans[i].id} className={colClass(plans[i])}>
+                                        <td key={plans[i].id} data-col={col(i)}>
                                             <Cell cell={cell} />
                                         </td>
                                     ))}
@@ -284,19 +289,21 @@ export default function PlanCompare({
                             ))}
                         </tbody>
                     ))}
-                    <tfoot>
-                        <tr>
-                            <th scope="row">
-                                <span className="qdb-sr-only">Choose a plan</span>
-                            </th>
-                            {plans.map(p => (
-                                <td key={p.id} className={colClass(p)}>
-                                    <span className="qdb-compare-name">{p.name}</span>
-                                    {action(p)}
-                                </td>
-                            ))}
-                        </tr>
-                    </tfoot>
+                    {action && (
+                        <tfoot>
+                            <tr>
+                                <th scope="row">
+                                    <span className="qdb-sr-only">Choose a plan</span>
+                                </th>
+                                {plans.map((p, i) => (
+                                    <td key={p.id} data-col={col(i)}>
+                                        <span className="qdb-compare-name">{p.name}</span>
+                                        {action(p)}
+                                    </td>
+                                ))}
+                            </tr>
+                        </tfoot>
+                    )}
                 </table>
             </div>
         </section>
