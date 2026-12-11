@@ -10,9 +10,11 @@ export interface ScopeChip {
 
 /**
  * Search box and scope chips for the plan's tools and actions, plus the live
- * parts of the plan form: per-group "x/y" counts and the Enable all / Disable
- * all buttons. The rows, counts and buttons are server-rendered; without
- * JavaScript the form still posts every switch as it stands.
+ * parts of the plan form: the "x/y" counts, the Enable all / Disable all
+ * buttons, the copies of an action listed under several tools (one plan
+ * feature, kept in step) and the lock on a switched-off tool's actions. The
+ * rows, counts and locks are server-rendered; without JavaScript the form
+ * still posts every switch as it stands (an action is on if any copy is).
  */
 export default function PermissionFilter({
     formId,
@@ -33,29 +35,74 @@ export default function PermissionFilter({
         const list = document.getElementById(listId);
         if (!list) return;
         const q = query.trim().toLowerCase();
+        const filtering = q !== "" || scope !== "all";
+        const textMatch = (row: HTMLElement) => !q || (row.dataset.search ?? "").includes(q);
+        const scopeMatch = (row: HTMLElement) => scope === "all" || row.dataset.scope === scope;
         for (const group of list.querySelectorAll<HTMLDetailsElement>("[data-perm-group]")) {
             let shown = 0;
+            for (const block of group.querySelectorAll<HTMLElement>("[data-tool-block]")) {
+                const toolRow = block.querySelector<HTMLElement>(":scope > [data-perm]");
+                const toolText = toolRow ? textMatch(toolRow) : false;
+                let actionsShown = 0;
+                for (const row of block.querySelectorAll<HTMLElement>("[data-tool-actions] [data-perm]")) {
+                    // A tool that matches the search keeps every action listed under it.
+                    const match = scope !== "tool" && scopeMatch(row) && (toolText || textMatch(row));
+                    row.hidden = !match;
+                    if (match) actionsShown += 1;
+                }
+                const actions = block.querySelector<HTMLDetailsElement>("[data-tool-actions]");
+                if (actions) {
+                    actions.hidden = actionsShown === 0;
+                    if (actionsShown > 0 && filtering) actions.open = true;
+                }
+                // A tool shows when it matches, or as the heading of the actions that do.
+                const visible = ((scope === "all" || scope === "tool") && toolText) || actionsShown > 0;
+                block.hidden = !visible;
+                if (visible) shown += 1;
+            }
+            // Rows outside a tool (custom features).
             for (const row of group.querySelectorAll<HTMLElement>("[data-perm]")) {
-                const match =
-                    (scope === "all" || row.dataset.scope === scope) &&
-                    (!q || (row.dataset.search ?? "").includes(q));
+                if (row.closest("[data-tool-block]")) continue;
+                const match = scopeMatch(row) && textMatch(row);
                 row.hidden = !match;
                 if (match) shown += 1;
             }
             group.hidden = shown === 0;
-            if (shown > 0 && (q || scope !== "all")) group.open = true;
+            if (shown > 0 && filtering) group.open = true;
         }
     }, [query, scope, listId]);
 
-    // Live counts and bulk switches, delegated on the form.
+    // Live counts, bulk switches, shared-action copies and tool locks, delegated on the form.
     useEffect(() => {
         const form = document.getElementById(formId);
         if (!(form instanceof HTMLFormElement)) return undefined;
 
-        const toggles = (group: string) =>
-            [...form.querySelectorAll<HTMLInputElement>("input[data-group]")].filter(
+        // `in:<tool>` is the actions listed under a tool; `*` every feature once
+        // (copies of a shared action carry no data-group); otherwise a data-group.
+        const toggles = (group: string): HTMLInputElement[] => {
+            if (group.startsWith("in:")) {
+                const block = form.querySelector(`[data-tool-block="${CSS.escape(group.slice(3))}"]`);
+                return block ? [...block.querySelectorAll<HTMLInputElement>("[data-tool-actions] input[data-key]")] : [];
+            }
+            return [...form.querySelectorAll<HTMLInputElement>("input[data-group]")].filter(
                 i => group === "*" || i.dataset.group === group,
             );
+        };
+
+        const setFeature = (key: string, checked: boolean) => {
+            for (const input of form.querySelectorAll<HTMLInputElement>(`input[data-key="${CSS.escape(key)}"]`)) {
+                input.checked = checked;
+            }
+        };
+
+        // A switched-off tool locks the actions nested under it.
+        const markTools = () => {
+            for (const block of form.querySelectorAll<HTMLElement>("[data-tool-block]")) {
+                const key = CSS.escape(block.dataset.toolBlock ?? "");
+                const toolSwitch = block.querySelector<HTMLInputElement>(`:scope > [data-perm] input[data-key="${key}"]`);
+                if (toolSwitch) block.toggleAttribute("data-off", !toolSwitch.checked);
+            }
+        };
 
         const refresh = () => {
             // The page header's total sits outside the form, so look page-wide.
@@ -71,6 +118,13 @@ export default function PermissionFilter({
             }
         };
 
+        const onChange = (event: Event) => {
+            const input = event.target;
+            if (input instanceof HTMLInputElement && input.dataset.key) setFeature(input.dataset.key, input.checked);
+            markTools();
+            refresh();
+        };
+
         const onClick = (event: MouseEvent) => {
             const button = (event.target as Element | null)?.closest<HTMLButtonElement>("button[data-bulk]");
             if (!button || !form.contains(button)) return;
@@ -78,15 +132,20 @@ export default function PermissionFilter({
             event.preventDefault();
             const inputs = toggles(button.dataset.bulk ?? "").filter(i => !i.disabled);
             const next = !inputs.every(i => i.checked);
-            for (const input of inputs) input.checked = next;
+            for (const input of inputs) {
+                if (input.dataset.key) setFeature(input.dataset.key, next);
+                else input.checked = next;
+            }
+            markTools();
             refresh();
         };
 
-        form.addEventListener("change", refresh);
+        form.addEventListener("change", onChange);
         form.addEventListener("click", onClick);
+        markTools();
         refresh();
         return () => {
-            form.removeEventListener("change", refresh);
+            form.removeEventListener("change", onChange);
             form.removeEventListener("click", onClick);
         };
     }, [formId]);

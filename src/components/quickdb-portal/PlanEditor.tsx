@@ -1,4 +1,4 @@
-import { EXTENSION_TOOLS, PERMISSION_GROUPS, PLAN_PERMISSIONS, TOOL_CATEGORIES } from "@src/lib/qdb/catalog";
+import { EXTENSION_TOOLS, PERMISSION_GROUPS, PLAN_PERMISSIONS, TOOL_CATEGORIES, type ToolCategory } from "@src/lib/qdb/catalog";
 import type { CustomFeature } from "@src/lib/qdb/services/customFeatureService";
 import { PLAN_CURRENCIES, type AdminPlanRow } from "@src/lib/qdb/services/planCatalogService";
 import PermissionFilter, { type ScopeChip } from "./client/PermissionFilter";
@@ -8,10 +8,11 @@ import { Icon, type IconName } from "./icons";
 import { CsrfInput, Field, Switch, Tag } from "./ui";
 
 /**
- * The plan form on Plans & permissions: details and price in a fold, then
- * every tool, action and custom feature as a switch, grouped in accordions.
- * Field names match planCatalogService.parsePlanForm. A new plan starts with
- * the core tools and every action on.
+ * The plan form on Plans & permissions: details and price in a fold, then a
+ * fold per tool category with each tool's switch and, nested under it, the
+ * actions checked in that tool; custom features last. Field names match
+ * planCatalogService.parsePlanForm. A new plan starts with the core tools and
+ * every action on.
  */
 
 export const PLAN_FORM_ID = "plan-form";
@@ -78,66 +79,6 @@ const TOOL_GROUPS: Record<string, { icon: IconName; description: string }> = {
     AI: { icon: "sparkle", description: "AI SQL, chat, advisor, data quality, schema descriptions and ML." },
 };
 
-/** Action groups; Server and AI agents share one accordion. */
-const ACTION_GROUPS: { id: string; title: string; icon: IconName; description: string; groups: string[] }[] = [
-    {
-        id: "connections",
-        title: "Connections",
-        icon: "database",
-        description: "Add, edit and remove saved database connections.",
-        groups: ["Connections"],
-    },
-    {
-        id: "schema",
-        title: "Schema changes",
-        icon: "table",
-        description: "Create, change, drop and empty databases, tables, views and indexes; see create scripts.",
-        groups: ["Schema"],
-    },
-    {
-        id: "users",
-        title: "Users & privileges",
-        icon: "users",
-        description: "Create, change and drop database users and roles; grant and revoke privileges.",
-        groups: ["Users & privileges"],
-    },
-    {
-        id: "data",
-        title: "Data",
-        icon: "rows",
-        description: "Add, edit, delete, clone, paste, filter and copy rows; import, restore, export and back up.",
-        groups: ["Data"],
-    },
-    {
-        id: "queries",
-        title: "Saved queries & dashboards",
-        icon: "code",
-        description: "Save, change and delete queries and snippets; create, edit and delete dashboards.",
-        groups: ["Queries", "Dashboards"],
-    },
-    {
-        id: "charts",
-        title: "Charts, diagrams & images",
-        icon: "chart",
-        description: "Chart table rows and results, save and delete charts and ER diagrams, and download images.",
-        groups: ["Charts", "ER diagrams"],
-    },
-    {
-        id: "jobs",
-        title: "Jobs & monitoring",
-        icon: "clock",
-        description: "Create, edit, delete and run scheduled jobs; manage and clear Monitoring History.",
-        groups: ["Jobs & monitoring"],
-    },
-    {
-        id: "server",
-        title: "Server & AI agents",
-        icon: "server",
-        description: "Stop other sessions, and let AI agents write through MCP.",
-        groups: ["Server", "AI agents"],
-    },
-];
-
 interface Item {
     key: string;
     name: string;
@@ -145,14 +86,57 @@ interface Item {
     scope: Scope;
     group: string;
     defaultOn: boolean;
+    /** Actions only: the tools it's checked in, its home tool first (catalog `tools`). */
+    tools?: readonly string[];
 }
 
 type FeatureState = AdminPlanRow["features"][number];
 
-function FeatureRow({ item, current, isNew }: { item: Item; current?: FeatureState; isNew: boolean }) {
-    const on = current ? current.enabled : isNew && item.defaultOn;
+const TOOL_NAME = new Map(EXTENSION_TOOLS.map(t => [t.key, t.name]));
+
+/** "A", "A and B", "A, B and C". */
+function listNames(names: readonly string[]): string {
+    return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+function isOn(item: Item, current: FeatureState | undefined, isNew: boolean): boolean {
+    return current ? current.enabled : isNew && item.defaultOn;
+}
+
+/** Why an action shows a lock under a tool that's switched off: the tooltip on its lock icon. */
+function lockedByToolText(tool: Item, others: readonly string[]): string {
+    const why = `Locked in ${tool.name}: the tool is off on this plan, so members can't open it.`;
+    return others.length > 0
+        ? `${why} This switch still applies in ${listNames(others)}.`
+        : `${why} Switch ${tool.name} on to use this action.`;
+}
+
+/**
+ * One switch: a tool, an action or a custom feature. An action listed under
+ * several tools is still one plan feature: every copy posts the same field and
+ * PermissionFilter keeps them in step. Its home tool's copy holds the
+ * availability settings; the others point there.
+ */
+function FeatureRow({
+    item,
+    current,
+    isNew,
+    inTool,
+}: {
+    item: Item;
+    current?: FeatureState;
+    isNew: boolean;
+    /** The tool this action is listed under; unset for tools and custom features. */
+    inTool?: Item;
+}) {
+    const on = isOn(item, current, isNew);
     const gated = Boolean(current?.availableFrom || current?.availableUntil || current?.minVersion);
     const id = `feature_${item.key}`;
+    const home = item.tools?.[0];
+    const isCopy = Boolean(inTool && home && home !== inTool.key);
+    const inputId = isCopy && inTool ? `${id}_enabled-in-${inTool.key}` : `${id}_enabled`;
+    const others = inTool ? (item.tools ?? []).filter(t => t !== inTool.key).map(t => TOOL_NAME.get(t) ?? t) : [];
+    const lockText = inTool ? lockedByToolText(inTool, others) : "";
     return (
         <div
             className="qdb-perm"
@@ -162,63 +146,215 @@ function FeatureRow({ item, current, isNew }: { item: Item; current?: FeatureSta
         >
             <div className="qdb-perm-main">
                 <code className="qdb-perm-key">{item.key}</code>
-                <label className="qdb-perm-text" htmlFor={`${id}_enabled`}>
+                <label className="qdb-perm-text" htmlFor={inputId}>
                     <span className="qdb-perm-label">{item.name}</span>
                     {item.description && <span className="qdb-perm-desc">{item.description}</span>}
+                    {others.length > 0 && (
+                        <span className="qdb-perm-also">One switch, also in {listNames(others)}</span>
+                    )}
                 </label>
             </div>
             <div className="qdb-perm-ctl">
+                {inTool && (
+                    <span className="qdb-perm-lock" title={lockText} role="img" aria-label={lockText}>
+                        <Icon name="lock" />
+                    </span>
+                )}
                 <span className={`qdb-badge qdb-scope-${item.scope}`}>{SCOPE_LABEL[item.scope]}</span>
-                <details className="qdb-when" data-set={gated ? "true" : undefined}>
-                    <summary title={gated ? gateSummary(current) : "Availability: always on while the plan includes it"}>
+                {isCopy && home ? (
+                    <span
+                        className="qdb-when-ref"
+                        data-set={gated ? "true" : undefined}
+                        title={`${gated ? `${gateSummary(current)}. ` : ""}Availability is set under ${TOOL_NAME.get(home) ?? home}.`}
+                    >
                         <Icon name="clock" />
-                        <span className="qdb-sr-only">Availability of {item.name}</span>
-                    </summary>
-                    <div className="qdb-when-pop">
-                        <span className="qdb-label">Availability</span>
-                        <Field label="Available from (UTC)" htmlFor={`${id}_from`} hint="Blank = already on.">
-                            <input
-                                id={`${id}_from`}
-                                name={`${id}_from`}
-                                type="datetime-local"
-                                defaultValue={current?.availableFrom?.slice(0, 16) ?? ""}
-                                className="qdb-input qdb-input-sm"
-                            />
-                        </Field>
-                        <Field label="Available until (UTC)" htmlFor={`${id}_until`} hint="Blank = never ends.">
-                            <input
-                                id={`${id}_until`}
-                                name={`${id}_until`}
-                                type="datetime-local"
-                                defaultValue={current?.availableUntil?.slice(0, 16) ?? ""}
-                                className="qdb-input qdb-input-sm"
-                            />
-                        </Field>
-                        <Field label="Minimum extension version" htmlFor={`${id}_minver`} hint="Like 1.4.0. Blank = any.">
-                            <input
-                                id={`${id}_minver`}
-                                name={`${id}_minver`}
-                                type="text"
-                                inputMode="decimal"
-                                maxLength={17}
-                                placeholder="Any version"
-                                defaultValue={current?.minVersion ?? ""}
-                                className="qdb-input qdb-input-sm"
-                            />
-                        </Field>
-                    </div>
-                </details>
+                    </span>
+                ) : (
+                    <Availability id={id} item={item} current={current} gated={gated} />
+                )}
                 <input
-                    id={`${id}_enabled`}
+                    id={inputId}
                     type="checkbox"
                     role="switch"
                     className="qdb-toggle"
                     name={`${id}_enabled`}
                     defaultChecked={on}
-                    data-group={item.group}
+                    data-key={item.key}
+                    data-group={isCopy ? undefined : item.group}
                 />
             </div>
         </div>
+    );
+}
+
+function Availability({
+    id,
+    item,
+    current,
+    gated,
+}: {
+    id: string;
+    item: Item;
+    current?: FeatureState;
+    gated: boolean;
+}) {
+    return (
+        <details className="qdb-when" data-set={gated ? "true" : undefined}>
+            <summary title={gated ? gateSummary(current) : "Availability: always on while the plan includes it"}>
+                <Icon name="clock" />
+                <span className="qdb-sr-only">Availability of {item.name}</span>
+            </summary>
+            <div className="qdb-when-pop">
+                <span className="qdb-label">Availability</span>
+                <Field label="Available from (UTC)" htmlFor={`${id}_from`} hint="Blank = already on.">
+                    <input
+                        id={`${id}_from`}
+                        name={`${id}_from`}
+                        type="datetime-local"
+                        defaultValue={current?.availableFrom?.slice(0, 16) ?? ""}
+                        className="qdb-input qdb-input-sm"
+                    />
+                </Field>
+                <Field label="Available until (UTC)" htmlFor={`${id}_until`} hint="Blank = never ends.">
+                    <input
+                        id={`${id}_until`}
+                        name={`${id}_until`}
+                        type="datetime-local"
+                        defaultValue={current?.availableUntil?.slice(0, 16) ?? ""}
+                        className="qdb-input qdb-input-sm"
+                    />
+                </Field>
+                <Field label="Minimum extension version" htmlFor={`${id}_minver`} hint="Like 1.4.0. Blank = any.">
+                    <input
+                        id={`${id}_minver`}
+                        name={`${id}_minver`}
+                        type="text"
+                        inputMode="decimal"
+                        maxLength={17}
+                        placeholder="Any version"
+                        defaultValue={current?.minVersion ?? ""}
+                        className="qdb-input qdb-input-sm"
+                    />
+                </Field>
+            </div>
+        </details>
+    );
+}
+
+/**
+ * A tool's switch with the actions it's checked in nested under it. While the
+ * tool is off (`data-off`) its actions show a lock: members can't open it, so
+ * they can't use them there.
+ */
+function ToolBlock({
+    tool,
+    actions,
+    featureMap,
+    isNew,
+}: {
+    tool: Item;
+    actions: Item[];
+    featureMap: Map<string, FeatureState>;
+    isNew: boolean;
+}) {
+    const toolOn = isOn(tool, featureMap.get(tool.key), isNew);
+    const actionsOn = actions.filter(a => isOn(a, featureMap.get(a.key), isNew)).length;
+    const offText = `${tool.name} is off on this plan, so members can't open it or use these actions in it. Actions shared with other tools still follow their switch there.`;
+    return (
+        <div className="qdb-tool" data-tool-block={tool.key} data-off={toolOn ? undefined : ""}>
+            <FeatureRow item={tool} current={featureMap.get(tool.key)} isNew={isNew} />
+            {actions.length > 0 && (
+                <details className="qdb-tool-actions" data-tool-actions="" open>
+                    <summary>
+                        <Icon name="chevron" className="qdb-tool-chevron" />
+                        <span className="qdb-tool-actions-title">Actions in {tool.name}</span>
+                        <span className="qdb-tag" data-count={`in:${tool.key}`}>
+                            {actionsOn}/{actions.length}
+                        </span>
+                        <span className="qdb-tool-off" title={offText}>
+                            <Icon name="lock" />
+                            Locked while {tool.name} is off
+                        </span>
+                    </summary>
+                    <div className="qdb-tool-actions-body">
+                        {actions.map(action => (
+                            <FeatureRow
+                                key={action.key}
+                                item={action}
+                                current={featureMap.get(action.key)}
+                                isNew={isNew}
+                                inTool={tool}
+                            />
+                        ))}
+                    </div>
+                </details>
+            )}
+        </div>
+    );
+}
+
+/** The actions listed under `toolKey`, by action group (Connections, Schema, Data…), then catalog order. */
+function actionsIn(toolKey: string, actions: Item[]): Item[] {
+    const rank = (a: Item) => PERMISSION_GROUPS.indexOf(PLAN_PERMISSIONS.find(p => p.key === a.key)?.group ?? "Data");
+    return actions
+        .map((a, i) => ({ a, i }))
+        .filter(({ a }) => a.tools?.includes(toolKey))
+        .sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i)
+        .map(({ a }) => a);
+}
+
+function ToolCategoryGroup({
+    category,
+    items,
+    featureMap,
+    isNew,
+    open,
+}: {
+    category: ToolCategory;
+    items: ReturnType<typeof planItems>;
+    featureMap: Map<string, FeatureState>;
+    isNew: boolean;
+    open: boolean;
+}) {
+    const id = `tools-${category.toLowerCase()}`;
+    const tools = items.tools.filter(t => t.group === id);
+    const enabled = tools.filter(t => isOn(t, featureMap.get(t.key), isNew)).length;
+    return (
+        <details className="qdb-acc" data-perm-group="" open={open}>
+            <summary>
+                <div className="qdb-acc-lead">
+                    <span className="qdb-acc-icon">
+                        <Icon name={TOOL_GROUPS[category].icon} />
+                    </span>
+                    <span className="qdb-acc-text">
+                        <span className="qdb-acc-title">
+                            <span className="qdb-h3">{category} tools</span>
+                            <span className="qdb-tag" data-count={id} title="Tools switched on">
+                                {enabled}/{tools.length}
+                            </span>
+                        </span>
+                        <span className="qdb-acc-desc">{TOOL_GROUPS[category].description}</span>
+                    </span>
+                </div>
+                <span className="qdb-acc-side">
+                    <button type="button" className="qdb-btn qdb-btn-secondary qdb-btn-sm" data-bulk={id}>
+                        {enabled === tools.length ? "Disable all" : "Enable all"}
+                    </button>
+                    <Icon name="chevron" className="qdb-acc-chevron" />
+                </span>
+            </summary>
+            <div className="qdb-acc-body">
+                {tools.map(tool => (
+                    <ToolBlock
+                        key={tool.key}
+                        tool={tool}
+                        actions={actionsIn(tool.key, items.actions)}
+                        featureMap={featureMap}
+                        isNew={isNew}
+                    />
+                ))}
+            </div>
+        </details>
     );
 }
 
@@ -292,8 +428,9 @@ export function planItems(customFeatures: CustomFeature[]) {
         name: p.name,
         description: p.description,
         scope: ACTION_SCOPE[p.key] ?? "write",
-        group: ACTION_GROUPS.find(g => g.groups.includes(p.group))?.id ?? "data",
+        group: "actions",
         defaultOn: true,
+        tools: p.tools,
     }));
     const perks: Item[] = customFeatures.map(f => ({
         key: f.key,
@@ -514,29 +651,13 @@ export default function PlanEditor({
 
                 <section id={LIST_ID} className="qdb-acc-group" aria-label="Tools and actions">
                     {TOOL_CATEGORIES.map((category, i) => (
-                        <Group
+                        <ToolCategoryGroup
                             key={category}
-                            id={`tools-${category.toLowerCase()}`}
-                            title={`${category} tools`}
-                            description={TOOL_GROUPS[category].description}
-                            icon={TOOL_GROUPS[category].icon}
-                            items={items.tools.filter(t => t.group === `tools-${category.toLowerCase()}`)}
+                            category={category}
+                            items={items}
                             featureMap={featureMap}
                             isNew={isNew}
                             open={i === 0}
-                        />
-                    ))}
-                    {ACTION_GROUPS.filter(g => PERMISSION_GROUPS.some(pg => g.groups.includes(pg))).map(g => (
-                        <Group
-                            key={g.id}
-                            id={g.id}
-                            title={g.title}
-                            description={g.description}
-                            icon={g.icon}
-                            items={items.actions.filter(a => a.group === g.id)}
-                            featureMap={featureMap}
-                            isNew={isNew}
-                            open
                         />
                     ))}
                     {items.perks.length > 0 && (
