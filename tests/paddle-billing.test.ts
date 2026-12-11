@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compareSections, featureCell, rowIsSame } from "../src/components/quickdb-portal/PlanCompare";
-import { gainsRemainder, planGains, toolCoverage } from "../src/components/quickdb-portal/PlanPicker";
+import { lowerFirst } from "../src/components/quickdb-portal/format";
+import {
+    coverageFromKeys,
+    gainsRemainder,
+    planGains,
+    planGainsOver,
+    toolCoverage,
+} from "../src/components/quickdb-portal/PlanPicker";
 import { hmacSha256Hex } from "../src/lib/qdb/crypto";
 import {
     mapPaddleStatus,
@@ -189,5 +196,34 @@ describe("Onboarding plan picker", () => {
         assert.equal(cov.included, 2);
         assert.equal(cov.rows.map(r => r.category).join(","), "Core,Productivity,Insights,AI");
         assert.equal(cov.rows.flatMap(r => r.tools).length, cov.total);
+    });
+    it("keeps acronyms when lowercasing names mid-sentence", () => {
+        assert.equal(lowerFirst("Delete rows"), "delete rows");
+        assert.equal(lowerFirst("AI agent writes"), "AI agent writes");
+        assert.equal(gainsRemainder({ base: null, items: [], actions: ["AI agent writes"] }), "And the AI agent writes action.");
+    });
+});
+
+describe("Plan & billing", () => {
+    const pro = basePlan({
+        id: "x",
+        name: "Pro",
+        priceCents: 1900,
+        features: [on("connections"), on("query_console"), on("erd"), on("data_delete"), on("data_insert"), on("support")],
+    });
+
+    it("fills the tool grid from the member's own entitlements", () => {
+        const cov = coverageFromKeys(new Set(["connections", "erd", "data_delete"]));
+        assert.equal(cov.included, 2, "actions are not tools");
+        assert.equal(cov.rows.flatMap(r => r.tools).find(t => t.key === "erd")?.state, "on");
+        assert.equal(cov.rows.flatMap(r => r.tools).find(t => t.key === "pivot")?.state, "off");
+    });
+    it("says what the next plan adds over what the member has, admin grants included", () => {
+        // An admin already granted ERD and the delete action, so neither counts as a gain.
+        const have = new Set(["connections", "query_console", "erd", "data_delete"]);
+        const g = planGainsOver(pro, have, "Free", [{ key: "support", name: "Priority support" } as never]);
+        assert.equal(g.base, "Free");
+        assert.deepEqual(g.items, ["Priority support"]);
+        assert.deepEqual(g.actions.length, 1);
     });
 });

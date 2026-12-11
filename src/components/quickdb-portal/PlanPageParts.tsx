@@ -27,14 +27,28 @@ export function plansForInterval(
     return { shown, hasBoth, interval };
 }
 
-/** Monthly / Yearly links; each reloads `basePath` with `?interval=`. */
-export function IntervalSwitch({ basePath, interval }: { basePath: string; interval: PlanInterval }) {
+/**
+ * Monthly / Yearly links; each reloads `basePath` with `?interval=`, keeping
+ * `query` (Plan & billing's picked plan) and jumping to `hash` when given.
+ */
+export function IntervalSwitch({
+    basePath,
+    interval,
+    query = {},
+    hash = "",
+}: {
+    basePath: string;
+    interval: PlanInterval;
+    query?: Record<string, string | undefined>;
+    hash?: string;
+}) {
+    const href = (i: PlanInterval) => `${withQuery(basePath, { ...query, interval: i })}${hash}`;
     return (
         <nav className="qdb-seg qdb-seg-start" aria-label="Billing interval">
-            <Link href={withQuery(basePath, { interval: "month" })} aria-current={interval === "month" ? "true" : undefined} scroll={false}>
+            <Link href={href("month")} aria-current={interval === "month" ? "true" : undefined} scroll={false}>
                 Monthly
             </Link>
-            <Link href={withQuery(basePath, { interval: "year" })} aria-current={interval === "year" ? "true" : undefined} scroll={false}>
+            <Link href={href("year")} aria-current={interval === "year" ? "true" : undefined} scroll={false}>
                 Yearly
             </Link>
         </nav>

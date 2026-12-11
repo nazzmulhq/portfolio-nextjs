@@ -1,7 +1,7 @@
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { Icon } from "@src/components/quickdb-portal/icons";
 import { featureCell } from "@src/components/quickdb-portal/PlanCompare";
-import { formatMoney } from "@src/components/quickdb-portal/format";
+import { formatMoney, lowerFirst } from "@src/components/quickdb-portal/format";
 import { Badge, CsrfInput } from "@src/components/quickdb-portal/ui";
 import { EXTENSION_TOOLS, PLAN_PERMISSIONS, TOOL_CATEGORIES, type ToolCategory } from "@src/lib/qdb/catalog";
 import type { CustomFeature } from "@src/lib/qdb/services/customFeatureService";
@@ -18,7 +18,8 @@ import type { PlanWithFeatures } from "@src/lib/qdb/services/types";
 
 /** Plans are numbered for the CSS that follows the checked option (portal.css has rules for 0–9). */
 const MAX_INDEXED = 10;
-const GAINS_SHOWN = 4;
+/** Gains listed by name; `gainsRemainder` words the rest. */
+export const GAINS_SHOWN = 4;
 
 const ROW_LABEL: Record<ToolCategory, string> = {
     Core: "Core",
@@ -34,18 +35,33 @@ const toolState = (plan: PlanWithFeatures, key: string, now: number): ToolState 
     return kind === "no" ? "off" : kind === "soon" ? "soon" : "on";
 };
 
-/** The plan's tools by group, for the grid. */
-export function toolCoverage(plan: PlanWithFeatures, now = Date.now()) {
+export interface ToolCoverage {
+    rows: { category: ToolCategory; tools: { key: string; name: string; state: ToolState }[] }[];
+    included: number;
+    total: number;
+}
+
+function coverage(state: (key: string) => ToolState): ToolCoverage {
     const rows = TOOL_CATEGORIES.map(category => ({
         category,
         tools: EXTENSION_TOOLS.filter(t => t.category === category).map(t => ({
             key: t.key,
             name: t.name,
-            state: toolState(plan, t.key, now),
+            state: state(t.key),
         })),
     }));
     const included = rows.flatMap(r => r.tools).filter(t => t.state !== "off").length;
     return { rows, included, total: EXTENSION_TOOLS.length };
+}
+
+/** The plan's tools by group, for the grid. */
+export function toolCoverage(plan: PlanWithFeatures, now = Date.now()): ToolCoverage {
+    return coverage(key => toolState(plan, key, now));
+}
+
+/** A member's tools by group: `on` holds the tool keys their entitlements open right now. */
+export function coverageFromKeys(on: ReadonlySet<string>): ToolCoverage {
+    return coverage(key => (on.has(key) ? "on" : "off"));
 }
 
 export interface PlanGains {
@@ -55,6 +71,25 @@ export interface PlanGains {
     items: string[];
     /** Actions (permissions) the plan has and the base plan doesn't. */
     actions: string[];
+}
+
+/** What `plan` adds over the tools and actions a member already has (`have`). */
+export function planGainsOver(
+    plan: PlanWithFeatures,
+    have: ReadonlySet<string>,
+    baseName: string,
+    customFeatures: readonly CustomFeature[],
+    now = Date.now(),
+): PlanGains {
+    const gained = (key: string) => toolState(plan, key, now) !== "off" && !have.has(key);
+    return {
+        base: baseName,
+        items: [
+            ...customFeatures.filter(f => gained(f.key)).map(f => f.name),
+            ...EXTENSION_TOOLS.filter(t => gained(t.key)).map(t => t.name),
+        ],
+        actions: PLAN_PERMISSIONS.filter(p => gained(p.key)).map(p => p.name),
+    };
 }
 
 /** What each plan adds over the next cheaper one, keyed by plan id. */
@@ -82,7 +117,6 @@ export function planGains(
 }
 
 const per = (plan: PlanWithFeatures) => (plan.billingInterval === "year" ? "year" : "month");
-const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** The line under a plan's gains: what didn't fit, in words. */
 export function gainsRemainder(g: PlanGains): string | null {
@@ -90,9 +124,9 @@ export function gainsRemainder(g: PlanGains): string | null {
     const parts: string[] = [];
     if (moreItems > 0) parts.push(`${moreItems} more ${moreItems === 1 ? "tool" : "tools"}`);
     if (g.actions.length === 1) {
-        parts.push(`the ${lower(g.actions[0])} action`);
+        parts.push(`the ${lowerFirst(g.actions[0])} action`);
     } else if (g.actions.length > 1) {
-        const examples = g.actions.slice(0, 2).map(lower).join(" and ");
+        const examples = g.actions.slice(0, 2).map(lowerFirst).join(" and ");
         // "more" only where a cheaper plan already has some.
         parts.push(`${g.actions.length}${g.base ? " more" : ""} actions, such as ${examples}`);
     }
@@ -100,13 +134,14 @@ export function gainsRemainder(g: PlanGains): string | null {
     return `And ${parts.join(", plus ")}.`;
 }
 
-function CoverageGrid({ plan }: { plan: PlanWithFeatures }) {
-    const { rows, included, total } = toolCoverage(plan);
+/** A row per tool group, a square per tool: filled when included, outlined when it opens later. */
+export function CoverageGrid({ coverage: cov, large = false }: { coverage: ToolCoverage; large?: boolean }) {
+    const { rows, included, total } = cov;
     const label = `${included} of ${total} tools. ${rows
         .map(r => `${ROW_LABEL[r.category]}: ${r.tools.filter(t => t.state !== "off").length} of ${r.tools.length}`)
         .join(". ")}.`;
     return (
-        <span className="qdb-cov" role="img" aria-label={label}>
+        <span className={`qdb-cov${large ? " qdb-cov-lg" : ""}`} role="img" aria-label={label}>
             {rows.map(row => (
                 <span className="qdb-cov-row" key={row.category}>
                     <span className="qdb-cov-label">{ROW_LABEL[row.category]}</span>
@@ -159,6 +194,7 @@ export default function PlanPicker({
                     const onSale = planOnSale(p);
                     const g = gains.get(p.id);
                     const rest = g ? gainsRemainder(g) : null;
+                    const cov = toolCoverage(p);
                     return (
                         <label key={p.id} className={`qdb-pick-tile${onSale ? "" : " qdb-pick-off"}`}>
                             <input
@@ -182,10 +218,10 @@ export default function PlanPicker({
                                 </span>
                             </span>
                             {p.description && <span className="qdb-pick-desc">{p.description}</span>}
-                            <CoverageGrid plan={p} />
+                            <CoverageGrid coverage={cov} />
                             <span className="qdb-pick-stats">
                                 <span>
-                                    <b>{toolCoverage(p).included}</b> of {EXTENSION_TOOLS.length} tools
+                                    <b>{cov.included}</b> of {cov.total} tools
                                 </span>
                                 <span>
                                     <b>{p.deviceLimit}</b> {p.deviceLimit === 1 ? "device" : "devices"}
