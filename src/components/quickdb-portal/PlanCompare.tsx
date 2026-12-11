@@ -203,6 +203,7 @@ export default function PlanCompare({
     customFeatures,
     refundDays,
     currentCode,
+    selectedCode,
     action,
 }: {
     plans: PlanWithFeatures[];
@@ -210,11 +211,16 @@ export default function PlanCompare({
     refundDays: number;
     /** The signed-in member's running plan, marked in the header. */
     currentCode?: string | null;
+    /** The plan the visitor picked earlier (public plans page), outlined and badged "Selected". */
+    selectedCode?: string | null;
     /** The plan's buy (or "Current plan" / "Not on sale yet") control. */
     action: (plan: PlanWithFeatures) => ReactNode;
 }) {
     if (plans.length === 0) return null;
     const sections = compareSections(plans, customFeatures, { refundDays });
+    const selected = (p: PlanWithFeatures) => p.code === selectedCode && p.code !== currentCode;
+    const colClass = (p: PlanWithFeatures, base?: string) =>
+        [base, selected(p) ? "qdb-compare-sel" : null].filter(Boolean).join(" ") || undefined;
 
     return (
         <section className="qdb-compare" aria-labelledby="qdb-compare-heading" id="compare">
@@ -236,11 +242,13 @@ export default function PlanCompare({
                                 <span className="qdb-sr-only">Feature</span>
                             </th>
                             {plans.map(p => (
-                                <th scope="col" key={p.id} className="qdb-compare-plan">
+                                <th scope="col" key={p.id} className={colClass(p, "qdb-compare-plan")}>
                                     <span className="qdb-compare-name">
                                         {p.name}
                                         {currentCode === p.code ? (
                                             <Badge tone="green">Active</Badge>
+                                        ) : selected(p) ? (
+                                            <Badge tone="sky">Selected</Badge>
                                         ) : (
                                             p.badgeLabel && <Badge tone="teal">{p.badgeLabel}</Badge>
                                         )}
@@ -268,7 +276,7 @@ export default function PlanCompare({
                                         {row.hint && <span className="qdb-compare-hint">{row.hint}</span>}
                                     </th>
                                     {row.cells.map((cell, i) => (
-                                        <td key={plans[i].id}>
+                                        <td key={plans[i].id} className={colClass(plans[i])}>
                                             <Cell cell={cell} />
                                         </td>
                                     ))}
@@ -282,7 +290,7 @@ export default function PlanCompare({
                                 <span className="qdb-sr-only">Choose a plan</span>
                             </th>
                             {plans.map(p => (
-                                <td key={p.id}>
+                                <td key={p.id} className={colClass(p)}>
                                     <span className="qdb-compare-name">{p.name}</span>
                                     {action(p)}
                                 </td>

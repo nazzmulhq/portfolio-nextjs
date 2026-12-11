@@ -3,8 +3,8 @@ import { cookies } from "next/headers";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
-import { Icon } from "@src/components/quickdb-portal/icons";
-import PlanCard from "@src/components/quickdb-portal/PlanCard";
+import PlanCompare from "@src/components/quickdb-portal/PlanCompare";
+import { IntervalSwitch, PlanFacts, plansForInterval } from "@src/components/quickdb-portal/PlanPageParts";
 import { CsrfInput } from "@src/components/quickdb-portal/ui";
 import { loadOnboardingStep } from "@src/lib/qdb/onboardingContext";
 import { QDB_PLAN_PICK_COOKIE_NAME, readPlanPick } from "@src/lib/qdb/planPick";
@@ -12,13 +12,16 @@ import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { listPublicPlans } from "@src/lib/qdb/services/entitlementService";
 import { hasRunningPlan } from "@src/lib/qdb/services/onboardingService";
 import { isPlanStepRequired } from "@src/lib/qdb/services/platformPolicyService";
-import { planOnSale } from "@src/lib/qdb/services/stripeService";
+import { billingProvider, planOnSale } from "@src/lib/qdb/services/stripeService";
+import type { PlanWithFeatures } from "@src/lib/qdb/services/types";
+import { REFUND_DAYS } from "@src/lib/qdb/legal";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Choose a plan" };
 
 const ACTION = "/api/quickdb/onboarding/step-3";
+const STEP_PATH = "/quickdb/onboarding/step-3";
 
 export default async function OnboardingStep3Page({ searchParams }: PageProps<"/quickdb/onboarding/step-3">) {
     const params = await searchParams;
@@ -49,54 +52,68 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
     const [plans, customFeatures] = await Promise.all([listPublicPlans(), listCustomFeatures()]);
     // The plan picked on the public plans page before signing in, if any.
     const picked = readPlanPick((await cookies()).get(QDB_PLAN_PICK_COOKIE_NAME)?.value);
-    const notOnSale = plans.filter(p => !planOnSale(p));
+    const pickedPlan = plans.find(p => p.code === picked) ?? null;
+    // Open on the picked plan's billing interval unless the address asks for another.
+    const { shown, hasBoth, interval } = plansForInterval(
+        plans,
+        firstParam(params.interval),
+        pickedPlan?.billingInterval === "year" ? "year" : "month",
+    );
+
+    /** A plan's button, at the top and bottom of the comparison: it posts the choice. */
+    const action = (plan: PlanWithFeatures) => {
+        if (!planOnSale(plan)) {
+            return (
+                <span className="qdb-btn qdb-btn-sm qdb-btn-block qdb-btn-muted" aria-disabled="true">
+                    Not on sale yet
+                </span>
+            );
+        }
+        return (
+            <form method="post" action={ACTION}>
+                <CsrfInput token={session.csrfToken} />
+                <input type="hidden" name="plan_code" value={plan.code} />
+                <SubmitButton
+                    block
+                    size="sm"
+                    variant={plan.code === picked || (!pickedPlan && plan.badgeLabel) ? "primary" : "secondary"}
+                    pendingLabel={plan.priceCents === 0 ? "Setting up" : "Opening checkout"}
+                >
+                    {plan.priceCents === 0 ? `Start with ${plan.name}` : `Choose ${plan.name}`}
+                </SubmitButton>
+            </form>
+        );
+    };
 
     return (
         <AuthCard
             layout="wide"
             title="Choose a plan"
-            subtitle="Pick the plan that fits how you work. Paid plans can be changed or canceled any time from Billing."
+            subtitle={
+                pickedPlan
+                    ? `You picked ${pickedPlan.name}. Compare it with the other plans below, then confirm or choose another.`
+                    : "Compare what each plan includes, then choose one. You can change or cancel a paid plan any time from Plan & billing."
+            }
             steps={stepper}
             vscodeActive={Boolean(extAuthTxId)}
             errorMessage={canceled ? "Checkout was canceled, so nothing was charged. Pick a plan to continue." : error ?? null}
         >
-            {notOnSale.length > 0 && (
-                <div className="qdb-alert qdb-alert-warn">
-                    <Icon name="alert" />
-                    <span>
-                        {notOnSale.length === plans.filter(p => p.priceCents > 0).length ? "Paid plans aren't" : "Some paid plans aren't"} on
-                        sale online yet. Start with a free plan.
-                    </span>
-                </div>
-            )}
             {plans.length === 0 ? (
                 <div className="qdb-alert qdb-alert-warn">
                     <span>No plans are open for sign-up right now. Contact your administrator.</span>
                 </div>
             ) : (
-                <div className="qdb-plans">
-                    {plans.map(plan => (
-                        <PlanCard key={plan.id} plan={plan} customFeatures={customFeatures} selected={plan.code === picked}>
-                            {!planOnSale(plan) ? (
-                                <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
-                                    Not on sale yet
-                                </span>
-                            ) : (
-                            <form method="post" action={ACTION}>
-                                <CsrfInput token={session.csrfToken} />
-                                <input type="hidden" name="plan_code" value={plan.code} />
-                                <SubmitButton
-                                    block
-                                    variant={plan.code === picked || (!picked && plan.badgeLabel) ? "primary" : "secondary"}
-                                    pendingLabel={plan.priceCents === 0 ? "Setting up" : "Opening checkout"}
-                                >
-                                    {plan.priceCents === 0 ? `Start with ${plan.name}` : `Choose ${plan.name}`}
-                                </SubmitButton>
-                            </form>
-                            )}
-                        </PlanCard>
-                    ))}
-                </div>
+                <>
+                    {hasBoth && <IntervalSwitch basePath={STEP_PATH} interval={interval} />}
+                    <PlanCompare
+                        plans={shown}
+                        customFeatures={customFeatures}
+                        refundDays={REFUND_DAYS}
+                        selectedCode={picked}
+                        action={action}
+                    />
+                    <PlanFacts paddle={billingProvider() === "paddle"} />
+                </>
             )}
         </AuthCard>
     );

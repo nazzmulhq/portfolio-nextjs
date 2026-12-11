@@ -2,15 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
-import { Icon } from "@src/components/quickdb-portal/icons";
 import PlanCompare from "@src/components/quickdb-portal/PlanCompare";
+import { IntervalSwitch, PlanFacts, plansForInterval } from "@src/components/quickdb-portal/PlanPageParts";
 import { withQuery } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, getPortalSession } from "@src/lib/qdb/portalAuth";
 import { CHOOSE_PLAN, MEMBER_HOME, PROFILE_PAGE, PUBLIC_PLANS } from "@src/lib/qdb/portalPaths";
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { getUserEffectivePlanLimits, listPublicPlans } from "@src/lib/qdb/services/entitlementService";
 import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyService";
-import { REFUND_DAYS, REFUND_PAGE, TERMS_PAGE } from "@src/lib/qdb/legal";
+import { REFUND_DAYS } from "@src/lib/qdb/legal";
 import { billingProvider, planOnSale } from "@src/lib/qdb/services/stripeService";
 import type { PlanWithFeatures } from "@src/lib/qdb/services/types";
 
@@ -65,11 +65,7 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
     const currentCode = running ? current.planCode : null;
     const paddle = billingProvider() === "paddle";
 
-    // Monthly / yearly switch only when both kinds of paid plan exist.
-    const intervals = new Set(plans.filter(p => p.priceCents > 0).map(p => p.billingInterval));
-    const hasBoth = intervals.has("month") && intervals.has("year");
-    const wanted = firstParam(params.interval) === "year" ? "year" : "month";
-    const shownPlans = hasBoth ? plans.filter(p => p.priceCents === 0 || p.billingInterval === wanted) : plans;
+    const { shown: shownPlans, hasBoth, interval } = plansForInterval(plans, firstParam(params.interval));
 
     /** A plan's button, at the top and bottom of the comparison. */
     const action = (plan: PlanWithFeatures) => {
@@ -125,16 +121,7 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
                 </p>
             }
         >
-            {hasBoth && (
-                <nav className="qdb-seg qdb-seg-start" aria-label="Billing interval">
-                    <Link href={withQuery(PUBLIC_PLANS, { interval: "month" })} aria-current={wanted === "month" ? "true" : undefined} scroll={false}>
-                        Monthly
-                    </Link>
-                    <Link href={withQuery(PUBLIC_PLANS, { interval: "year" })} aria-current={wanted === "year" ? "true" : undefined} scroll={false}>
-                        Yearly
-                    </Link>
-                </nav>
-            )}
+            {hasBoth && <IntervalSwitch basePath={PUBLIC_PLANS} interval={interval} />}
             {plans.length === 0 ? (
                 <div className="qdb-alert qdb-alert-warn">
                     <span>No plans are open for sign-up right now. Please check back later.</span>
@@ -148,31 +135,7 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
                         currentCode={currentCode}
                         action={action}
                     />
-                    <ul className="qdb-plan-facts">
-                        <li>
-                            <Icon name="card" /> Prices in US dollars
-                            {paddle ? "; sales tax or VAT is added at checkout where it applies" : ""}.
-                        </li>
-                        <li>
-                            <Icon name="shield" /> Full refund within {REFUND_DAYS} days of any payment.{" "}
-                            <Link href={REFUND_PAGE} className="qdb-link" prefetch={false}>
-                                Refund Policy
-                            </Link>
-                        </li>
-                        <li>
-                            <Icon name="clock" /> Cancel any time from Plan &amp; billing; you keep the plan until the
-                            period you paid for ends.
-                        </li>
-                        {paddle && (
-                            <li>
-                                <Icon name="shield" /> Paddle.com, our reseller and Merchant of Record, handles payment
-                                (card, PayPal, Apple Pay, Google Pay) and tax.{" "}
-                                <Link href={TERMS_PAGE} className="qdb-link" prefetch={false}>
-                                    Terms
-                                </Link>
-                            </li>
-                        )}
-                    </ul>
+                    <PlanFacts paddle={paddle} />
                 </>
             )}
         </AuthCard>
