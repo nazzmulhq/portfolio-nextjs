@@ -77,7 +77,8 @@ export type PermissionGroup =
  * 2 = the first eleven, 3 = with session_kill, 4 = with the grid, script,
  * saved-query and dashboard actions, 5 = all of them).
  * Mirrors PERMISSIONS in QuickDB's `src/core/licensing/features.ts`, which
- * enforces them; `tools` is only where the admin console explains them.
+ * enforces them. `tools` lists the tools each one is checked in, its home
+ * tool first: the admin console nests the action under each of them.
  */
 export const PLAN_PERMISSIONS: readonly {
     key: string;
@@ -86,16 +87,16 @@ export const PLAN_PERMISSIONS: readonly {
     description: string;
     tools: readonly string[];
 }[] = [
-    { key: "schema_create", name: "Create databases & tables", group: "Schema", description: "Create databases, schemas, tables, views and indexes, from the sidebar, Table Manager, ERD or SQL", tools: ["connections", "erd", "query_console"] },
-    { key: "schema_alter", name: "Change table structure", group: "Schema", description: "Add, change, rename or move columns and tables", tools: ["connections", "schema_compare", "query_console"] },
-    { key: "schema_drop", name: "Drop & empty", group: "Schema", description: "Drop or empty databases, schemas, tables, views and indexes", tools: ["connections", "query_console"] },
+    { key: "schema_create", name: "Create databases & tables", group: "Schema", description: "Create databases, schemas, tables, views and indexes, from the sidebar, Table Manager, ERD or SQL", tools: ["connections", "erd", "query_console", "schema_compare"] },
+    { key: "schema_alter", name: "Change table structure", group: "Schema", description: "Add, change, rename or move columns and tables", tools: ["connections", "schema_compare", "query_console", "table_viewer", "erd"] },
+    { key: "schema_drop", name: "Drop & empty", group: "Schema", description: "Drop or empty databases, schemas, tables, views and indexes", tools: ["connections", "query_console", "schema_compare"] },
     { key: "data_insert", name: "Add rows", group: "Data", description: "Insert rows in the table grid, Seed Data, SQL Console and AI agents", tools: ["table_viewer", "seed_data", "query_console"] },
     { key: "data_update", name: "Edit rows", group: "Data", description: "Change cell values in the table grid, and run UPDATE, MERGE or procedures", tools: ["table_viewer", "query_console"] },
     { key: "data_delete", name: "Delete rows", group: "Data", description: "Delete rows in the table grid and run DELETE statements", tools: ["table_viewer", "query_console"] },
     { key: "data_import", name: "Import & restore", group: "Data", description: "Import files, restore backups and transfer data into a database", tools: ["import_export"] },
-    { key: "data_export", name: "Export & backup", group: "Data", description: "Export tables and query results, and take backups", tools: ["import_export", "table_viewer", "query_console"] },
-    { key: "visualization", name: "Visualization", group: "Charts", description: "Turn table rows and query results into charts", tools: ["table_viewer", "query_console", "query_builder"] },
-    { key: "export_image", name: "Image download", group: "Charts", description: "Download charts, dashboards and ER diagrams as PNG or SVG", tools: ["erd", "dashboards", "ml_playground"] },
+    { key: "data_export", name: "Export & backup", group: "Data", description: "Export tables and query results, and take backups", tools: ["import_export", "table_viewer", "query_console", "monitoring_history", "ai_chat"] },
+    { key: "visualization", name: "Visualization", group: "Charts", description: "Turn table rows and query results into charts", tools: ["table_viewer", "query_console", "query_builder", "ai_chat"] },
+    { key: "export_image", name: "Image download", group: "Charts", description: "Download charts, dashboards and ER diagrams as PNG or SVG", tools: ["erd", "dashboards", "ml_playground", "table_viewer", "query_console"] },
     { key: "mcp_write", name: "AI agent writes", group: "AI agents", description: "Let AI agents change data or schema through QuickDB's MCP tools (reads need MCP Tools & AI Agents)", tools: ["mcp"] },
     { key: "session_kill", name: "Stop sessions", group: "Server", description: "Stop other sessions and running queries from Server Monitor, SQL (KILL, pg_terminate_backend) or AI agents", tools: ["server_monitor", "query_console", "mcp"] },
     // fv 4: the grid actions, create scripts, saved queries and dashboards.
