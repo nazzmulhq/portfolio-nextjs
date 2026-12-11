@@ -46,26 +46,34 @@ export function PlanFacts({ paddle }: { paddle: boolean }) {
     return (
         <ul className="qdb-plan-facts">
             <li>
-                <Icon name="card" /> Prices in US dollars
-                {paddle ? "; sales tax or VAT is added at checkout where it applies" : ""}.
+                <Icon name="card" />
+                <span>
+                    Prices in US dollars{paddle ? "; sales tax or VAT is added at checkout where it applies" : ""}.
+                </span>
             </li>
             <li>
-                <Icon name="shield" /> Full refund within {REFUND_DAYS} days of any payment.{" "}
-                <Link href={REFUND_PAGE} className="qdb-link" prefetch={false}>
-                    Refund Policy
-                </Link>
+                <Icon name="shield" />
+                <span>
+                    Full refund within {REFUND_DAYS} days of any payment.{" "}
+                    <Link href={REFUND_PAGE} className="qdb-link" prefetch={false}>
+                        Refund Policy
+                    </Link>
+                </span>
             </li>
             <li>
-                <Icon name="clock" /> Cancel any time from Plan &amp; billing; you keep the plan until the period you
-                paid for ends.
+                <Icon name="clock" />
+                <span>Cancel any time from Plan &amp; billing; you keep the plan until the period you paid for ends.</span>
             </li>
             {paddle && (
                 <li>
-                    <Icon name="shield" /> Paddle.com, our reseller and Merchant of Record, handles payment (card,
-                    PayPal, Apple Pay, Google Pay) and tax.{" "}
-                    <Link href={TERMS_PAGE} className="qdb-link" prefetch={false}>
-                        Terms
-                    </Link>
+                    <Icon name="shield" />
+                    <span>
+                        Paddle.com, our reseller and Merchant of Record, handles payment (card, PayPal, Apple Pay,
+                        Google Pay) and tax.{" "}
+                        <Link href={TERMS_PAGE} className="qdb-link" prefetch={false}>
+                            Terms
+                        </Link>
+                    </span>
                 </li>
             )}
         </ul>
