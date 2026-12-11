@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
+import { formatMoney } from "@src/components/quickdb-portal/format";
 import PlanCompare from "@src/components/quickdb-portal/PlanCompare";
 import { IntervalSwitch, PlanFacts, plansForInterval } from "@src/components/quickdb-portal/PlanPageParts";
-import { withQuery } from "@src/components/quickdb-portal/ui";
+import { PickBar } from "@src/components/quickdb-portal/PlanPicker";
 import { getPortalPolicy, getPortalSession } from "@src/lib/qdb/portalAuth";
 import { CHOOSE_PLAN, MEMBER_HOME, PROFILE_PAGE, PUBLIC_PLANS } from "@src/lib/qdb/portalPaths";
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
@@ -67,39 +68,25 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
 
     const { shown: shownPlans, hasBoth, interval } = plansForInterval(plans, firstParam(params.interval));
 
-    /** A plan's button, at the top and bottom of the comparison. */
-    const action = (plan: PlanWithFeatures) => {
-        const cls = "qdb-btn qdb-btn-block qdb-btn-sm";
-        if (currentCode === plan.code) {
-            return (
-                <span className={`${cls} qdb-btn-muted`} aria-disabled="true">
-                    Current plan
-                </span>
-            );
-        }
-        if (!planOnSale(plan)) {
-            return (
-                <span className={`${cls} qdb-btn-muted`} aria-disabled="true">
-                    Not on sale yet
-                </span>
-            );
-        }
-        return (
-            // A plain link, not <Link>: prefetching would run the route handler.
-            <a
-                href={withQuery(CHOOSE_PLAN, { plan: plan.code })}
-                className={`${cls} ${plan.badgeLabel ? "qdb-btn-primary" : "qdb-btn-secondary"}`}
-            >
-                {plan.priceCents === 0 ? `Start with ${plan.name}` : `Buy ${plan.name}`}
-            </a>
-        );
-    };
+    // Plans are chosen in the table's headers; the bar under it names the
+    // choice and its one button opens billing/choose (a GET that buys nothing).
+    const unavailable = (plan: PlanWithFeatures) =>
+        currentCode === plan.code ? "Current plan" : planOnSale(plan) ? null : "Not on sale yet";
+    const choosable = shownPlans.filter(p => !unavailable(p));
+    const defaultCode = (choosable.find(p => p.badgeLabel) ?? choosable[0])?.code ?? null;
+    const next = member ? "on the next page" : "after you sign in or create your account";
+    const summary = (p: PlanWithFeatures) =>
+        p.priceCents === 0
+            ? `${p.name} is free, with no card needed. You start it ${next}.`
+            : `${p.name} is ${formatMoney(p.priceCents, p.currency)} a ${p.billingInterval === "year" ? "year" : "month"}. You pay ${next}${
+                  paddle ? ", through Paddle" : ""
+              }, with a full refund within ${REFUND_DAYS} days.`;
 
     return (
         <AuthCard
             layout="wide"
             title="QuickDB plans"
-            subtitle="Every plan works in the QuickDB extension for VS Code and the desktop app. Compare them below, pick one, then sign in (or create your account) and pay on the next page."
+            subtitle="Every plan works in the QuickDB extension for VS Code and the desktop app. Click a plan in the table to choose it, then continue: you sign in (or create your account) and pay on the next page."
             errorMessage={firstParam(params.error) ?? null}
             notice={
                 <p className="qdb-hint">
@@ -128,13 +115,18 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
                 </div>
             ) : (
                 <>
-                    <PlanCompare
-                        plans={shownPlans}
-                        customFeatures={customFeatures}
-                        refundDays={REFUND_DAYS}
-                        currentCode={currentCode}
-                        action={action}
-                    />
+                    <form method="get" action={CHOOSE_PLAN} className="qdb-pick qdb-pick-page">
+                        <PlanCompare
+                            plans={shownPlans}
+                            customFeatures={customFeatures}
+                            refundDays={REFUND_DAYS}
+                            currentCode={currentCode}
+                            select={{ name: "plan", defaultCode, unavailable }}
+                        />
+                        {choosable.length > 0 && (
+                            <PickBar plans={shownPlans} summary={summary} hint="Click a plan in the table to choose it." />
+                        )}
+                    </form>
                     <PlanFacts paddle={paddle} />
                 </>
             )}
