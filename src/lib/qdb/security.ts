@@ -41,6 +41,8 @@ interface ClientLeaseClaims {
     sid: string;
     did: string;
     plan: string;
+    /** The plan's name as the admin wrote it ("Team Pro"): the extension's lock texts say "Upgrade from the QuickDB <name> plan". */
+    plan_name?: string;
     status: string;
     features: string[];
     /**
@@ -251,6 +253,7 @@ export function signClientAccessLease(input: {
     sessionId: string;
     deviceId: string;
     plan: string;
+    planName?: string;
     status: string;
     features: string[];
     limits?: Record<string, number>;
@@ -268,6 +271,7 @@ export function signClientAccessLease(input: {
         sid: input.sessionId,
         did: input.deviceId,
         plan: input.plan,
+        ...(input.planName ? { plan_name: input.planName } : {}),
         status: input.status,
         features: input.features,
         // 2: features also list the in-tool permissions; 3: including session_kill;

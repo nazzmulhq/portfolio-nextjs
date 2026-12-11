@@ -226,6 +226,7 @@ describe("Security & Defense-in-Depth Controls", () => {
             sessionId: "sess-xyz",
             deviceId: "dev-123",
             plan: "pro",
+            planName: "Team Pro",
             status: "active",
             features: ["connections", "data_compare", "ai_sql"],
             limits: { devices: 3 },
@@ -265,6 +266,8 @@ describe("Security & Defense-in-Depth Controls", () => {
         assert.equal(decoded?.sid, "sess-xyz");
         assert.equal(decoded?.did, "dev-123");
         assert.equal(decoded?.minv, "1.2.26");
+        // The plan's display name rides in the signed lease for the extension's lock texts.
+        assert.equal(decoded?.plan_name, "Team Pro");
         assert.deepEqual(decoded?.features, ["connections", "data_compare", "ai_sql"]);
     });
 
