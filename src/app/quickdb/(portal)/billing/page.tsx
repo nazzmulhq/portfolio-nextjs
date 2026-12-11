@@ -3,7 +3,6 @@ import Link from "next/link";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
 import { Icon } from "@src/components/quickdb-portal/icons";
-import PlanCard from "@src/components/quickdb-portal/PlanCard";
 import PlanCompare from "@src/components/quickdb-portal/PlanCompare";
 import { withQuery } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, getPortalSession } from "@src/lib/qdb/portalAuth";
@@ -71,11 +70,10 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
     const hasBoth = intervals.has("month") && intervals.has("year");
     const wanted = firstParam(params.interval) === "year" ? "year" : "month";
     const shownPlans = hasBoth ? plans.filter(p => p.priceCents === 0 || p.billingInterval === wanted) : plans;
-    const notOnSale = shownPlans.filter(p => !planOnSale(p));
 
-    /** A plan's button: on the cards and at the top and bottom of the comparison. */
-    const action = (plan: PlanWithFeatures, size: "md" | "sm" = "md") => {
-        const cls = `qdb-btn qdb-btn-block${size === "sm" ? " qdb-btn-sm" : ""}`;
+    /** A plan's button, at the top and bottom of the comparison. */
+    const action = (plan: PlanWithFeatures) => {
+        const cls = "qdb-btn qdb-btn-block qdb-btn-sm";
         if (currentCode === plan.code) {
             return (
                 <span className={`${cls} qdb-btn-muted`} aria-disabled="true">
@@ -96,7 +94,7 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
                 href={withQuery(CHOOSE_PLAN, { plan: plan.code })}
                 className={`${cls} ${plan.badgeLabel ? "qdb-btn-primary" : "qdb-btn-secondary"}`}
             >
-                {plan.priceCents === 0 ? `Start with ${plan.name}` : size === "sm" ? `Buy ${plan.name}` : `Choose ${plan.name}`}
+                {plan.priceCents === 0 ? `Start with ${plan.name}` : `Buy ${plan.name}`}
             </a>
         );
     };
@@ -137,48 +135,24 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
                     </Link>
                 </nav>
             )}
-            {notOnSale.length > 0 && (
-                <div className="qdb-alert qdb-alert-warn">
-                    <Icon name="alert" />
-                    <span>
-                        {notOnSale.length === shownPlans.filter(p => p.priceCents > 0).length
-                            ? "Paid plans aren't on sale online yet. Free plans work now."
-                            : `Not on sale online yet: ${notOnSale.map(p => p.name).join(", ")}.`}
-                    </span>
-                </div>
-            )}
             {plans.length === 0 ? (
                 <div className="qdb-alert qdb-alert-warn">
                     <span>No plans are open for sign-up right now. Please check back later.</span>
                 </div>
             ) : (
                 <>
-                    <div className="qdb-plans">
-                        {shownPlans.map(plan => (
-                            <PlanCard
-                                key={plan.id}
-                                plan={plan}
-                                customFeatures={customFeatures}
-                                current={currentCode === plan.code}
-                            >
-                                {action(plan)}
-                            </PlanCard>
-                        ))}
-                    </div>
-                    <p className="qdb-hint">
-                        <a href="#compare" className="qdb-link">
-                            Compare every tool and action
-                        </a>{" "}
-                        · Prices in US dollars{paddle ? "; sales tax or VAT is added at checkout where it applies" : ""}.
-                    </p>
                     <PlanCompare
                         plans={shownPlans}
                         customFeatures={customFeatures}
                         refundDays={REFUND_DAYS}
                         currentCode={currentCode}
-                        action={plan => action(plan, "sm")}
+                        action={action}
                     />
                     <ul className="qdb-plan-facts">
+                        <li>
+                            <Icon name="card" /> Prices in US dollars
+                            {paddle ? "; sales tax or VAT is added at checkout where it applies" : ""}.
+                        </li>
                         <li>
                             <Icon name="shield" /> Full refund within {REFUND_DAYS} days of any payment.{" "}
                             <Link href={REFUND_PAGE} className="qdb-link" prefetch={false}>
@@ -191,7 +165,7 @@ export default async function PublicPlansPage({ searchParams }: PageProps<"/quic
                         </li>
                         {paddle && (
                             <li>
-                                <Icon name="card" /> Paddle.com, our reseller and Merchant of Record, handles payment
+                                <Icon name="shield" /> Paddle.com, our reseller and Merchant of Record, handles payment
                                 (card, PayPal, Apple Pay, Google Pay) and tax.{" "}
                                 <Link href={TERMS_PAGE} className="qdb-link" prefetch={false}>
                                     Terms
