@@ -9,6 +9,7 @@ import { Icon } from "@src/components/quickdb-portal/icons";
 import PlanCard from "@src/components/quickdb-portal/PlanCard";
 import { Badge, Card, CsrfInput, EmptyRow, PageHeader, StatusBadge, UsageMeter, withQuery } from "@src/components/quickdb-portal/ui";
 import { EXTENSION_TOOLS, PLAN_PERMISSIONS } from "@src/lib/qdb/catalog";
+import { REFUND_DAYS, REFUND_PAGE } from "@src/lib/qdb/legal";
 import { getPortalPolicy, requireOnboardedPortalSession } from "@src/lib/qdb/portalAuth";
 import { MEMBER_HOME, PROFILE_PAGE, withFlash } from "@src/lib/qdb/portalPaths";
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
@@ -231,7 +232,13 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                                             Continue to payment
                                         </SubmitButton>
                                     </BillingForm>
-                                    <span className="qdb-hint">You can cancel any time from this page.</span>
+                                    <span className="qdb-hint">
+                                        You can cancel any time from this page, and get a full refund within{" "}
+                                        {REFUND_DAYS} days.{" "}
+                                        <Link href={REFUND_PAGE} prefetch={false} className="qdb-link">
+                                            Refund Policy
+                                        </Link>
+                                    </span>
                                 </>
                             ) : runningPaid ? (
                                 <p className="qdb-hint">Cancel your paid plan to move here when it ends.</p>

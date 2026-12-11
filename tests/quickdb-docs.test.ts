@@ -10,6 +10,7 @@ import {
     SOURCE_PAGES,
 } from "../src/components/quickdb-docs/nav";
 import { CLIPS } from "../src/components/quickdb-docs/clips";
+import { LEGAL_PAGES } from "../src/components/quickdb-docs/legalPages";
 import { SHOTS } from "../src/components/quickdb-docs/shots";
 import { TOUR } from "../src/components/quickdb-docs/tour";
 import { config } from "../src/proxy";
@@ -42,7 +43,11 @@ const quickdbMatchers = config.matcher
         re: new RegExp(`^${m}$`),
     }));
 
-const guideSegments = [...new Set(ALL_PAGES.map(p => p.slug.split("/")[0]))];
+/** Every prerendered page under /quickdb: the guide plus Terms, Privacy and Refunds. */
+const STATIC_PAGES = [...ALL_PAGES, ...LEGAL_PAGES];
+const guideSegments = [
+    ...new Set(STATIC_PAGES.map(p => p.slug.split("/")[0])),
+];
 const portal = portalSegments(APP_QUICKDB);
 
 describe("QuickDB user guide routes", () => {
@@ -62,7 +67,7 @@ describe("QuickDB user guide routes", () => {
     it("the proxy skips the guide home and every guide page", () => {
         for (const { prefix, re } of quickdbMatchers) {
             assert.ok(!re.test(prefix), `${prefix} is proxied`);
-            for (const p of ALL_PAGES) {
+            for (const p of STATIC_PAGES) {
                 const url = `${prefix}/${p.slug}`;
                 assert.ok(!re.test(url), `${url} is proxied`);
             }

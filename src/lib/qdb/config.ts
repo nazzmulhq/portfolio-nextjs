@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { TERMS_VERSION } from "./legal";
 
 type AppEnv = "development" | "test" | "production";
 type EmailProvider = "console" | "smtp" | "resend";
@@ -313,7 +314,7 @@ export function getQdbConfig(forceReload = false): QdbConfig {
         refreshTokenTtlSeconds: 2592000,
         webSessionTtlSeconds: 604800,
         refreshRaceGraceSeconds: 10,
-        termsVersion: "v1.0",
+        termsVersion: TERMS_VERSION,
     };
 
     return cachedConfig;

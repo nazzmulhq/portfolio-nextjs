@@ -28,6 +28,8 @@ export const GUIDE_AREAS = [
     "ai",
     "mcp",
     "reference",
+    // Terms, Privacy and Refunds (src/components/quickdb-docs/legalPages.ts).
+    "legal",
 ];
 
 const areas = GUIDE_AREAS.join("|");

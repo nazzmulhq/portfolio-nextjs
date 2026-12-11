@@ -3,6 +3,7 @@ import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
 import { CsrfInput, Field } from "@src/components/quickdb-portal/ui";
+import { PRIVACY_PAGE, TERMS_PAGE } from "@src/lib/qdb/legal";
 import { loadOnboardingStep } from "@src/lib/qdb/onboardingContext";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +47,18 @@ export default async function OnboardingStep1Page({ searchParams }: PageProps<"/
                         required
                         defaultChecked={Boolean(session.user.termsAcceptedAt)}
                     />
-                    <span>I agree to the QuickDB Terms of Service and Privacy Policy.</span>
+                    <span>
+                        I agree to the QuickDB{" "}
+                        {/* New tab, so the name typed above isn't lost. */}
+                        <a href={TERMS_PAGE} target="_blank" rel="noopener" className="qdb-link">
+                            Terms of Service
+                        </a>{" "}
+                        and{" "}
+                        <a href={PRIVACY_PAGE} target="_blank" rel="noopener" className="qdb-link">
+                            Privacy Policy
+                        </a>
+                        .
+                    </span>
                 </label>
 
                 <SubmitButton block pendingLabel="Saving">
