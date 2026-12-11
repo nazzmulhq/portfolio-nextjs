@@ -5,10 +5,11 @@ import { buildSecureCookieOptions, redirect303 } from "../http";
 import { extractClientIp, logSecurityEvent } from "../rateLimit";
 import { signCookiePayload } from "../security";
 import { getRequiredOnboardingStep } from "../services/onboardingService";
-import { getPlatformPolicy, isAdminMfaRequired } from "../services/platformPolicyService";
+import { getPlatformPolicy, isAdminMfaRequired, plansVisibleToMembers } from "../services/platformPolicyService";
 import { createWebSession } from "../services/sessionService";
 import { hasAdminAccess, type SafeUserDto } from "../services/types";
-import { ADMIN_HOME, MEMBER_HOME } from "../portalPaths";
+import { clearPlanPick, QDB_PLAN_PICK_COOKIE_NAME, readPlanPick } from "../planPick";
+import { ADMIN_HOME, billingPathForPlan, MEMBER_HOME } from "../portalPaths";
 
 export type WebLoginIntent = "member" | "admin";
 
@@ -55,17 +56,31 @@ export async function finalizeWebAuthenticationRedirect(input: {
 
     const policy = await getPlatformPolicy();
     const pendingStep = getRequiredOnboardingStep(input.user, policy);
+    // A plan picked on the public plans page before signing in (planPick.ts).
+    // Onboarding keeps it for `completedOnboardingRedirect`.
+    const pick = readPlanPick(input.req.cookies.get(QDB_PLAN_PICK_COOKIE_NAME)?.value);
+    let usedPick = false;
     let targetPath = MEMBER_HOME;
     if (pendingStep) {
         targetPath = `/quickdb/onboarding/${pendingStep}`;
     } else if (input.extAuthTxId && intent !== "admin") {
         targetPath = "/quickdb/extension/callback";
+    } else if (
+        pick &&
+        intent !== "admin" &&
+        plansVisibleToMembers(policy) &&
+        !(hasAdminAccess(input.user) && isAdminMfaRequired(policy, input.user))
+    ) {
+        // Straight to Plan & billing with that plan's checkout open.
+        targetPath = billingPathForPlan(pick);
+        usedPick = true;
     } else if (hasAdminAccess(input.user)) {
         // A brand-new session is never MFA-verified yet.
         targetPath = isAdminMfaRequired(policy, input.user) ? "/quickdb/admin/login/mfa" : ADMIN_HOME;
     }
 
     const response = redirect303(targetPath);
+    if (usedPick) clearPlanPick(response);
     response.cookies.set(
         QDB_SESSION_COOKIE_NAME,
         session.rawSessionToken,

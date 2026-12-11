@@ -62,8 +62,8 @@ export async function getAccessPolicy() {
         // lock, or hidden. `access_revision` moves with every change that
         // shapes a lease (accessRevision.ts): the extension renews when it
         // does. `plans_visible` is false in "Login only" mode, where members
-        // can't pick a plan, so lock tooltips say to ask the admin instead of
-        // to upgrade.
+        // can't pick a plan (the extension no longer reads it: its locks name
+        // the lease's `plan_name` and link to Plan & billing).
         platform: {
             login_required: true,
             paid_plans_enabled: true,
@@ -124,9 +124,13 @@ export async function issueClientLease(input: {
     }
 
     let loginOnlyFallback: string[] | null = null;
+    // The plan whose tools the lease lists, by the name the admin gave it: the
+    // extension's lock cards show it as their plan badge.
+    let planName: string | null = subEligible ? entitlements.subscription.planName || null : null;
     if (!subEligible && policy.planMode === "login_only") {
         const defaultPlan = await findActivePlan(policy.defaultPlanCode);
         loginOnlyFallback = defaultPlan ? planToolIds(defaultPlan) : null;
+        planName = defaultPlan?.name || null;
     }
     const features = allowedToolIds(entitlements, policy, loginOnlyFallback);
     const limits = { devices: entitlements.device.device_limit };
@@ -135,6 +139,7 @@ export async function issueClientLease(input: {
         sessionId: input.ctx.sessionId,
         deviceId: input.ctx.deviceId,
         plan,
+        planName: planName ?? undefined,
         status,
         features,
         limits,

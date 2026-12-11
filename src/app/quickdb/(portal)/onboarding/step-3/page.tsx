@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam } from "@src/components/quickdb-portal/Flash";
 import PlanCard from "@src/components/quickdb-portal/PlanCard";
 import { CsrfInput } from "@src/components/quickdb-portal/ui";
 import { loadOnboardingStep } from "@src/lib/qdb/onboardingContext";
+import { QDB_PLAN_PICK_COOKIE_NAME, readPlanPick } from "@src/lib/qdb/planPick";
 import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { listPublicPlans } from "@src/lib/qdb/services/entitlementService";
 import { hasRunningPlan } from "@src/lib/qdb/services/onboardingService";
@@ -43,6 +45,8 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
     }
 
     const [plans, customFeatures] = await Promise.all([listPublicPlans(), listCustomFeatures()]);
+    // The plan picked on the public plans page before signing in, if any.
+    const picked = readPlanPick((await cookies()).get(QDB_PLAN_PICK_COOKIE_NAME)?.value);
 
     return (
         <AuthCard
@@ -60,13 +64,13 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
             ) : (
                 <div className="qdb-plans">
                     {plans.map(plan => (
-                        <PlanCard key={plan.id} plan={plan} customFeatures={customFeatures}>
+                        <PlanCard key={plan.id} plan={plan} customFeatures={customFeatures} selected={plan.code === picked}>
                             <form method="post" action={ACTION}>
                                 <CsrfInput token={session.csrfToken} />
                                 <input type="hidden" name="plan_code" value={plan.code} />
                                 <SubmitButton
                                     block
-                                    variant={plan.badgeLabel ? "primary" : "secondary"}
+                                    variant={plan.code === picked || (!picked && plan.badgeLabel) ? "primary" : "secondary"}
                                     pendingLabel={plan.priceCents === 0 ? "Setting up" : "Opening checkout"}
                                 >
                                     {plan.priceCents === 0 ? `Start with ${plan.name}` : `Choose ${plan.name}`}

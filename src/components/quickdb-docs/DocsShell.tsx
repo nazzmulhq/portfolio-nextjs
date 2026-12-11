@@ -5,6 +5,7 @@ import ThemeToggle from "@src/components/ThemeToggle";
 import { LINKS } from "./product";
 import DocsSearch from "./DocsSearch";
 import DocsSidebar, { type SidePage, type SideSection } from "./DocsSidebar";
+import PlansLink from "./PlansLink";
 import {
     DOCS_BASE,
     NAV,
@@ -64,6 +65,7 @@ export default function DocsShell({ children }: { children: ReactNode }) {
                     </Link>
                     <DocsSearch index={SEARCH_INDEX} />
                     <nav className="qd-top-links" aria-label="Site">
+                        <PlansLink variant="nav" />
                         <Link href={docHref("get-started/install")}>
                             Install
                         </Link>

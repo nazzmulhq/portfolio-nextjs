@@ -103,6 +103,11 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
     const running = current.status === "active" || current.status === "trialing";
     const runningPaid = running && current.isPaid;
     const canceled = firstParam(params.canceled) === "1";
+    // `?plan=<code>`: a plan picked on the public plans page (or a "Buy" link),
+    // shown selected with its checkout open at the top.
+    const pickCode = firstParam(params.plan)?.trim().toLowerCase();
+    const picked = pickCode ? plans.find(p => p.code === pickCode) : undefined;
+    const pickedIsCurrent = Boolean(picked && running && picked.code === current.planCode);
     const per = current.billingInterval === "year" ? "year" : "month";
 
     // What the member can use right now (admin overrides and date gates included).
@@ -133,6 +138,7 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
     const hasBoth = intervals.has("month") && intervals.has("year");
     const wanted = firstParam(params.interval) === "year" || firstParam(params.interval) === "month"
         ? firstParam(params.interval)
+        : picked && picked.priceCents > 0 ? picked.billingInterval
         : current.isPaid ? current.billingInterval : "month";
     const shownPlans = hasBoth ? plans.filter(p => p.priceCents === 0 || p.billingInterval === wanted) : plans;
     const upgrade = plans
@@ -165,8 +171,74 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
             />
             <Flash
                 ok={firstParam(params.ok) ?? null}
-                error={canceled ? "Checkout was canceled, so nothing was charged." : firstParam(params.error) ?? null}
+                error={
+                    canceled
+                        ? "Checkout was canceled, so nothing was charged."
+                        : firstParam(params.error) ?? (pickCode && !picked ? "invalid_plan" : null)
+                }
             />
+
+            {picked && (
+                <section className="qdb-card qdb-checkout" id="checkout" aria-labelledby="checkout-heading">
+                    <div className="qdb-card-row">
+                        <span className="qdb-eyebrow">Your selected plan</span>
+                        <Link href={MEMBER_HOME} className="qdb-link qdb-small" scroll={false}>
+                            Choose another plan
+                        </Link>
+                    </div>
+                    <div className="qdb-checkout-body">
+                        <div className="qdb-checkout-plan">
+                            <h2 className="qdb-h2" id="checkout-heading">
+                                {picked.name}
+                            </h2>
+                            <span className="qdb-plan-price">
+                                {formatMoney(picked.priceCents, picked.currency)}
+                                <small> / {picked.billingInterval === "year" ? "year" : "month"}</small>
+                            </span>
+                            <p className="qdb-small qdb-muted">
+                                {picked.description || (picked.priceCents === 0 ? "No card needed." : "")}
+                            </p>
+                        </div>
+                        <div className="qdb-checkout-pay">
+                            {pickedIsCurrent ? (
+                                <p className="qdb-hint">This is already your plan: nothing to pay.</p>
+                            ) : picked.priceCents > 0 ? (
+                                <>
+                                    <span className="qdb-eyebrow">Payment</span>
+                                    <ul className="qdb-list">
+                                        <li>
+                                            <Icon name="card" className="qdb-list-icon" />
+                                            <span className="qdb-list-main">
+                                                <span className="qdb-list-title">Card, through Stripe</span>
+                                                <span className="qdb-list-sub">
+                                                    Receipt to {user.email}. QuickDB never sees your card number.
+                                                </span>
+                                            </span>
+                                        </li>
+                                    </ul>
+                                    <BillingForm csrf={session.csrfToken} action="checkout" planCode={picked.code}>
+                                        <SubmitButton block pendingLabel="Opening checkout">
+                                            Continue to payment
+                                        </SubmitButton>
+                                    </BillingForm>
+                                    <span className="qdb-hint">You can cancel any time from this page.</span>
+                                </>
+                            ) : runningPaid ? (
+                                <p className="qdb-hint">Cancel your paid plan to move here when it ends.</p>
+                            ) : (
+                                <>
+                                    <span className="qdb-hint">Free: no card needed.</span>
+                                    <BillingForm csrf={session.csrfToken} action="switch_free" planCode={picked.code}>
+                                        <SubmitButton block pendingLabel="Switching">
+                                            Switch to {picked.name}
+                                        </SubmitButton>
+                                    </BillingForm>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                </section>
+            )}
 
             <div className="qdb-grid qdb-grid-side">
                 <section className="qdb-card" aria-labelledby="current-plan">
@@ -309,10 +381,10 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                     </div>
                     {hasBoth && (
                         <nav className="qdb-seg" aria-label="Billing interval">
-                            <Link href={withQuery(MEMBER_HOME, { interval: "month" })} aria-current={wanted === "month" ? "true" : undefined} scroll={false}>
+                            <Link href={withQuery(MEMBER_HOME, { interval: "month", plan: picked?.code })} aria-current={wanted === "month" ? "true" : undefined} scroll={false}>
                                 Monthly
                             </Link>
-                            <Link href={withQuery(MEMBER_HOME, { interval: "year" })} aria-current={wanted === "year" ? "true" : undefined} scroll={false}>
+                            <Link href={withQuery(MEMBER_HOME, { interval: "year", plan: picked?.code })} aria-current={wanted === "year" ? "true" : undefined} scroll={false}>
                                 Yearly
                             </Link>
                         </nav>
@@ -322,7 +394,13 @@ export default async function SettingsBillingPage({ searchParams }: PageProps<"/
                     {shownPlans.map(plan => {
                         const isCurrent = running && plan.code === current.planCode;
                         return (
-                            <PlanCard key={plan.id} plan={plan} customFeatures={customFeatures} current={isCurrent}>
+                            <PlanCard
+                                key={plan.id}
+                                plan={plan}
+                                customFeatures={customFeatures}
+                                current={isCurrent}
+                                selected={picked?.code === plan.code}
+                            >
                                 {isCurrent ? (
                                     <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
                                         Current plan

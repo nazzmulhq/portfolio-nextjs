@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import AuthCard from "@src/components/quickdb-portal/AuthCard";
@@ -13,6 +14,10 @@ import {
     getPortalSession,
     resolvePostLoginPath,
 } from "@src/lib/qdb/portalAuth";
+import { QDB_PLAN_PICK_COOKIE_NAME, readPlanPick } from "@src/lib/qdb/planPick";
+import { PUBLIC_PLANS } from "@src/lib/qdb/portalPaths";
+import { findActivePlan } from "@src/lib/qdb/services/entitlementService";
+import { plansVisibleToMembers } from "@src/lib/qdb/services/platformPolicyService";
 
 export const dynamic = "force-dynamic";
 
@@ -40,9 +45,22 @@ export default async function QuickDbLoginPage({ searchParams }: PageProps<"/qui
               : null;
     const methods = policy.loginMethods;
     const anyOAuth = methods.google || methods.github;
+    const plansVisible = plansVisibleToMembers(policy);
+    // A plan picked on the public plans page: checkout opens right after sign-in.
+    const pickCode = plansVisible ? readPlanPick((await cookies()).get(QDB_PLAN_PICK_COOKIE_NAME)?.value) : null;
+    const picked = pickCode ? await findActivePlan(pickCode) : null;
 
     const notices = (
         <>
+            {picked && picked.isPublic && (
+                <div className="qdb-alert qdb-alert-info">
+                    <Icon name="card" />
+                    <span>
+                        Sign in or create your account to continue with the {picked.name} plan. Its checkout opens right
+                        after.
+                    </span>
+                </div>
+            )}
             {policy.maintenanceMode && (
                 <div className="qdb-alert qdb-alert-warn">
                     <Icon name="alert" />
@@ -118,6 +136,11 @@ export default async function QuickDbLoginPage({ searchParams }: PageProps<"/qui
                 </form>
             )}
 
+            {plansVisible && !picked && (
+                <p className="qdb-hint">
+                    Comparing plans? <Link href={PUBLIC_PLANS} className="qdb-link">See QuickDB plans</Link>.
+                </p>
+            )}
             <p className="qdb-hint">
                 Administrator? Use the <Link href="/quickdb/admin/login" className="qdb-link">admin sign-in</Link>.
             </p>

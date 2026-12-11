@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getQdbConfig } from "@src/lib/qdb/config";
 import { readExtAuthTxFromRequest, redirect303 } from "@src/lib/qdb/http";
 import { withPortalSessionPost } from "@src/lib/qdb/routers/formHelpers";
+import { clearPlanPick } from "@src/lib/qdb/planPick";
 import { completedOnboardingRedirect } from "@src/lib/qdb/routers/onboardingRedirect";
 import { onboardingStep3Schema } from "@src/lib/qdb/sanitize";
 import { findActivePlan } from "@src/lib/qdb/services/entitlementService";
@@ -62,7 +63,8 @@ export async function POST(req: NextRequest) {
                     const suffix = outcome.error ? `?error=${outcome.error}` : "";
                     return redirect303(`${outcome.redirectTo}${suffix}`);
                 }
-                return completedOnboardingRedirect(req, session);
+                // The member chose here, so a plan picked before signing in is settled.
+                return clearPlanPick(completedOnboardingRedirect(req, session, { usePick: false }));
             }
 
             const cfg = getQdbConfig();
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest) {
                 extAuthTxId: readExtAuthTxFromRequest(req),
             });
 
-            return redirect303(checkout.checkoutUrl);
+            return clearPlanPick(redirect303(checkout.checkoutUrl));
         },
     );
 }
