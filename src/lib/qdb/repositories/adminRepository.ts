@@ -326,6 +326,15 @@ export const adminRepository = {
         });
     },
 
+    /** Links a plan to the Paddle price it sells (admin Paddle setup). */
+    async setPlanPaddlePriceId(planId: string, paddlePriceId: string): Promise<boolean> {
+        const res = await executeSql(
+            `UPDATE subscription_plans SET paddle_price_id = ?, updated_at = UTC_TIMESTAMP(6) WHERE id = ?`,
+            [paddlePriceId, planId],
+        );
+        return res.affectedRows > 0;
+    },
+
     async updatePlan(input: {
         id: string;
         name: string;
