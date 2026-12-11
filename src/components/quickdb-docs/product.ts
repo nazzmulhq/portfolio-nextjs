@@ -165,5 +165,10 @@ export const LINKS = {
     marketplace:
         "https://marketplace.visualstudio.com/items?itemName=QuickDB.quickdb",
     openVsx: "https://open-vsx.org/extension/quickdb/quickdb",
+    /** Opens QuickDB's page inside VS Code (the link the Marketplace's own Install button uses). */
     vscodeInstall: "vscode:extension/QuickDB.quickdb",
+    /** The same for Cursor, which installs from Open VSX. */
+    cursorInstall: "cursor:extension/quickdb.quickdb",
+    /** Terminal install; Cursor, Windsurf and VSCodium take the same flags with their own command. */
+    cliInstall: "code --install-extension quickdb.quickdb",
 };

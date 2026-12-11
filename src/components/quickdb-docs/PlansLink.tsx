@@ -24,10 +24,10 @@ function plansVisible(): Promise<boolean> {
 }
 
 /**
- * The guide's link to the public plans page: "Plans" in the header, or a
- * callout on the guide's home page. Shown only while plans are on sale.
+ * The guide's link to the public plans page: "Plans" in the header, or a line
+ * in the install panel on the guide's home page. Shown only while plans are on sale.
  */
-export default function PlansLink({ variant }: { variant: "nav" | "callout" }) {
+export default function PlansLink({ variant }: { variant: "nav" | "install" }) {
     const [show, setShow] = useState(false);
     useEffect(() => {
         let live = true;
@@ -49,14 +49,14 @@ export default function PlansLink({ variant }: { variant: "nav" | "callout" }) {
         );
     }
     return (
-        <div className="qd-callout">
-            <span className="qd-callout-label">Plans</span>
-            <p>
-                Compare what each QuickDB plan unlocks, then pick one: you sign in and pay on the next page.{" "}
-                <Link href={PLANS_PAGE} prefetch={false}>
-                    See QuickDB plans
-                </Link>
-            </p>
-        </div>
+        <p className="qd-install-plans">
+            <span>
+                After installing, sign in with a QuickDB account. Your plan decides which tools open, and you can
+                compare them before you sign up.
+            </span>
+            <Link href={PLANS_PAGE} prefetch={false} className="qd-install-plans-link">
+                See QuickDB plans
+            </Link>
+        </p>
     );
 }

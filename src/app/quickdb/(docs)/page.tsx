@@ -4,8 +4,8 @@ import Clip from "@src/components/quickdb-docs/Clip";
 import { CLIPS } from "@src/components/quickdb-docs/clips";
 import Codicon from "@src/components/quickdb-docs/Codicon";
 import DocsPage from "@src/components/quickdb-docs/DocsPage";
+import InstallPanel from "@src/components/quickdb-docs/InstallPanel";
 import { plain } from "@src/components/quickdb-docs/Inline";
-import PlansLink from "@src/components/quickdb-docs/PlansLink";
 import {
     ALL_PAGES,
     DOCS_BASE,
@@ -121,11 +121,14 @@ export default function QuickDbDocsHome() {
             </p>
             <h1 className="qd-h1">QuickDB documentation</h1>
             <p className="qd-lead">
-                QuickDB is a database client for VS Code. This guide walks
-                through every feature step by step, with screenshots of the real
-                extension, so you always know where to click and what happens
-                next.
+                QuickDB is a database client for VS Code and the editors built
+                on it. Connect to 85 databases, query and edit them, chart and
+                compare them, and let AI agents work with them over MCP. This
+                guide walks through every feature step by step, with screenshots
+                of the real extension.
             </p>
+
+            <InstallPanel />
 
             <Clip
                 id="tour-chart"
@@ -147,8 +150,6 @@ export default function QuickDbDocsHome() {
                     </li>
                 ))}
             </ol>
-
-            <PlansLink variant="callout" />
 
             <h2 className="qd-h2" id="tour">
                 See it in action
