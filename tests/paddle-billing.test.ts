@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { compareSections, featureCell, rowIsSame } from "../src/components/quickdb-portal/PlanCompare";
+import { hmacSha256Hex } from "../src/lib/qdb/crypto";
+import {
+    mapPaddleStatus,
+    PADDLE_PRICE_ID_RE,
+    paddleApiBase,
+    paddleCheckoutUrl,
+    paddlePriceMismatch,
+    verifyPaddleSignature,
+} from "../src/lib/qdb/services/paddleService";
+import type { PlanWithFeatures } from "../src/lib/qdb/services/types";
+import { isPaddleCheckoutPath, portalCsp } from "../src/proxy";
+
+// Paddle Billing (paddleService.ts): webhook signatures, the price check that
+// keeps Paddle's charge equal to the plan's price, and the checkout page's CSP.
+
+const SECRET = "pdl_ntfset_test_secret";
+const BODY = '{"event_id":"evt_01","event_type":"transaction.completed","data":{"id":"txn_01"}}';
+const sign = (ts: number, body = BODY, secret = SECRET) => `ts=${ts};h1=${hmacSha256Hex(secret, `${ts}:${body}`)}`;
+
+describe("Paddle webhook signatures", () => {
+    const now = 1_800_000_000;
+    it("accepts Paddle's ts/h1 signature over ts:body", () => {
+        assert.ok(verifyPaddleSignature(BODY, sign(now), SECRET, now));
+        // A rotating secret sends two h1 values; either may match.
+        assert.ok(verifyPaddleSignature(BODY, `ts=${now};h1=deadbeef;h1=${sign(now).split("h1=")[1]}`, SECRET, now));
+    });
+    it("rejects a changed body, a wrong secret, old timestamps and junk", () => {
+        assert.ok(!verifyPaddleSignature(`${BODY} `, sign(now), SECRET, now));
+        assert.ok(!verifyPaddleSignature(BODY, sign(now, BODY, "other"), SECRET, now));
+        assert.ok(!verifyPaddleSignature(BODY, sign(now - 3600), SECRET, now));
+        assert.ok(!verifyPaddleSignature(BODY, null, SECRET, now));
+        assert.ok(!verifyPaddleSignature(BODY, "ts=abc;h1=00", SECRET, now));
+        assert.ok(!verifyPaddleSignature(BODY, sign(now), "", now));
+    });
+});
+
+describe("Paddle prices and ids", () => {
+    const plan = { priceCents: 1900, currency: "usd", billingInterval: "month" };
+    const price = {
+        id: "pri_01h8xce4x86pq3eppcmsch3nx",
+        status: "active",
+        unit_price: { amount: "1900", currency_code: "USD" },
+        billing_cycle: { interval: "month", frequency: 1 },
+    };
+    it("matches a price with the same amount, currency and interval", () => {
+        assert.equal(paddlePriceMismatch(price, plan), null);
+        assert.ok(PADDLE_PRICE_ID_RE.test(price.id));
+        assert.ok(!PADDLE_PRICE_ID_RE.test("price_1Pq123"));
+    });
+    it("names what differs", () => {
+        assert.match(paddlePriceMismatch({ ...price, unit_price: { amount: "2900", currency_code: "USD" } }, plan) ?? "", /29\.00/);
+        assert.match(paddlePriceMismatch({ ...price, unit_price: { amount: "1900", currency_code: "EUR" } }, plan) ?? "", /EUR/);
+        assert.match(paddlePriceMismatch({ ...price, billing_cycle: { interval: "year", frequency: 1 } }, plan) ?? "", /month/);
+        assert.match(paddlePriceMismatch({ ...price, billing_cycle: null }, plan) ?? "", /month/);
+        assert.match(paddlePriceMismatch({ ...price, status: "archived" }, plan) ?? "", /archived/);
+    });
+    it("talks to the sandbox only with sandbox keys, and maps statuses", () => {
+        assert.equal(paddleApiBase("sandbox"), "https://sandbox-api.paddle.com");
+        assert.equal(paddleApiBase("production"), "https://api.paddle.com");
+        assert.equal(mapPaddleStatus("past_due"), "past_due");
+        assert.equal(mapPaddleStatus("canceled"), "canceled");
+        assert.equal(mapPaddleStatus(undefined), "active");
+        assert.equal(
+            paddleCheckoutUrl("https://bynazmul.com", "txn_01abc"),
+            "https://bynazmul.com/quickdb/checkout?_ptxn=txn_01abc&qdb=1",
+        );
+    });
+});
+
+describe("Paddle checkout page CSP", () => {
+    const opts = { isDev: false, nodeDev: false };
+    it("applies to the checkout page only", () => {
+        assert.ok(isPaddleCheckoutPath("/quickdb/checkout"));
+        assert.ok(isPaddleCheckoutPath("/p/quickdb/checkout/"));
+        assert.ok(!isPaddleCheckoutPath("/quickdb/checkout/x"));
+        assert.ok(!isPaddleCheckoutPath("/quickdb/billing"));
+    });
+    it("lets Paddle.js load, frame its overlay and call its API there", () => {
+        const csp = portalCsp("n0nce", { ...opts, paddleCheckout: true });
+        assert.match(csp, /script-src [^;]*https:\/\/cdn\.paddle\.com/);
+        assert.match(csp, /frame-src [^;]*https:\/\/buy\.paddle\.com [^;]*https:\/\/sandbox-buy\.paddle\.com/);
+        assert.match(csp, /connect-src [^;]*https:\/\/api\.paddle\.com/);
+        assert.match(csp, /style-src 'self' 'unsafe-inline'/);
+        assert.match(csp, /frame-ancestors 'none'/);
+    });
+    it("keeps every other portal page strict", () => {
+        const csp = portalCsp("n0nce", { ...opts, paddleCheckout: false });
+        assert.ok(!csp.includes("paddle.com"));
+        assert.match(csp, /style-src 'self' 'nonce-n0nce'/);
+        assert.ok(!csp.includes("'unsafe-inline'"));
+    });
+});
+
+const basePlan = (over: Partial<PlanWithFeatures>): PlanWithFeatures => ({
+    id: "p",
+    code: "p",
+    name: "P",
+    priceCents: 0,
+    currency: "usd",
+    billingInterval: "month",
+    stripePriceId: null,
+    paddlePriceId: null,
+    deviceLimit: 1,
+    description: "",
+    isActive: true,
+    isPublic: true,
+    sortOrder: 0,
+    badgeLabel: null,
+    features: [],
+    ...over,
+});
+const on = (featureKey: string, gates: Partial<PlanWithFeatures["features"][number]> = {}) => ({
+    featureKey,
+    enabled: true,
+    availableFrom: null,
+    availableUntil: null,
+    minVersion: null,
+    ...gates,
+});
+
+describe("Plan comparison", () => {
+    const free = basePlan({ id: "f", code: "free", name: "Free", features: [on("connections"), on("query_console")] });
+    const pro = basePlan({
+        id: "x",
+        code: "pro",
+        name: "Pro",
+        priceCents: 1900,
+        deviceLimit: 3,
+        features: [on("connections"), on("query_console"), on("erd"), on("data_delete"), on("ai_chat", { minVersion: "1.2.30" })],
+    });
+    const sections = compareSections([free, pro], [], { refundDays: 30, now: Date.parse("2026-12-12T00:00:00Z") });
+    const row = (key: string) => sections.flatMap(s => s.rows).find(r => r.key === key);
+
+    it("lists plan basics, then only the tools and actions some plan includes", () => {
+        assert.equal(sections[0].title, "Plan");
+        assert.deepEqual(row("price")?.cells, [{ kind: "text", text: "Free" }, { kind: "text", text: "$19 / month" }]);
+        assert.deepEqual(row("refund")?.cells, [{ kind: "no" }, { kind: "text", text: "30 days" }]);
+        assert.deepEqual(row("erd")?.cells, [{ kind: "no" }, { kind: "yes" }]);
+        assert.deepEqual(row("ai_chat")?.cells, [{ kind: "no" }, { kind: "version", min: "1.2.30" }]);
+        assert.equal(row("pivot"), undefined);
+        assert.ok(sections.some(s => s.title === "Actions: Data"));
+    });
+    it("marks rows every plan agrees on, for Show only differences", () => {
+        assert.ok(rowIsSame(row("connections")!));
+        assert.ok(!rowIsSame(row("erd")!));
+    });
+    it("reads date gates", () => {
+        const now = Date.parse("2026-12-12T00:00:00Z");
+        const gated = basePlan({
+            features: [on("erd", { availableFrom: "2027-01-01T00:00:00.000Z" }), on("pivot", { availableUntil: "2026-01-01T00:00:00.000Z" })],
+        });
+        assert.equal(featureCell(gated, "erd", now).kind, "soon");
+        assert.equal(featureCell(gated, "pivot", now).kind, "no");
+        assert.equal(featureCell(gated, "missing", now).kind, "no");
+    });
+});

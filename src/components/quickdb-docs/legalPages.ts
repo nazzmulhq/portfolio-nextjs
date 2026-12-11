@@ -336,6 +336,10 @@ const PRIVACY: LegalPage = {
                     "Remembers the plan you chose on the plans page while you sign in. Lasts 30 minutes.",
                 ],
                 ["`_ga`, `_ga_*`", "Google Analytics: counts visits to our website."],
+                [
+                    "Paddle checkout",
+                    "On the checkout page, Paddle's payment window sets its own cookies to take the payment and prevent fraud, under Paddle's privacy notice.",
+                ],
             ],
         },
         {

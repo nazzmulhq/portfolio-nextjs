@@ -51,6 +51,55 @@ function backendUnavailable(pathname: string): NextResponse {
     });
 }
 
+/** Paddle's checkout page (src/app/quickdb/(portal)/checkout), with or without the base path. */
+export function isPaddleCheckoutPath(pathname: string): boolean {
+    return /(?:^|\/)quickdb\/checkout\/?$/.test(pathname);
+}
+
+/**
+ * Hosts Paddle.js uses, live and sandbox: the script from Paddle's CDN, the
+ * payment overlay in a frame from buy.paddle.com, and its API calls. Taken from
+ * Paddle.js v2 itself (Paddle publishes no CSP list); only the checkout page gets them.
+ */
+const PADDLE_SCRIPT_HOSTS = "https://cdn.paddle.com https://sandbox-cdn.paddle.com";
+const PADDLE_FRAME_HOSTS = "https://buy.paddle.com https://sandbox-buy.paddle.com";
+const PADDLE_CONNECT_HOSTS =
+    "https://api.paddle.com https://sandbox-api.paddle.com https://create-checkout.paddle.com https://sandbox-create-checkout.paddle.com " +
+    PADDLE_SCRIPT_HOSTS;
+
+/** The portal's Content-Security-Policy for one request. */
+export function portalCsp(
+    nonce: string,
+    opts: { isDev: boolean; nodeDev: boolean; paddleCheckout: boolean },
+): string {
+    const paddle = opts.paddleCheckout;
+    return [
+        "default-src 'self'",
+        `script-src 'self' 'nonce-${nonce}' ${THEME_INIT_HASH}${opts.isDev ? " 'unsafe-eval'" : ""}${paddle ? ` ${PADDLE_SCRIPT_HOSTS}` : ""}`,
+        // Browsers ignore 'unsafe-inline' whenever a nonce is listed, and the Next dev
+        // overlay injects un-nonced styles, so `next dev` gets 'unsafe-inline' alone.
+        // Paddle.js injects its own <style> and style attributes for the overlay, so
+        // its checkout page does too.
+        opts.nodeDev || paddle
+            ? `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${paddle ? ` ${PADDLE_SCRIPT_HOSTS}` : ""}`
+            : `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
+        // React streams a large page in pieces and parks each unfinished piece in
+        // <svg|div hidden style="display:none"> until its script moves it into place.
+        // Allow that exact attribute (by hash) and no other inline style.
+        ...(opts.nodeDev || paddle
+            ? []
+            : [`style-src-attr 'unsafe-hashes' '${REACT_HIDDEN_SEGMENT_STYLE_HASH}'`]),
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: https:",
+        `connect-src 'self' https://api.stripe.com${paddle ? ` ${PADDLE_CONNECT_HOSTS}` : ""}`,
+        `frame-src https://checkout.stripe.com https://billing.stripe.com${paddle ? ` ${PADDLE_FRAME_HOSTS}` : ""}`,
+        "frame-ancestors 'none'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self' https://checkout.stripe.com",
+    ].join("; ");
+}
+
 export function proxy(req: NextRequest) {
     const { pathname } = req.nextUrl;
     if (qdbConfigProblem()) {
@@ -73,29 +122,11 @@ export function proxy(req: NextRequest) {
 
     let cspHeader = "";
     if (!isApi) {
-        cspHeader = [
-            "default-src 'self'",
-            `script-src 'self' 'nonce-${nonce}' ${THEME_INIT_HASH}${isDev ? " 'unsafe-eval'" : ""}`,
-            // Browsers ignore 'unsafe-inline' whenever a nonce is listed, and the Next dev
-            // overlay injects un-nonced styles, so `next dev` gets 'unsafe-inline' alone.
-            process.env.NODE_ENV === "development"
-                ? "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"
-                : `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
-            // React streams a large page in pieces and parks each unfinished piece in
-            // <svg|div hidden style="display:none"> until its script moves it into place.
-            // Allow that exact attribute (by hash) and no other inline style.
-            ...(process.env.NODE_ENV === "development"
-                ? []
-                : [`style-src-attr 'unsafe-hashes' '${REACT_HIDDEN_SEGMENT_STYLE_HASH}'`]),
-            "font-src 'self' https://fonts.gstatic.com data:",
-            "img-src 'self' data: https:",
-            "connect-src 'self' https://api.stripe.com",
-            "frame-src https://checkout.stripe.com https://billing.stripe.com",
-            "frame-ancestors 'none'",
-            "object-src 'none'",
-            "base-uri 'self'",
-            "form-action 'self' https://checkout.stripe.com",
-        ].join("; ");
+        cspHeader = portalCsp(nonce, {
+            isDev,
+            nodeDev: process.env.NODE_ENV === "development",
+            paddleCheckout: isPaddleCheckoutPath(pathname),
+        });
         requestHeaders.set("Content-Security-Policy", cspHeader);
     }
 

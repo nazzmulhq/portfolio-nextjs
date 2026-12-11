@@ -16,7 +16,7 @@ import {
     cancelActiveSubscription,
     createBillingPortalUrl,
     createCheckoutSessionForPlan,
-    paymentsReady,
+    planOnSale,
 } from "@src/lib/qdb/services/stripeService";
 import { PROFILE_PAGE } from "@src/lib/qdb/portalPaths";
 
@@ -59,12 +59,13 @@ export async function POST(req: NextRequest) {
             }
 
             if (action === "checkout" && plan.priceCents > 0) {
-                if (!paymentsReady()) {
+                if (!planOnSale(plan)) {
                     return redirect303(`${BILLING_PATH}?error=payments_unavailable&plan=${encodeURIComponent(plan.code)}`);
                 }
                 const checkout = await createCheckoutSessionForPlan({
                     userId: session.user.id,
                     userEmail: session.user.email,
+                    userName: session.user.name,
                     planCode: plan.code,
                     successUrl: `${cfg.siteUrl}/quickdb/onboarding/step-3/complete?session_id={CHECKOUT_SESSION_ID}`,
                     cancelUrl: `${cfg.siteUrl}${BILLING_PATH}?canceled=1`,
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
 
             if (action === "switch_free" && plan.priceCents === 0) {
                 // Moving off a running paid subscription goes through cancellation so
-                // Stripe stops billing; a direct switch is only for free-to-free moves.
+                // Paddle or Stripe stops billing; a direct switch is only for free-to-free moves.
                 const current = await getUserEffectivePlanLimits(session.user.id);
                 const runningPaid =
                     current.isPaid && (current.status === "active" || current.status === "trialing");

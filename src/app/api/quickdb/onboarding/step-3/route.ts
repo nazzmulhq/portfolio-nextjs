@@ -16,7 +16,7 @@ import {
     getPlatformPolicy,
     isPlanStepRequired,
 } from "@src/lib/qdb/services/platformPolicyService";
-import { createCheckoutSessionForPlan, paymentsReady } from "@src/lib/qdb/services/stripeService";
+import { createCheckoutSessionForPlan, planOnSale } from "@src/lib/qdb/services/stripeService";
 
 export const dynamic = "force-dynamic";
 
@@ -67,13 +67,14 @@ export async function POST(req: NextRequest) {
                 return clearPlanPick(completedOnboardingRedirect(req, session, { usePick: false }));
             }
 
-            if (!paymentsReady()) {
+            if (!planOnSale(plan)) {
                 return redirect303("/quickdb/onboarding/step-3?error=payments_unavailable");
             }
             const cfg = getQdbConfig();
             const checkout = await createCheckoutSessionForPlan({
                 userId: session.user.id,
                 userEmail: session.user.email,
+                userName: session.user.name,
                 planCode: plan.code,
                 successUrl: `${cfg.siteUrl}/quickdb/onboarding/step-3/complete?session_id={CHECKOUT_SESSION_ID}`,
                 cancelUrl: `${cfg.siteUrl}/quickdb/onboarding/step-3?canceled=1`,

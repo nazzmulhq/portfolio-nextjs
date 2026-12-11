@@ -9,6 +9,7 @@ export interface PlanRow {
     currency: string;
     billing_interval: string;
     stripe_price_id: string | null;
+    paddle_price_id: string | null;
     device_limit: number;
     description: string | null;
     is_active: number | boolean;
@@ -17,7 +18,7 @@ export interface PlanRow {
     badge_label: string | null;
 }
 
-const PLAN_COLUMNS = `id, code, name, price_cents, currency, billing_interval, stripe_price_id, device_limit,
+const PLAN_COLUMNS = `id, code, name, price_cents, currency, billing_interval, stripe_price_id, paddle_price_id, device_limit,
     description, is_active, is_public, sort_order, badge_label`;
 
 export const entitlementRepository = {
@@ -58,6 +59,16 @@ export const entitlementRepository = {
             return rows[0] ?? null;
         }
         return queryOne<PlanRow>(sql, [code]);
+    },
+
+    /** The active plan a Paddle price sells (a Paddle sale or plan change names only the price). */
+    async findActivePlanByPaddlePriceId(priceId: string, tx?: QueryExecutor): Promise<PlanRow | null> {
+        const sql = `SELECT ${PLAN_COLUMNS} FROM subscription_plans WHERE paddle_price_id = ? AND is_active = TRUE LIMIT 1`;
+        if (tx) {
+            const rows = await tx.queryRows<PlanRow>(sql, [priceId]);
+            return rows[0] ?? null;
+        }
+        return queryOne<PlanRow>(sql, [priceId]);
     },
 
     async findPlanById(planId: string): Promise<PlanRow | null> {

@@ -12,7 +12,7 @@ import { listCustomFeatures } from "@src/lib/qdb/services/customFeatureService";
 import { listPublicPlans } from "@src/lib/qdb/services/entitlementService";
 import { hasRunningPlan } from "@src/lib/qdb/services/onboardingService";
 import { isPlanStepRequired } from "@src/lib/qdb/services/platformPolicyService";
-import { paymentsReady } from "@src/lib/qdb/services/stripeService";
+import { planOnSale } from "@src/lib/qdb/services/stripeService";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,7 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
     const [plans, customFeatures] = await Promise.all([listPublicPlans(), listCustomFeatures()]);
     // The plan picked on the public plans page before signing in, if any.
     const picked = readPlanPick((await cookies()).get(QDB_PLAN_PICK_COOKIE_NAME)?.value);
-    const payments = paymentsReady();
+    const notOnSale = plans.filter(p => !planOnSale(p));
 
     return (
         <AuthCard
@@ -60,10 +60,13 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
             vscodeActive={Boolean(extAuthTxId)}
             errorMessage={canceled ? "Checkout was canceled, so nothing was charged. Pick a plan to continue." : error ?? null}
         >
-            {!payments && plans.some(p => p.priceCents > 0) && (
+            {notOnSale.length > 0 && (
                 <div className="qdb-alert qdb-alert-warn">
                     <Icon name="alert" />
-                    <span>Paid plans aren&apos;t on sale yet: online payment isn&apos;t set up. Start with a free plan.</span>
+                    <span>
+                        {notOnSale.length === plans.filter(p => p.priceCents > 0).length ? "Paid plans aren't" : "Some paid plans aren't"} on
+                        sale online yet. Start with a free plan.
+                    </span>
                 </div>
             )}
             {plans.length === 0 ? (
@@ -74,7 +77,7 @@ export default async function OnboardingStep3Page({ searchParams }: PageProps<"/
                 <div className="qdb-plans">
                     {plans.map(plan => (
                         <PlanCard key={plan.id} plan={plan} customFeatures={customFeatures} selected={plan.code === picked}>
-                            {plan.priceCents > 0 && !payments ? (
+                            {!planOnSale(plan) ? (
                                 <span className="qdb-btn qdb-btn-muted qdb-btn-block" aria-disabled="true">
                                     Not on sale yet
                                 </span>

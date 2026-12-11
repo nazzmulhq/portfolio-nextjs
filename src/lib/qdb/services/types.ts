@@ -62,6 +62,8 @@ export interface PlanSummary {
     currency: string;
     billingInterval: string;
     stripePriceId: string | null;
+    /** The Paddle price (pri_…) this plan sells at; a paid plan without one isn't on sale through Paddle. */
+    paddlePriceId: string | null;
     deviceLimit: number;
     description: string;
     isActive: boolean;

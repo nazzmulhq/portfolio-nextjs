@@ -285,6 +285,7 @@ export const adminRepository = {
         currency: string;
         billingInterval: string;
         stripePriceId: string | null;
+        paddlePriceId: string | null;
         deviceLimit: number;
         description: string;
         isPublic: boolean;
@@ -295,9 +296,9 @@ export const adminRepository = {
         await withTransaction(async tx => {
             await tx.executeSql(
                 `INSERT INTO subscription_plans
-                 (id, name, code, price_cents, currency, billing_interval, stripe_price_id, device_limit,
+                 (id, name, code, price_cents, currency, billing_interval, stripe_price_id, paddle_price_id, device_limit,
                   description, is_active, is_public, sort_order, badge_label, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))`,
                 [
                     input.id,
                     input.name,
@@ -306,6 +307,7 @@ export const adminRepository = {
                     input.currency,
                     input.billingInterval,
                     input.stripePriceId,
+                    input.paddlePriceId,
                     input.deviceLimit,
                     input.description,
                     input.isPublic,
@@ -331,6 +333,7 @@ export const adminRepository = {
         currency: string;
         billingInterval: string;
         stripePriceId: string | null;
+        paddlePriceId: string | null;
         deviceLimit: number;
         description: string;
         isPublic: boolean;
@@ -342,7 +345,7 @@ export const adminRepository = {
             await tx.executeSql(
                 `UPDATE subscription_plans
                  SET name = ?, price_cents = ?, currency = ?, billing_interval = ?, stripe_price_id = ?,
-                     device_limit = ?, description = ?, is_public = ?, sort_order = ?,
+                     paddle_price_id = ?, device_limit = ?, description = ?, is_public = ?, sort_order = ?,
                      badge_label = ?, updated_at = UTC_TIMESTAMP(6)
                  WHERE id = ?`,
                 [
@@ -351,6 +354,7 @@ export const adminRepository = {
                     input.currency,
                     input.billingInterval,
                     input.stripePriceId,
+                    input.paddlePriceId,
                     input.deviceLimit,
                     input.description,
                     input.isPublic,
