@@ -176,7 +176,6 @@ export default function PlanPicker({
     paddle: boolean;
 }) {
     const gains = planGains(plans, customFeatures);
-    const index = (i: number) => (i < MAX_INDEXED ? String(i) : undefined);
 
     const summary = (p: PlanWithFeatures) =>
         p.priceCents === 0
@@ -248,28 +247,52 @@ export default function PlanPicker({
                     );
                 })}
             </fieldset>
-            <div className="qdb-pick-bar">
-                <p className="qdb-pick-summary">
-                    {plans.map((p, i) =>
-                        index(i) ? (
-                            <span key={p.id} className="qdb-pick-show" data-i={index(i)}>
-                                {summary(p)}
-                            </span>
-                        ) : null,
-                    )}
-                    <span className="qdb-pick-none">Choose a plan above to continue.</span>
-                </p>
-                <SubmitButton pendingLabel="Continuing" className="qdb-pick-submit">
-                    {plans.map((p, i) =>
-                        index(i) ? (
-                            <span key={p.id} className="qdb-pick-show" data-i={index(i)}>
-                                {p.priceCents === 0 ? `Start with ${p.name}` : `Continue with ${p.name}`}
-                            </span>
-                        ) : null,
-                    )}
-                    <span className="qdb-pick-generic">Continue</span>
-                </SubmitButton>
-            </div>
+            <PickBar plans={plans} summary={summary} />
         </form>
+    );
+}
+
+/** The `data-i` a plan's radio and texts share, for portal.css's `:has()` rules (0–9). */
+const index = (i: number) => (i < MAX_INDEXED ? String(i) : undefined);
+
+/**
+ * The sticky bar under a plan choice: the checked plan's summary and one
+ * submit button naming it. Every plan's text is in the page and CSS `:has()`
+ * shows the checked one's, so `plans` must be in the same order as the radios'
+ * `data-i` (onboarding's tiles, or the plans page's table headers).
+ */
+export function PickBar({
+    plans,
+    summary,
+    hint = "Choose a plan above to continue.",
+}: {
+    plans: PlanWithFeatures[];
+    summary: (plan: PlanWithFeatures) => string;
+    /** Shown while nothing is checked. */
+    hint?: string;
+}) {
+    return (
+        <div className="qdb-pick-bar">
+            <p className="qdb-pick-summary">
+                {plans.map((p, i) =>
+                    index(i) ? (
+                        <span key={p.id} className="qdb-pick-show" data-i={index(i)}>
+                            {summary(p)}
+                        </span>
+                    ) : null,
+                )}
+                <span className="qdb-pick-none">{hint}</span>
+            </p>
+            <SubmitButton pendingLabel="Continuing" className="qdb-pick-submit">
+                {plans.map((p, i) =>
+                    index(i) ? (
+                        <span key={p.id} className="qdb-pick-show" data-i={index(i)}>
+                            {p.priceCents === 0 ? `Start with ${p.name}` : `Continue with ${p.name}`}
+                        </span>
+                    ) : null,
+                )}
+                <span className="qdb-pick-generic">Continue</span>
+            </SubmitButton>
+        </div>
     );
 }

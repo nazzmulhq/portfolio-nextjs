@@ -61,6 +61,26 @@ export const rowIsSame = (row: { cells: CompareCell[] }): boolean =>
 
 const per = (plan: PlanWithFeatures) => (plan.billingInterval === "year" ? "year" : "month");
 
+/** The header radio's id, so the table's last row can choose the same plan. */
+const radioId = (plan: PlanWithFeatures) => `qdb-plan-${plan.code}`;
+
+/** The last row's control in select mode: a label for the header's radio, or why it can't be chosen. */
+function FootChoice({ plan, reason }: { plan: PlanWithFeatures; reason: string | null }) {
+    const cls = "qdb-btn qdb-btn-block qdb-btn-sm";
+    if (reason) {
+        return (
+            <span className={`${cls} qdb-btn-muted`} aria-disabled="true">
+                {reason}
+            </span>
+        );
+    }
+    return (
+        <label htmlFor={radioId(plan)} className={`${cls} qdb-btn-secondary qdb-compare-foot-pick`}>
+            Choose {plan.name}
+        </label>
+    );
+}
+
 /**
  * The rows of the comparison: plan basics, every tool by group, every action a
  * plan can lock by group, then the admin's custom features. Rows no plan
@@ -198,12 +218,27 @@ function Cell({ cell }: { cell: CompareCell }) {
  * top and bottom. "Show only differences" is a checkbox that CSS reads
  * (`:has()`), so it works without JavaScript.
  */
+/**
+ * Plan headers as one radio group (the public plans page): clicking a plan's
+ * header chooses it, and portal.css tints its column and names it in the
+ * page's PickBar through `:has()`, so it needs no script.
+ */
+export interface CompareSelect {
+    /** The radio group's name: the form submits the chosen plan's code under it. */
+    name: string;
+    /** The plan checked when the page opens. */
+    defaultCode: string | null;
+    /** Why a plan can't be chosen ("Current plan", "Not on sale yet"), or null when it can. */
+    unavailable: (plan: PlanWithFeatures) => string | null;
+}
+
 export default function PlanCompare({
     plans,
     customFeatures,
     refundDays,
     currentCode,
     action,
+    select,
     showHeading = true,
 }: {
     plans: PlanWithFeatures[];
@@ -213,6 +248,8 @@ export default function PlanCompare({
     currentCode?: string | null;
     /** The plan's buy (or "Current plan" / "Not on sale yet") control; none in onboarding's picker. */
     action?: (plan: PlanWithFeatures) => ReactNode;
+    /** Choose a plan in the table itself instead of a button per plan (wins over `action`). */
+    select?: CompareSelect;
     /** False inside a disclosure that already names the table. */
     showHeading?: boolean;
 }) {
@@ -248,23 +285,62 @@ export default function PlanCompare({
                             <th scope="col" className="qdb-compare-corner">
                                 <span className="qdb-sr-only">Feature</span>
                             </th>
-                            {plans.map((p, i) => (
-                                <th scope="col" key={p.id} className="qdb-compare-plan" data-col={col(i)}>
-                                    <span className="qdb-compare-name">
-                                        {p.name}
-                                        {currentCode === p.code ? (
-                                            <Badge tone="green">Active</Badge>
-                                        ) : (
-                                            p.badgeLabel && <Badge tone="teal">{p.badgeLabel}</Badge>
-                                        )}
-                                    </span>
-                                    <span className="qdb-compare-price">
-                                        {formatMoney(p.priceCents, p.currency)}
-                                        {p.priceCents > 0 && <small> / {per(p)}</small>}
-                                    </span>
-                                    {action?.(p)}
-                                </th>
-                            ))}
+                            {plans.map((p, i) => {
+                                const head = (
+                                    <>
+                                        <span className="qdb-compare-name">
+                                            {p.name}
+                                            {currentCode === p.code ? (
+                                                <Badge tone="green">Active</Badge>
+                                            ) : (
+                                                p.badgeLabel && <Badge tone="teal">{p.badgeLabel}</Badge>
+                                            )}
+                                        </span>
+                                        <span className="qdb-compare-price">
+                                            {formatMoney(p.priceCents, p.currency)}
+                                            {p.priceCents > 0 && <small> / {per(p)}</small>}
+                                        </span>
+                                    </>
+                                );
+                                if (!select) {
+                                    return (
+                                        <th scope="col" key={p.id} className="qdb-compare-plan" data-col={col(i)}>
+                                            {head}
+                                            {action?.(p)}
+                                        </th>
+                                    );
+                                }
+                                const reason = select.unavailable(p);
+                                return (
+                                    <th scope="col" key={p.id} className="qdb-compare-plan" data-col={col(i)}>
+                                        <label className="qdb-compare-choose">
+                                            <input
+                                                type="radio"
+                                                name={select.name}
+                                                value={p.code}
+                                                id={radioId(p)}
+                                                className="qdb-pick-radio qdb-compare-radio"
+                                                data-i={col(i)}
+                                                defaultChecked={!reason && p.code === select.defaultCode}
+                                                disabled={Boolean(reason)}
+                                                required
+                                            />
+                                            {head}
+                                            <span className="qdb-compare-state">
+                                                {reason ?? (
+                                                    <>
+                                                        <span className="qdb-compare-state-off">Choose</span>
+                                                        <span className="qdb-compare-state-on">
+                                                            <Icon name="check" />
+                                                            Selected
+                                                        </span>
+                                                    </>
+                                                )}
+                                            </span>
+                                        </label>
+                                    </th>
+                                );
+                            })}
                         </tr>
                     </thead>
                     {sections.map(section => (
@@ -289,7 +365,7 @@ export default function PlanCompare({
                             ))}
                         </tbody>
                     ))}
-                    {action && (
+                    {(action || select) && (
                         <tfoot>
                             <tr>
                                 <th scope="row">
@@ -298,7 +374,7 @@ export default function PlanCompare({
                                 {plans.map((p, i) => (
                                     <td key={p.id} data-col={col(i)}>
                                         <span className="qdb-compare-name">{p.name}</span>
-                                        {action(p)}
+                                        {select ? <FootChoice plan={p} reason={select.unavailable(p)} /> : action?.(p)}
                                     </td>
                                 ))}
                             </tr>
