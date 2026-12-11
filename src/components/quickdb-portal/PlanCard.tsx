@@ -19,22 +19,30 @@ export default function PlanCard({
     plan,
     customFeatures,
     current = false,
+    selected = false,
     children,
 }: {
     plan: PlanWithFeatures;
     customFeatures: readonly CustomFeature[];
     current?: boolean;
+    /** The plan picked on the public plans page (or in the address), outlined with a "Selected" badge. */
+    selected?: boolean;
     children?: ReactNode;
 }) {
     const { tools, lockedActions, perks } = planHighlights(plan, customFeatures);
     const per = plan.billingInterval === "year" ? "/yr" : "/mo";
 
     return (
-        <article className={`qdb-plan${current ? " qdb-plan-current" : ""}`} aria-label={`${plan.name} plan`}>
+        <article
+            className={`qdb-plan${current ? " qdb-plan-current" : selected ? " qdb-plan-selected" : ""}`}
+            aria-label={`${plan.name} plan${selected && !current ? ", selected" : ""}`}
+        >
             <div className="qdb-plan-top">
                 <h3 className="qdb-h3">{plan.name}</h3>
                 {current ? (
                     <Badge tone="green">Active</Badge>
+                ) : selected ? (
+                    <Badge tone="sky">Selected</Badge>
                 ) : (
                     plan.badgeLabel && <Badge tone="teal">{plan.badgeLabel}</Badge>
                 )}

@@ -4,6 +4,15 @@
  */
 export const MEMBER_HOME = "/quickdb/settings/billing";
 export const PROFILE_PAGE = "/quickdb/settings/account";
+/** The public plans page: anyone can see it while the plan mode shows plans. */
+export const PUBLIC_PLANS = "/quickdb/billing";
+/** Picking a plan on the public page: remembers it, then signs in (`billing/choose/route.ts`). */
+export const CHOOSE_PLAN = "/quickdb/billing/choose";
+
+/** Plan & billing with `code` selected and its checkout open. */
+export function billingPathForPlan(code: string): string {
+    return `${MEMBER_HOME}?plan=${encodeURIComponent(code)}`;
+}
 /** Admin landing page: the Overview dashboard. */
 export const ADMIN_OVERVIEW = "/quickdb/admin";
 export const ADMIN_HOME = "/quickdb/admin/users";
