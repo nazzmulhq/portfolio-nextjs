@@ -41,7 +41,7 @@ interface ClientLeaseClaims {
     sid: string;
     did: string;
     plan: string;
-    /** The plan's name as the admin wrote it ("Team Pro"): the extension's lock texts say "Upgrade from the QuickDB <name> plan". */
+    /** The plan's name as the admin wrote it ("Team Pro"): the extension's lock cards show it as their plan badge. */
     plan_name?: string;
     status: string;
     features: string[];

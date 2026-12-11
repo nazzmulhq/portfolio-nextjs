@@ -125,7 +125,7 @@ export async function issueClientLease(input: {
 
     let loginOnlyFallback: string[] | null = null;
     // The plan whose tools the lease lists, by the name the admin gave it: the
-    // extension's locks say "Upgrade from the QuickDB <name> plan".
+    // extension's lock cards show it as their plan badge.
     let planName: string | null = subEligible ? entitlements.subscription.planName || null : null;
     if (!subEligible && policy.planMode === "login_only") {
         const defaultPlan = await findActivePlan(policy.defaultPlanCode);
