@@ -20,7 +20,8 @@ export type CompareCell =
     | { kind: "soon"; from: string }
     /** Included from a QuickDB version on. */
     | { kind: "version"; min: string }
-    | { kind: "text"; text: string };
+    /** `long`: a sentence (the plan's description), set smaller and lighter. */
+    | { kind: "text"; text: string; long?: boolean };
 
 interface CompareRow {
     key: string;
@@ -79,9 +80,22 @@ export function compareSections(
     });
     const anyIncluded = (row: CompareRow) => row.cells.some(c => c.kind !== "no");
 
+    const about: CompareRow[] = plans.some(p => p.description.trim())
+        ? [
+              {
+                  key: "about",
+                  label: "About",
+                  cells: plans.map(p =>
+                      p.description.trim() ? { kind: "text", text: p.description.trim(), long: true } : { kind: "no" },
+                  ),
+              },
+          ]
+        : [];
+
     const basics: CompareSection = {
         title: "Plan",
         rows: [
+            ...about,
             {
                 key: "price",
                 label: "Price",
@@ -175,7 +189,7 @@ function Cell({ cell }: { cell: CompareCell }) {
                 </span>
             );
         case "text":
-            return <span className="qdb-cmp-text">{cell.text}</span>;
+            return <span className={cell.long ? "qdb-cmp-long" : "qdb-cmp-text"}>{cell.text}</span>;
     }
 }
 

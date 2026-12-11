@@ -141,6 +141,7 @@ describe("Plan comparison", () => {
         assert.deepEqual(row("erd")?.cells, [{ kind: "no" }, { kind: "yes" }]);
         assert.deepEqual(row("ai_chat")?.cells, [{ kind: "no" }, { kind: "version", min: "1.2.30" }]);
         assert.equal(row("pivot"), undefined);
+        assert.equal(row("about"), undefined, "no About row while no plan has a description");
         assert.ok(sections.some(s => s.title === "Actions: Data"));
     });
     it("marks rows every plan agrees on, for Show only differences", () => {
