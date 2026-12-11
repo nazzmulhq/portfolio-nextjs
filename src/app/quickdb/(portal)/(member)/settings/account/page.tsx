@@ -237,6 +237,7 @@ export default async function SettingsAccountPage({ searchParams }: PageProps<"/
 
                 <Card
                     title="Linked devices"
+                    id="devices"
                     description={`${devices.length} of ${plan.deviceLimit} allowed device${plan.deviceLimit === 1 ? "" : "s"}${showPlan ? ` on ${plan.planName}` : ""}.`}
                     actions={
                         <span className="qdb-tag">

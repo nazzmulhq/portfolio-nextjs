@@ -57,6 +57,11 @@ export function gateSummary(f?: { availableFrom: string | null; availableUntil: 
 }
 
 /** "csrf_failed" → "Csrf failed" for codes without a curated message. */
+/** A name lowercased to sit mid-sentence; acronyms ("AI agent writes") stay as they are. */
+export function lowerFirst(name: string): string {
+    return /^[A-Z]{2}/.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1);
+}
+
 export function humanize(code: string): string {
     const text = code.replace(/[_-]+/g, " ").trim();
     return text.charAt(0).toUpperCase() + text.slice(1);
