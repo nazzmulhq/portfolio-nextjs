@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import ThemeToggle from "@src/components/ThemeToggle";
-import { LINKS } from "./product";
+import { MEMBER_LOGIN } from "@src/lib/qdb/portalPaths";
 import DocsSearch from "./DocsSearch";
 import DocsSidebar, { type SidePage, type SideSection } from "./DocsSidebar";
 import PlansLink from "./PlansLink";
@@ -11,7 +11,6 @@ import {
     NAV,
     type NavLeaf,
     SEARCH_INDEX,
-    docHref,
     findPage,
     isGroup,
 } from "./nav";
@@ -66,19 +65,18 @@ export default function DocsShell({ children }: { children: ReactNode }) {
                     <DocsSearch index={SEARCH_INDEX} />
                     <nav className="qd-top-links" aria-label="Site">
                         <PlansLink variant="nav" />
-                        <Link href={docHref("get-started/install")}>
-                            Install
-                        </Link>
-                        <a
-                            href={LINKS.marketplace}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Marketplace
-                        </a>
                         <Link href="/">Portfolio</Link>
                     </nav>
                     <ThemeToggle />
+                    {/* Signed-in members are sent on to their account. prefetch
+                        off: the sign-in page is dynamic. */}
+                    <Link
+                        href={MEMBER_LOGIN}
+                        prefetch={false}
+                        className="qd-top-signin"
+                    >
+                        Sign in
+                    </Link>
                 </div>
             </header>
 
