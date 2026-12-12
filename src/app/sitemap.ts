@@ -7,6 +7,13 @@ import {
 import { LEGAL_PAGES } from "@src/components/quickdb-docs/legalPages";
 import { allPostParams } from "@src/lib/blog/content";
 import { BLOG_BASE, postHref } from "@src/lib/blog/series";
+import {
+    OFBIZ_BASE,
+    getAllDomainKeys,
+    getAllTableParams,
+    ofbizDomainHref,
+    ofbizTableHref,
+} from "@src/lib/ofbiz/content";
 
 export const dynamic = "force-static";
 
@@ -36,6 +43,23 @@ export default function sitemap(): MetadataRoute.Sitemap {
         changeFrequency: "monthly",
         priority,
     }));
+    // OFBiz architecture & 860 tables.
+    const ofbiz: MetadataRoute.Sitemap = [
+        { path: OFBIZ_BASE, priority: 0.9 },
+        ...getAllDomainKeys().map(domain => ({
+            path: ofbizDomainHref(domain),
+            priority: 0.8,
+        })),
+        ...getAllTableParams().map(({ domain, table }) => ({
+            path: ofbizTableHref(domain, table),
+            priority: 0.6,
+        })),
+    ].map(({ path, priority }) => ({
+        url: `${baseUrl}${path}`,
+        lastModified: new Date(),
+        changeFrequency: "monthly",
+        priority,
+    }));
     return [
         {
             url: baseUrl,
@@ -57,5 +81,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
         },
         ...docs,
         ...blog,
+        ...ofbiz,
     ];
 }

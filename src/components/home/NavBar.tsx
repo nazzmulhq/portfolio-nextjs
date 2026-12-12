@@ -115,6 +115,14 @@ export const NavBar: FC<INavBar> = () => {
                     Blog
                 </Link>
 
+                {/* OFBiz Link */}
+                <Link
+                    href="/ofbiz"
+                    className="relative z-10 px-3 py-1.5 text-xs font-semibold rounded-full text-muted hover:text-fg transition-colors"
+                >
+                    OFBiz
+                </Link>
+
                 {/* CV Link */}
                 <Link
                     href="/cv"
@@ -164,6 +172,14 @@ export const NavBarMobile: FC<INavBar> = () => {
                         className="inline-block rounded-full px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted hover:text-fg"
                     >
                         Blog
+                    </Link>
+                </li>
+                <li className="flex-none pl-1">
+                    <Link
+                        href="/ofbiz"
+                        className="inline-block rounded-full px-1.5 py-1 font-mono text-[10px] uppercase tracking-wider text-muted hover:text-fg"
+                    >
+                        OFBiz
                     </Link>
                 </li>
                 <li className="flex-none pl-1">
