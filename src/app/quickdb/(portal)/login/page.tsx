@@ -141,9 +141,6 @@ export default async function QuickDbLoginPage({ searchParams }: PageProps<"/qui
                     Comparing plans? <Link href={PUBLIC_PLANS} className="qdb-link">See QuickDB plans</Link>.
                 </p>
             )}
-            <p className="qdb-hint">
-                Administrator? Use the <Link href="/quickdb/admin/login" className="qdb-link">admin sign-in</Link>.
-            </p>
         </AuthCard>
     );
 }

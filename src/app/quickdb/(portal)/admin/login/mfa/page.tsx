@@ -14,7 +14,7 @@ import {
     takeRecoveryCodesForDisplay,
 } from "@src/lib/qdb/services/settingsService";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
-import { ADMIN_OVERVIEW } from "@src/lib/qdb/portalPaths";
+import { ADMIN_OVERVIEW, MEMBER_LOGIN, NOT_ADMIN_PATH } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +25,8 @@ const ACTION = "/api/quickdb/admin/login/mfa";
 export default async function AdminMfaPage({ searchParams }: PageProps<"/quickdb/admin/login/mfa">) {
     const params = await searchParams;
     const [session, policy] = await Promise.all([getPortalSession(), getPortalPolicy()]);
-    if (!session || !session.user.isActive) redirect("/quickdb/admin/login");
-    if (!hasAdminAccess(session.user)) redirect("/quickdb/admin/login?error=not_admin");
+    if (!session || !session.user.isActive) redirect(MEMBER_LOGIN);
+    if (!hasAdminAccess(session.user)) redirect(NOT_ADMIN_PATH);
 
     const error = firstParam(params.error) ?? null;
     const { user } = session;

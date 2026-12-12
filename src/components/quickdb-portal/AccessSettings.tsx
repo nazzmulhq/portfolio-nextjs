@@ -124,11 +124,13 @@ export default function AccessSettings({
                         </Field>
                     </div>
                     <div>
-                        <span className="qdb-label">Member sign-in methods</span>
+                        <span className="qdb-label">Sign-in methods</span>
                         <Switch name="login_email" title="Email link" defaultChecked={policy.loginMethods.email} />
                         <Switch name="login_google" title="Google" defaultChecked={policy.loginMethods.google} />
                         <Switch name="login_github" title="GitHub" defaultChecked={policy.loginMethods.github} />
-                        <p className="qdb-hint">Admin sign-in always offers every method, so you can&apos;t lock yourself out.</p>
+                        <p className="qdb-hint">
+                            Admins sign in on the same page with these methods, so keep on one your admin accounts use.
+                        </p>
                     </div>
                 </div>
 

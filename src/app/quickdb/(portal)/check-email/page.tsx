@@ -14,7 +14,6 @@ export const metadata: Metadata = { title: "Check your inbox" };
 export default async function CheckEmailPage({ searchParams }: PageProps<"/quickdb/check-email">) {
     const params = await searchParams;
     const preview = firstParam(params.preview);
-    const isAdmin = firstParam(params.intent) === "admin";
     const cfg = getQdbConfig();
     const extAuthTxId = await getPortalExtAuthTxId();
 
@@ -32,13 +31,8 @@ export default async function CheckEmailPage({ searchParams }: PageProps<"/quick
 
     return (
         <AuthCard
-            variant={isAdmin ? "admin" : "member"}
             title="Check your inbox"
-            subtitle={
-                isAdmin
-                    ? "If that address belongs to an administrator, a sign-in link is on its way. It works once and expires in 15 minutes."
-                    : "If that address can sign in, a link is on its way. It works once and expires in 15 minutes."
-            }
+            subtitle="If that address can sign in, a link is on its way. It works once and expires in 15 minutes."
             vscodeActive={Boolean(extAuthTxId)}
         >
             <p className="qdb-muted qdb-small">
@@ -61,10 +55,7 @@ export default async function CheckEmailPage({ searchParams }: PageProps<"/quick
                 </div>
             )}
 
-            <Link
-                href={isAdmin ? "/quickdb/admin/login" : "/quickdb/login"}
-                className="qdb-btn qdb-btn-secondary qdb-btn-block"
-            >
+            <Link href="/quickdb/login" className="qdb-btn qdb-btn-secondary qdb-btn-block">
                 Use a different email
             </Link>
         </AuthCard>

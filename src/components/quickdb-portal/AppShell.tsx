@@ -99,7 +99,6 @@ export default function AppShell({
                     </Link>
                     <form method="post" action="/api/quickdb/web/logout" className="qdb-inline-form">
                         <input type="hidden" name="csrf_token" value={session.csrfToken} />
-                        {variant === "admin" && <input type="hidden" name="return_to" value="admin" />}
                         <SubmitButton variant="secondary" size="sm" pendingLabel="Signing out">
                             Sign out
                         </SubmitButton>

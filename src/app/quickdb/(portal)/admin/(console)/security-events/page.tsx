@@ -28,6 +28,7 @@ const EVENT_HINTS: Record<string, string> = {
     TOKEN_REUSE: "A refresh token was used twice; its whole family was revoked.",
     CSRF_FAIL: "A form arrived without a valid CSRF token.",
     ADMIN_ESCALATION_BLOCKED: "A signed-in account tried an admin action it lacks permission for.",
+    // The next two come from the admin sign-in page, since removed; kept for older log entries.
     ADMIN_LOGIN_DENIED: "A non-admin account tried the admin sign-in.",
     ADMIN_LOGIN_LINK_REFUSED: "An admin sign-in link was asked for a non-admin email.",
     ADMIN_MFA_FAILED: "A wrong 2FA code at admin sign-in.",
