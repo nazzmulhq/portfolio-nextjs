@@ -15,6 +15,8 @@ import { listActivePlans } from "@src/lib/qdb/services/entitlementService";
 import { listPlansForAdmin, planDeleteBlocker, type AdminPlanRow } from "@src/lib/qdb/services/planCatalogService";
 import { billingProvider, planOnSale } from "@src/lib/qdb/services/stripeService";
 import { getPaddleSetupStatus } from "@src/lib/qdb/services/paddleSetupService";
+import { currentRequiredExtensionVersion } from "@src/lib/qdb/services/accessPolicyService";
+import { getPublishedVersions } from "@src/lib/qdb/services/extensionReleaseService";
 import PaddleSetup from "@src/components/quickdb-portal/PaddleSetup";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
 
@@ -119,6 +121,13 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
         canAccess && panel === "payments"
             ? await getPaddleSetupStatus(plans.filter(p => p.isActive && p.priceCents > 0))
             : null;
+    // The store versions come from the Marketplace and Open VSX: only with Access open.
+    const releases =
+        panel === "access"
+            ? await Promise.all([getPublishedVersions(), currentRequiredExtensionVersion(policy)]).then(
+                  ([published, required]) => ({ published, required }),
+              )
+            : null;
 
     return (
         <>
@@ -220,7 +229,13 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/quick
                         <PaddleSetup csrfToken={session.csrfToken} status={paddleStatus} open={panel === "payments"} />
                     )}
                     {canAccess && (
-                        <AccessSettings csrfToken={session.csrfToken} policy={policy} plans={activePlans} open={panel === "access"} />
+                        <AccessSettings
+                            csrfToken={session.csrfToken}
+                            policy={policy}
+                            plans={activePlans}
+                            releases={releases}
+                            open={panel === "access"}
+                        />
                     )}
                     {canCustom && (
                         <CustomFeatures csrfToken={session.csrfToken} features={customFeatures} open={panel === "custom"} />

@@ -5,7 +5,14 @@ import { getLeaseJwks, signClientAccessLease } from "../security";
 import { findActivePlan, getEffectiveEntitlements } from "./entitlementService";
 import { ensureFallbackPlan } from "./onboardingService";
 import { getAccessRevision } from "./accessRevision";
-import { getPlatformPolicy, plansVisibleToMembers, type PlatformPolicy } from "./platformPolicyService";
+import { getPublishedVersions } from "./extensionReleaseService";
+import {
+    extensionUpdateRequired,
+    getPlatformPolicy,
+    plansVisibleToMembers,
+    requiredExtensionVersion,
+    type PlatformPolicy,
+} from "./platformPolicyService";
 import type { EffectiveEntitlements, ExtensionAuthContext, PlanWithFeatures } from "./types";
 
 /** The ids a set of enabled features grants: built-in tools and permissions in catalog order, then custom features. */
@@ -44,13 +51,25 @@ export function planToolIds(plan: Pick<PlanWithFeatures, "features">): string[] 
     return grantedIds(k => on.has(k), on);
 }
 
-export async function getAccessPolicy() {
+/**
+ * The lowest extension version that gets a lease right now (null = any), from
+ * the admin's choice in Access & sign-in. Without a policy (database down) the
+ * `QUICKDB_MIN_CLIENT_VERSION` floor applies.
+ */
+export async function currentRequiredExtensionVersion(policy: PlatformPolicy | null): Promise<string | null> {
     const cfg = getQdbConfig();
+    const published =
+        !policy || policy.minExtension.mode === "latest" ? (await getPublishedVersions()).both : null;
+    return requiredExtensionVersion(policy ?? { minExtension: { mode: "latest", version: "" } }, published, cfg.minClientVersion);
+}
+
+export async function getAccessPolicy() {
     // Lease keys must stay available while the database is down (cached
     // leases are still verified against them), so the policy read may fail.
     const [policy, revision] = await Promise.all([getPlatformPolicy().catch(() => null), getAccessRevision()]);
+    const required = await currentRequiredExtensionVersion(policy);
     return {
-        min_client_version: cfg.minClientVersion,
+        min_client_version: required ?? "",
         lease_ttl: 120,
         heartbeat_interval: 60,
         lease_keys: getLeaseJwks(),
@@ -79,6 +98,7 @@ export async function issueClientLease(input: {
     ctx: ExtensionAuthContext;
     nonce: string;
     clientVersion?: string;
+    client?: "vscode" | "desktop";
 }): Promise<
     | {
           ok: true;
@@ -90,9 +110,21 @@ export async function issueClientLease(input: {
           status: string;
           features: string[];
       }
-    | { ok: false; status: 403; code: string; message: string }
+    | { ok: false; status: 403 | 426; code: string; message: string }
 > {
-    const cfg = getQdbConfig();
+    // An outdated extension gets nothing until it updates. The extension treats
+    // 426 as final: it locks every tool and shows this message.
+    const policy = await getPlatformPolicy();
+    const required = await currentRequiredExtensionVersion(policy);
+    if (extensionUpdateRequired({ clientVersion: input.clientVersion, client: input.client, required })) {
+        return {
+            ok: false,
+            status: 426,
+            code: "client_outdated",
+            message: `Update QuickDB to ${required} or later to continue. Open the Extensions view and select Update.`,
+        };
+    }
+
     let entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId, input.clientVersion ?? null);
     const initialStatus = entitlements.subscription.status;
     if (initialStatus !== "active" && initialStatus !== "trialing") {
@@ -112,7 +144,6 @@ export async function issueClientLease(input: {
 
     const plan = entitlements.subscription.plan;
     const status = entitlements.subscription.status;
-    const policy = await getPlatformPolicy();
     const subEligible = status === "active" || status === "trialing";
     if (!subEligible && policy.planMode !== "login_only") {
         return {
@@ -143,7 +174,7 @@ export async function issueClientLease(input: {
         status,
         features,
         limits,
-        minClientVersion: cfg.minClientVersion,
+        minClientVersion: input.client === "desktop" ? undefined : (required ?? undefined),
         nonce: input.nonce,
         ttlSeconds: 120,
     });

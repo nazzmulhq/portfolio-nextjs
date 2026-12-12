@@ -1,7 +1,10 @@
+import Link from "next/link";
+import { ADMIN_PLANS } from "@src/lib/qdb/portalPaths";
 import SubmitButton from "./client/SubmitButton";
 import { formatDateTime, formatMoney } from "./format";
 import { Icon } from "./icons";
 import { CsrfInput, Field, Switch } from "./ui";
+import type { PublishedVersions } from "@src/lib/qdb/services/extensionReleaseService";
 import {
     isAdminMfaForcedByEnv,
     PLAN_MODE_META,
@@ -16,16 +19,44 @@ function planOptionLabel(p: PlanWithFeatures): string {
     return `${p.name} (${price})${p.isPublic ? "" : ", hidden"}`;
 }
 
+const ACCESS_OPEN = `${ADMIN_PLANS}?panel=access#access`;
+
+/**
+ * What the stores offer and what is required now. The stores are asked only
+ * when the section is opened from its link, so otherwise this is that link.
+ */
+function ReleaseHint({ releases }: { releases: { published: PublishedVersions; required: string | null } | null }) {
+    if (!releases) {
+        return (
+            <p className="qdb-hint">
+                <Link href={ACCESS_OPEN} className="qdb-link" scroll={false}>
+                    Check the store versions
+                </Link>{" "}
+                to see what the Marketplace and Open VSX offer and which version is required now.
+            </p>
+        );
+    }
+    const { published, required } = releases;
+    return (
+        <p className="qdb-hint">
+            Marketplace {published.marketplace ?? "didn't answer"}, Open VSX {published.openVsx ?? "didn't answer"}.{" "}
+            {required ? `Required now: ${required} or newer.` : "Any version works now."}
+        </p>
+    );
+}
+
 /** Who can sign in, what they do first, which plan they land on, and how locked actions look. */
 export default function AccessSettings({
     csrfToken,
     policy,
     plans,
+    releases,
     open,
 }: {
     csrfToken: string;
     policy: PlatformPolicy;
     plans: PlanWithFeatures[];
+    releases: { published: PublishedVersions; required: string | null } | null;
     open: boolean;
 }) {
     const envForcesMfa = isAdminMfaForcedByEnv();
@@ -42,7 +73,8 @@ export default function AccessSettings({
                             <span className="qdb-tag">{PLAN_MODE_META[policy.planMode].label}</span>
                         </span>
                         <span className="qdb-acc-desc">
-                            Plan mode, default plan, sign-ups, sign-in methods, trial, 2FA and maintenance.
+                            Plan mode, default plan, sign-ups, sign-in methods, extension version, trial, 2FA and
+                            maintenance.
                         </span>
                     </span>
                 </div>
@@ -207,6 +239,42 @@ export default function AccessSettings({
                         </Field>
                     </div>
                 </div>
+
+                <div className="qdb-form-grid">
+                    <Field
+                        label="Required extension version"
+                        htmlFor="min_ext_mode"
+                        hint="Older versions lock every tool and ask the member to update. The desktop app isn't affected."
+                    >
+                        <select
+                            id="min_ext_mode"
+                            name="min_ext_mode"
+                            defaultValue={policy.minExtension.mode}
+                            className="qdb-select"
+                        >
+                            <option value="latest">Latest on the Marketplace and Open VSX</option>
+                            <option value="version">This version or newer</option>
+                            <option value="any">Any version</option>
+                        </select>
+                    </Field>
+                    <Field
+                        label="Version"
+                        htmlFor="min_ext_version"
+                        className="qdb-min-ext-version"
+                        hint="Like 1.2.26. It must already be on both stores."
+                    >
+                        <input
+                            id="min_ext_version"
+                            name="min_ext_version"
+                            inputMode="decimal"
+                            maxLength={17}
+                            placeholder="1.2.26"
+                            defaultValue={policy.minExtension.version}
+                            className="qdb-input"
+                        />
+                    </Field>
+                </div>
+                <ReleaseHint releases={releases} />
 
                 <Field
                     label="Announcement banner"
