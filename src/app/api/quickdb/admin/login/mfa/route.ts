@@ -9,7 +9,7 @@ import {
     verifyUserMfaChallenge,
 } from "@src/lib/qdb/services/settingsService";
 import { hasAdminAccess } from "@src/lib/qdb/services/types";
-import { ADMIN_OVERVIEW } from "@src/lib/qdb/portalPaths";
+import { ADMIN_OVERVIEW, NOT_ADMIN_PATH } from "@src/lib/qdb/portalPaths";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
         { errorRedirectBase: MFA_PAGE, allowDuringMaintenance: true },
         async ({ session, form, ipAddress, userAgent }) => {
             if (!hasAdminAccess(session.user)) {
-                return redirect303("/quickdb/admin/login?error=not_admin");
+                return redirect303(NOT_ADMIN_PATH);
             }
 
             const action = form.action;

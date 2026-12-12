@@ -12,7 +12,7 @@ import { signCookiePayload, verifyCookiePayload } from "../security";
 import { buildOAuthStart } from "../services/oauthService";
 import { getPlatformPolicy, SignupBlockedError } from "../services/platformPolicyService";
 import type { SafeUserDto } from "../services/types";
-import { finalizeWebAuthenticationRedirect, parseLoginIntent, type WebLoginIntent } from "./webAuthHelper";
+import { finalizeWebAuthenticationRedirect } from "./webAuthHelper";
 
 type OAuthProvider = "google" | "github";
 
@@ -21,12 +21,9 @@ type SavedOAuthState = {
     state?: string;
     nonce?: string;
     code_verifier?: string;
-    intent?: string;
 };
 
-function loginPageFor(intent: WebLoginIntent): string {
-    return intent === "admin" ? "/quickdb/admin/login" : "/quickdb/login";
-}
+const LOGIN_PAGE = "/quickdb/login";
 
 function readSavedOAuthState(req: NextRequest): SavedOAuthState | null {
     return verifyCookiePayload<SavedOAuthState>(req.cookies.get(QDB_OAUTH_STATE_COOKIE_NAME)?.value);
@@ -34,11 +31,9 @@ function readSavedOAuthState(req: NextRequest): SavedOAuthState | null {
 
 export async function startOAuthRedirect(req: NextRequest, provider: OAuthProvider) {
     await ensureQdbReadyForRequest();
-    const intent = parseLoginIntent(req.nextUrl.searchParams.get("intent"));
     const policy = await getPlatformPolicy();
-    // Method toggles apply to member sign-in; admin sign-in stays available.
-    if (intent === "member" && !policy.loginMethods[provider]) {
-        return redirect303(`${loginPageFor(intent)}?error=method_disabled`);
+    if (!policy.loginMethods[provider]) {
+        return redirect303(`${LOGIN_PAGE}?error=method_disabled`);
     }
 
     try {
@@ -49,7 +44,6 @@ export async function startOAuthRedirect(req: NextRequest, provider: OAuthProvid
                 state: start.state,
                 nonce: start.nonce,
                 code_verifier: start.codeVerifier,
-                intent,
             },
             600,
         );
@@ -57,7 +51,7 @@ export async function startOAuthRedirect(req: NextRequest, provider: OAuthProvid
         res.cookies.set(QDB_OAUTH_STATE_COOKIE_NAME, stateCookie, buildSecureCookieOptions(600, true));
         return res;
     } catch {
-        return redirect303(`${loginPageFor(intent)}?error=oauth_unavailable`);
+        return redirect303(`${LOGIN_PAGE}?error=oauth_unavailable`);
     }
 }
 
@@ -74,8 +68,7 @@ export async function completeOAuthRedirect(input: {
 }): Promise<NextResponse> {
     await ensureQdbReadyForRequest();
     const saved = readSavedOAuthState(input.req);
-    const intent = parseLoginIntent(saved?.intent);
-    const loginPage = loginPageFor(intent);
+    const loginPage = LOGIN_PAGE;
 
     if (
         !saved ||
@@ -87,14 +80,13 @@ export async function completeOAuthRedirect(input: {
         return redirect303(`${loginPage}?error=oauth_state_invalid`);
     }
 
-    const extAuthTxId = intent === "member" ? readExtAuthTxFromRequest(input.req) : null;
+    const extAuthTxId = readExtAuthTxFromRequest(input.req);
     try {
         const result = await input.resolveUser(saved, extAuthTxId ? "vscode" : "web");
         const res = await finalizeWebAuthenticationRedirect({
             req: input.req,
             user: result.user,
             extAuthTxId,
-            intent,
         });
         res.cookies.set(QDB_OAUTH_STATE_COOKIE_NAME, "", buildSecureCookieOptions(0, true));
         return res;

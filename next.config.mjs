@@ -52,6 +52,8 @@ const nextConfig = {
                 destination: "/quickdb/admin/users",
                 permanent: true,
             })),
+            // The admin sign-in page is gone: staff use the member sign-in.
+            { source: "/quickdb/admin/login", destination: "/quickdb/login", permanent: false },
             { source: "/quickdb/admin/plans/:planId", destination: "/quickdb/admin/plans?plan=:planId", permanent: true },
             { source: "/quickdb/admin/users/:userId", destination: "/quickdb/admin/users?manage=:userId", permanent: true },
             { source: "/quickdb/api-docs", destination: "/quickdb", permanent: true },

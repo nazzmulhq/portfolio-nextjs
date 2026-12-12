@@ -4,8 +4,10 @@
  */
 export const MEMBER_HOME = "/quickdb/settings/billing";
 export const PROFILE_PAGE = "/quickdb/settings/account";
-/** Member sign-in; a signed-in visitor is sent on to their account. */
+/** The one sign-in page, for members and staff; a signed-in visitor is sent on to their account. */
 export const MEMBER_LOGIN = "/quickdb/login";
+/** Where a signed-in account without staff access lands when it opens an admin page. */
+export const NOT_ADMIN_PATH = "/quickdb/settings/billing?error=not_admin";
 /** The public plans page: anyone can see it while the plan mode shows plans. */
 export const PUBLIC_PLANS = "/quickdb/billing";
 /** Picking a plan on the public page: remembers it, then signs in (`billing/choose/route.ts`). */

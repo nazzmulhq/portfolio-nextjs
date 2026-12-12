@@ -17,7 +17,7 @@ import {
 } from "./services/platformPolicyService";
 import { getWebSessionByToken } from "./services/sessionService";
 import { hasAdminAccess, type WebSessionContext } from "./services/types";
-import { ADMIN_HOME, MEMBER_HOME, PROFILE_PAGE } from "./portalPaths";
+import { ADMIN_HOME, MEMBER_HOME, MEMBER_LOGIN, NOT_ADMIN_PATH, PROFILE_PAGE } from "./portalPaths";
 
 /**
  * Memoized per request: layouts and pages both call it without paying for a
@@ -79,14 +79,15 @@ export async function requireAdminPortalSession(
     requiredPermission = "admin.access",
 ): Promise<WebSessionContext> {
     const session = await getPortalSession();
+    // Staff sign in on the member page, which sends them back to the console.
     if (!session) {
-        redirect("/quickdb/admin/login");
+        redirect(MEMBER_LOGIN);
     }
     if (!session.user.isActive) {
-        redirect("/quickdb/admin/login?error=account_suspended");
+        redirect(`${MEMBER_LOGIN}?error=account_suspended`);
     }
     if (!hasAdminAccess(session.user)) {
-        redirect("/quickdb/admin/login?error=not_admin");
+        redirect(NOT_ADMIN_PATH);
     }
 
     const policy = await getPortalPolicy();

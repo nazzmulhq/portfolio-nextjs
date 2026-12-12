@@ -11,14 +11,8 @@ import {
     SignupBlockedError,
     type SignupBlockReason,
 } from "./platformPolicyService";
-import { hasAdminAccess, toBool, type SafeUserDto } from "./types";
-import {
-    recordLoginHistory,
-    resolveOrCreatePasswordlessUser,
-    toSafeUserDto,
-} from "./userService";
-
-type LoginIntent = "member" | "admin";
+import type { SafeUserDto } from "./types";
+import { recordLoginHistory, resolveOrCreatePasswordlessUser } from "./userService";
 
 interface RequestMagicLinkResult {
     ok: boolean;
@@ -30,16 +24,8 @@ interface RequestMagicLinkResult {
  * Decides whether a link may be sent without revealing whether an account
  * exists: callers always show the same "check your inbox" screen.
  */
-async function shouldSendMagicLink(
-    email: string,
-    intent: LoginIntent,
-): Promise<{ send: boolean; reason?: string }> {
+async function shouldSendMagicLink(email: string): Promise<{ send: boolean; reason?: string }> {
     const existing = await userRepository.findByEmail(email);
-    if (intent === "admin") {
-        if (!existing || !toBool(existing.is_active)) return { send: false, reason: "admin_unknown" };
-        const dto = await toSafeUserDto(existing);
-        return hasAdminAccess(dto) ? { send: true } : { send: false, reason: "admin_not_authorized" };
-    }
     if (existing) return { send: true };
     const blocked = getSignupBlockReason(await getPlatformPolicy(), email);
     return blocked ? { send: false, reason: blocked } : { send: true };
@@ -49,7 +35,6 @@ export async function requestMagicLink(input: {
     email: string;
     extAuthTxId?: string | null;
     ipAddress: string;
-    intent?: LoginIntent;
 }): Promise<RequestMagicLinkResult> {
     const cfg = getQdbConfig();
     const email = normalizeEmail(input.email);
@@ -70,12 +55,11 @@ export async function requestMagicLink(input: {
         return { ok: false, rateLimited: true };
     }
 
-    const intent: LoginIntent = input.intent === "admin" ? "admin" : "member";
-    const decision = await shouldSendMagicLink(email, intent);
+    const decision = await shouldSendMagicLink(email);
     if (!decision.send) {
         await logSecurityEvent({
-            eventType: intent === "admin" ? "ADMIN_LOGIN_LINK_REFUSED" : "SIGNUP_BLOCKED",
-            severity: intent === "admin" ? "medium" : "low",
+            eventType: "SIGNUP_BLOCKED",
+            severity: "low",
             ipAddress: input.ipAddress,
             requestPath: "/api/quickdb/auth/email/request",
             metadata: { reason: decision.reason },
@@ -101,8 +85,7 @@ export async function requestMagicLink(input: {
         );
     });
 
-    const intentParam = intent === "admin" ? "&intent=admin" : "";
-    const magicUrl = `${cfg.siteUrl}/quickdb/auth/email/verify?token=${encodeURIComponent(rawToken)}${intentParam}`;
+    const magicUrl = `${cfg.siteUrl}/quickdb/auth/email/verify?token=${encodeURIComponent(rawToken)}`;
     const { devPreviewKey } = await sendMagicLoginEmail({
         email,
         magicUrl,
