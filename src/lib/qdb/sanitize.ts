@@ -169,6 +169,8 @@ export const authRevokeSchema = z.strictObject({
 export const accessLeaseSchema = z.strictObject({
     nonce: z.string().trim().min(8).max(128),
     client_version: z.string().trim().min(1).max(64).optional().default("0.0.0"),
+    /** "desktop" for the desktop app, which isn't held to the extension's minimum version. */
+    client: z.enum(["vscode", "desktop"]).optional(),
 });
 
 export const billingCheckoutFlexibleSchema = z

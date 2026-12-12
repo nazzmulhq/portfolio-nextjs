@@ -1,11 +1,15 @@
+import { compareVersions, VERSION_RE } from "../featureGates";
 import { listActivePlans } from "./entitlementService";
+import { getPublishedVersions } from "./extensionReleaseService";
 import {
     editablePolicy,
     getPlatformPolicy,
     LOCKED_ACTION_MODES,
+    MIN_EXTENSION_MODES,
     parseDomainList,
     PLAN_MODES,
     savePlatformPolicy,
+    type MinExtensionMode,
     type PlanMode,
     type PlatformPolicy,
 } from "./platformPolicyService";
@@ -76,6 +80,24 @@ export async function updatePlatformPolicyFromForm(input: {
         return { ok: false, message: "Announcement must be at most 300 characters." };
     }
 
+    const minExtensionMode = (MIN_EXTENSION_MODES as readonly string[]).includes(form.min_ext_mode)
+        ? (form.min_ext_mode as MinExtensionMode)
+        : current.minExtension.mode;
+    const minExtensionVersion = (form.min_ext_version || "").trim().replace(/^v/i, "");
+    if (minExtensionMode === "version") {
+        if (!VERSION_RE.test(minExtensionVersion)) {
+            return { ok: false, message: "Enter the required extension version like 1.2.26." };
+        }
+        // Requiring a version members can't install yet would lock everyone out.
+        const published = await getPublishedVersions();
+        if (published.both && (compareVersions(minExtensionVersion, published.both) ?? 0) > 0) {
+            return {
+                ok: false,
+                message: `QuickDB ${minExtensionVersion} isn't on both stores yet (Marketplace ${published.marketplace}, Open VSX ${published.openVsx}), so members couldn't update to it.`,
+            };
+        }
+    }
+
     const next: Omit<PlatformPolicy, "updatedAt"> = {
         ...editablePolicy(current),
         planMode,
@@ -92,6 +114,10 @@ export async function updatePlatformPolicyFromForm(input: {
         lockedActions: (LOCKED_ACTION_MODES as readonly string[]).includes(form.locked_actions)
             ? (form.locked_actions as PlatformPolicy["lockedActions"])
             : current.lockedActions,
+        minExtension: {
+            mode: minExtensionMode,
+            version: minExtensionMode === "version" ? minExtensionVersion : current.minExtension.version,
+        },
     };
 
     await savePlatformPolicy({ next, actorUserId: input.actorUserId });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getQdbConfig } from "../config";
+import { compareVersions, VERSION_RE } from "../featureGates";
 import { systemSettingsRepository, userRepository } from "../repositories";
 import { bumpAccessRevision, getAccessRevision } from "./accessRevision";
 import { hasAdminAccess, parseJsonCol, type SafeUserDto } from "./types";
@@ -28,6 +29,14 @@ export const PLAN_MODE_META: Record<PlanMode, { label: string; summary: string }
 export const LOCKED_ACTION_MODES = ["lock", "hide"] as const;
 export type LockedActionMode = (typeof LOCKED_ACTION_MODES)[number];
 
+/**
+ * Which extension versions get a lease: "latest" = the newest version on both
+ * the Marketplace and Open VSX (extensionReleaseService.ts), "version" = the
+ * admin's `version` or newer, "any" = no minimum.
+ */
+export const MIN_EXTENSION_MODES = ["latest", "version", "any"] as const;
+export type MinExtensionMode = (typeof MIN_EXTENSION_MODES)[number];
+
 export interface PlatformPolicy {
     planMode: PlanMode;
     defaultPlanCode: string;
@@ -45,6 +54,8 @@ export interface PlatformPolicy {
      * include: "lock" = disabled with a lock and the reason, "hide" = left out.
      */
     lockedActions: LockedActionMode;
+    /** Older extension versions are refused a lease (426) until they update. */
+    minExtension: { mode: MinExtensionMode; version: string };
     updatedAt: string | null;
 }
 
@@ -72,6 +83,7 @@ function defaultPolicy(): PlatformPolicy {
             planCode: "pro",
         },
         lockedActions: "lock",
+        minExtension: { mode: "latest", version: "" },
         updatedAt: null,
     };
 }
@@ -103,6 +115,12 @@ function buildStoredPolicySchema(d: PlatformPolicy) {
             })
             .catch(d.trial),
         lockedActions: z.enum(LOCKED_ACTION_MODES).catch(d.lockedActions),
+        minExtension: z
+            .object({
+                mode: z.enum(MIN_EXTENSION_MODES).catch(d.minExtension.mode),
+                version: z.union([z.literal(""), z.string().regex(VERSION_RE)]).catch(""),
+            })
+            .catch(d.minExtension),
     });
 }
 
@@ -244,4 +262,41 @@ export function onboardingStepsFor(
     if (policy.requireProfileStep) steps.push({ key: "step-2", label: "Designation & company" });
     if (isPlanStepRequired(policy, user)) steps.push({ key: "step-3", label: "Choose plan" });
     return steps;
+}
+
+/**
+ * The lowest extension version that gets a lease, or null for any version.
+ * `published` is the newest version on both stores (null when a store didn't
+ * answer); "latest" then falls back to `QUICKDB_MIN_CLIENT_VERSION`, and
+ * "version" without a version means any.
+ */
+export function requiredExtensionVersion(
+    policy: Pick<PlatformPolicy, "minExtension">,
+    published: string | null,
+    envFloor: string,
+): string | null {
+    const floor = VERSION_RE.test(envFloor) ? envFloor : null;
+    switch (policy.minExtension.mode) {
+        case "any":
+            return null;
+        case "version":
+            return policy.minExtension.version || null;
+        default:
+            return published ?? floor;
+    }
+}
+
+/**
+ * Whether a client must update before it gets a lease. The desktop app has its
+ * own version numbers and is never held to the extension's. A client that
+ * sent no version (or not a plain x.y.z) counts as outdated.
+ */
+export function extensionUpdateRequired(input: {
+    clientVersion: string | null | undefined;
+    client?: "vscode" | "desktop";
+    required: string | null;
+}): boolean {
+    if (!input.required || input.client === "desktop") return false;
+    const cmp = compareVersions(input.clientVersion ?? "", input.required);
+    return cmp === null || cmp < 0;
 }

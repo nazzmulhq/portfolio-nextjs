@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
             ctx,
             nonce: parsed.data.nonce,
             clientVersion: parsed.data.client_version,
+            client: parsed.data.client,
         });
 
         if (!result.ok) {
