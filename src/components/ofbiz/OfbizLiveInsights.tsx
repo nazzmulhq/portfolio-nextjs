@@ -54,7 +54,7 @@ export default function OfbizLiveInsights({
                         className={`ofb-tab-btn${tab === "seed" ? " is-active" : ""}`}
                         onClick={() => setTab("seed")}
                     >
-                        লাইভ সীড ও ক্যাটালগ স্ন্যাপশট
+                        লাইভ সীড ও স্টেট মেশিন স্ন্যাপশট
                     </button>
                 </div>
 
@@ -197,7 +197,11 @@ export default function OfbizLiveInsights({
                 <div className="grid gap-4 md:grid-cols-2">
                     <div className="rounded-xl border border-line bg-[color-mix(in_srgb,var(--surface-2)_60%,transparent)] p-3.5">
                         <h4 className="mb-2 text-sm font-bold text-fg">
-                            Product Stores (`core.product_store`)
+                            Product Stores (
+                            <code className="ofb-inline-code">
+                                core.product_store
+                            </code>
+                            )
                         </h4>
                         <div className="space-y-2 text-xs">
                             {liveSnapshots.productStores.map(ps => (
@@ -225,7 +229,11 @@ export default function OfbizLiveInsights({
 
                     <div className="rounded-xl border border-line bg-[color-mix(in_srgb,var(--surface-2)_60%,transparent)] p-3.5">
                         <h4 className="mb-2 text-sm font-bold text-fg">
-                            Warehouses & Stores (`core.facility`)
+                            Warehouses &amp; Stores (
+                            <code className="ofb-inline-code">
+                                core.facility
+                            </code>
+                            )
                         </h4>
                         <div className="space-y-2 text-xs">
                             {liveSnapshots.facilities.map(f => (
@@ -252,7 +260,9 @@ export default function OfbizLiveInsights({
 
                     <div className="rounded-xl border border-line bg-[color-mix(in_srgb,var(--surface-2)_60%,transparent)] p-3.5">
                         <h4 className="mb-2 text-sm font-bold text-fg">
-                            Product Types & Seed Counts (`core.product`)
+                            Product Types &amp; Virtual-Variant Tree (
+                            <code className="ofb-inline-code">core.product</code>
+                            )
                         </h4>
                         <div className="flex flex-wrap gap-1.5">
                             {liveSnapshots.productTypeCounts.map(pt => (
@@ -261,15 +271,49 @@ export default function OfbizLiveInsights({
                                 </span>
                             ))}
                         </div>
-                        <p className="mt-3 text-xs text-muted">
-                            Virtual → Variant উদাহরণ: `FA-001` (Virtual: Y) →
-                            `FA-001-30`, `FA-001-50`, `FA-001-O` (Variant: Y)
+                        <p className="mt-3 text-xs leading-relaxed text-muted">
+                            লাইভ Virtual → Variant উদাহরণ:{" "}
+                            <code className="ofb-inline-code">FA-001</code>{" "}
+                            (Virtual: Y) →{" "}
+                            <code className="ofb-inline-code">FA-001-30</code>,{" "}
+                            <code className="ofb-inline-code">FA-001-50</code>,{" "}
+                            <code className="ofb-inline-code">FA-001-O</code>{" "}
+                            (Variant: Y)
                         </p>
                     </div>
 
                     <div className="rounded-xl border border-line bg-[color-mix(in_srgb,var(--surface-2)_60%,transparent)] p-3.5">
                         <h4 className="mb-2 text-sm font-bold text-fg">
-                            Accounting Transactions (`core.acctg_trans`) & Geo
+                            Order &amp; Invoice State Transitions (
+                            <code className="ofb-inline-code">
+                                status_valid_change
+                            </code>
+                            )
+                        </h4>
+                        <div className="space-y-1.5 text-xs">
+                            {liveSnapshots.statusTransitionsSample
+                                .slice(0, 6)
+                                .map((st, idx) => (
+                                    <div
+                                        key={`${st.status_id}-${st.status_id_to}-${idx}`}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-[var(--surface)] px-2.5 py-1.5 font-mono text-[11px]"
+                                    >
+                                        <span>
+                                            {st.status_id} → {st.status_id_to}
+                                        </span>
+                                        <span className="text-accent">
+                                            {st.transition_name}
+                                        </span>
+                                    </div>
+                                ))}
+                        </div>
+                    </div>
+
+                    <div className="rounded-xl border border-line bg-[color-mix(in_srgb,var(--surface-2)_60%,transparent)] p-3.5">
+                        <h4 className="mb-2 text-sm font-bold text-fg">
+                            GL Account Classes &amp; Transactions (
+                            <code className="ofb-inline-code">acctg_trans</code>
+                            )
                         </h4>
                         <div className="flex flex-wrap gap-1.5">
                             {liveSnapshots.acctgTransCounts.map(a => (
@@ -281,10 +325,44 @@ export default function OfbizLiveInsights({
                                 </span>
                             ))}
                         </div>
+                        <div className="mt-2.5 flex flex-wrap gap-1">
+                            {liveSnapshots.glAccountClasses
+                                .slice(0, 8)
+                                .map(gl => (
+                                    <span
+                                        key={gl.gl_account_class_id}
+                                        className="ofb-chip text-[11px]"
+                                    >
+                                        {gl.gl_account_class_id}
+                                    </span>
+                                ))}
+                        </div>
+                    </div>
+
+                    <div className="rounded-xl border border-line bg-[color-mix(in_srgb,var(--surface-2)_60%,transparent)] p-3.5">
+                        <h4 className="mb-2 text-sm font-bold text-fg">
+                            Security Groups, Geo &amp; UOM Dimensions
+                        </h4>
+                        <div className="flex flex-wrap gap-1.5">
+                            {liveSnapshots.securityGroupsSample.map(sg => (
+                                <span
+                                    key={sg.group_id}
+                                    className="ofb-chip ofb-chip--accent"
+                                    title={sg.description}
+                                >
+                                    {sg.group_id}
+                                </span>
+                            ))}
+                        </div>
                         <div className="mt-2.5 flex flex-wrap gap-1.5">
-                            {liveSnapshots.geoCounts.slice(0, 6).map(g => (
+                            {liveSnapshots.geoCounts.slice(0, 5).map(g => (
                                 <span key={g.geo_type_id} className="ofb-chip">
                                     GEO {g.geo_type_id}: {g.count}
+                                </span>
+                            ))}
+                            {liveSnapshots.uomCounts.slice(0, 4).map(u => (
+                                <span key={u.uom_type_id} className="ofb-chip">
+                                    {u.uom_type_id}: {u.count}
                                 </span>
                             ))}
                         </div>

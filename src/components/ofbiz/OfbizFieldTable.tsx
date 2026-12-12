@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { OfbizField } from "@src/lib/ofbiz/types";
+import OfbizRichText from "./OfbizRichText";
 
 const AUDIT_COLS = new Set([
     "last_updated_stamp",
@@ -110,13 +111,13 @@ export default function OfbizFieldTable({
                                     </div>
                                 </td>
                                 <td className="text-xs text-muted">
-                                    {f.whyExists}
+                                    <OfbizRichText text={f.whyExists} />
                                 </td>
                                 <td className="text-xs text-fg">
-                                    {f.businessMeaning}
+                                    <OfbizRichText text={f.businessMeaning} />
                                 </td>
                                 <td className="text-xs text-muted">
-                                    {f.constraints}
+                                    <OfbizRichText text={f.constraints} />
                                 </td>
                             </tr>
                         ))}
@@ -162,17 +163,17 @@ export default function OfbizFieldTable({
                         <div className="space-y-1.5 text-xs leading-relaxed">
                             <p className="text-muted">
                                 <strong className="text-fg">কেন আছে:</strong>{" "}
-                                {f.whyExists}
+                                <OfbizRichText text={f.whyExists} />
                             </p>
                             <p className="text-muted">
                                 <strong className="text-fg">
                                     ব্যবসায়িক ব্যবহার:
                                 </strong>{" "}
-                                {f.businessMeaning}
+                                <OfbizRichText text={f.businessMeaning} />
                             </p>
                             <p className="text-muted">
                                 <strong className="text-fg">নিয়মাবলী:</strong>{" "}
-                                {f.constraints}
+                                <OfbizRichText text={f.constraints} />
                             </p>
                         </div>
                     </article>

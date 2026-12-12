@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import OfbizDomainTables from "@src/components/ofbiz/OfbizDomainTables";
+import OfbizMermaidFlow from "@src/components/ofbiz/OfbizMermaidFlow";
+import OfbizRichText from "@src/components/ofbiz/OfbizRichText";
 import OfbizSidebar from "@src/components/ofbiz/OfbizSidebar";
 import {
     OFBIZ_BASE,
@@ -13,6 +15,7 @@ import {
     ofbizDomainHref,
     toBnNumber,
 } from "@src/lib/ofbiz/content";
+import { OFBIZ_DOMAIN_MODULE_MAP } from "@src/lib/ofbiz/official";
 
 export const dynamic = "force-static";
 export const dynamicParams = false;
@@ -49,6 +52,7 @@ export default async function OfbizDomainPage({
 
     const meta = getOfbizMeta();
     const { prev, next } = getDomainNeighbors(domain);
+    const officialInfo = OFBIZ_DOMAIN_MODULE_MAP[data.key];
 
     return (
         <div className="ofb-shell has-sidebar">
@@ -78,13 +82,34 @@ export default async function OfbizDomainPage({
                             ডোমেন {toBnNumber(data.index)} / ১৭
                         </span>
                         <span className="ofb-chip">{data.modelFile}</span>
+                        {officialInfo && (
+                            <span className="ofb-chip">
+                                OFBiz: {officialInfo.officialModule}
+                            </span>
+                        )}
                     </div>
 
                     <h1 className="ofb-title mt-3">{data.titleBn}</h1>
                     <p className="mt-1 text-sm font-medium text-accent">
                         {data.englishDomain}
                     </p>
-                    <p className="ofb-subtitle">{data.summary}</p>
+                    <p className="ofb-subtitle">
+                        <OfbizRichText
+                            text={data.summary}
+                            tableToDomain={meta.tableToDomain}
+                        />
+                    </p>
+                    {officialInfo && (
+                        <p className="mt-2 text-xs leading-relaxed text-muted">
+                            <strong className="text-fg">
+                                অফিসিয়াল OFBiz ভূমিকা:
+                            </strong>{" "}
+                            <OfbizRichText
+                                text={officialInfo.notesBn}
+                                tableToDomain={meta.tableToDomain}
+                            />
+                        </p>
+                    )}
 
                     <div className="ofb-kpi-grid">
                         <div className="ofb-kpi">
@@ -194,7 +219,12 @@ export default async function OfbizDomainPage({
                                                 {wf.title}
                                             </div>
                                             <div className="mt-1 text-xs leading-relaxed">
-                                                {wf.detail}
+                                                <OfbizRichText
+                                                    text={wf.detail}
+                                                    tableToDomain={
+                                                        meta.tableToDomain
+                                                    }
+                                                />
                                             </div>
                                         </li>
                                     ))}
@@ -217,7 +247,12 @@ export default async function OfbizDomainPage({
                                                 {dec.title}
                                             </div>
                                             <div className="mt-1 text-xs leading-relaxed">
-                                                {dec.detail}
+                                                <OfbizRichText
+                                                    text={dec.detail}
+                                                    tableToDomain={
+                                                        meta.tableToDomain
+                                                    }
+                                                />
                                             </div>
                                         </li>
                                     ))}
@@ -235,28 +270,29 @@ export default async function OfbizDomainPage({
                                 <h2 className="text-base font-bold text-fg">
                                     স্ট্যান্ডার্ড OFBiz 24.09 সীড ও স্ট্যাটাস কোড
                                 </h2>
-                                <p className="font-mono text-xs leading-relaxed text-muted">
-                                    {data.seedCodesRaw}
+                                <p className="text-xs leading-relaxed text-muted">
+                                    <OfbizRichText
+                                        text={data.seedCodesRaw}
+                                        tableToDomain={meta.tableToDomain}
+                                    />
                                 </p>
                             </div>
                         )}
 
                         {data.importantNote && (
                             <div className="rounded-xl border border-[color-mix(in_srgb,var(--accent)_45%,var(--line))] bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] p-4 text-sm leading-relaxed text-fg">
-                                {data.importantNote}
+                                <OfbizRichText
+                                    text={data.importantNote}
+                                    tableToDomain={meta.tableToDomain}
+                                />
                             </div>
                         )}
 
                         {data.mermaid && (
-                            <details className="ofb-card">
-                                <summary className="cursor-pointer font-mono text-xs font-semibold text-accent">
-                                    ডোমেন আর্কিটেকচার ডায়াগ্রাম কোড (Mermaid)
-                                    দেখুন
-                                </summary>
-                                <pre className="ofb-code-block mt-3">
-                                    {data.mermaid}
-                                </pre>
-                            </details>
+                            <OfbizMermaidFlow
+                                mermaid={data.mermaid}
+                                tableToDomain={meta.tableToDomain}
+                            />
                         )}
                     </section>
                 )}

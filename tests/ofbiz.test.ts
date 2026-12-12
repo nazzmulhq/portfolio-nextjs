@@ -7,6 +7,7 @@ import {
     getOfbizMeta,
     getOfbizTable,
 } from "../src/lib/ofbiz/content";
+import { OFBIZ_DOMAIN_MODULE_MAP } from "../src/lib/ofbiz/official";
 
 describe("OFBiz 860-table knowledge & live PostgreSQL data", () => {
     it("exposes all 17 domains, 860 tables, and 9,061 fields with live metrics", () => {
@@ -28,6 +29,7 @@ describe("OFBiz 860-table knowledge & live PostgreSQL data", () => {
         for (const key of getAllDomainKeys()) {
             const domain = getOfbizDomain(key);
             assert.ok(domain, `Missing domain ${key}`);
+            assert.ok(OFBIZ_DOMAIN_MODULE_MAP[key], `Missing official mapping for ${key}`);
             domainTableSum += domain.tables.length;
             for (const tbl of domain.tables) {
                 domainFieldSum += tbl.fields.length;

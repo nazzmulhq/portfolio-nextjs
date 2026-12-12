@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { OfbizTableSummary } from "@src/lib/ofbiz/types";
+import OfbizRichText from "./OfbizRichText";
 
 export default function OfbizDomainTables({
     domainKey,
@@ -122,7 +123,7 @@ export default function OfbizDomainTables({
                                 </Link>
                             </h3>
                             <p className="mt-1.5 text-xs leading-relaxed text-muted">
-                                {t.purpose}
+                                <OfbizRichText text={t.purpose} />
                             </p>
                         </div>
 

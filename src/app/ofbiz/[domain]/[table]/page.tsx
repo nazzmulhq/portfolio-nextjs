@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import OfbizCodeTabs from "@src/components/ofbiz/OfbizCodeTabs";
 import OfbizFieldTable from "@src/components/ofbiz/OfbizFieldTable";
+import OfbizRichText from "@src/components/ofbiz/OfbizRichText";
 import OfbizSidebar from "@src/components/ofbiz/OfbizSidebar";
 import {
     OFBIZ_BASE,
@@ -94,7 +95,12 @@ export default async function OfbizTablePage({
 
                     <h1 className="ofb-title mt-3 font-mono">{tbl.name}</h1>
 
-                    <p className="ofb-subtitle">{tbl.purpose}</p>
+                    <p className="ofb-subtitle">
+                        <OfbizRichText
+                            text={tbl.purpose}
+                            tableToDomain={meta.tableToDomain}
+                        />
+                    </p>
 
                     <div className="ofb-kpi-grid">
                         <div className="ofb-kpi">
@@ -159,14 +165,20 @@ export default async function OfbizTablePage({
                             কেন এই টেবিলটি দরকার (Problem Solved)
                         </h2>
                         <p className="text-sm leading-relaxed text-muted">
-                            {tbl.whyNeeded}
+                            <OfbizRichText
+                                text={tbl.whyNeeded}
+                                tableToDomain={meta.tableToDomain}
+                            />
                         </p>
                         {tbl.archNote && (
                             <div className="mt-2 rounded-lg border border-line bg-[color-mix(in_srgb,var(--surface-2)_60%,transparent)] p-3 text-xs leading-relaxed text-muted">
                                 <strong className="text-fg">
                                     আর্কিটেকচারাল নোট:
                                 </strong>{" "}
-                                {tbl.archNote}
+                                <OfbizRichText
+                                    text={tbl.archNote}
+                                    tableToDomain={meta.tableToDomain}
+                                />
                             </div>
                         )}
                     </div>
@@ -177,7 +189,12 @@ export default async function OfbizTablePage({
                         </h2>
                         <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-muted">
                             {tbl.useCases.map(uc => (
-                                <li key={uc}>{uc}</li>
+                                <li key={uc}>
+                                    <OfbizRichText
+                                        text={uc}
+                                        tableToDomain={meta.tableToDomain}
+                                    />
+                                </li>
                             ))}
                         </ol>
                     </div>

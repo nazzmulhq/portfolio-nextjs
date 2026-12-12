@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { OfbizDomainMeta, OfbizSearchEntry } from "@src/lib/ofbiz/types";
+import OfbizRichText from "./OfbizRichText";
 
 const PAGE_SIZE = 30;
 
@@ -198,7 +199,7 @@ export default function OfbizMasterDirectory({
                                     </div>
                                 </td>
                                 <td className="max-w-md text-xs text-muted">
-                                    {row.p}
+                                    <OfbizRichText text={row.p} />
                                 </td>
                                 <td className="whitespace-nowrap font-mono text-xs">
                                     <span

@@ -3,6 +3,7 @@ import Link from "next/link";
 import OfbizBlueprints from "@src/components/ofbiz/OfbizBlueprints";
 import OfbizLiveInsights from "@src/components/ofbiz/OfbizLiveInsights";
 import OfbizMasterDirectory from "@src/components/ofbiz/OfbizMasterDirectory";
+import OfbizOfficialOverview from "@src/components/ofbiz/OfbizOfficialOverview";
 import OfbizSidebar from "@src/components/ofbiz/OfbizSidebar";
 import {
     OFBIZ_BASE,
@@ -34,6 +35,9 @@ export default function OfbizOverviewPage() {
     const meta = getOfbizMeta();
     const { summary, domains, blueprints, topPopulated, topHubs, liveSnapshots } =
         meta;
+    const domainTitles = Object.fromEntries(
+        domains.map(d => [d.key, d.titleBn]),
+    );
 
     return (
         <div className="ofb-shell has-sidebar">
@@ -72,7 +76,7 @@ export default function OfbizOverviewPage() {
                                 {toBnNumber(domains.length)} টি
                             </div>
                             <div className="ofb-kpi-lbl">
-                                ডোমেন মডেল ফাইল (`app/models/*.py`)
+                                ডোমেন মডেল (<code>app/models/*.py</code>)
                             </div>
                         </div>
                         <div className="ofb-kpi">
@@ -124,6 +128,24 @@ export default function OfbizOverviewPage() {
                     </div>
                 </section>
 
+                {/* Official ofbiz.apache.org Platform & 24.09 Architecture */}
+                <section className="ofb-section" id="official-architecture">
+                    <div className="ofb-section-head">
+                        <div>
+                            <p className="font-mono text-xs uppercase tracking-wider text-accent">
+                                ofbiz.apache.org · Core Platform Architecture
+                            </p>
+                            <h2 className="ofb-section-title">
+                                Apache OFBiz 24.09 ফ্রেমওয়ার্ক, ইঞ্জিন ও মডিউলসমূহ
+                            </h2>
+                        </div>
+                    </div>
+                    <OfbizOfficialOverview
+                        domainTitles={domainTitles}
+                        tableToDomain={meta.tableToDomain}
+                    />
+                </section>
+
                 {/* Section 0: 5 End-to-End Enterprise Business Flows */}
                 <section className="ofb-section" id="blueprints">
                     <div className="ofb-section-head">
@@ -139,7 +161,10 @@ export default function OfbizOverviewPage() {
                             যেকোনো টেবিলে ক্লিক করে সরাসরি এর স্কিমা দেখুন
                         </span>
                     </div>
-                    <OfbizBlueprints blueprints={blueprints} />
+                    <OfbizBlueprints
+                        blueprints={blueprints}
+                        tableToDomain={meta.tableToDomain}
+                    />
                 </section>
 
                 {/* Live PostgreSQL QuickDB MCP Analytics */}

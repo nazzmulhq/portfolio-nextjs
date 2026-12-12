@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { OfbizBlueprint } from "@src/lib/ofbiz/types";
+import OfbizRichText from "./OfbizRichText";
 
 export default function OfbizBlueprints({
     blueprints,
+    tableToDomain,
 }: {
     blueprints: OfbizBlueprint[];
+    tableToDomain: Record<string, string>;
 }) {
     const [activeNum, setActiveNum] = useState(blueprints[0]?.num ?? 1);
     const current =
@@ -47,7 +50,10 @@ export default function OfbizBlueprints({
                 </div>
 
                 <p className="text-sm leading-relaxed text-muted">
-                    {current.description}
+                    <OfbizRichText
+                        text={current.description}
+                        tableToDomain={tableToDomain}
+                    />
                 </p>
 
                 <div className="ofb-flow-chain pt-1" aria-label="Process steps">
