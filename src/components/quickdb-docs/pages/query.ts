@@ -68,6 +68,15 @@ export const QUERY: DocSection = {
                         ],
                     ],
                 },
+                { t: "h3", text: "Scripts, procedures and several results" },
+                {
+                    t: "p",
+                    text: "A script runs one statement at a time on the same session, so `SET`, `USE`, temporary tables and an open transaction carry over from one statement to the next. Stored procedures, functions and triggers stay whole: MySQL `DELIMITER` blocks, PostgreSQL `$$` bodies, `BEGIN … END` routines, SQL Server `GO` batches and Oracle blocks ended by `/`. The run stops at the first error and **Go to line N** jumps to the statement that failed.",
+                },
+                {
+                    t: "p",
+                    text: "Every result set comes back: a switcher above the grid shows one at a time, and **Messages** lists each statement with its rows returned or affected and its time. A `CALL` that returns rows and a query starting with `WITH` show those rows, and columns with the same name stay apart (`id`, `id (2)`).",
+                },
                 { t: "h2", text: "Work with the result" },
                 {
                     t: "list",
@@ -299,6 +308,10 @@ export const QUERY: DocSection = {
                         {
                             title: "Choose the columns",
                             body: "Tick the columns you want in the result; tick `*` to take every column of a table. Open **Columns & Where** on the left edge to set, per column, an aggregate, grouping, sort order and criteria (the WHERE), plus `LIMIT` and `OFFSET`.",
+                        },
+                        {
+                            title: "Group and aggregate",
+                            body: "Pick an aggregate for a column (COUNT, COUNT DISTINCT, SUM, AVG, MIN or MAX; COUNT can take `*`) or group by it, and the other shown columns join GROUP BY, so the query is accepted by PostgreSQL, SQL Server, Oracle and MySQL's `ONLY_FULL_GROUP_BY` alike. Aggregates get readable names (`sum_total`, `count`). Sorting an aggregated column sorts by the aggregate, a grid filter on it becomes a HAVING condition, and each **HAVING** condition picks its own aggregate. SQL you edit into several statements runs as a script.",
                         },
                         {
                             title: "Run it",

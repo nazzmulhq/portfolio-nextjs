@@ -297,11 +297,15 @@ export const TOOLS: DocSection = {
                         },
                         {
                             title: "Let it choose the task and features",
-                            body: "**Auto-Detect** decides between regression and classification (binary or multiclass) from the target; clustering (K-Means, K-Medoids) and anomaly detection (Isolation Forest, z-score) need no target. ID columns, constant columns and free text are left out automatically, and the panel says which and why. The **Master Catalog** lists every model and algorithm the playground knows, with what each is best for.",
+                            body: "**Auto-Detect** decides between regression and classification (binary or multiclass) from the target; clustering (K-Means, K-Medoids, Gaussian Mixture, agglomerative) and anomaly detection (Isolation Forest, robust z-score, Mahalanobis, KNN distance) need no target. ID columns, constant columns and free text are left out automatically, and the panel says which and why. The **Master Catalog** lists every model and algorithm the playground knows, with what each is best for.",
                         },
                         {
                             title: "Choose the models",
                             body: "**Auto** runs a tournament of up to 8 algorithms ranked on one validation metric, or pick a single algorithm. Tune preprocessing (imputation, scaling, one-hot / ordinal / target encoding, outlier clamping) and hyperparameters; set a **Random Seed** for reproducible runs.",
+                        },
+                        {
+                            title: "Know the algorithms",
+                            body: "Regression: linear and **polynomial** regression, Ridge / Lasso / Elastic Net, Huber, **quantile regression** (choose the quantile τ, e.g. 0.9 for a high estimate) and **linear SVR** (errors smaller than ε are free). Classification: logistic and **Ridge classifiers**, **LDA** and **QDA** (their shrinkage is chosen on validation data), **Nearest Centroid**, Naive Bayes, trees, forests, boosting, KNN and neural networks. Clustering: K-Means, **K-Medoids**, **Gaussian Mixture** and **agglomerative (Ward)**. Anomalies: Isolation Forest, **robust z-score** (median / MAD), **Mahalanobis** distance and **KNN distance**, each with a contamination setting.",
                         },
                         {
                             title: "Train and compare",
@@ -309,11 +313,11 @@ export const TOOLS: DocSection = {
                         },
                         {
                             title: "Explore in 3D",
-                            body: "**Feature Space** plots rows on PCA components or any features, colored by actual or predicted class, error, confidence or anomaly score. **Prediction Surface** sweeps the model over two features. **Training Curves** shows every candidate's loss. Each view rotates, zooms and saves as PNG.",
+                            body: "**Feature Space** plots rows on PCA components or any features, colored by actual or predicted class, error, confidence or anomaly score. **Prediction Surface** sweeps the model over two features. **Model Structure** shows what the model is made of: a network's layers and strongest weights, a forest of trees (or one tree, flat or as a cone) with each rule in real units, a linear model's weights as 3D bars, the centroids, Gaussians, class prototypes or normal-region boundary among the training rows, or the rows a neighbour model consulted. **Training Curves** shows every candidate's loss. Each view rotates, zooms and saves as PNG.",
                         },
                         {
                             title: "Deploy as SQL",
-                            body: "**Export SQL** turns the model, feature encoding included, into one SELECT that scores rows inside PostgreSQL, MySQL / MariaDB, SQLite, SQL Server, Oracle or Snowflake. (KNN and Isolation Forest need their training rows, so they stay in QuickDB.)",
+                            body: "**Export SQL** turns the model, feature encoding included, into one SELECT that scores rows inside PostgreSQL, MySQL / MariaDB, SQLite, SQL Server, Oracle or Snowflake. (KNN, KNN-distance anomalies and Isolation Forest need their training rows, so they stay in QuickDB.)",
                         },
                     ],
                 },

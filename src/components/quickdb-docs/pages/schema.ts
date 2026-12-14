@@ -35,7 +35,8 @@ export const SCHEMA: DocSection = {
                     t: "list",
                     items: [
                         "Drag a card by its header to move it; drag its edges to resize it.",
-                        "Scroll or use the − / + buttons at the bottom right to zoom; **Fit** {{2}} shows every table.",
+                        "Scroll or use the − / + buttons at the bottom right to zoom; **Fit** {{2}} shows every table. The wheel zooms by how far it turns (a notch is about 15%; trackpads zoom smoothly and a pinch follows your fingers), around the cursor, from 10% to 300%; a sideways swipe pans.",
+                        "Keys: [[+]] / [[-]] zoom, [[0]] (or a click on the % label) returns to 100%, [[F]] fits. Buttons and keys glide to the new view. Fit never zooms past 100%, so a diagram of one or two tables opens full size.",
                         "**Reset layout** {{1}} re-runs the automatic layout. **Undo** and **Redo** step through your moves.",
                         "**Refresh** reloads the schema after changes; the connection picker at the top left switches database.",
                     ],
@@ -60,7 +61,7 @@ export const SCHEMA: DocSection = {
                         },
                         {
                             title: "Bring in existing tables, or design new ones",
-                            body: "**＋ Add table…** (top left) searches the database and pulls existing tables onto the canvas. **＋ Add table** in the toolbar creates a new **DRAFT** table with a key column: name it, add columns with **+ column**, pick each type from the database's own types (write the length or precision in, like `VARCHAR(120)` or `NUMERIC(12,2)`), and tick **PK** and **NN** (not null). Badges on a column show its other options: **UQ** unique, **AI** auto-increment, **DF** default, **CK** check.",
+                            body: "**＋ Add table…** (top left) searches the database and pulls existing tables onto the canvas. **＋ Add table** in the toolbar creates a new **DRAFT** table with a key column: name it, add columns with **+ column**, pick each type from the database's own types (write the length or precision in, like `VARCHAR(120)` or `NUMERIC(12,2)`), and tick **PK** and **NN** (not null). Badges on a column show its other options: **UQ** unique, **AI** auto-increment, **DF** default, **CK** check. Each table you add, and each new draft, goes to the first free place in view, clear of the table picker and the other cards, and flashes so you can see where it went; the Make canvas keeps its own positions, so arranging tables there doesn't move them in the database diagram.",
                             shot: "erd-04-make-draft",
                         },
                         {

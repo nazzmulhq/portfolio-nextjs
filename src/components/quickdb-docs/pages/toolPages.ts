@@ -769,7 +769,7 @@ export const TOOL_PAGES: DocPage[] = [
     {
         slug: "tools/users",
         title: "Users & Privileges",
-        lead: "List database users and roles with their grants and row-level security policies; create, drop, grant and revoke, always seeing the SQL first.",
+        lead: "See what every database user and role can do, object by object, and change it without writing SQL: grant, revoke, role membership, create, edit and drop, always seeing the statements first.",
         blocks: [
             {
                 t: "clip",
@@ -785,21 +785,30 @@ export const TOOL_PAGES: DocPage[] = [
                 items: [
                     {
                         title: "Pick the connection",
-                        body: "Choose the **Connection** {{1}} at the top right; **Refresh** {{2}} reloads the list.",
+                        body: "Choose the **Connection** {{1}} at the top right; **Refresh** {{2}} reloads the list. The full editor below works on MySQL / MariaDB and PostgreSQL / CockroachDB.",
                         shot: "t-users",
                     },
                     {
                         title: "Browse users and roles",
-                        body: "The **Users & Roles** tab lists every user and role (filter by name); **no login** marks roles that can't sign in. Select one {{4}} to see its grants on the right, such as `GRANT SELECT ON public.orders`.",
+                        body: "The **Users & Roles** tab lists every account; search by name, host or attribute, and filter to **Users**, **Roles** or **Super** users (built-in accounts are hidden until you tick **Show built-in**). Select one {{4}} to see its sign-in state, connection limit, password expiry and a count of its privileges, then its **Privileges** object by object (server, database, schema, table, columns, sequences, functions; ★ marks WITH GRANT OPTION), the roles it is a **Member of** and its full script.",
                     },
                     {
-                        title: "Make changes",
+                        title: "Grant and revoke",
                         list: [
-                            "**Grant** / **Revoke** {{5}}: pick a privilege (SELECT, INSERT, UPDATE…) and a scope (a table such as `public.tbl`, or all tables in a schema).",
-                            "**+ Create user** {{3}}: a user or role name, a password and, on MySQL, the host (`%` by default).",
-                            "**Drop user** {{6}} removes the selected user.",
+                            "**+ Grant** opens the grant builder: choose what it is on (database, schema, all tables in a schema, a table, columns, sequences, functions), pick the object from the server's own lists, tick privileges from the engine's list, and add **With grant option**. On PostgreSQL, **Also objects created later** adds the matching default privileges.",
+                            "The statements preview live under the builder; **Grant** or **Revoke** runs them.",
+                            "Close a privilege's tag to revoke just that one, or use the bin on a row to revoke everything on that object; **+** on a row grants more on it.",
+                            "**Member of** adds or removes role membership, with **Admin option**.",
                         ],
-                        body: "Every change shows the exact SQL and waits for your confirmation before it runs.",
+                    },
+                    {
+                        title: "Create, edit and drop",
+                        list: [
+                            "**Create user or role** {{3}}: name, password (or generate one), on MySQL the host (`%` by default); on PostgreSQL LOGIN, CREATEDB, CREATEROLE and the other flags, connection limit, valid until and the roles to join.",
+                            "**Edit** renames the account and changes its password, flags, limits and expiry; **Block sign-in** locks it (MySQL) or removes LOGIN (PostgreSQL).",
+                            "**Drop** removes it. On PostgreSQL it can first reassign or drop what the role owns, which DROP ROLE otherwise refuses.",
+                        ],
+                        body: "Every change shows the exact statements, passwords masked, and waits for your confirmation before it runs.",
                     },
                     {
                         title: "Check row-level security",
