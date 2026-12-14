@@ -9,6 +9,14 @@ interface RefreshTokenLockRow {
     expires_at: Date | string;
     used_at: Date | string | null;
     revoked_at: Date | string | null;
+    superseded_at: Date | string | null;
+}
+
+interface RefreshTokenChildRow {
+    id: string;
+    used_at: Date | string | null;
+    revoked_at: Date | string | null;
+    superseded_at: Date | string | null;
 }
 
 export const authRepository = {
@@ -378,13 +386,48 @@ export const authRepository = {
         tx: QueryExecutor,
     ): Promise<RefreshTokenLockRow | null> {
         const rows = await tx.queryRows<RefreshTokenLockRow>(
-            `SELECT id, user_id, device_id, family_id, expires_at, used_at, revoked_at
+            `SELECT id, user_id, device_id, family_id, expires_at, used_at, revoked_at, superseded_at
              FROM extension_refresh_tokens
              WHERE token_hash = ?
              FOR UPDATE`,
             [tokenHash],
         );
         return rows[0] ?? null;
+    },
+
+    /** The tokens issued in exchange for this one (more than one only after lost answers). */
+    async findChildRefreshTokensForUpdate(
+        parentTokenId: string,
+        tx: QueryExecutor,
+    ): Promise<RefreshTokenChildRow[]> {
+        return tx.queryRows<RefreshTokenChildRow>(
+            `SELECT id, used_at, revoked_at, superseded_at
+             FROM extension_refresh_tokens
+             WHERE parent_token_id = ?
+             FOR UPDATE`,
+            [parentTokenId],
+        );
+    },
+
+    /**
+     * Retire the unused tokens issued in exchange for this one, because their
+     * answer never reached the editor: superseded and revoked, so presenting
+     * one later reads as a replay.
+     */
+    async supersedeChildRefreshTokens(parentTokenId: string, tx: QueryExecutor): Promise<number> {
+        const res = await tx.executeSql(
+            `UPDATE extension_refresh_tokens
+             SET superseded_at = UTC_TIMESTAMP(6), revoked_at = COALESCE(revoked_at, UTC_TIMESTAMP(6))
+             WHERE parent_token_id = ? AND used_at IS NULL AND superseded_at IS NULL`,
+            [parentTokenId],
+        );
+        return res.affectedRows;
+    },
+
+    async touchExtensionDevice(deviceId: string, tx: QueryExecutor): Promise<void> {
+        await tx.executeSql(`UPDATE extension_devices SET last_seen_at = UTC_TIMESTAMP(6) WHERE id = ?`, [
+            deviceId,
+        ]);
     },
 
     async revokeRefreshFamily(familyId: string, tx?: QueryExecutor): Promise<void> {

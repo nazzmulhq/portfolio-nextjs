@@ -206,8 +206,48 @@ type RefreshRotateResult =
           message: string;
       };
 
+type RotateTxOutcome =
+    | {
+          ok: true;
+          accessToken: string;
+          refreshToken: string;
+          expiresIn: number;
+          sessionId: string;
+          deviceId: string;
+          userId: string;
+          user: SafeUserDto;
+          familyId: string;
+          recovered: boolean;
+      }
+    | {
+          ok: false;
+          status: 401 | 403 | 409;
+          code: string;
+          message: string;
+          /** Set when a replay revoked the family: who and which, for the security log. */
+          replay?: { userId: string; familyId: string; deviceId: string };
+      };
+
+function timeMs(value: Date | string): number {
+    return new Date(value).getTime();
+}
+
 /**
- * Atomic Refresh Token Rotation with SELECT ... FOR UPDATE + Reuse Detection.
+ * Atomic refresh token rotation (SELECT ... FOR UPDATE) with reuse detection.
+ *
+ * A used token comes back in three cases:
+ *  - within `refreshRaceGraceSeconds`: another editor window on the device
+ *    rotated it a moment ago; 409 `refresh_raced` tells this one to read the
+ *    stored token again;
+ *  - later, from the same device, while nothing issued in exchange for it has
+ *    been used: the answer to that refresh never reached the editor (VS Code
+ *    closed or the PC slept mid-request, the network dropped, the client gave
+ *    up waiting). Revoking the session there is what signed members out after
+ *    a few days away, so the unused tokens are superseded and a new one issued;
+ *  - anything else (another device, or a descendant already used): a replay,
+ *    which revokes the whole family.
+ * A superseded token was never received by its owner, so presenting it later
+ * is a replay as well.
  */
 export async function rotateExtensionRefreshToken(input: {
     rawRefreshToken: string;
@@ -217,8 +257,9 @@ export async function rotateExtensionRefreshToken(input: {
 }): Promise<RefreshRotateResult> {
     const cfg = getQdbConfig();
     const tokenHash = sha256Hex(input.rawRefreshToken);
+    const graceMs = cfg.refreshRaceGraceSeconds * 1000;
 
-    const txOutcome = await withTransaction(async tx => {
+    const txOutcome = await withTransaction(async (tx): Promise<RotateTxOutcome> => {
         const tokenRow = await authRepository.findRefreshTokenForUpdate(tokenHash, tx);
         if (!tokenRow) {
             return {
@@ -226,7 +267,6 @@ export async function rotateExtensionRefreshToken(input: {
                 status: 401 as const,
                 code: "INVALID_REFRESH_TOKEN",
                 message: "Refresh token is invalid.",
-                reuseDetected: false,
             };
         }
 
@@ -236,8 +276,35 @@ export async function rotateExtensionRefreshToken(input: {
                 status: 401 as const,
                 code: "DEVICE_MISMATCH",
                 message: "Refresh token does not match device.",
-                reuseDetected: false,
             };
+        }
+
+        const raced: RotateTxOutcome = {
+            ok: false,
+            status: 409,
+            code: "refresh_raced",
+            message: "Concurrent refresh already rotated this token.",
+        };
+        // Replay: revoke the entire family.
+        const replay = async (): Promise<RotateTxOutcome> => {
+            await authRepository.revokeRefreshFamily(tokenRow.family_id, tx);
+            return {
+                ok: false as const,
+                status: 401 as const,
+                code: "TOKEN_REUSE_DETECTED",
+                message: "Refresh token reuse detected. Session family revoked.",
+                replay: {
+                    userId: tokenRow.user_id,
+                    familyId: tokenRow.family_id,
+                    deviceId: tokenRow.device_id,
+                },
+            };
+        };
+        const now = Date.now();
+
+        if (tokenRow.superseded_at) {
+            if (now - timeMs(tokenRow.superseded_at) <= graceMs) return raced;
+            return replay();
         }
 
         if (tokenRow.revoked_at) {
@@ -246,44 +313,28 @@ export async function rotateExtensionRefreshToken(input: {
                 status: 401 as const,
                 code: "TOKEN_REVOKED",
                 message: "Session has been revoked.",
-                reuseDetected: false,
             };
         }
 
-        // Reuse Detection!
+        let recovering = false;
         if (tokenRow.used_at) {
-            const usedMs = new Date(tokenRow.used_at).getTime();
-            const ageSec = (Date.now() - usedMs) / 1000;
-            if (ageSec <= cfg.refreshRaceGraceSeconds) {
-                return {
-                    ok: false as const,
-                    status: 409 as const,
-                    code: "refresh_raced",
-                    message: "Concurrent refresh already rotated this token.",
-                    reuseDetected: false,
-                };
-            }
-            // Outside race window => replay attack: revoke entire family!
-            await authRepository.revokeRefreshFamily(tokenRow.family_id, tx);
-            return {
-                ok: false as const,
-                status: 401 as const,
-                code: "TOKEN_REUSE_DETECTED",
-                message: "Refresh token reuse detected. Session family revoked.",
-                reuseDetected: true,
-                userId: tokenRow.user_id,
-                familyId: tokenRow.family_id,
-                deviceId: tokenRow.device_id,
-            };
+            if (now - timeMs(tokenRow.used_at) <= graceMs) return raced;
+            const children = await authRepository.findChildRefreshTokensForUpdate(tokenRow.id, tx);
+            const lostAnswer =
+                Boolean(input.expectedDeviceId) &&
+                children.length > 0 &&
+                children.every(c => !c.used_at && (c.superseded_at || !c.revoked_at)) &&
+                timeMs(tokenRow.expires_at) > now;
+            if (!lostAnswer) return replay();
+            recovering = true;
         }
 
-        if (new Date(tokenRow.expires_at).getTime() <= Date.now()) {
+        if (timeMs(tokenRow.expires_at) <= now) {
             return {
                 ok: false as const,
                 status: 401 as const,
                 code: "REFRESH_TOKEN_EXPIRED",
                 message: "Refresh token expired.",
-                reuseDetected: false,
             };
         }
 
@@ -294,7 +345,6 @@ export async function rotateExtensionRefreshToken(input: {
                 status: 403 as const,
                 code: "ACCOUNT_SUSPENDED",
                 message: "User account is suspended or inactive.",
-                reuseDetected: false,
             };
         }
         if (!toBool(userRow.onboarding_completed)) {
@@ -303,7 +353,6 @@ export async function rotateExtensionRefreshToken(input: {
                 status: 403 as const,
                 code: "ONBOARDING_INCOMPLETE",
                 message: "Onboarding must be completed before accessing the extension.",
-                reuseDetected: false,
             };
         }
 
@@ -318,15 +367,19 @@ export async function rotateExtensionRefreshToken(input: {
                 status: 403 as const,
                 code: "DEVICE_REVOKED",
                 message: "Device has been revoked.",
-                reuseDetected: false,
             };
         }
 
-        await authRepository.markRefreshTokenUsedAndTouchDevice(
-            tokenRow.id,
-            tokenRow.device_id,
-            tx,
-        );
+        if (recovering) {
+            await authRepository.supersedeChildRefreshTokens(tokenRow.id, tx);
+            await authRepository.touchExtensionDevice(tokenRow.device_id, tx);
+        } else {
+            await authRepository.markRefreshTokenUsedAndTouchDevice(
+                tokenRow.id,
+                tokenRow.device_id,
+                tx,
+            );
+        }
 
         const nextRawRefresh = randomToken(48);
         await authRepository.insertRefreshToken(
@@ -360,30 +413,32 @@ export async function rotateExtensionRefreshToken(input: {
             deviceId: tokenRow.device_id,
             userId: tokenRow.user_id,
             user: userDto,
-            reuseDetected: false,
+            recovered: recovering,
+            familyId: tokenRow.family_id,
         };
     });
 
     if (!txOutcome.ok) {
-        if (txOutcome.reuseDetected) {
+        const replay = txOutcome.replay;
+        if (replay) {
             await logSecurityEvent({
                 eventType: "TOKEN_REUSE",
                 severity: "critical",
-                userId: txOutcome.userId,
+                userId: replay.userId,
                 ipAddress: input.ipAddress,
                 userAgent: input.userAgent,
                 requestPath: "/api/quickdb/auth/refresh",
                 metadata: {
-                    family_id: txOutcome.familyId,
-                    device_id: txOutcome.deviceId,
+                    family_id: replay.familyId,
+                    device_id: replay.deviceId,
                 },
             });
             await recordAuditLog({
-                targetUserId: txOutcome.userId,
+                targetUserId: replay.userId,
                 action: "SECURITY_REFRESH_FAMILY_REVOKED",
                 resourceType: "extension_refresh_tokens",
-                resourceId: txOutcome.familyId,
-                details: { reason: "reuse_detected", device_id: txOutcome.deviceId },
+                resourceId: replay.familyId,
+                details: { reason: "reuse_detected", device_id: replay.deviceId },
                 ipAddress: input.ipAddress,
             });
         }
@@ -393,6 +448,18 @@ export async function rotateExtensionRefreshToken(input: {
             code: txOutcome.code,
             message: txOutcome.message,
         };
+    }
+
+    if (txOutcome.recovered) {
+        await logSecurityEvent({
+            eventType: "REFRESH_RECOVERED",
+            severity: "low",
+            userId: txOutcome.userId,
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+            requestPath: "/api/quickdb/auth/refresh",
+            metadata: { family_id: txOutcome.familyId, device_id: txOutcome.deviceId },
+        });
     }
 
     return {

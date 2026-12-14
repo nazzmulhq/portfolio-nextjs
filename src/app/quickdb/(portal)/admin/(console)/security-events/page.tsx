@@ -26,6 +26,8 @@ const SEVERITY_TONE = { critical: "red", high: "red", medium: "amber", low: "sla
 
 const EVENT_HINTS: Record<string, string> = {
     TOKEN_REUSE: "A refresh token was used twice; its whole family was revoked.",
+    REFRESH_RECOVERED:
+        "An editor retried a refresh whose answer it never got (closed or offline mid-request); it got a new token and stayed signed in.",
     CSRF_FAIL: "A form arrived without a valid CSRF token.",
     ADMIN_ESCALATION_BLOCKED: "A signed-in account tried an admin action it lacks permission for.",
     // The next two come from the admin sign-in page, since removed; kept for older log entries.
