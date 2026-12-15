@@ -19,7 +19,8 @@ import {
     withQuery,
 } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { ADMIN_HOME, adminUserPath } from "@src/lib/qdb/portalPaths";
+import { countryName } from "@src/lib/qdb/geo";
+import { ADMIN_HOME, adminUsagePath, adminUserPath } from "@src/lib/qdb/portalPaths";
 import {
     getAdminUserDetail,
     getBillingOverview,
@@ -445,6 +446,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                 <th scope="col">Plan</th>
                                 <th scope="col">Status</th>
                                 <th scope="col">Devices</th>
+                                <th scope="col">Activity</th>
                                 <th scope="col">MRR</th>
                                 <th scope="col">Renewal</th>
                                 <th scope="col" className="qdb-right">
@@ -454,7 +456,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                         </thead>
                         <tbody>
                             {list.items.length === 0 && (
-                                <EmptyRow colSpan={7} title="No members match">
+                                <EmptyRow colSpan={8} title="No members match">
                                     {q || status || planCode ? "Try another search or filter." : "Nobody has signed up yet."}
                                 </EmptyRow>
                             )}
@@ -491,6 +493,17 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                         <td className="qdb-mono">
                                             {u.devicesActive} / {u.plan ? u.plan.deviceLimit : "—"}
                                         </td>
+                                        <td>
+                                            <Link href={adminUsagePath(u.id)} className="qdb-link">
+                                                <span className="qdb-cell-main">
+                                                    {formatNumber(u.signIns)} {u.signIns === 1 ? "sign-in" : "sign-ins"}
+                                                </span>
+                                            </Link>
+                                            <span className="qdb-cell-sub">
+                                                {u.country ? countryName(u.country) : "Country unknown"} ·{" "}
+                                                {u.lastUsedAt ? `used ${formatRelative(u.lastUsedAt)}` : "no usage yet"}
+                                            </span>
+                                        </td>
                                         <td className="qdb-mono">{u.plan ? money(u.mrrCents, u.plan.currency) : "—"}</td>
                                         <td>{renewalText(u)}</td>
                                         <td className="qdb-right">
@@ -506,7 +519,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                     </tr>,
                                     open && (
                                         <tr key={`${u.id}-manage`} data-open="true">
-                                            <td colSpan={7}>{manageRow}</td>
+                                            <td colSpan={8}>{manageRow}</td>
                                         </tr>
                                     ),
                                 ];

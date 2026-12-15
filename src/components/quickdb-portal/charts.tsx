@@ -382,17 +382,20 @@ export function BarList({
     format = formatNumber,
     tone = "1",
     empty = "Nothing yet.",
+    stacked = false,
 }: {
     items: { name: string; value: number; tone?: Tone; hint?: string }[];
     format?: (v: number) => string;
     tone?: Tone;
     empty?: string;
+    /** Put each hint on its own line under the name (long hints in a narrow card). */
+    stacked?: boolean;
 }) {
     if (!items.length) return <p className="qdb-hint">{empty}</p>;
     const max = Math.max(1, ...items.map(i => i.value));
     const total = items.reduce((s, i) => s + i.value, 0);
     return (
-        <ul className="qdb-barlist">
+        <ul className={stacked ? "qdb-barlist qdb-barlist-stacked" : "qdb-barlist"}>
             {items.map(it => (
                 <li key={it.name}>
                     <div className="qdb-barlist-head">

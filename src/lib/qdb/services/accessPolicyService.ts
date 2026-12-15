@@ -128,6 +128,9 @@ export async function getAccessPolicy() {
             locked_actions: policy?.lockedActions ?? "lock",
             plans_visible: policy ? plansVisibleToMembers(policy) : true,
             access_revision: gateTimes > 0 ? `${revision}~${gateTimes}` : revision,
+            // Whether clients send feature usage (/usage/events). Off while the
+            // policy can't be read, so nothing is sent that might be unwanted.
+            usage_tracking: policy?.usageTracking ?? false,
         },
     };
 }

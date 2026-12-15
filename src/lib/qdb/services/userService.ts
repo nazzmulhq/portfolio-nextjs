@@ -3,6 +3,7 @@ import { withTransaction, type QueryExecutor } from "../db";
 import { userRepository } from "../repositories";
 import { normalizeEmail } from "../sanitize";
 import { normalizeOAuthAvatarUrl } from "../oauthAvatar";
+import { geoFromHeaders, type RequestGeo } from "../geo";
 import {
     getPlatformPolicy,
     getSignupBlockReason,
@@ -197,7 +198,17 @@ export async function recordLoginHistory(input: {
     ipAddress?: string | null;
     userAgent?: string | null;
 }): Promise<void> {
-    await userRepository.insertLoginHistory(input);
+    await userRepository.insertLoginHistory({ ...input, ...(await requestGeo()) });
+}
+
+/** Country and city of the current request, from the host's geo headers; none outside a request. */
+async function requestGeo(): Promise<RequestGeo> {
+    try {
+        const { headers } = await import("next/headers");
+        return geoFromHeaders(await headers());
+    } catch {
+        return { country: null, city: null };
+    }
 }
 
 export async function recordAuditLog(input: {

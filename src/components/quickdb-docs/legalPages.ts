@@ -6,6 +6,7 @@ import {
     TERMS_PAGE,
     TERMS_VERSION,
 } from "../../lib/qdb/legal";
+import { USAGE_RETENTION_DAYS } from "../../lib/qdb/usage";
 import type { DocPage } from "./types";
 
 /**
@@ -211,7 +212,11 @@ const PRIVACY: LegalPage = {
                 ],
                 [
                     "Security logs",
-                    "Sign-in attempts (time, method, result, IP address and browser), your signed-in browser sessions (IP address, browser, last activity), security events such as blocked requests, and a record of changes made to your account by you or an administrator, such as a plan change.",
+                    "Sign-in attempts (time, method, result, IP address, browser, and the country and city our hosting provider derives from the IP address), your signed-in browser sessions (IP address, browser, last activity), security events such as blocked requests, and a record of changes made to your account by you or an administrator, such as a plan change.",
+                ],
+                [
+                    "Feature usage",
+                    "While you are signed in, the QuickDB extension and desktop app report which QuickDB tools you open and how long each stays in front, which plan actions (such as adding rows or exporting) and QuickDB commands you run, and when, with the app, its version, your operating system and the country and city our hosting provider derives from your IP address. Only names of QuickDB's own tools, actions and commands are sent: never your queries, results, table or connection names, or any data from your databases.",
                 ],
                 [
                     "Website use",
@@ -221,7 +226,7 @@ const PRIVACY: LegalPage = {
         },
         {
             t: "p",
-            text: "The QuickDB extension and desktop app don't send usage analytics: we don't record which tools you open or what you do in them.",
+            text: "You can stop feature usage reports: in VS Code, turn off telemetry (the `telemetry.telemetryLevel` setting); in the desktop app, switch off **Send feature usage** in its settings. QuickDB administrators can also switch them off for everyone.",
         },
 
         { t: "h2", text: "Why we use it" },
@@ -255,6 +260,11 @@ const PRIVACY: LegalPage = {
                     "Legitimate interests",
                 ],
                 [
+                    "See which tools and actions are used, and for how long, to improve QuickDB and its plans",
+                    "Feature usage",
+                    "Legitimate interests",
+                ],
+                [
                     "Count website visits and improve the site",
                     "Website use",
                     "Legitimate interests, or consent where the law requires it",
@@ -280,7 +290,7 @@ const PRIVACY: LegalPage = {
         },
         {
             t: "p",
-            text: "QuickDB administrators can see account details and security logs to run and protect the service. If QuickDB is ever sold or transferred, your data would move with it under this policy, and we would tell you first.",
+            text: "QuickDB administrators can see account details, security logs and feature usage to run, protect and improve the service. If QuickDB is ever sold or transferred, your data would move with it under this policy, and we would tell you first.",
         },
 
         { t: "h2", text: "Where it is stored" },
@@ -295,6 +305,7 @@ const PRIVACY: LegalPage = {
             items: [
                 "Account, device and plan data: while your account exists.",
                 "Sign-in history, sessions and security logs: while your account exists, and no longer than we need them to protect the service.",
+                `Feature usage: ${USAGE_RETENTION_DAYS} days, then it is deleted.`,
                 "Payment records: as long as tax and accounting law requires.",
                 "When you ask us to delete your account, we delete or anonymize everything else within 30 days.",
             ],

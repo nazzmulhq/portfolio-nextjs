@@ -15,7 +15,7 @@ export const REFUND_PAGE = "/quickdb/legal/refunds";
 /** The version a member accepts in onboarding step 1 (users.terms_version). */
 export const TERMS_VERSION = "v1.0";
 /** Shown at the top of all three pages; change it with their wording. */
-export const LEGAL_UPDATED = "12 December 2026";
+export const LEGAL_UPDATED = "15 December 2026";
 
 /** Who sells QuickDB: a sole proprietor, so the legal name is a person. */
 export const SELLER = {

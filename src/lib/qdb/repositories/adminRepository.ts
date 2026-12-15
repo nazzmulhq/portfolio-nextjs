@@ -62,6 +62,9 @@ export interface SubscriberRow {
     cancel_at_period_end: number | boolean | null;
     trial_end: Date | string | null;
     devices_active: number;
+    sign_in_count: number;
+    last_country: string | null;
+    last_used_at: Date | null;
 }
 
 export const adminRepository = {
@@ -167,7 +170,12 @@ export const adminRepository = {
                         p.code AS plan_code, p.name AS plan_name, p.price_cents, p.currency, p.billing_interval,
                         p.device_limit, s.status AS sub_status, s.current_period_end, s.cancel_at_period_end,
                         s.trial_end,
-                        (SELECT COUNT(*) FROM extension_devices d WHERE d.user_id = u.id AND d.is_active = TRUE) AS devices_active
+                        (SELECT COUNT(*) FROM extension_devices d WHERE d.user_id = u.id AND d.is_active = TRUE) AS devices_active,
+                        (SELECT COUNT(*) FROM login_history lh WHERE lh.user_id = u.id AND lh.status = 'success') AS sign_in_count,
+                        (SELECT lh.country FROM login_history lh
+                          WHERE lh.user_id = u.id AND lh.country IS NOT NULL
+                          ORDER BY lh.created_at DESC LIMIT 1) AS last_country,
+                        (SELECT MAX(us.last_event_at) FROM usage_sessions us WHERE us.user_id = u.id) AS last_used_at
                  ${fromSql}
                  ${whereSql}
                  ORDER BY u.created_at DESC

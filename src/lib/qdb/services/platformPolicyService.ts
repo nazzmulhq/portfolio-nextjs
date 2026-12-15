@@ -56,6 +56,11 @@ export interface PlatformPolicy {
     lockedActions: LockedActionMode;
     /** Older extension versions are refused a lease (426) until they update. */
     minExtension: { mode: MinExtensionMode; version: string };
+    /**
+     * Whether the extension and desktop app send which tools members open, for
+     * how long, and which actions they run (ids and times only; see usageService).
+     */
+    usageTracking: boolean;
     updatedAt: string | null;
 }
 
@@ -84,6 +89,7 @@ function defaultPolicy(): PlatformPolicy {
         },
         lockedActions: "lock",
         minExtension: { mode: "latest", version: "" },
+        usageTracking: true,
         updatedAt: null,
     };
 }
@@ -121,6 +127,7 @@ function buildStoredPolicySchema(d: PlatformPolicy) {
                 version: z.union([z.literal(""), z.string().regex(VERSION_RE)]).catch(""),
             })
             .catch(d.minExtension),
+        usageTracking: z.boolean().catch(d.usageTracking),
     });
 }
 
