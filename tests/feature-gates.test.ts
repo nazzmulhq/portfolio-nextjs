@@ -4,6 +4,7 @@ import {
     compareVersions,
     evaluateGate,
     hasGate,
+    passedGateTimes,
 } from "../src/lib/qdb/featureGates";
 import { BUILTIN_FEATURE_KEYS, EXTENSION_TOOLS, PLAN_PERMISSIONS } from "../src/lib/qdb/catalog";
 import { parsePlanForm } from "../src/lib/qdb/services/planCatalogService";
@@ -23,6 +24,19 @@ describe("feature gates", () => {
         assert.equal(compareVersions("0.9.9", "1.0.0"), -1);
         assert.equal(compareVersions("1.2", "1.0.0"), null);
         assert.equal(compareVersions("v1.2.3", "1.0.0"), null);
+    });
+
+    it("counts the start and end times that have passed, so a window opening or closing moves the access revision", () => {
+        const gates = [
+            { availableFrom: "2026-06-01T00:00:00Z", availableUntil: "2026-07-01T00:00:00Z", minVersion: null },
+            { availableFrom: "2026-06-15T12:00:00Z", availableUntil: null, minVersion: "1.0.0" },
+            { availableFrom: null, availableUntil: null, minVersion: "2.0.0" },
+        ];
+        assert.equal(passedGateTimes(gates, new Date("2026-05-01T00:00:00Z")), 0);
+        assert.equal(passedGateTimes(gates, new Date("2026-06-15T11:59:59Z")), 1);
+        assert.equal(passedGateTimes(gates, NOW), 2);
+        assert.equal(passedGateTimes(gates, new Date("2026-07-01T00:00:00Z")), 3);
+        assert.equal(passedGateTimes([], NOW), 0);
     });
 
     it("no gate means open", () => {

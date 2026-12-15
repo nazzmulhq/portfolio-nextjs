@@ -58,3 +58,20 @@ export function evaluateGate(
     }
     return null;
 }
+
+/**
+ * How many of these gates' start and end times have passed by `now`. It grows
+ * by one each time a window opens or closes, so `/access/policy` adds it to the
+ * access revision: open editors renew their lease within seconds of a window
+ * opening or closing instead of at their next scheduled renewal. The bounds
+ * match evaluateGate's (a window is open from its start, closed from its end).
+ */
+export function passedGateTimes(gates: Iterable<FeatureGate>, now: Date): number {
+    const t = now.getTime();
+    let n = 0;
+    for (const g of gates) {
+        if (g.availableFrom && new Date(g.availableFrom).getTime() <= t) n++;
+        if (g.availableUntil && new Date(g.availableUntil).getTime() <= t) n++;
+    }
+    return n;
+}

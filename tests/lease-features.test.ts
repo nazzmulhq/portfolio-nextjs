@@ -50,4 +50,33 @@ describe("lease features", () => {
         assert.equal(withDefault.length, BUILTIN_FEATURE_KEYS.length - 1);
         assert.deepEqual(allowedToolIds(member("expired"), policy("login_only"), null), [...BUILTIN_FEATURE_KEYS]);
     });
+
+    it("give a Login only member without a plan only what the default plan's dates and minimum version allow", () => {
+        const now = new Date("2026-06-15T12:00:00Z");
+        const gates: Record<string, { availableFrom?: string; availableUntil?: string; minVersion?: string }> = {
+            erd: { availableFrom: "2026-07-01T00:00:00Z" },
+            pivot: { availableUntil: "2026-06-01T00:00:00Z" },
+            data_export: { minVersion: "1.4.0" },
+        };
+        const plan = {
+            features: BUILTIN_FEATURE_KEYS.map(k => ({
+                featureKey: k,
+                enabled: true,
+                availableFrom: gates[k]?.availableFrom ?? null,
+                availableUntil: gates[k]?.availableUntil ?? null,
+                minVersion: gates[k]?.minVersion ?? null,
+            })),
+        };
+        const old = planToolIds(plan, "1.3.0", now);
+        assert.ok(!old.includes("erd"), "not started yet");
+        assert.ok(!old.includes("pivot"), "ended");
+        assert.ok(!old.includes("data_export"), "extension older than the minimum");
+        assert.ok(planToolIds(plan, "1.4.0", now).includes("data_export"));
+        // The desktop app numbers its versions separately: no version check, dates still apply.
+        const desktop = planToolIds(plan, undefined, now);
+        assert.ok(desktop.includes("data_export"));
+        assert.ok(!desktop.includes("erd"));
+        // Once the start passes, it opens.
+        assert.ok(planToolIds(plan, "1.4.0", new Date("2026-07-01T00:00:00Z")).includes("erd"));
+    });
 });
