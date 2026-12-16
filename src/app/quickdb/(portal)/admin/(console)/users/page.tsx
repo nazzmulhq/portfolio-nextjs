@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
 import { formatDate, formatMoney, formatNumber, formatRelative, humanize } from "@src/components/quickdb-portal/format";
@@ -312,6 +313,18 @@ async function ManagePanel({
     );
 }
 
+/**
+ * The rest of a member's row opens the member page too. One tab stop per row
+ * (the name), so these stay out of the keyboard order.
+ */
+function CellLink({ href, children }: { href: string; children: ReactNode }) {
+    return (
+        <Link href={href} className="qdb-cell-link" tabIndex={-1}>
+            {children}
+        </Link>
+    );
+}
+
 export default async function AdminUsersPage({ searchParams }: PageProps<"/quickdb/admin/users">) {
     const params = await searchParams;
     const session = await requireAdminPortalSession("admin.users.read");
@@ -470,16 +483,15 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                             )}
                             {list.items.map(u => {
                                 const open = u.id === manageId;
+                                const member = adminMemberPath(u.id);
                                 return [
                                     <tr key={u.id} data-open={open || undefined}>
                                         <td>
-                                            <div className="qdb-who">
+                                            <Link href={member} className="qdb-who qdb-who-link" title="Open everything about this member">
                                                 <ProfileAvatar name={u.name || u.email} avatarUrl={u.avatarUrl} size="small" />
-                                                <div>
+                                                <span className="qdb-who-text">
                                                     <span className="qdb-cell-main">
-                                                        <Link href={adminMemberPath(u.id)} className="qdb-link">
-                                                            {u.name || u.email.split("@")[0]}
-                                                        </Link>
+                                                        {u.name || u.email.split("@")[0]}
                                                         {u.organization && ` · ${u.organization}`}
                                                         {u.isStaff && (
                                                             <>
@@ -489,22 +501,28 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                                         )}
                                                     </span>
                                                     <span className="qdb-cell-sub">{u.email}</span>
-                                                </div>
-                                            </div>
+                                                </span>
+                                            </Link>
                                         </td>
-                                        <td>{u.plan?.name ?? <span className="qdb-muted">No plan</span>}</td>
                                         <td>
-                                            {u.status === "none" ? (
-                                                <Badge tone="slate">No plan</Badge>
-                                            ) : (
-                                                <StatusBadge status={u.status} />
-                                            )}
+                                            <CellLink href={member}>{u.plan?.name ?? <span className="qdb-muted">No plan</span>}</CellLink>
+                                        </td>
+                                        <td>
+                                            <CellLink href={member}>
+                                                {u.status === "none" ? (
+                                                    <Badge tone="slate">No plan</Badge>
+                                                ) : (
+                                                    <StatusBadge status={u.status} />
+                                                )}
+                                            </CellLink>
                                         </td>
                                         <td className="qdb-mono">
-                                            {u.devicesActive} / {u.plan ? u.plan.deviceLimit : "—"}
+                                            <CellLink href={member}>
+                                                {u.devicesActive} / {u.plan ? u.plan.deviceLimit : "—"}
+                                            </CellLink>
                                         </td>
                                         <td>
-                                            <Link href={adminMemberPath(u.id)} className="qdb-link">
+                                            <Link href={member} className="qdb-link">
                                                 <span className="qdb-cell-main">
                                                     {formatNumber(u.signIns)} {u.signIns === 1 ? "sign-in" : "sign-ins"}
                                                 </span>
@@ -514,8 +532,12 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                                 {u.lastUsedAt ? `used ${formatRelative(u.lastUsedAt)}` : "no usage yet"}
                                             </span>
                                         </td>
-                                        <td className="qdb-mono">{u.plan ? money(u.mrrCents, u.plan.currency) : "—"}</td>
-                                        <td>{renewalText(u)}</td>
+                                        <td className="qdb-mono">
+                                            <CellLink href={member}>{u.plan ? money(u.mrrCents, u.plan.currency) : "—"}</CellLink>
+                                        </td>
+                                        <td>
+                                            <CellLink href={member}>{renewalText(u)}</CellLink>
+                                        </td>
                                         <td className="qdb-right">
                                             <Link
                                                 href={open ? withQuery(ADMIN_HOME, { ...filters, page }) : withQuery(ADMIN_HOME, { ...filters, page, manage: u.id })}

@@ -15,6 +15,10 @@ import {
     formatRelative,
     humanize,
 } from "@src/components/quickdb-portal/format";
+import {
+    CoverageGrid,
+    coverageFromKeys,
+} from "@src/components/quickdb-portal/PlanPicker";
 import ProfileAvatar from "@src/components/quickdb-portal/ProfileAvatar";
 import {
     Badge,
@@ -22,6 +26,7 @@ import {
     Kpi,
     PageHeader,
     StatusBadge,
+    Tag,
     withQuery,
 } from "@src/components/quickdb-portal/ui";
 import {
@@ -217,7 +222,7 @@ function MemberView({
                 description={
                     <>
                         {user.email} · member since {formatDate(user.createdAt)}{" "}
-                        ·{" "}
+                        · last active {formatRelative(p.lastActiveAt)} ·{" "}
                         <Link href={ADMIN_HOME} className="qdb-link">
                             Every member
                         </Link>
@@ -395,7 +400,25 @@ function MemberView({
                         <Fact label="Joined">
                             {formatDateTime(user.createdAt)}
                         </Fact>
+                        <Fact label="Last active">
+                            {p.lastActiveAt
+                                ? formatDateTime(p.lastActiveAt)
+                                : "Never"}
+                        </Fact>
                     </dl>
+                    {staffRole && user.permissions.length > 0 && (
+                        <details className="qdb-member-more">
+                            <summary>
+                                Admin permissions (
+                                {formatNumber(user.permissions.length)})
+                            </summary>
+                            <span className="qdb-member-tags">
+                                {[...user.permissions].sort().map(perm => (
+                                    <Tag key={perm}>{perm}</Tag>
+                                ))}
+                            </span>
+                        </details>
+                    )}
                 </Card>
 
                 <Card title="Plan & billing" className="qdb-dash-wide">
@@ -544,6 +567,99 @@ function MemberView({
                 </Card>
 
                 <Card
+                    title="What they can use now"
+                    description={
+                        p.access.via === "plan"
+                            ? `From ${p.access.planName ?? "their plan"}, with any access granted by hand and date windows applied. The extension and desktop app open exactly this.`
+                            : p.access.via === "default_plan"
+                              ? `No plan of their own, so "Login only" gives them ${p.access.planName ?? "the default plan"}.`
+                              : "No active plan, so the extension and desktop app open nothing until they choose one."
+                    }
+                    className="qdb-dash-full"
+                >
+                    <div className="qdb-member-access">
+                        <div>
+                            <span className="qdb-eyebrow">
+                                {formatNumber(p.access.tools.length)} of{" "}
+                                {formatNumber(p.access.toolTotal)} tools
+                            </span>
+                            <CoverageGrid
+                                coverage={coverageFromKeys(
+                                    new Set(p.access.keys),
+                                )}
+                                large
+                            />
+                            <span className="qdb-hint">
+                                Up to {formatNumber(p.access.deviceLimit)}{" "}
+                                {p.access.deviceLimit === 1
+                                    ? "device"
+                                    : "devices"}{" "}
+                                at once.
+                            </span>
+                        </div>
+                        <div>
+                            <span className="qdb-eyebrow">
+                                Actions they can run (
+                                {formatNumber(p.access.actions.length)})
+                            </span>
+                            <span className="qdb-member-tags">
+                                {p.access.actions.length ? (
+                                    p.access.actions.map(a => (
+                                        <Tag key={a} tone="ok">
+                                            {a}
+                                        </Tag>
+                                    ))
+                                ) : (
+                                    <span className="qdb-hint">None.</span>
+                                )}
+                            </span>
+                            {p.access.actionsOutsideTools > 0 && (
+                                <p className="qdb-hint">
+                                    {count(
+                                        p.access.actionsOutsideTools,
+                                        "more action is",
+                                        "more actions are",
+                                    )}{" "}
+                                    switched on in tools their plan doesn&apos;t
+                                    include.
+                                </p>
+                            )}
+                            {p.access.locked.length > 0 && (
+                                <>
+                                    <span className="qdb-eyebrow">
+                                        Locked in their tools (
+                                        {formatNumber(p.access.locked.length)})
+                                    </span>
+                                    <span className="qdb-member-tags">
+                                        {p.access.locked.map(a => (
+                                            <Tag key={a} tone="warn">
+                                                {a}
+                                            </Tag>
+                                        ))}
+                                    </span>
+                                </>
+                            )}
+                            {p.access.perks.length > 0 && (
+                                <>
+                                    <span className="qdb-eyebrow">Extras</span>
+                                    <span className="qdb-member-tags">
+                                        {p.access.perks.map(a => (
+                                            <Tag key={a}>{a}</Tag>
+                                        ))}
+                                    </span>
+                                </>
+                            )}
+                            {p.access.waiting.length > 0 && (
+                                <p className="qdb-hint">
+                                    Outside their date window right now:{" "}
+                                    {p.access.waiting.join(", ")}.
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                </Card>
+
+                <Card
                     title="Devices"
                     description={`${count(activeDevices.length, "device", "devices")} signed in. Each one's place updates every time the app renews its access.`}
                     className="qdb-dash-full"
@@ -623,6 +739,85 @@ function MemberView({
                         <p className="qdb-hint qdb-usage-empty">
                             No device has signed in to the extension or desktop
                             app yet.
+                        </p>
+                    )}
+                </Card>
+
+                <Card
+                    title="App sign-ins"
+                    description="Each sign-in to the extension or desktop app, kept alive by token refreshes while they use it."
+                    className="qdb-dash-full"
+                    flush
+                >
+                    {p.appSessions.length ? (
+                        <div className="qdb-table-wrap">
+                            <table className="qdb-table qdb-logtable">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Device</th>
+                                        <th scope="col">Signed in</th>
+                                        <th scope="col">Last refresh</th>
+                                        <th scope="col">
+                                            Stays signed in until
+                                        </th>
+                                        <th scope="col">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {p.appSessions.map(a => (
+                                        <tr key={a.id}>
+                                            <td data-label="Device">
+                                                <span className="qdb-cell-main">
+                                                    {a.device ??
+                                                        "Removed device"}
+                                                </span>
+                                                {a.os && (
+                                                    <span className="qdb-cell-sub">
+                                                        {OS_LABELS[a.os] ??
+                                                            a.os}
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td data-label="Signed in">
+                                                {formatDateTime(a.signedInAt)}
+                                            </td>
+                                            <td data-label="Last refresh">
+                                                <span className="qdb-cell-main">
+                                                    {formatRelative(
+                                                        a.lastRefreshAt,
+                                                    )}
+                                                </span>
+                                                <span className="qdb-cell-sub">
+                                                    {count(
+                                                        a.refreshes,
+                                                        "refresh",
+                                                        "refreshes",
+                                                    )}
+                                                </span>
+                                            </td>
+                                            <td data-label="Until">
+                                                {formatDateTime(a.expiresAt)}
+                                            </td>
+                                            <td data-label="Status">
+                                                {a.live ? (
+                                                    <Badge tone="green">
+                                                        Signed in
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge tone="slate">
+                                                        Ended
+                                                    </Badge>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    ) : (
+                        <p className="qdb-hint qdb-usage-empty">
+                            They have never signed in to the extension or
+                            desktop app.
                         </p>
                     )}
                 </Card>

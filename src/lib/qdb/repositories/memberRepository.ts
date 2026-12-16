@@ -75,7 +75,11 @@ export const memberRepository = {
     },
 
     async entitlementOverrides(userId: string) {
-        return queryRows<{ feature_key: string; is_enabled: number | boolean; updated_at: Date }>(
+        return queryRows<{
+            feature_key: string;
+            is_enabled: number | boolean;
+            updated_at: Date;
+        }>(
             `SELECT feature_key, is_enabled, updated_at FROM user_entitlements
              WHERE user_id = ? AND source = 'admin_override' ORDER BY feature_key ASC`,
             [userId],
@@ -92,6 +96,36 @@ export const memberRepository = {
              WHERE d.user_id = ?
              ORDER BY d.last_seen_at DESC
              LIMIT 25`,
+            [userId],
+        );
+    },
+
+    /**
+     * App sign-ins (extension and desktop app): one row per refresh-token
+     * family, which a sign-in starts and every token refresh continues.
+     */
+    async appSessions(userId: string) {
+        return queryRows<{
+            family_id: string;
+            device_id: string | null;
+            device_name: string | null;
+            platform: string | null;
+            signed_in_at: Date;
+            last_refresh_at: Date;
+            expires_at: Date;
+            refreshes: number;
+            live: number;
+        }>(
+            `SELECT t.family_id, t.device_id, d.device_name, d.platform,
+                    MIN(t.created_at) AS signed_in_at, MAX(t.created_at) AS last_refresh_at,
+                    MAX(t.expires_at) AS expires_at, COUNT(*) - 1 AS refreshes,
+                    MAX(CASE WHEN t.revoked_at IS NULL AND t.expires_at > UTC_TIMESTAMP(6) THEN 1 ELSE 0 END) AS live
+             FROM extension_refresh_tokens t
+             LEFT JOIN extension_devices d ON d.id = t.device_id
+             WHERE t.user_id = ?
+             GROUP BY t.family_id, t.device_id, d.device_name, d.platform
+             ORDER BY last_refresh_at DESC
+             LIMIT 20`,
             [userId],
         );
     },
