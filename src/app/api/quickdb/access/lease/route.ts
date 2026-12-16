@@ -5,6 +5,7 @@ import { extractClientIp } from "@src/lib/qdb/rateLimit";
 import { withExtensionAuth } from "@src/lib/qdb/routers/apiHelpers";
 import { accessLeaseSchema } from "@src/lib/qdb/sanitize";
 import { issueClientLease } from "@src/lib/qdb/services/accessPolicyService";
+import { uninstallTokenFor } from "@src/lib/qdb/uninstallToken";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,9 @@ export async function POST(req: NextRequest) {
             plan: result.plan,
             status: result.status,
             features: result.features,
+            // Kept on disk by the VS Code extension for its uninstall hook
+            // (uninstallToken.ts); the desktop app has no such hook.
+            ...(parsed.data.client === "desktop" ? {} : { uninstall_token: uninstallTokenFor(ctx.deviceId) }),
         });
     });
 }

@@ -161,6 +161,12 @@ export const refreshTokenSchema = z.strictObject({
     device_id: z.string().trim().min(8).max(64).optional(),
 });
 
+export const extensionUninstallSchema = z.strictObject({
+    device_id: z.uuid(),
+    token: z.string().regex(/^[0-9a-f]{64}$/),
+    client_version: z.string().trim().max(32).optional(),
+});
+
 export const authRevokeSchema = z.strictObject({
     refresh_token: z.string().trim().min(20).max(512),
     device_id: z.string().trim().min(8).max(64).optional(),

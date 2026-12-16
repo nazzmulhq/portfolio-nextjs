@@ -117,6 +117,37 @@ function Place({
 }
 
 /** A label/value pair in the Profile and Plan cards. */
+/** How many steps a feature row lists before the rest fold under "more". */
+const FEATURE_STEPS_SHOWN = 6;
+
+/** The actions and commands run inside one tool, most used first, with counts. */
+function FeatureSteps({
+    steps,
+}: {
+    steps: { kind: string; id: string; label: string; n: number }[];
+}) {
+    if (!steps.length) return <span className="qdb-hint">Only viewed</span>;
+    const item = (s: (typeof steps)[number]) => (
+        <li key={`${s.kind}:${s.id}`} data-kind={s.kind}>
+            <span className="qdb-feature-step-name">{s.label}</span>
+            <span className="qdb-tag">×{formatNumber(s.n)}</span>
+        </li>
+    );
+    const shown = steps.slice(0, FEATURE_STEPS_SHOWN);
+    const rest = steps.slice(FEATURE_STEPS_SHOWN);
+    return (
+        <div className="qdb-feature-steps">
+            <ul>{shown.map(item)}</ul>
+            {rest.length > 0 && (
+                <details>
+                    <summary>{rest.length} more</summary>
+                    <ul>{rest.map(item)}</ul>
+                </details>
+            )}
+        </div>
+    );
+}
+
 function Fact({ label, children }: { label: string; children: ReactNode }) {
     return (
         <div>
@@ -660,6 +691,7 @@ function MemberView({
                 </Card>
 
                 <Card
+                    id="devices"
                     title="Devices"
                     description={`${count(activeDevices.length, "device", "devices")} signed in. Each one's place updates every time the app renews its access.`}
                     className="qdb-dash-full"
@@ -724,6 +756,17 @@ function MemberView({
                                                     <Badge tone="green">
                                                         Signed in
                                                     </Badge>
+                                                ) : d.uninstalledAt ? (
+                                                    <>
+                                                        <Badge tone="amber">
+                                                            Uninstalled
+                                                        </Badge>
+                                                        <span className="qdb-cell-sub">
+                                                            {formatDateTime(
+                                                                d.uninstalledAt,
+                                                            )}
+                                                        </span>
+                                                    </>
                                                 ) : (
                                                     <Badge tone="slate">
                                                         Revoked
@@ -1009,6 +1052,106 @@ function MemberView({
                                 format={formatDuration}
                                 empty="No tool visits in this range."
                             />
+                        </Card>
+                        <Card
+                            title="Feature by feature"
+                            description={`Every tool they opened in ${rangeLabel}: visits, time in front, the days and app sessions they used it in, and the actions and commands they ran while it was open.`}
+                            className="qdb-dash-full"
+                        >
+                            {usage.byTool.length ? (
+                                <div className="qdb-table-wrap">
+                                    <table className="qdb-table qdb-logtable qdb-feature-table">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Feature</th>
+                                                <th scope="col">Visits</th>
+                                                <th scope="col">
+                                                    Time in front
+                                                </th>
+                                                <th scope="col">
+                                                    Avg per visit
+                                                </th>
+                                                <th scope="col">Days</th>
+                                                <th scope="col">Sessions</th>
+                                                <th scope="col">First used</th>
+                                                <th scope="col">Last used</th>
+                                                <th scope="col">
+                                                    Done inside it
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {usage.byTool.map(t => (
+                                                <tr key={t.id}>
+                                                    <td
+                                                        data-label="Feature"
+                                                        className="qdb-feature-name"
+                                                    >
+                                                        {t.label}
+                                                    </td>
+                                                    <td
+                                                        data-label="Visits"
+                                                        className="qdb-mono"
+                                                    >
+                                                        {formatNumber(t.visits)}
+                                                    </td>
+                                                    <td
+                                                        data-label="Time in front"
+                                                        className="qdb-mono"
+                                                    >
+                                                        {formatDuration(
+                                                            t.totalMs,
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        data-label="Avg per visit"
+                                                        className="qdb-mono"
+                                                    >
+                                                        {formatDuration(
+                                                            t.avgMs,
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        data-label="Days"
+                                                        className="qdb-mono"
+                                                    >
+                                                        {formatNumber(
+                                                            t.daysUsed,
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        data-label="Sessions"
+                                                        className="qdb-mono"
+                                                    >
+                                                        {formatNumber(
+                                                            t.sessions,
+                                                        )}
+                                                    </td>
+                                                    <td data-label="First used">
+                                                        {formatDateTime(
+                                                            t.firstAt,
+                                                        )}
+                                                    </td>
+                                                    <td data-label="Last used">
+                                                        {formatRelative(
+                                                            t.lastAt,
+                                                        )}
+                                                    </td>
+                                                    <td data-label="Done inside it">
+                                                        <FeatureSteps
+                                                            steps={t.steps}
+                                                        />
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            ) : (
+                                <p className="qdb-hint">
+                                    No tool visits in {rangeLabel}.
+                                </p>
+                            )}
                         </Card>
                         <Card
                             title="Actions"

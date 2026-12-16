@@ -16,7 +16,9 @@ function within(column: string, n: number): string {
 }
 
 function dayKey(value: string | Date): string {
-    return typeof value === "string" ? value.slice(0, 10) : value.toISOString().slice(0, 10);
+    return typeof value === "string"
+        ? value.slice(0, 10)
+        : value.toISOString().slice(0, 10);
 }
 
 export interface DayValue {
@@ -24,7 +26,9 @@ export interface DayValue {
     value: number;
 }
 
-function toDayValues(rows: { day: string | Date; value: number | string | null }[]): DayValue[] {
+function toDayValues(
+    rows: { day: string | Date; value: number | string | null }[],
+): DayValue[] {
     return rows.map(r => ({ day: dayKey(r.day), value: Number(r.value ?? 0) }));
 }
 
@@ -33,7 +37,9 @@ export interface NameCount {
     count: number;
 }
 
-function toNameCounts(rows: { name: string | null; count: number | string }[]): NameCount[] {
+function toNameCounts(
+    rows: { name: string | null; count: number | string }[],
+): NameCount[] {
     return rows.map(r => ({ name: r.name ?? "", count: Number(r.count) }));
 }
 
@@ -88,7 +94,13 @@ export const dashboardRepository = {
     /** Distinct active members in the last n days and in the n days before that. */
     async activeUsers(n: number) {
         const d = days(n);
-        const row = await queryOne<{ cur: number; prev: number; d1: number; d7: number; d30: number }>(
+        const row = await queryOne<{
+            cur: number;
+            prev: number;
+            d1: number;
+            d7: number;
+            d30: number;
+        }>(
             `SELECT COUNT(DISTINCT CASE WHEN created_at >= UTC_DATE() - INTERVAL ${d - 1} DAY THEN user_id END) AS cur,
                     COUNT(DISTINCT CASE WHEN created_at < UTC_DATE() - INTERVAL ${d - 1} DAY THEN user_id END) AS prev,
                     COUNT(DISTINCT CASE WHEN created_at >= UTC_DATE() THEN user_id END) AS d1,
@@ -107,11 +119,19 @@ export const dashboardRepository = {
 
     /** Sign-ins and token refreshes by weekday (1 = Sunday) and UTC hour. */
     async activityHeatmap(n: number) {
-        const rows = await queryRows<{ dow: number; hour: number; cnt: number }>(
+        const rows = await queryRows<{
+            dow: number;
+            hour: number;
+            cnt: number;
+        }>(
             `SELECT DAYOFWEEK(created_at) AS dow, HOUR(created_at) AS hour, COUNT(*) AS cnt
              FROM (${activitySql(n)}) a GROUP BY DAYOFWEEK(created_at), HOUR(created_at)`,
         );
-        return rows.map(r => ({ dow: Number(r.dow), hour: Number(r.hour), count: Number(r.cnt) }));
+        return rows.map(r => ({
+            dow: Number(r.dow),
+            hour: Number(r.hour),
+            count: Number(r.cnt),
+        }));
     },
 
     /** Weekly sign-up cohorts and the weeks each member was active in. */
@@ -126,17 +146,31 @@ export const dashboardRepository = {
             ),
         ]);
         return {
-            members: members.map(m => ({ id: m.id, createdAt: new Date(m.created_at) })),
-            activity: activity.map(a => ({ userId: a.user_id, day: dayKey(a.day) })),
+            members: members.map(m => ({
+                id: m.id,
+                createdAt: new Date(m.created_at),
+            })),
+            activity: activity.map(a => ({
+                userId: a.user_id,
+                day: dayKey(a.day),
+            })),
         };
     },
 
     async signInsDaily(n: number) {
-        const rows = await queryRows<{ day: string | Date; ok: number; failed: number }>(
+        const rows = await queryRows<{
+            day: string | Date;
+            ok: number;
+            failed: number;
+        }>(
             `SELECT DATE(created_at) AS day, SUM(status = 'success') AS ok, SUM(status <> 'success') AS failed
              FROM login_history WHERE ${within("created_at", n)} GROUP BY DATE(created_at)`,
         );
-        return rows.map(r => ({ day: dayKey(r.day), ok: Number(r.ok ?? 0), failed: Number(r.failed ?? 0) }));
+        return rows.map(r => ({
+            day: dayKey(r.day),
+            ok: Number(r.ok ?? 0),
+            failed: Number(r.failed ?? 0),
+        }));
     },
 
     async signInBreakdown(n: number) {
@@ -164,12 +198,20 @@ export const dashboardRepository = {
     },
 
     async devices() {
-        const [summary, platforms, versions] = await Promise.all([
-            queryOne<{ active: number; seen7: number; added30: number }>(
+        const [summary, platforms, versions, uninstalls] = await Promise.all([
+            queryOne<{
+                active: number;
+                seen7: number;
+                added30: number;
+                uninstalled30: number;
+                uninstalled: number;
+            }>(
                 `SELECT SUM(is_active = 1 AND revoked_at IS NULL) AS active,
                         SUM(is_active = 1 AND revoked_at IS NULL
                             AND last_seen_at >= UTC_TIMESTAMP(6) - INTERVAL 7 DAY) AS seen7,
-                        SUM(created_at >= UTC_TIMESTAMP(6) - INTERVAL 30 DAY) AS added30
+                        SUM(created_at >= UTC_TIMESTAMP(6) - INTERVAL 30 DAY) AS added30,
+                        SUM(uninstalled_at >= UTC_TIMESTAMP(6) - INTERVAL 30 DAY) AS uninstalled30,
+                        SUM(uninstalled_at IS NOT NULL) AS uninstalled
                  FROM extension_devices`,
             ),
             queryRows<{ name: string | null; count: number }>(
@@ -181,11 +223,35 @@ export const dashboardRepository = {
                  WHERE is_active = 1 AND revoked_at IS NULL
                  GROUP BY extension_version ORDER BY count DESC LIMIT 8`,
             ),
+            // Devices the extension reported as uninstalled (its vscode:uninstall hook).
+            queryRows<{
+                user_id: string;
+                email: string;
+                name: string | null;
+                device_name: string | null;
+                extension_version: string | null;
+                uninstalled_at: Date;
+            }>(
+                `SELECT d.user_id, u.email, u.name, d.device_name, d.extension_version, d.uninstalled_at
+                 FROM extension_devices d JOIN users u ON u.id = d.user_id
+                 WHERE d.uninstalled_at IS NOT NULL
+                 ORDER BY d.uninstalled_at DESC LIMIT 8`,
+            ),
         ]);
         return {
             active: Number(summary?.active ?? 0),
             seenThisWeek: Number(summary?.seen7 ?? 0),
             addedThisMonth: Number(summary?.added30 ?? 0),
+            uninstalledThisMonth: Number(summary?.uninstalled30 ?? 0),
+            uninstalledTotal: Number(summary?.uninstalled ?? 0),
+            recentUninstalls: uninstalls.map(r => ({
+                userId: r.user_id,
+                email: r.email,
+                name: r.name,
+                deviceName: r.device_name,
+                version: r.extension_version,
+                at: new Date(r.uninstalled_at).toISOString(),
+            })),
             platforms: toNameCounts(platforms),
             versions: toNameCounts(versions),
         };
@@ -243,7 +309,9 @@ export const dashboardRepository = {
             status: r.status,
             createdAt: new Date(r.created_at),
             updatedAt: new Date(r.updated_at),
-            periodEnd: r.current_period_end ? new Date(r.current_period_end) : null,
+            periodEnd: r.current_period_end
+                ? new Date(r.current_period_end)
+                : null,
             priceCents: Number(r.price_cents ?? 0),
             interval: r.billing_interval,
             currency: r.currency,
@@ -261,7 +329,12 @@ export const dashboardRepository = {
 
     /** Collected revenue per UTC day in the window, in each currency. */
     async revenueDaily(n: number) {
-        const rows = await queryRows<{ day: string | Date; currency: string; cents: number; cnt: number }>(
+        const rows = await queryRows<{
+            day: string | Date;
+            currency: string;
+            cents: number;
+            cnt: number;
+        }>(
             `SELECT DATE(COALESCE(paid_at, created_at)) AS day, currency, SUM(amount_cents) AS cents, COUNT(*) AS cnt
              FROM payments
              WHERE status IN ${PAID_STATUSES} AND ${within("COALESCE(paid_at, created_at)", n)}
@@ -276,11 +349,19 @@ export const dashboardRepository = {
     },
 
     async securityDaily(n: number) {
-        const rows = await queryRows<{ day: string | Date; severity: string; cnt: number }>(
+        const rows = await queryRows<{
+            day: string | Date;
+            severity: string;
+            cnt: number;
+        }>(
             `SELECT DATE(created_at) AS day, severity, COUNT(*) AS cnt FROM security_events
              WHERE ${within("created_at", n)} GROUP BY DATE(created_at), severity`,
         );
-        return rows.map(r => ({ day: dayKey(r.day), severity: r.severity, count: Number(r.cnt) }));
+        return rows.map(r => ({
+            day: dayKey(r.day),
+            severity: r.severity,
+            count: Number(r.cnt),
+        }));
     },
 
     async topSecurityEvents(n: number) {

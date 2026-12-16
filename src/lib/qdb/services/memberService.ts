@@ -192,6 +192,7 @@ export async function getMemberProfile(
                 firstSeenAt: iso(d.created_at),
                 lastSeenAt: iso(d.last_seen_at),
                 revokedAt: iso(d.revoked_at),
+                uninstalledAt: iso(d.uninstalled_at),
                 ip: d.last_ip,
                 locatedAt: iso(d.last_located_at),
                 place: await placeWithMap(place, d.last_ip),
