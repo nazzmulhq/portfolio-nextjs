@@ -62,6 +62,11 @@ export interface SubscriberRow {
     cancel_at_period_end: number | boolean | null;
     trial_end: Date | string | null;
     devices_active: number;
+    sign_in_count: number;
+    /** "country|city|time" of the newest placed sign-in, and of the newest app check-in (migration 0016). */
+    sign_in_place: string | null;
+    device_place: string | null;
+    last_used_at: Date | null;
 }
 
 export const adminRepository = {
@@ -167,7 +172,17 @@ export const adminRepository = {
                         p.code AS plan_code, p.name AS plan_name, p.price_cents, p.currency, p.billing_interval,
                         p.device_limit, s.status AS sub_status, s.current_period_end, s.cancel_at_period_end,
                         s.trial_end,
-                        (SELECT COUNT(*) FROM extension_devices d WHERE d.user_id = u.id AND d.is_active = TRUE) AS devices_active
+                        (SELECT COUNT(*) FROM extension_devices d WHERE d.user_id = u.id AND d.is_active = TRUE) AS devices_active,
+                        (SELECT COUNT(*) FROM login_history lh WHERE lh.user_id = u.id AND lh.status = 'success') AS sign_in_count,
+                        (SELECT CONCAT_WS('|', lh.country, IFNULL(lh.city, ''), DATE_FORMAT(lh.created_at, '%Y-%m-%dT%H:%i:%sZ'))
+                           FROM login_history lh
+                          WHERE lh.user_id = u.id AND lh.country IS NOT NULL
+                          ORDER BY lh.created_at DESC LIMIT 1) AS sign_in_place,
+                        (SELECT CONCAT_WS('|', d.last_country, IFNULL(d.last_city, ''), DATE_FORMAT(d.last_located_at, '%Y-%m-%dT%H:%i:%sZ'))
+                           FROM extension_devices d
+                          WHERE d.user_id = u.id AND d.last_country IS NOT NULL AND d.last_located_at IS NOT NULL
+                          ORDER BY d.last_located_at DESC LIMIT 1) AS device_place,
+                        (SELECT MAX(us.last_event_at) FROM usage_sessions us WHERE us.user_id = u.id) AS last_used_at
                  ${fromSql}
                  ${whereSql}
                  ORDER BY u.created_at DESC

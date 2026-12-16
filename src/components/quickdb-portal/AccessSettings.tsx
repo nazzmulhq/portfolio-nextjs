@@ -5,6 +5,7 @@ import { formatDateTime, formatMoney } from "./format";
 import { Icon } from "./icons";
 import { CsrfInput, Field, Switch } from "./ui";
 import type { PublishedVersions } from "@src/lib/qdb/services/extensionReleaseService";
+import { USAGE_RETENTION_DAYS } from "@src/lib/qdb/usage";
 import {
     isAdminMfaForcedByEnv,
     PLAN_MODE_META,
@@ -220,6 +221,12 @@ export default function AccessSettings({
                                     : "Staff without an authenticator set one up at their next sign-in."
                             }
                             defaultChecked={policy.requireAdminMfa || envForcesMfa}
+                        />
+                        <Switch
+                            name="usage_tracking"
+                            title="Collect feature usage"
+                            description={`The extension and desktop app report which tools members open, for how long, and which actions they run: ids and times only, never queries, names or data. VS Code's telemetry setting still turns it off for a member. Kept ${USAGE_RETENTION_DAYS} days; shown under Feature usage.`}
+                            defaultChecked={policy.usageTracking}
                         />
                         <Switch
                             name="maintenance_mode"

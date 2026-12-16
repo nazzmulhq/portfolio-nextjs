@@ -24,6 +24,16 @@ export const ADMIN_PLANS = "/quickdb/admin/plans";
 export const ADMIN_AUDIT = "/quickdb/admin/audit-logs";
 export const ADMIN_LOGINS = "/quickdb/admin/login-history";
 export const ADMIN_SECURITY = "/quickdb/admin/security-events";
+/** Feature usage: which tools members open, for how long, and what they run. */
+export const ADMIN_USAGE = "/quickdb/admin/usage";
+
+/**
+ * The member page: profile, current location, sign-ins and places, plan and
+ * payments, devices, sessions, feature usage step by step, audit and security.
+ */
+export function adminMemberPath(userId: string): string {
+    return `${ADMIN_HOME}/${encodeURIComponent(userId)}`;
+}
 
 /** A member's row in Users & billing, opened in its Manage panel. */
 export function adminUserPath(userId: string): string {

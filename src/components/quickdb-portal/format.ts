@@ -47,11 +47,16 @@ export function formatMoney(cents: number, currency = "usd"): string {
     }
 }
 
-/** A plan tool's availability gate in a few words, e.g. "from 2026-01-01 · v1.4.0+". */
+/** A gate's UTC instant as the admin form shows it: "2026-01-01 09:30 UTC". */
+export function gateTime(iso: string): string {
+    return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+}
+
+/** A plan tool's availability gate in a few words, e.g. "from 2026-01-01 09:30 UTC · v1.4.0+". */
 export function gateSummary(f?: { availableFrom: string | null; availableUntil: string | null; minVersion: string | null }) {
     const parts: string[] = [];
-    if (f?.availableFrom) parts.push(`from ${f.availableFrom.slice(0, 10)}`);
-    if (f?.availableUntil) parts.push(`until ${f.availableUntil.slice(0, 10)}`);
+    if (f?.availableFrom) parts.push(`from ${gateTime(f.availableFrom)}`);
+    if (f?.availableUntil) parts.push(`until ${gateTime(f.availableUntil)}`);
     if (f?.minVersion) parts.push(`v${f.minVersion}+`);
     return parts.join(" · ");
 }

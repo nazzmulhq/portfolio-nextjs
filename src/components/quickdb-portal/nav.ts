@@ -5,6 +5,7 @@ import {
     ADMIN_OVERVIEW,
     ADMIN_PLANS,
     ADMIN_SECURITY,
+    ADMIN_USAGE,
     MEMBER_HOME,
     PROFILE_PAGE,
 } from "@src/lib/qdb/portalPaths";
@@ -36,7 +37,10 @@ export function adminNav(can: (permission: string) => boolean): NavItem[] {
         items.push({ href: ADMIN_PLANS, label: "Plans & permissions", icon: "plans", group: "Manage" });
     }
     if (can("admin.users.read")) {
-        items.push({ href: ADMIN_HOME, label: "Users & billing", icon: "users", group: "Manage" });
+        items.push(
+            { href: ADMIN_HOME, label: "Users & billing", icon: "users", group: "Manage" },
+            { href: ADMIN_USAGE, label: "Feature usage", icon: "bolt", group: "Manage" },
+        );
     }
     if (can("admin.security.read")) {
         items.push(

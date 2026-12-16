@@ -3,6 +3,7 @@ import {
     isValidClientTransactionRedirectUri,
     isValidExtensionRedirectUri,
 } from "./security";
+import { USAGE_ID_RE, USAGE_KINDS } from "./usage";
 
 // Allows safe names, designations, workspace names (blocks < > ; ` $ etc. XSS/SSTI cues where unneeded)
 export const SAFE_TEXT_RE = /^[\p{L}\p{N}\s\-\.,'()&/+]+$/u;
@@ -171,6 +172,31 @@ export const accessLeaseSchema = z.strictObject({
     client_version: z.string().trim().min(1).max(64).optional().default("0.0.0"),
     /** "desktop" for the desktop app, which isn't held to the extension's minimum version. */
     client: z.enum(["vscode", "desktop"]).optional(),
+});
+
+/**
+ * A batch of feature-usage events (usage.ts). Unknown keys are dropped rather
+ * than refused, so a newer client's extra field never loses the batch.
+ */
+export const usageEventsSchema = z.object({
+    session: z.object({
+        id: z.string().regex(/^[A-Za-z0-9_-]{8,40}$/),
+        client: z.enum(["vscode", "desktop"]),
+        client_version: z.string().trim().max(32).optional(),
+        os: z.string().trim().max(32).optional(),
+        started_at: z.number().int().positive(),
+    }),
+    events: z
+        .array(
+            z.object({
+                seq: z.number().int().min(0).max(1_000_000_000),
+                kind: z.enum(USAGE_KINDS),
+                id: z.string().regex(USAGE_ID_RE),
+                at: z.number().int().positive(),
+                ms: z.number().int().min(0).max(24 * 60 * 60 * 1000).optional(),
+            }),
+        )
+        .max(200),
 });
 
 export const billingCheckoutFlexibleSchema = z

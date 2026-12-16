@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import SubmitButton from "@src/components/quickdb-portal/client/SubmitButton";
 import { firstParam, Flash } from "@src/components/quickdb-portal/Flash";
 import { formatDate, formatMoney, formatNumber, formatRelative, humanize } from "@src/components/quickdb-portal/format";
@@ -19,7 +20,8 @@ import {
     withQuery,
 } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { ADMIN_HOME, adminUserPath } from "@src/lib/qdb/portalPaths";
+import { formatPlace } from "@src/lib/qdb/geo";
+import { ADMIN_HOME, adminMemberPath, adminUserPath } from "@src/lib/qdb/portalPaths";
 import {
     getAdminUserDetail,
     getBillingOverview,
@@ -150,6 +152,14 @@ async function ManagePanel({
 
     return (
         <div className="qdb-manage">
+            <div className="qdb-manage-block">
+                <span className="qdb-eyebrow">Everything about them</span>
+                <Link href={adminMemberPath(user.id)} className="qdb-btn qdb-btn-secondary qdb-btn-sm">
+                    Open member page
+                </Link>
+                <span className="qdb-hint">Location, sign-ins, devices, payments and feature usage.</span>
+            </div>
+
             <div className="qdb-manage-block">
                 <span className="qdb-eyebrow">Role</span>
                 {can("admin.users.manage") && !self ? (
@@ -303,6 +313,18 @@ async function ManagePanel({
     );
 }
 
+/**
+ * The rest of a member's row opens the member page too. One tab stop per row
+ * (the name), so these stay out of the keyboard order.
+ */
+function CellLink({ href, children }: { href: string; children: ReactNode }) {
+    return (
+        <Link href={href} className="qdb-cell-link" tabIndex={-1}>
+            {children}
+        </Link>
+    );
+}
+
 export default async function AdminUsersPage({ searchParams }: PageProps<"/quickdb/admin/users">) {
     const params = await searchParams;
     const session = await requireAdminPortalSession("admin.users.read");
@@ -445,6 +467,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                 <th scope="col">Plan</th>
                                 <th scope="col">Status</th>
                                 <th scope="col">Devices</th>
+                                <th scope="col">Activity</th>
                                 <th scope="col">MRR</th>
                                 <th scope="col">Renewal</th>
                                 <th scope="col" className="qdb-right">
@@ -454,18 +477,19 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                         </thead>
                         <tbody>
                             {list.items.length === 0 && (
-                                <EmptyRow colSpan={7} title="No members match">
+                                <EmptyRow colSpan={8} title="No members match">
                                     {q || status || planCode ? "Try another search or filter." : "Nobody has signed up yet."}
                                 </EmptyRow>
                             )}
                             {list.items.map(u => {
                                 const open = u.id === manageId;
+                                const member = adminMemberPath(u.id);
                                 return [
                                     <tr key={u.id} data-open={open || undefined}>
                                         <td>
-                                            <div className="qdb-who">
+                                            <Link href={member} className="qdb-who qdb-who-link" title="Open everything about this member">
                                                 <ProfileAvatar name={u.name || u.email} avatarUrl={u.avatarUrl} size="small" />
-                                                <div>
+                                                <span className="qdb-who-text">
                                                     <span className="qdb-cell-main">
                                                         {u.name || u.email.split("@")[0]}
                                                         {u.organization && ` · ${u.organization}`}
@@ -477,22 +501,43 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                                         )}
                                                     </span>
                                                     <span className="qdb-cell-sub">{u.email}</span>
-                                                </div>
-                                            </div>
+                                                </span>
+                                            </Link>
                                         </td>
-                                        <td>{u.plan?.name ?? <span className="qdb-muted">No plan</span>}</td>
                                         <td>
-                                            {u.status === "none" ? (
-                                                <Badge tone="slate">No plan</Badge>
-                                            ) : (
-                                                <StatusBadge status={u.status} />
-                                            )}
+                                            <CellLink href={member}>{u.plan?.name ?? <span className="qdb-muted">No plan</span>}</CellLink>
+                                        </td>
+                                        <td>
+                                            <CellLink href={member}>
+                                                {u.status === "none" ? (
+                                                    <Badge tone="slate">No plan</Badge>
+                                                ) : (
+                                                    <StatusBadge status={u.status} />
+                                                )}
+                                            </CellLink>
                                         </td>
                                         <td className="qdb-mono">
-                                            {u.devicesActive} / {u.plan ? u.plan.deviceLimit : "—"}
+                                            <CellLink href={member}>
+                                                {u.devicesActive} / {u.plan ? u.plan.deviceLimit : "—"}
+                                            </CellLink>
                                         </td>
-                                        <td className="qdb-mono">{u.plan ? money(u.mrrCents, u.plan.currency) : "—"}</td>
-                                        <td>{renewalText(u)}</td>
+                                        <td>
+                                            <Link href={member} className="qdb-link">
+                                                <span className="qdb-cell-main">
+                                                    {formatNumber(u.signIns)} {u.signIns === 1 ? "sign-in" : "sign-ins"}
+                                                </span>
+                                            </Link>
+                                            <span className="qdb-cell-sub">
+                                                {u.country ? formatPlace(u.country, null, u.city) : "Place unknown"} ·{" "}
+                                                {u.lastUsedAt ? `used ${formatRelative(u.lastUsedAt)}` : "no usage yet"}
+                                            </span>
+                                        </td>
+                                        <td className="qdb-mono">
+                                            <CellLink href={member}>{u.plan ? money(u.mrrCents, u.plan.currency) : "—"}</CellLink>
+                                        </td>
+                                        <td>
+                                            <CellLink href={member}>{renewalText(u)}</CellLink>
+                                        </td>
                                         <td className="qdb-right">
                                             <Link
                                                 href={open ? withQuery(ADMIN_HOME, { ...filters, page }) : withQuery(ADMIN_HOME, { ...filters, page, manage: u.id })}
@@ -506,7 +551,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                     </tr>,
                                     open && (
                                         <tr key={`${u.id}-manage`} data-open="true">
-                                            <td colSpan={7}>{manageRow}</td>
+                                            <td colSpan={8}>{manageRow}</td>
                                         </tr>
                                     ),
                                 ];

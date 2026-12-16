@@ -16,8 +16,10 @@ import { formatNumber } from "@src/components/quickdb-portal/format";
 import ProfileAvatar from "@src/components/quickdb-portal/ProfileAvatar";
 import { Badge, Kpi, PageHeader } from "@src/components/quickdb-portal/ui";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { ADMIN_LOGINS, adminUserPath } from "@src/lib/qdb/portalPaths";
+import { formatPlace } from "@src/lib/qdb/geo";
+import { ADMIN_LOGINS, adminMemberPath } from "@src/lib/qdb/portalPaths";
 import { getLoginActivity, parseActivityQuery } from "@src/lib/qdb/services/activityService";
+import { GeoAttribution } from "@src/components/quickdb-portal/usage";
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +93,7 @@ export default async function AdminLoginHistoryPage({ searchParams }: PageProps<
                                     <th scope="col">Account</th>
                                     <th scope="col">Method</th>
                                     <th scope="col">Result</th>
-                                    <th scope="col">Device &amp; IP</th>
+                                    <th scope="col">Device, IP &amp; place</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -105,7 +107,7 @@ export default async function AdminLoginHistoryPage({ searchParams }: PageProps<
                                             </td>
                                             <td data-label="Account">
                                                 {r.user_id ? (
-                                                    <Link href={adminUserPath(r.user_id)} className="qdb-who qdb-who-link">
+                                                    <Link href={adminMemberPath(r.user_id)} className="qdb-who qdb-who-link">
                                                         <ProfileAvatar name={name} avatarUrl={r.avatarUrl} size="small" />
                                                         <span className="qdb-who-text">
                                                             <span className="qdb-cell-main">{name}</span>
@@ -126,9 +128,12 @@ export default async function AdminLoginHistoryPage({ searchParams }: PageProps<
                                             <td data-label="Result">
                                                 <Badge tone={ok ? "green" : "red"}>{ok ? "Success" : r.status.replace(/_/g, " ")}</Badge>
                                             </td>
-                                            <td data-label="Device & IP">
+                                            <td data-label="Device, IP & place">
                                                 <span className="qdb-cell-main">{describeAgent(r.user_agent) ?? "Unknown device"}</span>
-                                                <span className="qdb-cell-sub">{r.ip_address || "—"}</span>
+                                                <span className="qdb-cell-sub">
+                                                    {r.ip_address || "—"}
+                                                    {r.country && ` · ${formatPlace(r.country, r.region, r.city)}`}
+                                                </span>
                                             </td>
                                         </tr>
                                     );
@@ -139,6 +144,7 @@ export default async function AdminLoginHistoryPage({ searchParams }: PageProps<
                 )}
                 <ActivityPager base={ADMIN_LOGINS} query={query} page={data.page} pageCount={data.pageCount} total={data.total} noun="sign-ins" />
             </section>
+            <GeoAttribution />
         </>
     );
 }

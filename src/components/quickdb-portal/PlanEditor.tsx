@@ -1,9 +1,11 @@
 import { EXTENSION_TOOLS, PERMISSION_GROUPS, PLAN_PERMISSIONS, TOOL_CATEGORIES, type ToolCategory } from "@src/lib/qdb/catalog";
+import { evaluateGate } from "@src/lib/qdb/featureGates";
 import type { CustomFeature } from "@src/lib/qdb/services/customFeatureService";
 import { PLAN_CURRENCIES, type AdminPlanRow } from "@src/lib/qdb/services/planCatalogService";
+import AvailabilityFields from "./client/AvailabilityFields";
 import PermissionFilter, { type ScopeChip } from "./client/PermissionFilter";
 import SubmitButton from "./client/SubmitButton";
-import { formatMoney, gateSummary } from "./format";
+import { formatMoney, gateSummary, gateTime } from "./format";
 import { Icon, type IconName } from "./icons";
 import { CsrfInput, Field, Switch, Tag } from "./ui";
 
@@ -170,7 +172,7 @@ function FeatureRow({
                         <Icon name="clock" />
                     </span>
                 ) : (
-                    <Availability id={id} item={item} current={current} gated={gated} />
+                    <Availability id={id} item={item} current={current} gated={gated} on={on} />
                 )}
                 <input
                     id={inputId}
@@ -187,26 +189,74 @@ function FeatureRow({
     );
 }
 
+/**
+ * Where a feature's window stands right now, in one sentence for the top of
+ * its availability popover. `now` defaults to when the page was rendered.
+ */
+function availabilityStatus(current: FeatureState | undefined, on: boolean, now: number = Date.now()): string {
+    if (!on) return "Switched off on this plan: these settings apply once it's on.";
+    const from = current?.availableFrom ?? null;
+    const until = current?.availableUntil ?? null;
+    if (!from && !until) return "On for every member of this plan, with no start or end date.";
+    const state = evaluateGate({ availableFrom: from, availableUntil: until, minVersion: null }, new Date(now));
+    if (state === "not_started") {
+        return until
+            ? `Off now. On from ${gateTime(from ?? "")} until ${gateTime(until)}.`
+            : `Off now. On from ${gateTime(from ?? "")}.`;
+    }
+    if (state === "ended") return `Ended ${gateTime(until ?? "")}: off for every member of this plan.`;
+    return until ? `On now, until ${gateTime(until)}.` : `On now, since ${gateTime(from ?? "")}.`;
+}
+
+/** The UTC time the page was rendered, as the popovers show it. */
+function renderedAtUtc(now: number = Date.now()): string {
+    return gateTime(new Date(now).toISOString());
+}
+
+/**
+ * A feature's start date, end date and minimum extension version, in a native
+ * popover: it opens under its clock, one at a time, and closes on Escape or a
+ * click elsewhere, all without script. Its fields stay in the plan form, so
+ * Save permissions posts them; AvailabilityFields adds Clear, the live clock
+ * colour and opening a popover whose field is incomplete when the form is saved.
+ */
 function Availability({
     id,
     item,
     current,
     gated,
+    on,
 }: {
     id: string;
     item: Item;
     current?: FeatureState;
     gated: boolean;
+    on: boolean;
 }) {
+    const popId = `${id}_when`;
+    const title = gated ? `Availability: ${gateSummary(current)}` : "Availability: always on while the plan includes it";
     return (
-        <details className="qdb-when" data-set={gated ? "true" : undefined}>
-            <summary title={gated ? gateSummary(current) : "Availability: always on while the plan includes it"}>
+        <span className="qdb-when" data-set={gated ? "true" : undefined}>
+            <button
+                type="button"
+                className="qdb-when-btn"
+                popoverTarget={popId}
+                title={title}
+                aria-label={`Availability of ${item.name}${gated ? `: ${gateSummary(current)}` : ""}`}
+            >
                 <Icon name="clock" />
-                <span className="qdb-sr-only">Availability of {item.name}</span>
-            </summary>
-            <div className="qdb-when-pop">
-                <span className="qdb-label">Availability</span>
-                <Field label="Available from (UTC)" htmlFor={`${id}_from`} hint="Blank = already on.">
+            </button>
+            <div id={popId} popover="auto" className="qdb-when-pop" role="group" aria-label={`Availability of ${item.name}`}>
+                <div className="qdb-when-head">
+                    <span className="qdb-label">Availability</span>
+                    <span className="qdb-when-name">{item.name}</span>
+                </div>
+                <p className="qdb-when-status" data-gated={gated ? "true" : undefined}>
+                    {availabilityStatus(current, on)}
+                </p>
+                <fieldset className="qdb-when-dates">
+                    <legend className="qdb-label">Available (UTC)</legend>
+                    <label htmlFor={`${id}_from`}>From</label>
                     <input
                         id={`${id}_from`}
                         name={`${id}_from`}
@@ -214,8 +264,7 @@ function Availability({
                         defaultValue={current?.availableFrom?.slice(0, 16) ?? ""}
                         className="qdb-input qdb-input-sm"
                     />
-                </Field>
-                <Field label="Available until (UTC)" htmlFor={`${id}_until`} hint="Blank = never ends.">
+                    <label htmlFor={`${id}_until`}>Until</label>
                     <input
                         id={`${id}_until`}
                         name={`${id}_until`}
@@ -223,8 +272,16 @@ function Availability({
                         defaultValue={current?.availableUntil?.slice(0, 16) ?? ""}
                         className="qdb-input qdb-input-sm"
                     />
-                </Field>
-                <Field label="Minimum extension version" htmlFor={`${id}_minver`} hint="Like 1.4.0. Blank = any.">
+                    <span className="qdb-hint">
+                        Blank = no limit. Fill in the time as well as the date. It was {renderedAtUtc()} when this page
+                        loaded; open editors follow within seconds of a time passing.
+                    </span>
+                </fieldset>
+                <Field
+                    label="Minimum extension version"
+                    htmlFor={`${id}_minver`}
+                    hint="Like 1.4.0. Older extensions show it locked; the desktop app isn't checked."
+                >
                     <input
                         id={`${id}_minver`}
                         name={`${id}_minver`}
@@ -236,8 +293,22 @@ function Availability({
                         className="qdb-input qdb-input-sm"
                     />
                 </Field>
+                <div className="qdb-when-actions">
+                    <span className="qdb-hint">Saved with Save permissions.</span>
+                    <button type="button" className="qdb-btn qdb-btn-ghost qdb-btn-sm" data-gate-clear="">
+                        Clear
+                    </button>
+                    <button
+                        type="button"
+                        className="qdb-btn qdb-btn-secondary qdb-btn-sm"
+                        popoverTarget={popId}
+                        popoverTargetAction="hide"
+                    >
+                        Done
+                    </button>
+                </div>
             </div>
-        </details>
+        </span>
     );
 }
 
@@ -478,6 +549,7 @@ export default function PlanEditor({
     return (
         <form method="post" action={action} id={PLAN_FORM_ID} className="qdb-stack">
                 <CsrfInput token={csrfToken} />
+                <AvailabilityFields formId={PLAN_FORM_ID} />
                 {plan && <input type="hidden" name="action" value="update" />}
 
                 <details className="qdb-acc" open={isNew}>

@@ -15,7 +15,7 @@ import { firstParam } from "@src/components/quickdb-portal/Flash";
 import { formatNumber, humanize } from "@src/components/quickdb-portal/format";
 import { Badge, Kpi, PageHeader } from "@src/components/quickdb-portal/ui";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { ADMIN_SECURITY, adminUserPath } from "@src/lib/qdb/portalPaths";
+import { ADMIN_SECURITY, adminMemberPath } from "@src/lib/qdb/portalPaths";
 import { getSecurityActivity, parseActivityQuery, SEVERITIES } from "@src/lib/qdb/services/activityService";
 
 export const dynamic = "force-dynamic";
@@ -121,7 +121,7 @@ export default async function AdminSecurityEventsPage({ searchParams }: PageProp
                                         <td data-label="Request">
                                             <span className="qdb-cell-sub qdb-break">{ev.request_path || "—"}</span>
                                             {ev.user_id && (
-                                                <Link href={adminUserPath(ev.user_id)} className="qdb-link qdb-small qdb-break">
+                                                <Link href={adminMemberPath(ev.user_id)} className="qdb-link qdb-small qdb-break">
                                                     {ev.user_email || ev.user_id.slice(0, 8)}
                                                 </Link>
                                             )}

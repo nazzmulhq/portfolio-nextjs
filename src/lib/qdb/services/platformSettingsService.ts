@@ -118,6 +118,7 @@ export async function updatePlatformPolicyFromForm(input: {
             mode: minExtensionMode,
             version: minExtensionMode === "version" ? minExtensionVersion : current.minExtension.version,
         },
+        usageTracking: isOn(form, "usage_tracking"),
     };
 
     await savePlatformPolicy({ next, actorUserId: input.actorUserId });

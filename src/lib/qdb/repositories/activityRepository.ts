@@ -130,6 +130,10 @@ export interface LoginRow {
     status: string;
     ip_address: string | null;
     user_agent: string | null;
+    /** From the host's geolocation headers or the IP database (migrations 0015, 0016); null before them or without either. */
+    country: string | null;
+    region: string | null;
+    city: string | null;
     created_at: Date | string;
     user_name: string | null;
     user_avatar: string | null;

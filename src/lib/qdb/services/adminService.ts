@@ -102,10 +102,23 @@ function displayStatus(row: SubscriberRow): string {
     return row.sub_status;
 }
 
+/** The newer of the last placed sign-in and the last app check-in, each "country|city|time". */
+function latestPlace(...packed: (string | null)[]): { country: string | null; city: string | null } {
+    let best: { country: string; city: string | null; at: string } | null = null;
+    for (const value of packed) {
+        if (!value) continue;
+        const [country, city, at = ""] = value.split("|");
+        if (!country) continue;
+        if (!best || at > best.at) best = { country, city: city || null, at };
+    }
+    return { country: best?.country ?? null, city: best?.city ?? null };
+}
+
 function toSubscriber(row: SubscriberRow, roles: string[]) {
     const meta = parseJsonCol<Record<string, unknown>>(row.onboarding_meta_json, {});
     const status = displayStatus(row);
     const price = Number(row.price_cents || 0);
+    const place = latestPlace(row.sign_in_place, row.device_place);
     return {
         id: row.id,
         email: row.email,
@@ -132,6 +145,10 @@ function toSubscriber(row: SubscriberRow, roles: string[]) {
         cancelAtPeriodEnd: toBool(row.cancel_at_period_end),
         trialEnd: toIso(row.trial_end),
         devicesActive: Number(row.devices_active || 0),
+        signIns: Number(row.sign_in_count || 0),
+        country: place.country,
+        city: place.city,
+        lastUsedAt: toIso(row.last_used_at),
         mrrCents: status === "active" && price > 0 ? monthlyCents(price, row.billing_interval) : 0,
     };
 }
@@ -197,6 +214,10 @@ export async function exportSubscribersCsv(filters: SubscriberFilters): Promise<
         "mrr",
         "devices_active",
         "device_limit",
+        "sign_ins",
+        "country",
+        "city",
+        "last_used",
         "renews_or_ends",
         "cancel_at_period_end",
         "roles",
@@ -218,6 +239,10 @@ export async function exportSubscribersCsv(filters: SubscriberFilters): Promise<
                 (s.mrrCents / 100).toFixed(2),
                 s.devicesActive,
                 s.plan?.deviceLimit ?? "",
+                s.signIns,
+                s.country ?? "",
+                s.city ?? "",
+                s.lastUsedAt ?? "",
                 s.renewsAt ?? "",
                 s.cancelAtPeriodEnd ? "yes" : "no",
                 s.roles.join(" "),

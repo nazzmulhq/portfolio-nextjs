@@ -1,3 +1,4 @@
+import { withPlaces } from "../geoip";
 import { activityRepository } from "../repositories";
 import type { AuditCategory, DailyCount } from "../repositories/activityRepository";
 import { resolveAvatarUrl } from "./userService";
@@ -81,7 +82,8 @@ export async function getLoginActivity(q: ActivityQuery) {
         activityRepository.loginStats(q.hours),
         activityRepository.loginDaily(ACTIVITY_CHART_DAYS),
     ]);
-    const items = list.rows.map(r => ({
+    // Rows from before 0015/0016, or from a host without geo headers, get their place from the address.
+    const items = (await withPlaces(list.rows)).map(r => ({
         ...r,
         avatarUrl: r.user_id ? resolveAvatarUrl(r.user_id, r.user_photo_at, r.user_avatar) : null,
     }));

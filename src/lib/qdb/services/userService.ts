@@ -3,6 +3,8 @@ import { withTransaction, type QueryExecutor } from "../db";
 import { userRepository } from "../repositories";
 import { normalizeEmail } from "../sanitize";
 import { normalizeOAuthAvatarUrl } from "../oauthAvatar";
+import type { RequestGeo } from "../geo";
+import { locateRequest } from "../geoip";
 import {
     getPlatformPolicy,
     getSignupBlockReason,
@@ -197,7 +199,26 @@ export async function recordLoginHistory(input: {
     ipAddress?: string | null;
     userAgent?: string | null;
 }): Promise<void> {
-    await userRepository.insertLoginHistory(input);
+    await userRepository.insertLoginHistory({ ...input, ...(await requestGeo(input.ipAddress)) });
+}
+
+/**
+ * Where the current request came from: the host's geo headers, else the IP
+ * address in the offline database (geoip.ts). Outside a request, the IP alone.
+ */
+async function requestGeo(ipAddress: string | null | undefined): Promise<RequestGeo> {
+    let headers: Awaited<ReturnType<typeof import("next/headers").headers>> | null = null;
+    try {
+        const mod = await import("next/headers");
+        headers = await mod.headers();
+    } catch {
+        headers = null;
+    }
+    try {
+        return await locateRequest(headers, ipAddress);
+    } catch {
+        return { country: null, region: null, city: null };
+    }
 }
 
 export async function recordAuditLog(input: {

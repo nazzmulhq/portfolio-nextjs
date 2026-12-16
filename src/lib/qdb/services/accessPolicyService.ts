@@ -1,8 +1,10 @@
 import { BUILTIN_FEATURE_KEYS, CUSTOM_FEATURE_PREFIX } from "../catalog";
 import { getQdbConfig } from "../config";
+import { evaluateGate, passedGateTimes } from "../featureGates";
+import type { DeviceLocation } from "../geo";
 import { authRepository } from "../repositories";
 import { getLeaseJwks, signClientAccessLease } from "../security";
-import { findActivePlan, getEffectiveEntitlements } from "./entitlementService";
+import { findActivePlan, getEffectiveEntitlements, listActivePlans } from "./entitlementService";
 import { ensureFallbackPlan } from "./onboardingService";
 import { getAccessRevision } from "./accessRevision";
 import { getPublishedVersions } from "./extensionReleaseService";
@@ -45,10 +47,43 @@ export function allowedToolIds(
     return grantedIds(k => !!entitlements.features[k]?.enabled, Object.keys(entitlements.features));
 }
 
-/** A plan's ids as a lease lists them (its switches only; for members without a plan in Login only mode). */
-export function planToolIds(plan: Pick<PlanWithFeatures, "features">): string[] {
-    const on = new Set(plan.features.filter(f => f.enabled).map(f => f.featureKey));
+/**
+ * A plan's ids as a lease lists them, for members without a plan in Login only
+ * mode: its switches, with each feature's dates and minimum version applied as
+ * for members on the plan. `clientVersion` undefined skips the version check
+ * (the desktop app, which numbers its versions apart from the extension).
+ */
+export function planToolIds(
+    plan: Pick<PlanWithFeatures, "features">,
+    clientVersion?: string | null,
+    now: Date = new Date(),
+): string[] {
+    const on = new Set(
+        plan.features.filter(f => f.enabled && evaluateGate(f, now, clientVersion) === null).map(f => f.featureKey),
+    );
     return grantedIds(k => on.has(k), on);
+}
+
+const globalForGates = globalThis as unknown as { __qdbPassedGateTimes?: number };
+
+/**
+ * passedGateTimes over every active plan's features, for the published access
+ * revision. When the database can't be read the last count stands, so the
+ * revision doesn't move and send every client to renew for nothing.
+ */
+async function currentPassedGateTimes(databaseUp: boolean): Promise<number> {
+    if (databaseUp) {
+        try {
+            const plans = await listActivePlans();
+            globalForGates.__qdbPassedGateTimes = passedGateTimes(
+                plans.flatMap(p => p.features),
+                new Date(),
+            );
+        } catch {
+            // Keep the last count.
+        }
+    }
+    return globalForGates.__qdbPassedGateTimes ?? 0;
 }
 
 /**
@@ -68,6 +103,10 @@ export async function getAccessPolicy() {
     // leases are still verified against them), so the policy read may fail.
     const [policy, revision] = await Promise.all([getPlatformPolicy().catch(() => null), getAccessRevision()]);
     const required = await currentRequiredExtensionVersion(policy);
+    // A feature's window opening or closing changes leases with no admin
+    // action to bump the revision: the count of passed start and end times
+    // does, so open editors renew within seconds of it.
+    const gateTimes = await currentPassedGateTimes(policy !== null);
     return {
         min_client_version: required ?? "",
         lease_ttl: 120,
@@ -89,7 +128,10 @@ export async function getAccessPolicy() {
             default_plan_code: policy?.defaultPlanCode ?? "free",
             locked_actions: policy?.lockedActions ?? "lock",
             plans_visible: policy ? plansVisibleToMembers(policy) : true,
-            access_revision: revision,
+            access_revision: gateTimes > 0 ? `${revision}~${gateTimes}` : revision,
+            // Whether clients send feature usage (/usage/events). Off while the
+            // policy can't be read, so nothing is sent that might be unwanted.
+            usage_tracking: policy?.usageTracking ?? false,
         },
     };
 }
@@ -99,6 +141,8 @@ export async function issueClientLease(input: {
     nonce: string;
     clientVersion?: string;
     client?: "vscode" | "desktop";
+    /** Where this renewal came from (lease route): saved on the device as its current place. */
+    location?: DeviceLocation;
 }): Promise<
     | {
           ok: true;
@@ -125,11 +169,15 @@ export async function issueClientLease(input: {
         };
     }
 
-    let entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId, input.clientVersion ?? null);
+    // A feature's minimum version is an extension version: the desktop app
+    // numbers its own versions, so (as with the required version) it isn't
+    // checked against it. Its dates still apply.
+    const gateVersion = input.client === "desktop" ? undefined : (input.clientVersion ?? null);
+    let entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId, gateVersion);
     const initialStatus = entitlements.subscription.status;
     if (initialStatus !== "active" && initialStatus !== "trialing") {
         if (await ensureFallbackPlan(input.ctx.user.id)) {
-            entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId, input.clientVersion ?? null);
+            entitlements = await getEffectiveEntitlements(input.ctx.user.id, input.ctx.deviceId, gateVersion);
         }
     }
 
@@ -160,7 +208,7 @@ export async function issueClientLease(input: {
     let planName: string | null = subEligible ? entitlements.subscription.planName || null : null;
     if (!subEligible && policy.planMode === "login_only") {
         const defaultPlan = await findActivePlan(policy.defaultPlanCode);
-        loginOnlyFallback = defaultPlan ? planToolIds(defaultPlan) : null;
+        loginOnlyFallback = defaultPlan ? planToolIds(defaultPlan, gateVersion) : null;
         planName = defaultPlan?.name || null;
     }
     const features = allowedToolIds(entitlements, policy, loginOnlyFallback);
@@ -179,7 +227,7 @@ export async function issueClientLease(input: {
         ttlSeconds: 120,
     });
 
-    await authRepository.touchDeviceLastSeen(input.ctx.deviceId, input.ctx.user.id);
+    await authRepository.touchDeviceLastSeen(input.ctx.deviceId, input.ctx.user.id, input.location);
 
     return {
         ok: true,

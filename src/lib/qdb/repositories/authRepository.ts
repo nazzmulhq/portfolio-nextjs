@@ -1,4 +1,5 @@
 import { executeSql, queryOne, queryRows, type QueryExecutor } from "../db";
+import type { DeviceLocation } from "../geo";
 import type { UserRow } from "../services/types";
 
 interface RefreshTokenLockRow {
@@ -481,10 +482,36 @@ export const authRepository = {
         }>(sql, [deviceId, userId]);
     },
 
-    async touchDeviceLastSeen(deviceId: string, userId: string): Promise<void> {
+    /** Marks the device seen now and, with `location`, records where from (migration 0016). */
+    async touchDeviceLastSeen(deviceId: string, userId: string, location?: DeviceLocation): Promise<void> {
+        if (!location) {
+            await executeSql(
+                `UPDATE extension_devices SET last_seen_at = UTC_TIMESTAMP(6) WHERE id = ? AND user_id = ?`,
+                [deviceId, userId],
+            );
+            return;
+        }
+        // A renewal without a place (private address, no database) keeps the last known place.
         await executeSql(
-            `UPDATE extension_devices SET last_seen_at = UTC_TIMESTAMP(6) WHERE id = ? AND user_id = ?`,
-            [deviceId, userId],
+            `UPDATE extension_devices
+             SET last_seen_at = UTC_TIMESTAMP(6),
+                 last_ip = ?,
+                 last_country = COALESCE(?, last_country),
+                 last_region = IF(? IS NULL, last_region, ?),
+                 last_city = IF(? IS NULL, last_city, ?),
+                 last_located_at = IF(? IS NULL, last_located_at, UTC_TIMESTAMP(6))
+             WHERE id = ? AND user_id = ?`,
+            [
+                (location.ip ?? "").slice(0, 45) || null,
+                location.country,
+                location.country,
+                (location.region ?? "").slice(0, 96) || null,
+                location.country,
+                (location.city ?? "").slice(0, 96) || null,
+                location.country,
+                deviceId,
+                userId,
+            ],
         );
     },
 
