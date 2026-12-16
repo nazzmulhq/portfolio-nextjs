@@ -1,6 +1,7 @@
 import { BUILTIN_FEATURE_KEYS, CUSTOM_FEATURE_PREFIX } from "../catalog";
 import { getQdbConfig } from "../config";
 import { evaluateGate, passedGateTimes } from "../featureGates";
+import type { DeviceLocation } from "../geo";
 import { authRepository } from "../repositories";
 import { getLeaseJwks, signClientAccessLease } from "../security";
 import { findActivePlan, getEffectiveEntitlements, listActivePlans } from "./entitlementService";
@@ -140,6 +141,8 @@ export async function issueClientLease(input: {
     nonce: string;
     clientVersion?: string;
     client?: "vscode" | "desktop";
+    /** Where this renewal came from (lease route): saved on the device as its current place. */
+    location?: DeviceLocation;
 }): Promise<
     | {
           ok: true;
@@ -224,7 +227,7 @@ export async function issueClientLease(input: {
         ttlSeconds: 120,
     });
 
-    await authRepository.touchDeviceLastSeen(input.ctx.deviceId, input.ctx.user.id);
+    await authRepository.touchDeviceLastSeen(input.ctx.deviceId, input.ctx.user.id, input.location);
 
     return {
         ok: true,

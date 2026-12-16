@@ -233,12 +233,13 @@ export const userRepository = {
         ipAddress?: string | null;
         userAgent?: string | null;
         country?: string | null;
+        region?: string | null;
         city?: string | null;
     }): Promise<void> {
         await executeSql(
             `INSERT INTO login_history
-             (id, user_id, email, provider, surface, status, ip_address, user_agent, country, city, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
+             (id, user_id, email, provider, surface, status, ip_address, user_agent, country, region, city, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))`,
             [
                 randomUuid(),
                 input.userId ?? null,
@@ -249,6 +250,7 @@ export const userRepository = {
                 (input.ipAddress ?? "").slice(0, 45) || null,
                 (input.userAgent ?? "").slice(0, 512) || null,
                 input.country ?? null,
+                (input.region ?? "").slice(0, 96) || null,
                 (input.city ?? "").slice(0, 96) || null,
             ],
         );

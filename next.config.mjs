@@ -55,7 +55,6 @@ const nextConfig = {
             // The admin sign-in page is gone: staff use the member sign-in.
             { source: "/quickdb/admin/login", destination: "/quickdb/login", permanent: false },
             { source: "/quickdb/admin/plans/:planId", destination: "/quickdb/admin/plans?plan=:planId", permanent: true },
-            { source: "/quickdb/admin/users/:userId", destination: "/quickdb/admin/users?manage=:userId", permanent: true },
             { source: "/quickdb/api-docs", destination: "/quickdb", permanent: true },
             // The extension and desktop app open these web pages under their API
             // base (<origin>/api/quickdb), where QuickDB's FastAPI service served them.

@@ -14,25 +14,25 @@ const headers = (h: Record<string, string>) => new Headers(h);
 describe("geoFromHeaders", () => {
     it("reads Netlify's x-nf-geo", () => {
         const raw = Buffer.from(JSON.stringify({ city: "Dhaka", country: { code: "BD", name: "Bangladesh" } })).toString("base64");
-        assert.deepEqual(geoFromHeaders(headers({ "x-nf-geo": raw })), { country: "BD", city: "Dhaka" });
+        assert.deepEqual(geoFromHeaders(headers({ "x-nf-geo": raw })), { country: "BD", region: null, city: "Dhaka" });
     });
 
     it("reads Vercel's country and URL-encoded city", () => {
         const geo = geoFromHeaders(headers({ "x-vercel-ip-country": "de", "x-vercel-ip-city": "M%C3%BCnchen" }));
-        assert.deepEqual(geo, { country: "DE", city: "München" });
+        assert.deepEqual(geo, { country: "DE", region: null, city: "München" });
     });
 
     it("falls back to x-country and Cloudflare's cf-ipcountry", () => {
-        assert.deepEqual(geoFromHeaders(headers({ "x-country": "US" })), { country: "US", city: null });
-        assert.deepEqual(geoFromHeaders(headers({ "cf-ipcountry": "GB" })), { country: "GB", city: null });
+        assert.deepEqual(geoFromHeaders(headers({ "x-country": "US" })), { country: "US", region: null, city: null });
+        assert.deepEqual(geoFromHeaders(headers({ "cf-ipcountry": "GB" })), { country: "GB", region: null, city: null });
     });
 
     it("ignores unknown, Tor and malformed values, and has nothing without headers", () => {
-        assert.deepEqual(geoFromHeaders(headers({ "cf-ipcountry": "XX" })), { country: null, city: null });
-        assert.deepEqual(geoFromHeaders(headers({ "cf-ipcountry": "T1" })), { country: null, city: null });
-        assert.deepEqual(geoFromHeaders(headers({ "x-country": "<script>" })), { country: null, city: null });
-        assert.deepEqual(geoFromHeaders(headers({ "x-nf-geo": "not base64 json" })), { country: null, city: null });
-        assert.deepEqual(geoFromHeaders(headers({})), { country: null, city: null });
+        assert.deepEqual(geoFromHeaders(headers({ "cf-ipcountry": "XX" })), { country: null, region: null, city: null });
+        assert.deepEqual(geoFromHeaders(headers({ "cf-ipcountry": "T1" })), { country: null, region: null, city: null });
+        assert.deepEqual(geoFromHeaders(headers({ "x-country": "<script>" })), { country: null, region: null, city: null });
+        assert.deepEqual(geoFromHeaders(headers({ "x-nf-geo": "not base64 json" })), { country: null, region: null, city: null });
+        assert.deepEqual(geoFromHeaders(headers({})), { country: null, region: null, city: null });
     });
 
     it("strips markup from a city", () => {

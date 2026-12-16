@@ -17,7 +17,7 @@ import { formatMoney, formatNumber, formatRelative, humanize } from "@src/compon
 import ProfileAvatar from "@src/components/quickdb-portal/ProfileAvatar";
 import { Card, PageHeader, withQuery } from "@src/components/quickdb-portal/ui";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { ADMIN_HOME, ADMIN_LOGINS, ADMIN_OVERVIEW, ADMIN_SECURITY, adminUserPath } from "@src/lib/qdb/portalPaths";
+import { ADMIN_HOME, ADMIN_LOGINS, ADMIN_OVERVIEW, ADMIN_SECURITY, adminMemberPath } from "@src/lib/qdb/portalPaths";
 import { getDashboard, type Dashboard } from "@src/lib/qdb/services/dashboardService";
 
 export const dynamic = "force-dynamic";
@@ -489,7 +489,7 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/qu
                     <ul className="qdb-dash-people">
                         {data.recent.map(m => (
                             <li key={m.id}>
-                                <Link href={adminUserPath(m.id)} className="qdb-dash-person">
+                                <Link href={adminMemberPath(m.id)} className="qdb-dash-person">
                                     <ProfileAvatar name={m.name || m.email} avatarUrl={m.avatarUrl} size="small" />
                                     <span className="qdb-dash-person-text">
                                         <strong>{m.name || m.email}</strong>

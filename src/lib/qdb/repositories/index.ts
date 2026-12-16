@@ -10,3 +10,4 @@ export { settingsRepository } from "./settingsRepository";
 export { systemSettingsRepository } from "./systemSettingsRepository";
 export { userRepository } from "./userRepository";
 export { usageRepository, type UsageEventInput, type UsageEventRow } from "./usageRepository";
+export { memberRepository, type MemberDeviceRow, type MemberSignInRow } from "./memberRepository";

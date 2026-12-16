@@ -15,7 +15,7 @@ import { formatNumber, humanize } from "@src/components/quickdb-portal/format";
 import ProfileAvatar from "@src/components/quickdb-portal/ProfileAvatar";
 import { Badge, type BadgeTone, Kpi, PageHeader } from "@src/components/quickdb-portal/ui";
 import { requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { ADMIN_AUDIT, adminUserPath } from "@src/lib/qdb/portalPaths";
+import { ADMIN_AUDIT, adminMemberPath } from "@src/lib/qdb/portalPaths";
 import { AUDIT_CATEGORIES, getAuditActivity, parseActivityQuery } from "@src/lib/qdb/services/activityService";
 
 export const dynamic = "force-dynamic";
@@ -122,7 +122,7 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps<"/q
                                             </td>
                                             <td data-label="Actor">
                                                 {log.actor_user_id ? (
-                                                    <Link href={adminUserPath(log.actor_user_id)} className="qdb-who qdb-who-link">
+                                                    <Link href={adminMemberPath(log.actor_user_id)} className="qdb-who qdb-who-link">
                                                         <ProfileAvatar name={actorName} avatarUrl={log.actorAvatarUrl} size="small" />
                                                         <span className="qdb-who-text">
                                                             <span className="qdb-cell-main">{actorName}</span>
@@ -140,7 +140,7 @@ export default async function AdminAuditLogsPage({ searchParams }: PageProps<"/q
                                             </td>
                                             <td data-label="Target">
                                                 {log.target_user_id && log.target_user_id !== log.actor_user_id ? (
-                                                    <Link href={adminUserPath(log.target_user_id)} className="qdb-link qdb-break">
+                                                    <Link href={adminMemberPath(log.target_user_id)} className="qdb-link qdb-break">
                                                         {log.target_name || log.target_email || log.target_user_id.slice(0, 8)}
                                                     </Link>
                                                 ) : log.target_user_id ? (

@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
-import { geoFromHeaders } from "@src/lib/qdb/geo";
+import { locateRequest } from "@src/lib/qdb/geoip";
 import { apiError, apiJson, parseJsonBody } from "@src/lib/qdb/http";
-import { enforceRateLimit } from "@src/lib/qdb/rateLimit";
+import { enforceRateLimit, extractClientIp } from "@src/lib/qdb/rateLimit";
 import { withExtensionAuth } from "@src/lib/qdb/routers/apiHelpers";
 import { usageEventsSchema } from "@src/lib/qdb/sanitize";
 import { recordUsageBatch } from "@src/lib/qdb/services/usageService";
@@ -30,7 +30,8 @@ export async function POST(req: NextRequest) {
         if (!parsed.success) {
             return apiError(422, "VALIDATION_ERROR", parsed.error.issues[0]?.message || "Invalid usage batch.");
         }
-        const result = await recordUsageBatch({ ctx, batch: parsed.data, geo: geoFromHeaders(req.headers) });
+        const geo = await locateRequest(req.headers, extractClientIp(req));
+        const result = await recordUsageBatch({ ctx, batch: parsed.data, geo });
         return apiJson({ tracking: result.tracking, accepted: result.accepted }, 202);
     });
 }

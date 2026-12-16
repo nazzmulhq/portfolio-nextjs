@@ -31,6 +31,7 @@ export interface UsageSessionRow {
     app_version: string | null;
     os: string | null;
     country: string | null;
+    region: string | null;
     city: string | null;
     started_at: Date;
     last_event_at: Date;
@@ -66,6 +67,7 @@ export const usageRepository = {
         appVersion: string | null;
         os: string | null;
         country: string | null;
+        region: string | null;
         city: string | null;
         startedAt: Date;
         events: UsageEventInput[];
@@ -73,13 +75,14 @@ export const usageRepository = {
         return withTransaction(async tx => {
             await tx.executeSql(
                 `INSERT INTO usage_sessions
-                    (id, user_id, device_id, client_session, client, app_version, os, country, city, started_at, last_event_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (id, user_id, device_id, client_session, client, app_version, os, country, region, city, started_at, last_event_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON DUPLICATE KEY UPDATE
                     device_id = COALESCE(VALUES(device_id), device_id),
                     app_version = COALESCE(VALUES(app_version), app_version),
-                    country = COALESCE(VALUES(country), country),
-                    city = COALESCE(VALUES(city), city)`,
+                    region = IF(VALUES(country) IS NULL, region, VALUES(region)),
+                    city = IF(VALUES(country) IS NULL, city, VALUES(city)),
+                    country = COALESCE(VALUES(country), country)`,
                 [
                     randomUuid(),
                     input.userId,
@@ -89,6 +92,7 @@ export const usageRepository = {
                     input.appVersion,
                     input.os,
                     input.country,
+                    input.region,
                     input.city,
                     input.startedAt,
                     input.startedAt,
@@ -226,7 +230,7 @@ export const usageRepository = {
 
     async sessionsForUser(userId: string, days: number, limit: number) {
         return queryRows<UsageSessionRow>(
-            `SELECT id, user_id, client, app_version, os, country, city, started_at, last_event_at, active_ms, event_count
+            `SELECT id, user_id, client, app_version, os, country, region, city, started_at, last_event_at, active_ms, event_count
              FROM usage_sessions
              WHERE user_id = ? AND ${sinceDays("started_at", days)}
              ORDER BY started_at DESC

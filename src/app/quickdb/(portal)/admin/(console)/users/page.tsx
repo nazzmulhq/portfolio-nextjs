@@ -19,8 +19,8 @@ import {
     withQuery,
 } from "@src/components/quickdb-portal/ui";
 import { getPortalPolicy, requireAdminPortalSession } from "@src/lib/qdb/portalAuth";
-import { countryName } from "@src/lib/qdb/geo";
-import { ADMIN_HOME, adminUsagePath, adminUserPath } from "@src/lib/qdb/portalPaths";
+import { formatPlace } from "@src/lib/qdb/geo";
+import { ADMIN_HOME, adminMemberPath, adminUserPath } from "@src/lib/qdb/portalPaths";
 import {
     getAdminUserDetail,
     getBillingOverview,
@@ -151,6 +151,14 @@ async function ManagePanel({
 
     return (
         <div className="qdb-manage">
+            <div className="qdb-manage-block">
+                <span className="qdb-eyebrow">Everything about them</span>
+                <Link href={adminMemberPath(user.id)} className="qdb-btn qdb-btn-secondary qdb-btn-sm">
+                    Open member page
+                </Link>
+                <span className="qdb-hint">Location, sign-ins, devices, payments and feature usage.</span>
+            </div>
+
             <div className="qdb-manage-block">
                 <span className="qdb-eyebrow">Role</span>
                 {can("admin.users.manage") && !self ? (
@@ -469,7 +477,9 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                                 <ProfileAvatar name={u.name || u.email} avatarUrl={u.avatarUrl} size="small" />
                                                 <div>
                                                     <span className="qdb-cell-main">
-                                                        {u.name || u.email.split("@")[0]}
+                                                        <Link href={adminMemberPath(u.id)} className="qdb-link">
+                                                            {u.name || u.email.split("@")[0]}
+                                                        </Link>
                                                         {u.organization && ` · ${u.organization}`}
                                                         {u.isStaff && (
                                                             <>
@@ -494,13 +504,13 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/quick
                                             {u.devicesActive} / {u.plan ? u.plan.deviceLimit : "—"}
                                         </td>
                                         <td>
-                                            <Link href={adminUsagePath(u.id)} className="qdb-link">
+                                            <Link href={adminMemberPath(u.id)} className="qdb-link">
                                                 <span className="qdb-cell-main">
                                                     {formatNumber(u.signIns)} {u.signIns === 1 ? "sign-in" : "sign-ins"}
                                                 </span>
                                             </Link>
                                             <span className="qdb-cell-sub">
-                                                {u.country ? countryName(u.country) : "Country unknown"} ·{" "}
+                                                {u.country ? formatPlace(u.country, null, u.city) : "Place unknown"} ·{" "}
                                                 {u.lastUsedAt ? `used ${formatRelative(u.lastUsedAt)}` : "no usage yet"}
                                             </span>
                                         </td>

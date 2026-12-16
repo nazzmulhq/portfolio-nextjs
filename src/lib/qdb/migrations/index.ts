@@ -25,6 +25,7 @@ import { down0012, MIGRATION_0012_NAME, up0012 } from "./0012_action_permissions
 import { down0013, MIGRATION_0013_NAME, up0013 } from "./0013_paddle_billing";
 import { down0014, MIGRATION_0014_NAME, up0014 } from "./0014_refresh_token_recovery";
 import { down0015, MIGRATION_0015_NAME, up0015 } from "./0015_usage_analytics";
+import { down0016, MIGRATION_0016_NAME, up0016 } from "./0016_member_locations";
 
 export interface MigrationDef {
     name: string;
@@ -112,6 +113,11 @@ export const MIGRATIONS: MigrationDef[] = [
         name: MIGRATION_0015_NAME,
         up: up0015,
         down: down0015,
+    },
+    {
+        name: MIGRATION_0016_NAME,
+        up: up0016,
+        down: down0016,
     },
 ];
 

@@ -3,7 +3,8 @@ import { withTransaction, type QueryExecutor } from "../db";
 import { userRepository } from "../repositories";
 import { normalizeEmail } from "../sanitize";
 import { normalizeOAuthAvatarUrl } from "../oauthAvatar";
-import { geoFromHeaders, type RequestGeo } from "../geo";
+import type { RequestGeo } from "../geo";
+import { locateRequest } from "../geoip";
 import {
     getPlatformPolicy,
     getSignupBlockReason,
@@ -198,16 +199,25 @@ export async function recordLoginHistory(input: {
     ipAddress?: string | null;
     userAgent?: string | null;
 }): Promise<void> {
-    await userRepository.insertLoginHistory({ ...input, ...(await requestGeo()) });
+    await userRepository.insertLoginHistory({ ...input, ...(await requestGeo(input.ipAddress)) });
 }
 
-/** Country and city of the current request, from the host's geo headers; none outside a request. */
-async function requestGeo(): Promise<RequestGeo> {
+/**
+ * Where the current request came from: the host's geo headers, else the IP
+ * address in the offline database (geoip.ts). Outside a request, the IP alone.
+ */
+async function requestGeo(ipAddress: string | null | undefined): Promise<RequestGeo> {
+    let headers: Awaited<ReturnType<typeof import("next/headers").headers>> | null = null;
     try {
-        const { headers } = await import("next/headers");
-        return geoFromHeaders(await headers());
+        const mod = await import("next/headers");
+        headers = await mod.headers();
     } catch {
-        return { country: null, city: null };
+        headers = null;
+    }
+    try {
+        return await locateRequest(headers, ipAddress);
+    } catch {
+        return { country: null, region: null, city: null };
     }
 }
 

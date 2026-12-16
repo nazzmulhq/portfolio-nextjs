@@ -84,6 +84,7 @@ export async function recordUsageBatch(input: {
         appVersion: s.client_version?.slice(0, 32) || null,
         os: s.os?.slice(0, 32) || null,
         country: input.geo.country,
+        region: input.geo.region,
         city: input.geo.city,
         startedAt: new Date(startedAt),
         events,
@@ -202,6 +203,7 @@ export interface TimelineSession {
     appVersion: string | null;
     os: string | null;
     country: string | null;
+    region: string | null;
     city: string | null;
     startedAt: string;
     lastAt: string;
@@ -283,6 +285,7 @@ export async function getMemberUsage(userId: string, days: number) {
                 appVersion: s.app_version,
                 os: s.os,
                 country: s.country,
+                region: s.region,
                 city: s.city,
                 startedAt: new Date(s.started_at).toISOString(),
                 lastAt: new Date(s.last_event_at).toISOString(),
