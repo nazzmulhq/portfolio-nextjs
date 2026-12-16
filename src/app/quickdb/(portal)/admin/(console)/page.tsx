@@ -414,7 +414,7 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/qu
 
                 <Card
                     title="Devices"
-                    description={`${formatNumber(data.devices.active)} active · ${formatNumber(data.devices.addedThisMonth)} added in 30 days.`}
+                    description={`${formatNumber(data.devices.active)} active · ${formatNumber(data.devices.addedThisMonth)} added and ${formatNumber(data.devices.uninstalledThisMonth)} uninstalled in 30 days.`}
                 >
                     <BarList
                         items={data.devices.platforms.map(p => ({ name: label(PLATFORM_LABELS, p.name), value: p.count, tone: "2" }))}
@@ -425,6 +425,26 @@ export default async function AdminOverviewPage({ searchParams }: PageProps<"/qu
                         items={data.devices.versions.map(v => ({ name: v.name ? `v${v.name}` : "Unknown", value: v.count, tone: "5" }))}
                         empty="No devices yet."
                     />
+                    <h3 className="qdb-dash-sub">
+                        Recent uninstalls · {formatNumber(data.devices.uninstalledTotal)} in all
+                    </h3>
+                    {data.devices.recentUninstalls.length ? (
+                        <ul className="qdb-dash-uninstalls">
+                            {data.devices.recentUninstalls.map(u => (
+                                <li key={`${u.userId}|${u.at}`}>
+                                    <Link href={`${adminMemberPath(u.userId)}#devices`} className="qdb-link">
+                                        {u.name || u.email}
+                                    </Link>
+                                    <span className="qdb-hint">
+                                        {[u.deviceName, u.version ? `v${u.version}` : null].filter(Boolean).join(" · ")}
+                                    </span>
+                                    <time dateTime={u.at}>{formatRelative(u.at)}</time>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="qdb-hint">No uninstalls reported yet.</p>
+                    )}
                 </Card>
 
                 <Card title="Subscription status" description="Every subscription row, current and past.">

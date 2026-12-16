@@ -1,7 +1,11 @@
 import type { z } from "zod";
 import type { RequestGeo } from "../geo";
 import { qdbLogger } from "../logger";
-import { usageRepository, type UsageEventInput, type UsageEventRow } from "../repositories";
+import {
+    usageRepository,
+    type UsageEventInput,
+    type UsageEventRow,
+} from "../repositories";
 import type { usageEventsSchema } from "../sanitize";
 import {
     USAGE_MAX_AGE_MS,
@@ -28,7 +32,9 @@ export const USAGE_RANGES = [
 ] as const;
 export type UsageRangeId = (typeof USAGE_RANGES)[number]["id"];
 
-export function parseUsageRange(raw: string | undefined): (typeof USAGE_RANGES)[number] {
+export function parseUsageRange(
+    raw: string | undefined,
+): (typeof USAGE_RANGES)[number] {
     return USAGE_RANGES.find(r => r.id === raw) ?? USAGE_RANGES[1];
 }
 
@@ -39,7 +45,9 @@ function pruneOccasionally(now: number): void {
     if (now - (globalForUsage.__qdbUsagePrunedAt ?? 0) < PRUNE_EVERY_MS) return;
     globalForUsage.__qdbUsagePrunedAt = now;
     usageRepository.deleteOlderThan(USAGE_RETENTION_DAYS).catch(error => {
-        qdbLogger.error("usage_prune_failed", { message: error instanceof Error ? error.message : String(error) });
+        qdbLogger.error("usage_prune_failed", {
+            message: error instanceof Error ? error.message : String(error),
+        });
     });
 }
 
@@ -68,13 +76,22 @@ export async function recordUsageBatch(input: {
             feature: e.id,
             at: new Date(Math.min(e.at, now)),
             // Only a tool visit has a length; one left open for hours counts as the cap.
-            durationMs: e.kind === "tool" ? Math.min(e.ms ?? 0, USAGE_MAX_VISIT_MS) : null,
+            durationMs:
+                e.kind === "tool"
+                    ? Math.min(e.ms ?? 0, USAGE_MAX_VISIT_MS)
+                    : null,
         });
     }
 
     const s = input.batch.session;
-    const firstAt = events.reduce((min, e) => Math.min(min, e.at.getTime()), now);
-    const startedAt = s.started_at >= earliest && s.started_at <= latest ? Math.min(s.started_at, now) : firstAt;
+    const firstAt = events.reduce(
+        (min, e) => Math.min(min, e.at.getTime()),
+        now,
+    );
+    const startedAt =
+        s.started_at >= earliest && s.started_at <= latest
+            ? Math.min(s.started_at, now)
+            : firstAt;
 
     const { inserted } = await usageRepository.recordBatch({
         userId: input.ctx.user.id,
@@ -105,7 +122,9 @@ export interface FeatureFigure {
     lastAt: string;
 }
 
-function toFigures(rows: Awaited<ReturnType<typeof usageRepository.featureTotals>>): FeatureFigure[] {
+function toFigures(
+    rows: Awaited<ReturnType<typeof usageRepository.featureTotals>>,
+): FeatureFigure[] {
     return rows.map(r => ({
         kind: r.kind,
         id: r.feature,
@@ -117,40 +136,78 @@ function toFigures(rows: Awaited<ReturnType<typeof usageRepository.featureTotals
     }));
 }
 
-function fillDays(rows: { day: string; members: number; sessions: number }[], days: number, now: number) {
+function fillDays(
+    rows: { day: string; members: number; sessions: number }[],
+    days: number,
+    now: number,
+) {
     const byDay = new Map(rows.map(r => [r.day, r]));
     const out: { day: string; members: number; sessions: number }[] = [];
     for (let i = days - 1; i >= 0; i--) {
         const day = new Date(now - i * 86_400_000).toISOString().slice(0, 10);
         const row = byDay.get(day);
-        out.push({ day, members: Number(row?.members ?? 0), sessions: Number(row?.sessions ?? 0) });
+        out.push({
+            day,
+            members: Number(row?.members ?? 0),
+            sessions: Number(row?.sessions ?? 0),
+        });
     }
     return out;
 }
 
 export async function getUsageOverview(days: number, now: number = Date.now()) {
-    const [totals, daily, features, transitions, countries, clients, members, signIns, signInCountries] =
-        await Promise.all([
-            usageRepository.totals(days),
-            usageRepository.dailyMembers(days),
-            usageRepository.featureTotals(days),
-            usageRepository.toolTransitions(days, 12),
-            usageRepository.countries(days),
-            usageRepository.clients(days),
-            usageRepository.topMembers(days, 50),
-            usageRepository.signInTotals(days),
-            usageRepository.signInCountries(days),
-        ]);
+    const [
+        totals,
+        daily,
+        features,
+        transitions,
+        countries,
+        clients,
+        members,
+        signIns,
+        signInCountries,
+    ] = await Promise.all([
+        usageRepository.totals(days),
+        usageRepository.dailyMembers(days),
+        usageRepository.featureTotals(days),
+        usageRepository.toolTransitions(days, 12),
+        usageRepository.countries(days),
+        usageRepository.clients(days),
+        usageRepository.topMembers(days, 50),
+        usageRepository.signInTotals(days),
+        usageRepository.signInCountries(days),
+    ]);
     const figures = toFigures(features);
     // Sign-ins and app sessions by country, one row per country.
-    const places = new Map<string, { country: string | null; signIns: number; members: number; sessions: number; activeMs: number }>();
+    const places = new Map<
+        string,
+        {
+            country: string | null;
+            signIns: number;
+            members: number;
+            sessions: number;
+            activeMs: number;
+        }
+    >();
     for (const c of signInCountries) {
         const key = c.country ?? "";
-        places.set(key, { country: c.country, signIns: Number(c.sign_ins), members: Number(c.members), sessions: 0, activeMs: 0 });
+        places.set(key, {
+            country: c.country,
+            signIns: Number(c.sign_ins),
+            members: Number(c.members),
+            sessions: 0,
+            activeMs: 0,
+        });
     }
     for (const c of countries) {
         const key = c.country ?? "";
-        const row = places.get(key) ?? { country: c.country, signIns: 0, members: 0, sessions: 0, activeMs: 0 };
+        const row = places.get(key) ?? {
+            country: c.country,
+            signIns: 0,
+            members: 0,
+            sessions: 0,
+            activeMs: 0,
+        };
         row.members = Math.max(row.members, Number(c.members));
         row.sessions = Number(c.sessions);
         row.activeMs = Number(c.active_ms);
@@ -174,8 +231,14 @@ export async function getUsageOverview(days: number, now: number = Date.now()) {
             to: usageLabel("tool", t.to_feature),
             count: Number(t.n),
         })),
-        places: [...places.values()].sort((a, b) => b.signIns + b.sessions - (a.signIns + a.sessions)),
-        clients: clients.map(c => ({ client: c.client, members: Number(c.members), sessions: Number(c.sessions) })),
+        places: [...places.values()].sort(
+            (a, b) => b.signIns + b.sessions - (a.signIns + a.sessions),
+        ),
+        clients: clients.map(c => ({
+            client: c.client,
+            members: Number(c.members),
+            sessions: Number(c.sessions),
+        })),
         members: members.map(m => ({
             userId: m.user_id,
             email: m.email,
@@ -224,7 +287,12 @@ export function timelineSteps(events: UsageEventRow[]): TimelineStep[] {
     for (const e of events) {
         const ms = e.duration_ms === null ? null : Number(e.duration_ms);
         const prev = steps[steps.length - 1];
-        if (prev && e.kind === "tool" && prev.kind === "tool" && prev.id === e.feature) {
+        if (
+            prev &&
+            e.kind === "tool" &&
+            prev.kind === "tool" &&
+            prev.id === e.feature
+        ) {
             prev.ms = (prev.ms ?? 0) + (ms ?? 0);
             continue;
         }
@@ -239,15 +307,69 @@ export function timelineSteps(events: UsageEventRow[]): TimelineStep[] {
     return steps;
 }
 
+/** A member's use of one tool, with what they did while it was in front. */
+export interface MemberToolUsage {
+    id: string;
+    label: string;
+    visits: number;
+    totalMs: number;
+    avgMs: number;
+    daysUsed: number;
+    sessions: number;
+    firstAt: string;
+    lastAt: string;
+    /** Actions and commands run while this tool was in front, most used first. */
+    steps: { kind: string; id: string; label: string; n: number }[];
+}
+
+function memberToolBreakdown(
+    tools: Awaited<ReturnType<typeof usageRepository.memberTools>>,
+    steps: Awaited<ReturnType<typeof usageRepository.memberStepsByTool>>,
+): MemberToolUsage[] {
+    const byTool = new Map<string, MemberToolUsage["steps"]>();
+    for (const s of steps) {
+        const list = byTool.get(s.tool) ?? [];
+        list.push({
+            kind: s.kind,
+            id: s.feature,
+            label: usageLabel(s.kind, s.feature),
+            n: Number(s.n),
+        });
+        byTool.set(s.tool, list);
+    }
+    return tools.map(t => {
+        const visits = Number(t.visits);
+        const totalMs = Number(t.total_ms);
+        return {
+            id: t.feature,
+            label: usageLabel("tool", t.feature),
+            visits,
+            totalMs,
+            avgMs: visits ? Math.round(totalMs / visits) : 0,
+            daysUsed: Number(t.days_used),
+            sessions: Number(t.sessions),
+            firstAt: new Date(t.first_at).toISOString(),
+            lastAt: new Date(t.last_at).toISOString(),
+            steps: (byTool.get(t.feature) ?? []).sort(
+                (a, b) => b.n - a.n || a.label.localeCompare(b.label),
+            ),
+        };
+    });
+}
+
 export async function getMemberUsage(userId: string, days: number) {
     const member = await usageRepository.findMember(userId);
     if (!member) return null;
-    const [summary, features, sessions] = await Promise.all([
+    const [summary, features, sessions, tools, steps] = await Promise.all([
         usageRepository.memberSummary(userId),
         usageRepository.featureTotals(days, userId),
         usageRepository.sessionsForUser(userId, days, TIMELINE_SESSIONS),
+        usageRepository.memberTools(userId, days),
+        usageRepository.memberStepsByTool(userId, days),
     ]);
-    const events = await usageRepository.eventsForSessions(sessions.map(s => s.id));
+    const events = await usageRepository.eventsForSessions(
+        sessions.map(s => s.id),
+    );
     const bySession = new Map<string, UsageEventRow[]>();
     for (const e of events) {
         const list = bySession.get(e.session_id) ?? [];
@@ -256,12 +378,19 @@ export async function getMemberUsage(userId: string, days: number) {
     }
     const figures = toFigures(features);
     return {
-        member: { id: member.id, email: member.email, name: member.name, createdAt: new Date(member.created_at).toISOString() },
+        member: {
+            id: member.id,
+            email: member.email,
+            name: member.name,
+            createdAt: new Date(member.created_at).toISOString(),
+        },
         signIns: {
             total: Number(summary.signIns?.total ?? 0),
             last30d: Number(summary.signIns?.last_30d ?? 0),
             failed: Number(summary.signIns?.failed ?? 0),
-            lastAt: summary.signIns?.last_at ? new Date(summary.signIns.last_at).toISOString() : null,
+            lastAt: summary.signIns?.last_at
+                ? new Date(summary.signIns.last_at).toISOString()
+                : null,
         },
         places: summary.places.map(p => ({
             country: p.country,
@@ -272,27 +401,30 @@ export async function getMemberUsage(userId: string, days: number) {
         allTime: {
             sessions: Number(summary.firstLast?.sessions ?? 0),
             activeMs: Number(summary.firstLast?.active_ms ?? 0),
-            firstAt: summary.firstLast?.first_at ? new Date(summary.firstLast.first_at).toISOString() : null,
-            lastAt: summary.firstLast?.last_at ? new Date(summary.firstLast.last_at).toISOString() : null,
+            firstAt: summary.firstLast?.first_at
+                ? new Date(summary.firstLast.first_at).toISOString()
+                : null,
+            lastAt: summary.firstLast?.last_at
+                ? new Date(summary.firstLast.last_at).toISOString()
+                : null,
         },
         tools: figures.filter(f => f.kind === "tool"),
+        byTool: memberToolBreakdown(tools, steps),
         actions: figures.filter(f => f.kind === "action"),
         commands: figures.filter(f => f.kind === "command"),
-        sessions: sessions.map(
-            (s): TimelineSession => ({
-                id: s.id,
-                client: s.client,
-                appVersion: s.app_version,
-                os: s.os,
-                country: s.country,
-                region: s.region,
-                city: s.city,
-                startedAt: new Date(s.started_at).toISOString(),
-                lastAt: new Date(s.last_event_at).toISOString(),
-                activeMs: Number(s.active_ms),
-                eventCount: Number(s.event_count),
-                steps: timelineSteps(bySession.get(s.id) ?? []),
-            }),
-        ),
+        sessions: sessions.map((s): TimelineSession => ({
+            id: s.id,
+            client: s.client,
+            appVersion: s.app_version,
+            os: s.os,
+            country: s.country,
+            region: s.region,
+            city: s.city,
+            startedAt: new Date(s.started_at).toISOString(),
+            lastAt: new Date(s.last_event_at).toISOString(),
+            activeMs: Number(s.active_ms),
+            eventCount: Number(s.event_count),
+            steps: timelineSteps(bySession.get(s.id) ?? []),
+        })),
     };
 }

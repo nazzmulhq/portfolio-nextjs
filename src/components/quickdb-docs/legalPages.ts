@@ -185,6 +185,10 @@ const PRIVACY: LegalPage = {
         },
         {
             t: "p",
+            text: "To open tables quickly, QuickDB keeps the first rows of the tables you browse in a temporary cache file in VS Code's storage folder for QuickDB, readable only by your user account and never larger than about 18 MB. It is emptied when you disconnect from that database and deleted when QuickDB closes.",
+        },
+        {
+            t: "p",
             text: "When you use an AI feature, QuickDB sends the request straight from your computer to the AI provider you picked (such as GitHub Copilot through VS Code, OpenAI, Anthropic or Google). The request can include your question and the parts of your schema or data the feature needs. We don't see it, and that provider's privacy policy applies.",
         },
 
@@ -208,7 +212,7 @@ const PRIVACY: LegalPage = {
                 ],
                 [
                     "Devices",
-                    "For each computer where you sign in to QuickDB: its name, operating system, QuickDB version, a hashed device identifier, and when it last checked in, from which IP address and the approximate place (city, region and country) that address belongs to. While QuickDB runs, it checks your plan with our server every few minutes, so this shows where the device was last used.",
+                    "For each computer where you sign in to QuickDB: its name, operating system, QuickDB version, a hashed device identifier, and when it last checked in, from which IP address and the approximate place (city, region and country) that address belongs to. While QuickDB runs, it checks your plan with our server every few minutes, so this shows where the device was last used. When you uninstall the VS Code extension, VS Code lets QuickDB tell our server once, with that device's identifier, a code our server gave that device and the QuickDB version; we record when it was uninstalled and sign that device out. To do that, QuickDB keeps the code and our server's address in a small file in its own install folder, which is removed with it.",
                 ],
                 [
                     "Security logs",

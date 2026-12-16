@@ -322,7 +322,7 @@ export const authRepository = {
         await tx.executeSql(
             `UPDATE extension_devices
              SET device_name = ?, platform = ?, extension_version = ?,
-                 is_active = TRUE, revoked_at = NULL, last_seen_at = UTC_TIMESTAMP(6)
+                 is_active = TRUE, revoked_at = NULL, uninstalled_at = NULL, last_seen_at = UTC_TIMESTAMP(6)
              WHERE id = ?`,
             [input.deviceName, input.platform, input.extensionVersion, input.deviceId],
         );
@@ -554,6 +554,39 @@ export const authRepository = {
             [deviceId, userId],
         );
         return true;
+    },
+
+    /**
+     * The extension was uninstalled from this device: sign it out and note
+     * when. Returns the device's member, or null when there is no such device
+     * or it was already marked.
+     */
+    async markDeviceUninstalled(
+        deviceId: string,
+        clientVersion: string | null,
+        tx: QueryExecutor,
+    ): Promise<{ userId: string; deviceName: string } | null> {
+        const rows = await tx.queryRows<{ user_id: string; device_name: string }>(
+            `SELECT user_id, device_name FROM extension_devices
+             WHERE id = ? AND uninstalled_at IS NULL FOR UPDATE`,
+            [deviceId],
+        );
+        const row = rows[0];
+        if (!row) return null;
+        await tx.executeSql(
+            `UPDATE extension_devices
+             SET uninstalled_at = UTC_TIMESTAMP(6), is_active = FALSE,
+                 revoked_at = COALESCE(revoked_at, UTC_TIMESTAMP(6)),
+                 extension_version = COALESCE(?, extension_version)
+             WHERE id = ?`,
+            [clientVersion || null, deviceId],
+        );
+        await tx.executeSql(
+            `UPDATE extension_refresh_tokens SET revoked_at = UTC_TIMESTAMP(6)
+             WHERE device_id = ? AND revoked_at IS NULL`,
+            [deviceId],
+        );
+        return { userId: row.user_id, deviceName: row.device_name };
     },
 
     async revokeAllForUser(userId: string, tx: QueryExecutor): Promise<void> {

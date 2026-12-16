@@ -107,8 +107,18 @@ export const usageRepository = {
             if (!row) throw new Error("usage session missing after upsert");
             let inserted = 0;
             if (input.events.length) {
-                const placeholders = input.events.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ");
-                const params = input.events.flatMap(e => [row.id, input.userId, e.seq, e.kind, e.feature, e.at, e.durationMs]);
+                const placeholders = input.events
+                    .map(() => "(?, ?, ?, ?, ?, ?, ?)")
+                    .join(", ");
+                const params = input.events.flatMap(e => [
+                    row.id,
+                    input.userId,
+                    e.seq,
+                    e.kind,
+                    e.feature,
+                    e.at,
+                    e.durationMs,
+                ]);
                 // A batch the client re-sends after a lost answer adds nothing twice.
                 const res = await tx.executeSql(
                     `INSERT IGNORE INTO usage_events (session_id, user_id, seq, kind, feature, at, duration_ms)
@@ -144,7 +154,12 @@ export const usageRepository = {
     // ── Admin reads ─────────────────────────────────────────────────────────
 
     async totals(days: number) {
-        return queryOne<{ members: number; sessions: number; active_ms: number; events: number }>(
+        return queryOne<{
+            members: number;
+            sessions: number;
+            active_ms: number;
+            events: number;
+        }>(
             `SELECT COUNT(DISTINCT user_id) AS members, COUNT(*) AS sessions,
                     COALESCE(SUM(active_ms), 0) AS active_ms, COALESCE(SUM(event_count), 0) AS events
              FROM usage_sessions WHERE ${sinceDays("started_at", days)}`,
@@ -173,9 +188,70 @@ export const usageRepository = {
         );
     },
 
+    /** One member's tools: visits, time in front, days and sessions used, first and last use. */
+    async memberTools(userId: string, days: number) {
+        return queryRows<{
+            feature: string;
+            visits: number;
+            total_ms: number;
+            days_used: number;
+            sessions: number;
+            first_at: Date;
+            last_at: Date;
+        }>(
+            `SELECT feature, COUNT(*) AS visits, COALESCE(SUM(duration_ms), 0) AS total_ms,
+                    COUNT(DISTINCT DATE(at)) AS days_used, COUNT(DISTINCT session_id) AS sessions,
+                    MIN(at) AS first_at, MAX(at) AS last_at
+             FROM usage_events
+             WHERE kind = 'tool' AND user_id = ? AND ${sinceDays("at", days)}
+             GROUP BY feature
+             ORDER BY total_ms DESC, visits DESC
+             LIMIT 200`,
+            [userId],
+        );
+    },
+
+    /**
+     * One member's actions and commands, each counted under the tool that was
+     * in front when it ran: the session's latest tool visit before it (by
+     * at, seq). Events before any tool visit count under no tool.
+     */
+    async memberStepsByTool(userId: string, days: number) {
+        return queryRows<{
+            tool: string;
+            kind: string;
+            feature: string;
+            n: number;
+        }>(
+            `SELECT g.tool, x.kind, x.feature, COUNT(*) AS n
+             FROM (
+                 SELECT session_id, kind, feature,
+                        SUM(kind = 'tool') OVER (PARTITION BY session_id ORDER BY at, seq
+                                                 ROWS UNBOUNDED PRECEDING) AS grp
+                 FROM usage_events
+                 WHERE user_id = ? AND ${sinceDays("at", days)}
+             ) x
+             JOIN (
+                 SELECT session_id, feature AS tool,
+                        ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY at, seq) AS grp
+                 FROM usage_events
+                 WHERE kind = 'tool' AND user_id = ? AND ${sinceDays("at", days)}
+             ) g ON g.session_id = x.session_id AND g.grp = x.grp
+             WHERE x.kind IN ('action', 'command')
+             GROUP BY g.tool, x.kind, x.feature
+             ORDER BY n DESC
+             LIMIT 2000`,
+            [userId, userId],
+        );
+    },
+
     /** Which tool members went to next, counted over consecutive tool visits in a session. */
     async toolTransitions(days: number, limit: number) {
-        return queryRows<{ from_feature: string; to_feature: string; n: number }>(
+        return queryRows<{
+            from_feature: string;
+            to_feature: string;
+            n: number;
+        }>(
             `SELECT from_feature, to_feature, COUNT(*) AS n FROM (
                  SELECT feature AS to_feature,
                         LAG(feature) OVER (PARTITION BY session_id ORDER BY at, seq) AS from_feature
@@ -190,7 +266,12 @@ export const usageRepository = {
     },
 
     async countries(days: number) {
-        return queryRows<{ country: string | null; members: number; sessions: number; active_ms: number }>(
+        return queryRows<{
+            country: string | null;
+            members: number;
+            sessions: number;
+            active_ms: number;
+        }>(
             `SELECT country, COUNT(DISTINCT user_id) AS members, COUNT(*) AS sessions, COALESCE(SUM(active_ms), 0) AS active_ms
              FROM usage_sessions WHERE ${sinceDays("started_at", days)}
              GROUP BY country ORDER BY members DESC, sessions DESC`,
@@ -253,7 +334,12 @@ export const usageRepository = {
     /** Sign-ins and places for one member, from login_history and usage sessions. */
     async memberSummary(userId: string) {
         const [signIns, places, firstLast] = await Promise.all([
-            queryOne<{ total: number; last_30d: number; last_at: Date | null; failed: number }>(
+            queryOne<{
+                total: number;
+                last_30d: number;
+                last_at: Date | null;
+                failed: number;
+            }>(
                 `SELECT SUM(status = 'success') AS total,
                         SUM(status = 'success' AND created_at >= UTC_TIMESTAMP(6) - INTERVAL 30 DAY) AS last_30d,
                         MAX(CASE WHEN status = 'success' THEN created_at END) AS last_at,
@@ -261,7 +347,12 @@ export const usageRepository = {
                  FROM login_history WHERE user_id = ?`,
                 [userId],
             ),
-            queryRows<{ country: string | null; city: string | null; seen: number; last_at: Date }>(
+            queryRows<{
+                country: string | null;
+                city: string | null;
+                seen: number;
+                last_at: Date;
+            }>(
                 `SELECT country, city, COUNT(*) AS seen, MAX(at) AS last_at FROM (
                      SELECT country, city, created_at AS at FROM login_history WHERE user_id = ? AND country IS NOT NULL
                      UNION ALL
@@ -270,7 +361,12 @@ export const usageRepository = {
                  GROUP BY country, city ORDER BY last_at DESC LIMIT 20`,
                 [userId, userId],
             ),
-            queryOne<{ first_at: Date | null; last_at: Date | null; sessions: number; active_ms: number }>(
+            queryOne<{
+                first_at: Date | null;
+                last_at: Date | null;
+                sessions: number;
+                active_ms: number;
+            }>(
                 `SELECT MIN(started_at) AS first_at, MAX(last_event_at) AS last_at, COUNT(*) AS sessions,
                         COALESCE(SUM(active_ms), 0) AS active_ms
                  FROM usage_sessions WHERE user_id = ?`,
@@ -282,7 +378,11 @@ export const usageRepository = {
 
     /** Successful sign-ins per country over the range (login_history; country recorded since 0015). */
     async signInCountries(days: number) {
-        return queryRows<{ country: string | null; sign_ins: number; members: number }>(
+        return queryRows<{
+            country: string | null;
+            sign_ins: number;
+            members: number;
+        }>(
             `SELECT country, COUNT(*) AS sign_ins, COUNT(DISTINCT user_id) AS members
              FROM login_history
              WHERE status = 'success' AND ${sinceDays("created_at", days)}
@@ -298,9 +398,13 @@ export const usageRepository = {
     },
 
     async findMember(userId: string) {
-        return queryOne<{ id: string; email: string; name: string | null; created_at: Date }>(
-            "SELECT id, email, name, created_at FROM users WHERE id = ?",
-            [userId],
-        );
+        return queryOne<{
+            id: string;
+            email: string;
+            name: string | null;
+            created_at: Date;
+        }>("SELECT id, email, name, created_at FROM users WHERE id = ?", [
+            userId,
+        ]);
     },
 };

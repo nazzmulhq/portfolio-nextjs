@@ -573,6 +573,39 @@ export async function revokeDeviceForUser(deviceId: string, userId: string): Pro
     return revoked;
 }
 
+/**
+ * The extension's uninstall hook reported this device (uninstallToken.ts
+ * checked its token): sign the device out, note when, and log it.
+ */
+export async function recordExtensionUninstall(input: {
+    deviceId: string;
+    clientVersion?: string | null;
+    ipAddress: string;
+}): Promise<boolean> {
+    const marked = await withTransaction(async tx =>
+        authRepository.markDeviceUninstalled(
+            input.deviceId,
+            input.clientVersion ?? null,
+            tx,
+        ),
+    );
+    if (!marked) return false;
+    await bumpAccessRevision();
+    await recordAuditLog({
+        actorUserId: marked.userId,
+        targetUserId: marked.userId,
+        action: "EXTENSION_UNINSTALLED",
+        resourceType: "extension_device",
+        resourceId: input.deviceId,
+        details: {
+            device_name: marked.deviceName,
+            client_version: input.clientVersion ?? null,
+        },
+        ipAddress: input.ipAddress,
+    });
+    return true;
+}
+
 export async function revokeAllUserSessions(userId: string): Promise<void> {
     await withTransaction(async tx => {
         await authRepository.revokeAllForUser(userId, tx);

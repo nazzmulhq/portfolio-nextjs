@@ -14,6 +14,8 @@ export interface MemberDeviceRow {
     last_seen_at: Date;
     created_at: Date;
     revoked_at: Date | null;
+    /** The extension's uninstall hook reported this device (migration 0017). */
+    uninstalled_at: Date | null;
     last_ip: string | null;
     last_country: string | null;
     last_region: string | null;
@@ -89,7 +91,8 @@ export const memberRepository = {
     async devices(userId: string) {
         return queryRows<MemberDeviceRow>(
             `SELECT d.id, d.device_name, d.platform, d.extension_version, d.is_active, d.last_seen_at, d.created_at,
-                    d.revoked_at, d.last_ip, d.last_country, d.last_region, d.last_city, d.last_located_at,
+                    d.revoked_at, d.uninstalled_at, d.last_ip, d.last_country, d.last_region, d.last_city,
+                    d.last_located_at,
                     (SELECT us.client FROM usage_sessions us WHERE us.device_id = d.id
                      ORDER BY us.last_event_at DESC LIMIT 1) AS client
              FROM extension_devices d
