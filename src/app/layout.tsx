@@ -1,4 +1,5 @@
 import { GoogleAnalytics } from "@next/third-parties/google";
+import BackToTop from "@src/components/BackToTop";
 import ScrollReveal from "@src/components/ScrollReveal";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
@@ -23,7 +24,7 @@ const GA_ID = process.env.NODE_ENV === "production" ? "G-X18XQGB0NX" : null;
 const themeInit = `(function(){try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}document.documentElement.classList.add('js-reveal');})();`;
 
 export const metadata: Metadata = {
-    metadataBase: new URL("https://nazzmulhaque.vercel.app"),
+    metadataBase: new URL("https://bynazmul.com"),
     applicationName: "Nazmul Haque Portfolio",
     generator: "Next.js",
     referrer: "origin-when-cross-origin",
@@ -51,7 +52,7 @@ export const metadata: Metadata = {
         "Software Architect",
         "Enterprise ERP",
     ],
-    authors: [{ name: "Nazmul Haque", url: "https://nazzmulhaque.vercel.app" }],
+    authors: [{ name: "Nazmul Haque", url: "https://bynazmul.com" }],
     creator: "Nazmul Haque",
     alternates: {
         canonical: "/",
@@ -143,6 +144,7 @@ export default function RootLayout({
                 <div aria-hidden className="scroll-progress" />
                 <ScrollReveal />
                 {children}
+                <BackToTop />
             </body>
             {GA_ID && <GoogleAnalytics gaId={GA_ID} />}
         </html>

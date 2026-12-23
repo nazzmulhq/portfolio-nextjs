@@ -23,7 +23,7 @@ export const dynamicParams = false;
 
 type Params = { series: string; slug?: string[] };
 
-const SITE = "https://nazzmulhaque.vercel.app";
+const SITE = "https://bynazmul.com";
 
 export async function generateStaticParams({
     params,

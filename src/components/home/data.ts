@@ -7,7 +7,7 @@ const info = {
         whatsapp: "+8801917003822",
         experience: "5+ years",
         image: "/images/person.png",
-        mysite: "https://nazzmulhaque.vercel.app",
+        mysite: "https://bynazmul.com",
         linkedin: "https://www.linkedin.com/in/nazzmulhq/",
         github: "https://www.github.com/nazzmulhq",
         resume: "/doc/Nazmul_Haque_CV.pdf",

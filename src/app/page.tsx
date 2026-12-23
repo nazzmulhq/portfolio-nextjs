@@ -29,8 +29,8 @@ export default function Page() {
         "@context": "https://schema.org",
         "@type": "Person",
         name: "Nazmul Haque",
-        url: "https://nazzmulhaque.vercel.app",
-        image: "https://nazzmulhaque.vercel.app/images/person.png",
+        url: "https://bynazmul.com",
+        image: "https://bynazmul.com/images/person.png",
         sameAs: [
             "https://www.github.com/nazzmulhq",
             "https://www.linkedin.com/in/nazzmulhq/",

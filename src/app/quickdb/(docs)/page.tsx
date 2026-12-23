@@ -86,7 +86,7 @@ const tour = TOUR.filter(t => t.clip in CLIPS);
 const hasClip = (p: { blocks: { t: string }[] }) =>
     p.blocks.some(b => b.t === "clip");
 
-const SITE = "https://nazzmulhaque.vercel.app";
+const SITE = "https://bynazmul.com";
 
 // /quickdb is QuickDB's home on the site, so it also describes the app itself.
 const jsonLd = {

@@ -7,18 +7,11 @@ import {
 import { LEGAL_PAGES } from "@src/components/quickdb-docs/legalPages";
 import { allPostParams } from "@src/lib/blog/content";
 import { BLOG_BASE, postHref } from "@src/lib/blog/series";
-import {
-    OFBIZ_BASE,
-    getAllDomainKeys,
-    getAllTableParams,
-    ofbizDomainHref,
-    ofbizTableHref,
-} from "@src/lib/ofbiz/content";
 
 export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-    const baseUrl = "https://nazzmulhaque.vercel.app";
+    const baseUrl = "https://bynazmul.com";
     // QuickDB user guide: the docs home plus every page.
     const docs: MetadataRoute.Sitemap = [
         DOCS_BASE,
@@ -36,23 +29,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
         ...allPostParams().map(({ series, slug }) => ({
             path: postHref(series, slug),
             priority: slug === "" ? 0.8 : 0.6,
-        })),
-    ].map(({ path, priority }) => ({
-        url: `${baseUrl}${path}`,
-        lastModified: new Date(),
-        changeFrequency: "monthly",
-        priority,
-    }));
-    // OFBiz architecture & 860 tables.
-    const ofbiz: MetadataRoute.Sitemap = [
-        { path: OFBIZ_BASE, priority: 0.9 },
-        ...getAllDomainKeys().map(domain => ({
-            path: ofbizDomainHref(domain),
-            priority: 0.8,
-        })),
-        ...getAllTableParams().map(({ domain, table }) => ({
-            path: ofbizTableHref(domain, table),
-            priority: 0.6,
         })),
     ].map(({ path, priority }) => ({
         url: `${baseUrl}${path}`,
@@ -81,6 +57,5 @@ export default function sitemap(): MetadataRoute.Sitemap {
         },
         ...docs,
         ...blog,
-        ...ofbiz,
     ];
 }

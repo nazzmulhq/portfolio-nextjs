@@ -22,7 +22,7 @@ export function generateStaticParams(): Params[] {
     return ALL_PAGES.map(p => ({ slug: p.slug.split("/") }));
 }
 
-const SITE = "https://nazzmulhaque.vercel.app";
+const SITE = "https://bynazmul.com";
 
 export async function generateMetadata({
     params,
