@@ -34,12 +34,19 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                 within: Element = scope,
             ) => gsap.utils.toArray<T>(sel, within);
 
+            const isIntersectingViewport = (el: Element) => {
+                const rect = el.getBoundingClientRect();
+                return rect.bottom > 0 && rect.top < window.innerHeight;
+            };
+
             const mm = gsap.matchMedia();
 
             mm.add("(prefers-reduced-motion: reduce)", () => {
                 gsap.set(
-                    q("[data-hero], [data-hero-line], [data-hero-window]"),
-                    { autoAlpha: 1 },
+                    q(
+                        "[data-hero], [data-hero-line], [data-hero-window], [data-reveal], [data-heading-label], [data-heading-title], [data-heading-lede]",
+                    ),
+                    { autoAlpha: 1, clearProps: "transform" },
                 );
                 q("[data-timeline-item]").forEach(el =>
                     el.classList.add("is-on"),
@@ -47,37 +54,41 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
             });
 
             mm.add("(prefers-reduced-motion: no-preference)", () => {
-                /* Helper: play on enter/re-enter, reset only once completely off-screen. */
+                const ensureVisibleCallbacks: Array<() => void> = [];
+
+                /* Single exact viewport-overlap trigger: active whenever ANY part of
+                   `trigger` is on screen, resets strictly once 100% off-screen. */
                 const replayOnScroll = (
                     trigger: Element,
                     tl: gsap.core.Timeline,
-                    playStart = "top 86%",
-                    playEnd = "bottom 14%",
                 ) => {
-                    let canReplay = true;
+                    let isPlaying = false;
                     const play = () => {
-                        if (!canReplay) return;
-                        canReplay = false;
+                        if (isPlaying) return;
+                        isPlaying = true;
                         tl.restart();
                     };
                     const reset = () => {
-                        canReplay = true;
+                        isPlaying = false;
                         tl.pause(0);
                     };
                     ScrollTrigger.create({
                         trigger,
-                        start: playStart,
-                        end: playEnd,
-                        onEnter: play,
-                        onEnterBack: play,
-                    });
-                    ScrollTrigger.create({
-                        trigger,
                         start: "top bottom",
                         end: "bottom top",
+                        onEnter: play,
+                        onEnterBack: play,
                         onLeave: reset,
                         onLeaveBack: reset,
+                        onRefresh: self => {
+                            if (self.isActive) play();
+                        },
                     });
+                    const ensure = () => {
+                        if (isIntersectingViewport(trigger)) play();
+                    };
+                    ensureVisibleCallbacks.push(ensure);
+                    ensure();
                 };
 
                 /* ── HERO: replays when scrolled back to the top ── */
@@ -108,10 +119,7 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                     )
                     .fromTo(
                         editor,
-                        {
-                            y: 16,
-                            autoAlpha: 0,
-                        },
+                        { y: 16, autoAlpha: 0 },
                         { y: 0, autoAlpha: 1, duration: 0.7 },
                         0.22,
                     );
@@ -121,17 +129,12 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                     ScrollTrigger.create({
                         trigger: heroSection,
                         start: "top bottom",
-                        end: "bottom 18%",
+                        end: "bottom top",
                         onEnterBack: () => {
                             if (!heroLeft) return;
                             heroLeft = false;
                             intro.restart();
                         },
-                    });
-                    ScrollTrigger.create({
-                        trigger: heroSection,
-                        start: "top bottom",
-                        end: "bottom top",
                         onLeave: () => {
                             heroLeft = true;
                             intro.pause(0);
@@ -158,56 +161,98 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                     if (title)
                         tl.fromTo(
                             title,
-                            { autoAlpha: 0, y: 28 },
-                            { autoAlpha: 1, y: 0, duration: 0.8 },
+                            { autoAlpha: 0, y: 24 },
+                            { autoAlpha: 1, y: 0, duration: 0.75 },
                             0.08,
                         );
                     if (lede)
                         tl.fromTo(
                             lede,
-                            { autoAlpha: 0, y: 16 },
-                            { autoAlpha: 1, y: 0, duration: 0.7 },
-                            0.2,
+                            { autoAlpha: 0, y: 14 },
+                            { autoAlpha: 1, y: 0, duration: 0.65 },
+                            0.18,
                         );
-                    replayOnScroll(header, tl, "top 88%", "bottom 12%");
+                    replayOnScroll(header, tl);
                 });
 
-                /* ── BLOCK REVEALS (replay on scroll down and back up) ── */
+                /* ── BLOCK REVEALS (always visible whenever in viewport; reset only 100% off-screen) ── */
                 const reveals = q("[data-reveal]");
-                gsap.set(reveals, { autoAlpha: 0, y: 28 });
-                ScrollTrigger.batch(reveals, {
-                    start: "top 92%",
-                    end: "bottom 4%",
-                    onEnter: batch =>
-                        gsap.to(batch, {
-                            autoAlpha: 1,
-                            y: 0,
-                            duration: 0.75,
-                            stagger: 0.08,
-                            ease: "power3.out",
-                            overwrite: true,
-                        }),
-                    onEnterBack: batch =>
-                        gsap.to(batch, {
-                            autoAlpha: 1,
-                            y: 0,
-                            duration: 0.75,
-                            stagger: 0.08,
-                            ease: "power3.out",
-                            overwrite: true,
-                        }),
-                    onLeave: batch =>
-                        gsap.set(batch, {
-                            autoAlpha: 0,
-                            y: -24,
-                            overwrite: true,
-                        }),
-                    onLeaveBack: batch =>
-                        gsap.set(batch, {
-                            autoAlpha: 0,
-                            y: 28,
-                            overwrite: true,
-                        }),
+                const revealQueue = new Map<Element, number>();
+                let flushRaf = 0;
+
+                const flushReveals = () => {
+                    flushRaf = 0;
+                    if (revealQueue.size === 0) return;
+                    const entries = Array.from(revealQueue.entries());
+                    revealQueue.clear();
+                    entries.forEach(([el, fromY], idx) => {
+                        gsap.fromTo(
+                            el,
+                            { autoAlpha: 0, y: fromY },
+                            {
+                                autoAlpha: 1,
+                                y: 0,
+                                duration: 0.68,
+                                delay: Math.min(idx * 0.055, 0.25),
+                                ease: "power3.out",
+                                overwrite: true,
+                            },
+                        );
+                    });
+                };
+
+                const scheduleReveal = (el: Element, fromY: number) => {
+                    revealQueue.set(el, fromY);
+                    if (!flushRaf) {
+                        flushRaf = requestAnimationFrame(flushReveals);
+                    }
+                };
+
+                reveals.forEach(el => {
+                    let isShown = false;
+
+                    if (isIntersectingViewport(el)) {
+                        isShown = true;
+                        gsap.set(el, { autoAlpha: 1, y: 0 });
+                    } else {
+                        gsap.set(el, { autoAlpha: 0, y: 0 });
+                    }
+
+                    const show = (fromY: number) => {
+                        if (isShown) return;
+                        isShown = true;
+                        scheduleReveal(el, fromY);
+                    };
+
+                    const hide = () => {
+                        isShown = false;
+                        revealQueue.delete(el);
+                        gsap.killTweensOf(el);
+                        gsap.set(el, { autoAlpha: 0, y: 0 });
+                    };
+
+                    ScrollTrigger.create({
+                        trigger: el,
+                        start: "top bottom",
+                        end: "bottom top",
+                        onEnter: () => show(24),
+                        onEnterBack: () => show(-18),
+                        onLeave: hide,
+                        onLeaveBack: hide,
+                        onRefresh: self => {
+                            if (self.isActive && !isShown) {
+                                isShown = true;
+                                revealQueue.delete(el);
+                                gsap.set(el, { autoAlpha: 1, y: 0 });
+                            }
+                        },
+                    });
+
+                    ensureVisibleCallbacks.push(() => {
+                        if (isIntersectingViewport(el) && !isShown) {
+                            show(16);
+                        }
+                    });
                 });
 
                 /* ── PYTHON PACKAGES: installed one by one on every visit ── */
@@ -249,7 +294,7 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                         },
                         0.7,
                     );
-                    replayOnScroll(pkgCard, tl, "top 85%", "bottom 15%");
+                    replayOnScroll(pkgCard, tl);
                 }
 
                 /* ── EXPERIENCE RAIL: progress follows the reader ── */
@@ -264,8 +309,8 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                             ease: "none",
                             scrollTrigger: {
                                 trigger: timeline,
-                                start: "top 60%",
-                                end: "bottom 60%",
+                                start: "top 65%",
+                                end: "bottom 65%",
                                 scrub: 0.4,
                             },
                         },
@@ -273,7 +318,7 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                     q("[data-timeline-item]", timeline).forEach(item => {
                         ScrollTrigger.create({
                             trigger: item,
-                            start: "top 60%",
+                            start: "top 75%",
                             // Stay lit once passed, rather than switching off as the item leaves the top.
                             endTrigger: timeline,
                             end: "bottom top",
@@ -282,22 +327,28 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                     });
                 }
 
+                const syncVisible = () => {
+                    ScrollTrigger.refresh();
+                    ensureVisibleCallbacks.forEach(fn => fn());
+                };
+
                 // Late-loading fonts and images shift positions; measure again once settled.
-                const raf = requestAnimationFrame(() =>
-                    ScrollTrigger.refresh(),
-                );
-                const onLoad = () => ScrollTrigger.refresh();
+                const raf = requestAnimationFrame(syncVisible);
+                const onLoad = () => syncVisible();
                 window.addEventListener("load", onLoad);
 
-                // A backgrounded tab never ticks; don't leave the hero half-drawn on return.
+                // A backgrounded tab never ticks; don't leave visible sections half-drawn on return.
                 const onVisible = () => {
-                    if (!document.hidden && intro.progress() < 1)
-                        intro.progress(1);
+                    if (!document.hidden) {
+                        if (intro.progress() < 1) intro.progress(1);
+                        ensureVisibleCallbacks.forEach(fn => fn());
+                    }
                 };
                 document.addEventListener("visibilitychange", onVisible);
 
                 return () => {
                     cancelAnimationFrame(raf);
+                    if (flushRaf) cancelAnimationFrame(flushRaf);
                     window.removeEventListener("load", onLoad);
                     document.removeEventListener("visibilitychange", onVisible);
                 };

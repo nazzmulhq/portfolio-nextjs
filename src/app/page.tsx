@@ -2,6 +2,7 @@ import Blog from "@src/components/home/Blog";
 import Education from "@src/components/home/Education";
 import Experience from "@src/components/home/Experience";
 import Home from "@src/components/home/Home";
+import HomeBackground from "@src/components/home/HomeBackground";
 import HomeMotion from "@src/components/home/HomeMotion";
 import { NavBar, NavBarMobile } from "@src/components/home/NavBar";
 import RoutePrerender from "@src/components/home/RoutePrerender";
@@ -170,10 +171,14 @@ export default function Page() {
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
 
-            {/* Atmosphere — engineering grid that fades out from the top, and two accent glows. */}
+            {/* Atmosphere — drifting aurora orbs, subtle dot field, and flowing silk wave canvas. */}
             <div aria-hidden className="home-atmosphere">
-                <div className="home-atmosphere-grid" />
+                <div className="home-atmosphere-dots" />
                 <div className="home-atmosphere-glow" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--a" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--b" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--c" />
+                <HomeBackground />
             </div>
 
             <div className="fixed right-5 top-4 z-50 sm:right-8 sm:top-5">
