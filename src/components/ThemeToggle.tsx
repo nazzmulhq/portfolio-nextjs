@@ -40,7 +40,7 @@ const ThemeToggle = () => {
     return (
         <button
             aria-label={`Switch to ${mode === "dark" ? "light" : "dark"} mode`}
-            className="group relative flex h-10 w-10 items-center justify-center rounded-full glass text-fg transition-transform duration-300 hover:scale-105 active:scale-95"
+            className="group relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[var(--card-border)] bg-[var(--btn-glass-bg)] text-fg [box-shadow:var(--card-shadow)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-300 hover:scale-105 hover:bg-[var(--btn-glass-hover)] hover:border-[var(--card-border-hover)] hover:text-[var(--accent)] hover:[box-shadow:var(--card-shadow-hover)] active:scale-95"
             onClick={toggle}
             type="button"
         >

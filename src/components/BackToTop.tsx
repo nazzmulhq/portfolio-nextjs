@@ -35,7 +35,7 @@ export default function BackToTop() {
             aria-label="Go to top"
             title="Go to top"
             tabIndex={visible ? 0 : -1}
-            className={`fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] sm:right-6 md:bottom-6 z-40 print:hidden flex h-11 w-11 md:h-10 md:w-10 cursor-pointer items-center justify-center rounded-full border border-[var(--line-strong)] bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] text-[var(--fg)] shadow-lg backdrop-blur-xl transition-all duration-200 hover:border-[var(--accent)] hover:text-[var(--accent)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            className={`fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] sm:right-6 md:bottom-6 z-40 print:hidden flex h-11 w-11 md:h-10 md:w-10 cursor-pointer items-center justify-center rounded-full border border-[var(--card-border)] bg-[var(--btn-glass-bg)] text-[var(--fg)] [box-shadow:var(--card-shadow)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-300 hover:bg-[var(--btn-glass-hover)] hover:border-[var(--card-border-hover)] hover:text-[var(--accent)] hover:[box-shadow:var(--card-shadow-hover)] hover:-translate-y-0.5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 visible
                     ? "opacity-100 translate-y-0"
                     : "pointer-events-none opacity-0 translate-y-2"

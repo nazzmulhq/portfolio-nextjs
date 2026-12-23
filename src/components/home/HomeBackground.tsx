@@ -166,21 +166,34 @@ void main() {
     float darkVig = smoothstep(1.18, 0.22, radialDist);
     darkCol = mix(uCanvasColor * 0.92, darkCol, 0.48 + 0.52 * darkVig);
 
-    // ── Light theme composition: luminous pearl glass + airy watercolor silk ribbons ──
-    vec3 lightCol = uCanvasColor;
-    lightCol = mix(lightCol, mix(uCanvasColor, uPython, 0.22), blueMask * 0.56);
-    lightCol = mix(lightCol, mix(uCanvasColor, uAccent, 0.20), greenMask * 0.54);
-    lightCol = mix(lightCol, mix(uCanvasColor, uHot, 0.17), hotMask * 0.42);
-    lightCol = mix(lightCol, mix(uCanvasColor, uAccent2, 0.26), silkWave * 0.36);
+    // ── Light theme composition: sunlit pearl glass + crisp iridescent pastel silk ──
+    vec3 lightBase = vec3(0.976, 0.986, 0.996);
+    vec3 lightMint = vec3(0.46, 0.92, 0.77);
+    vec3 lightSky = vec3(0.55, 0.81, 0.99);
+    vec3 lightIris = vec3(0.77, 0.75, 0.99);
+    vec3 lightPeach = vec3(0.99, 0.78, 0.68);
+    vec3 lightAqua = vec3(0.20, 0.84, 0.68);
 
-    // Delicate pearlescent filament highlights
-    lightCol = mix(lightCol, mix(uAccent, uAccent2, 0.45), filamentPrimary * 0.24);
-    lightCol = mix(lightCol, mix(uPython, uHot, hotMask), filamentSecondary * 0.18);
+    vec3 lightCol = lightBase;
+    lightCol = mix(lightCol, lightSky, blueMask * 0.34);
+    lightCol = mix(lightCol, lightMint, greenMask * 0.36);
+    lightCol = mix(lightCol, lightIris, clamp(q.x * 0.75 + blueMask * 0.35, 0.0, 1.0) * 0.24);
+    lightCol = mix(lightCol, lightPeach, hotMask * 0.30);
 
-    // Soft luminous white pearl sheen on wave crests + subtle pointer bloom
-    lightCol += vec3(0.055) * specular;
-    lightCol = mix(lightCol, mix(uCanvasColor, uAccent, 0.24), mInfl * 0.22);
-    lightCol = mix(lightCol, mix(uCanvasColor, uAccent2, 0.34), clamp(rippleGlow * 0.35, 0.0, 0.45));
+    // Translucent sunlit silk folds
+    lightCol = mix(lightCol, mix(lightMint, lightSky, 0.45), silkWave * 0.22);
+
+    // Gleaming pure-white crystal caustics + fresh mint-aqua edge shimmer (never muddy/dark)
+    lightCol = mix(lightCol, vec3(1.0), clamp(specular * 0.48 + filamentPrimary * 0.62, 0.0, 0.85));
+    lightCol = mix(lightCol, lightAqua, filamentSecondary * 0.22);
+
+    // Soft bright-pearl center lift so dark typography & glass cards stay razor-sharp
+    float lightCenter = smoothstep(1.15, 0.15, radialDist);
+    lightCol = mix(lightCol, vec3(0.985, 0.992, 1.0), lightCenter * 0.24);
+
+    // Crisp luminous pointer halo & crystalline click ripple
+    lightCol = mix(lightCol, mix(vec3(1.0), lightMint, 0.42), mInfl * 0.28);
+    lightCol = mix(lightCol, mix(vec3(1.0), lightAqua, 0.38), clamp(rippleGlow * 0.55, 0.0, 0.65));
 
     vec3 finalCol = mix(darkCol, lightCol, uIsLight);
 

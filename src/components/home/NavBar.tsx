@@ -76,11 +76,11 @@ export const NavBar: FC<INavBar> = () => {
         <header className="fixed left-0 right-0 top-5 z-40 hidden justify-center md:flex pointer-events-none">
             <div
                 ref={navRef}
-                className="relative flex items-center gap-1 p-1.5 rounded-full bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] border border-line backdrop-blur-xl shadow-lg pointer-events-auto"
+                className="relative flex items-center gap-1 p-1.5 rounded-full bg-[var(--btn-glass-bg)] border border-[var(--card-border)] backdrop-blur-xl backdrop-saturate-150 [box-shadow:var(--card-shadow)] pointer-events-auto transition-colors duration-300"
             >
                 {/* Active indicator pill */}
                 <span
-                    className="absolute top-1.5 bottom-1.5 rounded-full bg-[var(--accent)] transition-all duration-300 ease-out pointer-events-none"
+                    className="absolute top-1.5 bottom-1.5 rounded-full [background:var(--btn-primary-bg)] shadow-[0_6px_18px_-6px_var(--glow-strong)] transition-all duration-300 ease-out pointer-events-none"
                     style={{
                         left: `${indicatorStyle.left}px`,
                         width: `${indicatorStyle.width}px`,
@@ -118,7 +118,7 @@ export const NavBar: FC<INavBar> = () => {
                 {/* CV Link */}
                 <Link
                     href="/cv"
-                    className="relative z-10 ml-1 px-3.5 py-1.5 text-xs font-bold rounded-full bg-[var(--surface-2)] text-[var(--accent)] hover:text-fg border border-line transition-colors flex items-center gap-1.5"
+                    className="relative z-10 ml-1 px-3.5 py-1.5 text-xs font-bold rounded-full bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--btn-glass-hover)] hover:border-[var(--card-border-hover)] border border-[color-mix(in_srgb,var(--accent)_32%,var(--card-border))] transition-all duration-200 flex items-center gap-1.5"
                 >
                     <span>CV</span>
                     <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -138,7 +138,7 @@ export const NavBarMobile: FC<INavBar> = () => {
             className="fixed left-1/2 z-40 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 md:hidden"
             style={{ bottom: "max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}
         >
-            <ul className="flex items-center justify-between rounded-full border border-line bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] px-2 py-1.5 backdrop-blur-xl shadow-lg">
+            <ul className="flex items-center justify-between rounded-full border border-[var(--card-border)] bg-[var(--btn-glass-bg)] px-2 py-1.5 backdrop-blur-xl backdrop-saturate-150 [box-shadow:var(--card-shadow)]">
                 {SECTIONS.map((item) => {
                     const id = item.toLowerCase();
                     const isActive = active === id;

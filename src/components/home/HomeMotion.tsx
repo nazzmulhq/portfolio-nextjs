@@ -346,11 +346,35 @@ const HomeMotion = ({ children }: { children: ReactNode }) => {
                 };
                 document.addEventListener("visibilitychange", onVisible);
 
+                // Delegated liquid-glass cursor spotlight across all home cards (fine pointers only)
+                const CARD_SELECTOR =
+                    ".hero-ide, .skill-card, .timeline-body, .edu-item, .project, .contact-panel";
+                const finePointer = window.matchMedia("(pointer: fine)").matches;
+                const onCardPointerMove = (e: PointerEvent) => {
+                    const target = e.target as Element | null;
+                    const card = target?.closest<HTMLElement>(CARD_SELECTOR);
+                    if (!card) return;
+                    const rect = card.getBoundingClientRect();
+                    card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+                    card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+                };
+                if (finePointer) {
+                    scope.addEventListener("pointermove", onCardPointerMove, {
+                        passive: true,
+                    });
+                }
+
                 return () => {
                     cancelAnimationFrame(raf);
                     if (flushRaf) cancelAnimationFrame(flushRaf);
                     window.removeEventListener("load", onLoad);
                     document.removeEventListener("visibilitychange", onVisible);
+                    if (finePointer) {
+                        scope.removeEventListener(
+                            "pointermove",
+                            onCardPointerMove,
+                        );
+                    }
                 };
             });
 
