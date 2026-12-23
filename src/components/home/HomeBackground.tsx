@@ -2,137 +2,227 @@
 
 import { useEffect, useRef } from "react";
 
-interface RGB {
-    r: number;
-    g: number;
-    b: number;
+type Vec3 = [number, number, number];
+
+interface ThemeUniforms {
+    isLight: number;
+    canvas: Vec3;
+    accent: Vec3;
+    accent2: Vec3;
+    python: Vec3;
+    hot: Vec3;
 }
 
-interface Palette {
-    isLight: boolean;
-    accent: RGB;
-    accent2: RGB;
-    python: RGB;
-    hot: RGB;
+const VERTEX_SHADER_SRC = `
+attribute vec2 aPosition;
+void main() {
+    gl_Position = vec4(aPosition, 0.0, 1.0);
+}
+`;
+
+const FRAGMENT_SHADER_SRC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uScroll;
+uniform vec2 uMouse;
+uniform vec2 uMouseVel;
+uniform float uMouseEnergy;
+uniform vec4 uRipple;
+uniform float uIsLight;
+uniform vec3 uCanvasColor;
+uniform vec3 uAccent;
+uniform vec3 uAccent2;
+uniform vec3 uPython;
+uniform vec3 uHot;
+
+// Compact hash & smooth 2D gradient-style noise
+float hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
 }
 
-interface RibbonConfig {
-    yRatio: number;
-    amplitude: number;
-    freq1: number;
-    freq2: number;
-    speed1: number;
-    speed2: number;
-    phase: number;
-    thickness: number;
-    parallax: number;
-    kind: "accent" | "accent2" | "python" | "hot";
-    fillAlpha: number;
-    crestAlpha: number;
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-interface BokehMote {
-    x: number;
-    y: number;
-    radius: number;
-    vy: number;
-    swayAmp: number;
-    swaySpeed: number;
-    phase: number;
-    depth: number;
-    kind: "accent" | "accent2" | "python" | "hot";
+// Rotated octave FBM removes directional grid artifacts completely
+const mat2 ROT = mat2(0.80, -0.60, 0.60, 0.80);
+
+float fbm(vec2 p) {
+    float value = 0.0;
+    float amp = 0.52;
+    for (int i = 0; i < 4; i++) {
+        value += amp * noise(p);
+        p = ROT * p * 2.04 + vec2(1.7, 9.2);
+        amp *= 0.49;
+    }
+    return value;
 }
 
-const RIBBONS: RibbonConfig[] = [
-    {
-        yRatio: 0.24,
-        amplitude: 56,
-        freq1: 0.0021,
-        freq2: 0.0044,
-        speed1: 0.42,
-        speed2: -0.26,
-        phase: 0.4,
-        thickness: 170,
-        parallax: 0.08,
-        kind: "accent",
-        fillAlpha: 0.14,
-        crestAlpha: 0.42,
-    },
-    {
-        yRatio: 0.46,
-        amplitude: 68,
-        freq1: 0.0017,
-        freq2: 0.0038,
-        speed1: -0.34,
-        speed2: 0.29,
-        phase: 2.1,
-        thickness: 210,
-        parallax: 0.12,
-        kind: "python",
-        fillAlpha: 0.13,
-        crestAlpha: 0.36,
-    },
-    {
-        yRatio: 0.68,
-        amplitude: 52,
-        freq1: 0.0024,
-        freq2: 0.0051,
-        speed1: 0.38,
-        speed2: 0.21,
-        phase: 4.0,
-        thickness: 165,
-        parallax: 0.06,
-        kind: "accent2",
-        fillAlpha: 0.11,
-        crestAlpha: 0.32,
-    },
-    {
-        yRatio: 0.84,
-        amplitude: 44,
-        freq1: 0.0019,
-        freq2: 0.0036,
-        speed1: -0.28,
-        speed2: -0.22,
-        phase: 5.2,
-        thickness: 150,
-        parallax: 0.1,
-        kind: "hot",
-        fillAlpha: 0.085,
-        crestAlpha: 0.24,
-    },
-];
+void main() {
+    float minDim = max(1.0, min(uResolution.x, uResolution.y));
+    vec2 uv = gl_FragCoord.xy / uResolution;
+    vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) / minDim;
 
-function parseColor(raw: string, fallback: RGB): RGB {
+    // Gentle scroll glide through the fluid volume
+    float scrollShift = uScroll * 0.24;
+    p.y -= scrollShift;
+
+    // Aspect-matched interactive pointer coordinates
+    vec2 mouseP = (uMouse * uResolution - 0.5 * uResolution) / minDim;
+    mouseP.y -= scrollShift;
+
+    vec2 dm = p - mouseP;
+    float mDistSq = dot(dm, dm);
+    float mInfl = exp(-mDistSq * 4.2) * uMouseEnergy;
+
+    // Fluid swirl + subtle wake around pointer
+    vec2 swirl = vec2(-dm.y, dm.x) * (0.18 * mInfl);
+    vec2 wake = uMouseVel * (0.45 * mInfl);
+    vec2 wp = p + swirl - wake;
+
+    // Expanding refractive liquid shockwave on click
+    float rippleGlow = 0.0;
+    if (uRipple.w > 0.001) {
+        vec2 ripP = (uRipple.xy * uResolution - 0.5 * uResolution) / minDim;
+        ripP.y -= scrollShift;
+        vec2 drVec = wp - ripP;
+        float dr = length(drVec);
+        float front = uRipple.z * 0.92;
+        float band = exp(-abs(dr - front) * 9.5) * exp(-uRipple.z * 1.25) * uRipple.w;
+        float wave = sin((dr - front) * 28.0) * band;
+        wp += normalize(drVec + vec2(0.0001)) * wave * 0.065;
+        rippleGlow = max(0.0, wave) * 0.65 + band * 0.25;
+    }
+
+    float t = uTime * 0.26;
+
+    // Triple-stage domain-warped liquid silk field: f(p + f(p + f(p)))
+    vec2 q = vec2(
+        fbm(wp * 1.25 + vec2(t * 0.55, -t * 0.35)),
+        fbm(wp * 1.25 + vec2(5.2 - t * 0.42, 1.3 + t * 0.48))
+    );
+
+    vec2 r = vec2(
+        fbm(wp * 1.48 + 2.35 * q + vec2(1.7 + t * 0.36, 9.2 - t * 0.28)),
+        fbm(wp * 1.48 + 2.35 * q + vec2(8.3 - t * 0.31, 2.8 + t * 0.34))
+    );
+
+    float field = fbm(wp * 1.15 + 2.05 * r + vec2(t * 0.16, -t * 0.12));
+
+    // Organic silk folds & caustic ridge lighting
+    float ridge1 = 1.0 - abs(sin((field * 3.1 + r.x * 1.7 - t * 0.22) * 3.14159));
+    float ridge2 = 1.0 - abs(sin((field * 4.6 - q.y * 2.1 + t * 0.18) * 3.14159));
+
+    float silkWave = pow(clamp(ridge1, 0.0001, 1.0), 3.6);
+    float filamentPrimary = pow(clamp(ridge1, 0.0001, 1.0), 15.0) * smoothstep(0.24, 0.78, field);
+    float filamentSecondary = pow(clamp(ridge2, 0.0001, 1.0), 18.0) * smoothstep(0.32, 0.85, r.y);
+
+    // Fake volumetric sheen from warp displacement gradient
+    vec2 warpGrad = r - q;
+    float sheen = clamp(dot(normalize(warpGrad + vec2(0.001)), normalize(vec2(0.55, 0.83))) * 0.5 + 0.5, 0.0001, 1.0);
+    float specular = pow(sheen, 4.0) * silkWave;
+
+    // Blend palette smoothly across fluid regions
+    float greenMask = smoothstep(0.22, 0.78, field);
+    float blueMask = smoothstep(0.18, 0.84, r.x);
+    float mintMask = smoothstep(0.35, 0.90, q.y * 0.65 + silkWave * 0.55);
+    float hotMask = smoothstep(0.66, 0.96, r.y * 0.75 + q.x * 0.45);
+
+    // ── Dark theme composition: deep obsidian silk + luminous emerald/sapphire/coral caustics ──
+    vec3 darkCol = uCanvasColor;
+    darkCol = mix(darkCol, uPython * 0.48, blueMask * 0.52);
+    darkCol = mix(darkCol, uAccent * 0.44, greenMask * 0.54);
+    darkCol += uAccent2 * (silkWave * 0.20 + specular * 0.18);
+    darkCol += uPython * (silkWave * blueMask * 0.16);
+    darkCol += uHot * (hotMask * (0.14 + silkWave * 0.18));
+
+    // Razor-crisp iridescent liquid-light filaments
+    darkCol += mix(uAccent, uAccent2, mintMask) * filamentPrimary * 0.62;
+    darkCol += mix(uPython, uHot, hotMask) * filamentSecondary * 0.42;
+
+    // Interactive pointer luminescence & click shockwave glow
+    darkCol += mix(uAccent, uAccent2, 0.5) * (mInfl * (0.14 + filamentPrimary * 0.35));
+    darkCol += mix(uAccent2, uHot, 0.35) * rippleGlow * 0.45;
+
+    // Soft cinema vignette in dark mode to keep focus crisp
+    float radialDist = length((uv - 0.5) * vec2(1.35, 1.05));
+    float darkVig = smoothstep(1.18, 0.22, radialDist);
+    darkCol = mix(uCanvasColor * 0.92, darkCol, 0.48 + 0.52 * darkVig);
+
+    // ── Light theme composition: luminous pearl glass + airy watercolor silk ribbons ──
+    vec3 lightCol = uCanvasColor;
+    lightCol = mix(lightCol, mix(uCanvasColor, uPython, 0.22), blueMask * 0.56);
+    lightCol = mix(lightCol, mix(uCanvasColor, uAccent, 0.20), greenMask * 0.54);
+    lightCol = mix(lightCol, mix(uCanvasColor, uHot, 0.17), hotMask * 0.42);
+    lightCol = mix(lightCol, mix(uCanvasColor, uAccent2, 0.26), silkWave * 0.36);
+
+    // Delicate pearlescent filament highlights
+    lightCol = mix(lightCol, mix(uAccent, uAccent2, 0.45), filamentPrimary * 0.24);
+    lightCol = mix(lightCol, mix(uPython, uHot, hotMask), filamentSecondary * 0.18);
+
+    // Soft luminous white pearl sheen on wave crests + subtle pointer bloom
+    lightCol += vec3(0.055) * specular;
+    lightCol = mix(lightCol, mix(uCanvasColor, uAccent, 0.24), mInfl * 0.22);
+    lightCol = mix(lightCol, mix(uCanvasColor, uAccent2, 0.34), clamp(rippleGlow * 0.35, 0.0, 0.45));
+
+    vec3 finalCol = mix(darkCol, lightCol, uIsLight);
+
+    // Fine 8-bit anti-banding dither (eliminates gradient striping on all displays)
+    float dither = (hash21(gl_FragCoord.xy + fract(uTime)) - 0.5) / 255.0;
+    finalCol = clamp(finalCol + dither, 0.0, 1.0);
+
+    gl_FragColor = vec4(finalCol, 1.0);
+}
+`;
+
+function parseColorVec3(raw: string, fallback: Vec3): Vec3 {
     const value = raw.trim();
     if (value.startsWith("#")) {
         const hex = value.slice(1);
         if (hex.length === 3) {
-            return {
-                r: parseInt(hex[0] + hex[0], 16),
-                g: parseInt(hex[1] + hex[1], 16),
-                b: parseInt(hex[2] + hex[2], 16),
-            };
+            return [
+                parseInt(hex[0] + hex[0], 16) / 255,
+                parseInt(hex[1] + hex[1], 16) / 255,
+                parseInt(hex[2] + hex[2], 16) / 255,
+            ];
         }
         if (hex.length === 6) {
-            return {
-                r: parseInt(hex.slice(0, 2), 16),
-                g: parseInt(hex.slice(2, 4), 16),
-                b: parseInt(hex.slice(4, 6), 16),
-            };
+            return [
+                parseInt(hex.slice(0, 2), 16) / 255,
+                parseInt(hex.slice(2, 4), 16) / 255,
+                parseInt(hex.slice(4, 6), 16) / 255,
+            ];
         }
     }
     const rgbMatch = value.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
     if (rgbMatch) {
-        return {
-            r: Number(rgbMatch[1]),
-            g: Number(rgbMatch[2]),
-            b: Number(rgbMatch[3]),
-        };
+        return [
+            Number(rgbMatch[1]) / 255,
+            Number(rgbMatch[2]) / 255,
+            Number(rgbMatch[3]) / 255,
+        ];
     }
     return fallback;
 }
 
-function readPalette(): Palette {
+function readThemeUniforms(): ThemeUniforms {
     const root = document.documentElement;
     const attr = root.getAttribute("data-theme");
     const prefersLight = window.matchMedia(
@@ -142,36 +232,58 @@ function readPalette(): Palette {
     const styles = getComputedStyle(root);
 
     return {
-        isLight,
-        accent: parseColor(
+        isLight: isLight ? 1 : 0,
+        canvas: parseColorVec3(
+            styles.getPropertyValue("--canvas"),
+            isLight ? [0.957, 0.965, 0.98] : [0.02, 0.024, 0.039],
+        ),
+        accent: parseColorVec3(
             styles.getPropertyValue("--accent"),
-            isLight ? { r: 5, g: 107, b: 79 } : { r: 63, g: 221, b: 159 },
+            isLight ? [0.02, 0.42, 0.31] : [0.247, 0.867, 0.624],
         ),
-        accent2: parseColor(
+        accent2: parseColorVec3(
             styles.getPropertyValue("--accent-2"),
-            isLight ? { r: 15, g: 118, b: 110 } : { r: 127, g: 240, b: 196 },
+            isLight ? [0.059, 0.463, 0.431] : [0.498, 0.941, 0.769],
         ),
-        python: parseColor(
+        python: parseColorVec3(
             styles.getPropertyValue("--python"),
-            { r: 55, g: 118, b: 171 },
+            [0.216, 0.463, 0.671],
         ),
-        hot: parseColor(
+        hot: parseColorVec3(
             styles.getPropertyValue("--hot"),
-            isLight ? { r: 212, g: 68, b: 10 } : { r: 255, g: 122, b: 61 },
+            isLight ? [0.831, 0.267, 0.039] : [1.0, 0.478, 0.239],
         ),
     };
 }
 
-function rgba(c: RGB, a: number): string {
-    return `rgba(${c.r}, ${c.g}, ${c.b}, ${a})`;
+function lerpVec3(out: Vec3, target: Vec3, alpha: number) {
+    out[0] += (target[0] - out[0]) * alpha;
+    out[1] += (target[1] - out[1]) * alpha;
+    out[2] += (target[2] - out[2]) * alpha;
+}
+
+function compileShader(
+    gl: WebGLRenderingContext,
+    type: number,
+    source: string,
+): WebGLShader | null {
+    const shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        gl.deleteShader(shader);
+        return null;
+    }
+    return shader;
 }
 
 /**
- * Flowing Aurora Silk Waves + Soft Floating Bokeh Motes for the home page:
- *  - Four layered translucent harmonic wave ribbons drifting smoothly with scroll & cursor influence
- *  - Soft independent depth-blurred bokeh light motes floating gently upward
- *  - No net/mesh lines, no scanline sweeps
- *  - SSR-safe empty canvas, live dark/light theme sync, tab-visibility pause, reduced-motion safe
+ * Full-viewport real-time WebGL GPU fragment shader for the home page:
+ *  - Triple-stage domain-warped FBM liquid-silk aurora with volumetric caustic filaments
+ *  - Interactive fluid pointer swirl + refractive click shockwaves
+ *  - Smooth scroll-volume depth glide & live dark/light theme color cross-fading
+ *  - Zero external libraries, zero SSR/hydration mismatch, pauses on hidden tab, reduced-motion safe
  */
 export default function HomeBackground() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -179,8 +291,20 @@ export default function HomeBackground() {
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return undefined;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return undefined;
+
+        const gl =
+            (canvas.getContext("webgl", {
+                alpha: false,
+                antialias: false,
+                depth: false,
+                stencil: false,
+                preserveDrawingBuffer: false,
+                powerPreference: "high-performance",
+            }) as WebGLRenderingContext | null) ??
+            (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null);
+
+        // If WebGL isn't available, leave the CSS aurora orbs visible as a clean fallback
+        if (!gl) return undefined;
 
         const reducedMotionQuery = window.matchMedia(
             "(prefers-reduced-motion: reduce)",
@@ -190,297 +314,204 @@ export default function HomeBackground() {
         );
         const finePointer = window.matchMedia("(pointer: fine)").matches;
 
+        let program: WebGLProgram | null = null;
+        let buffer: WebGLBuffer | null = null;
+
+        let uResolution: WebGLUniformLocation | null = null;
+        let uTime: WebGLUniformLocation | null = null;
+        let uScroll: WebGLUniformLocation | null = null;
+        let uMouse: WebGLUniformLocation | null = null;
+        let uMouseVel: WebGLUniformLocation | null = null;
+        let uMouseEnergy: WebGLUniformLocation | null = null;
+        let uRipple: WebGLUniformLocation | null = null;
+        let uIsLight: WebGLUniformLocation | null = null;
+        let uCanvasColor: WebGLUniformLocation | null = null;
+        let uAccent: WebGLUniformLocation | null = null;
+        let uAccent2: WebGLUniformLocation | null = null;
+        let uPython: WebGLUniformLocation | null = null;
+        let uHot: WebGLUniformLocation | null = null;
+
+        const initProgram = (): boolean => {
+            const vert = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
+            const frag = compileShader(
+                gl,
+                gl.FRAGMENT_SHADER,
+                FRAGMENT_SHADER_SRC,
+            );
+            if (!vert || !frag) {
+                if (vert) gl.deleteShader(vert);
+                if (frag) gl.deleteShader(frag);
+                return false;
+            }
+
+            program = gl.createProgram();
+            if (!program) {
+                gl.deleteShader(vert);
+                gl.deleteShader(frag);
+                return false;
+            }
+            gl.attachShader(program, vert);
+            gl.attachShader(program, frag);
+            gl.linkProgram(program);
+            gl.deleteShader(vert);
+            gl.deleteShader(frag);
+
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                gl.deleteProgram(program);
+                program = null;
+                return false;
+            }
+
+            gl.useProgram(program);
+
+            buffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferData(
+                gl.ARRAY_BUFFER,
+                new Float32Array([-1, -1, 3, -1, -1, 3]),
+                gl.STATIC_DRAW,
+            );
+
+            const aPos = gl.getAttribLocation(program, "aPosition");
+            gl.enableVertexAttribArray(aPos);
+            gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+            uResolution = gl.getUniformLocation(program, "uResolution");
+            uTime = gl.getUniformLocation(program, "uTime");
+            uScroll = gl.getUniformLocation(program, "uScroll");
+            uMouse = gl.getUniformLocation(program, "uMouse");
+            uMouseVel = gl.getUniformLocation(program, "uMouseVel");
+            uMouseEnergy = gl.getUniformLocation(program, "uMouseEnergy");
+            uRipple = gl.getUniformLocation(program, "uRipple");
+            uIsLight = gl.getUniformLocation(program, "uIsLight");
+            uCanvasColor = gl.getUniformLocation(program, "uCanvasColor");
+            uAccent = gl.getUniformLocation(program, "uAccent");
+            uAccent2 = gl.getUniformLocation(program, "uAccent2");
+            uPython = gl.getUniformLocation(program, "uPython");
+            uHot = gl.getUniformLocation(program, "uHot");
+            return true;
+        };
+
+        if (!initProgram()) return undefined;
+
+        let targetTheme = readThemeUniforms();
+        const currentTheme: ThemeUniforms = {
+            isLight: targetTheme.isLight,
+            canvas: [...targetTheme.canvas] as Vec3,
+            accent: [...targetTheme.accent] as Vec3,
+            accent2: [...targetTheme.accent2] as Vec3,
+            python: [...targetTheme.python] as Vec3,
+            hot: [...targetTheme.hot] as Vec3,
+        };
+
         let width = window.innerWidth;
         let height = window.innerHeight;
-        let palette = readPalette();
-        let motes: BokehMote[] = [];
-
         let scrollY = window.scrollY;
-        let smoothScrollY = scrollY;
+        let smoothScroll = scrollY / Math.max(1, height);
 
         const pointer = {
             targetX: 0.5,
             targetY: 0.5,
             x: 0.5,
             y: 0.5,
+            vx: 0,
+            vy: 0,
             active: false,
             energy: 0,
         };
 
-        const colorFor = (kind: RibbonConfig["kind"]): RGB => {
-            if (kind === "accent2") return palette.accent2;
-            if (kind === "python") return palette.python;
-            if (kind === "hot") return palette.hot;
-            return palette.accent;
-        };
-
-        const populateMotes = () => {
-            const isSmall = width < 640;
-            const count = Math.max(
-                isSmall ? 18 : 28,
-                Math.min(isSmall ? 26 : 44, Math.round((width * height) / 36000)),
-            );
-            const kinds: BokehMote["kind"][] = [
-                "accent",
-                "accent",
-                "accent2",
-                "python",
-                "hot",
-            ];
-            motes = Array.from({ length: count }, (_, i) => {
-                const depth = 0.35 + Math.random() * 0.65;
-                return {
-                    x: Math.random() * width,
-                    y: Math.random() * height,
-                    radius: (2.2 + Math.random() * 5.2) * depth,
-                    vy: (6 + Math.random() * 14) * depth,
-                    swayAmp: 12 + Math.random() * 26,
-                    swaySpeed: 0.35 + Math.random() * 0.55,
-                    phase: (i * 1.17) % (Math.PI * 2),
-                    depth,
-                    kind: kinds[i % kinds.length],
-                };
-            });
+        const ripple = {
+            x: 0.5,
+            y: 0.5,
+            age: 99,
+            strength: 0,
         };
 
         const resize = () => {
             width = window.innerWidth;
             height = window.innerHeight;
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            canvas.width = Math.floor(width * dpr);
-            canvas.height = Math.floor(height * dpr);
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            populateMotes();
+            // Fluid shaders look silky at <= 1.5x DPR while holding locked 60fps on 5K & mobile
+            const dpr = Math.min(window.devicePixelRatio || 1, width < 640 ? 1.25 : 1.5);
+            canvas.width = Math.max(1, Math.floor(width * dpr));
+            canvas.height = Math.max(1, Math.floor(height * dpr));
+            gl.viewport(0, 0, canvas.width, canvas.height);
         };
 
-        const drawFrame = (dt: number, elapsed: number, animate: boolean) => {
-            ctx.clearRect(0, 0, width, height);
-
-            const isLight = palette.isLight;
-            const themeGain = isLight ? 0.62 : 1.0;
+        const render = (dt: number, elapsed: number, animate: boolean) => {
+            if (!program || gl.isContextLost()) return;
 
             if (animate) {
-                smoothScrollY +=
-                    (scrollY - smoothScrollY) * Math.min(1, dt * 6);
-                const ease = Math.min(1, dt * 5);
-                pointer.x += (pointer.targetX - pointer.x) * ease;
-                pointer.y += (pointer.targetY - pointer.y) * ease;
+                const targetScroll = scrollY / Math.max(1, height);
+                smoothScroll += (targetScroll - smoothScroll) * Math.min(1, dt * 6);
+
+                const pEase = Math.min(1, dt * 7);
+                const prevX = pointer.x;
+                const prevY = pointer.y;
+                pointer.x += (pointer.targetX - pointer.x) * pEase;
+                pointer.y += (pointer.targetY - pointer.y) * pEase;
+
+                const instVx = (pointer.x - prevX) / Math.max(dt, 0.016);
+                const instVy = (pointer.y - prevY) / Math.max(dt, 0.016);
+                const vEase = Math.min(1, dt * 10);
+                pointer.vx += (Math.max(-1.6, Math.min(1.6, instVx)) - pointer.vx) * vEase;
+                pointer.vy += (Math.max(-1.6, Math.min(1.6, instVy)) - pointer.vy) * vEase;
+
                 const targetEnergy = pointer.active ? 1 : 0;
-                pointer.energy += (targetEnergy - pointer.energy) * ease;
-            }
+                pointer.energy += (targetEnergy - pointer.energy) * Math.min(1, dt * 4.5);
 
-            const px = pointer.x * width;
-            const py = pointer.y * height;
-
-            // 1. Subtle warm/cool ambient cursor halo (no crosshairs, no net)
-            if (finePointer && pointer.energy > 0.02) {
-                const haloR = Math.min(width, height) * 0.36;
-                const grad = ctx.createRadialGradient(px, py, 0, px, py, haloR);
-                grad.addColorStop(
-                    0,
-                    rgba(
-                        palette.accent,
-                        (isLight ? 0.065 : 0.095) * pointer.energy,
-                    ),
-                );
-                grad.addColorStop(
-                    0.5,
-                    rgba(
-                        palette.python,
-                        (isLight ? 0.03 : 0.045) * pointer.energy,
-                    ),
-                );
-                grad.addColorStop(1, rgba(palette.accent, 0));
-                ctx.fillStyle = grad;
-                ctx.beginPath();
-                ctx.arc(px, py, haloR, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            // 2. Flowing layered aurora silk ribbons
-            const step = width < 640 ? 28 : 24;
-            const cols = Math.ceil(width / step) + 2;
-            const scrollPhase = smoothScrollY * 0.0014;
-            const isSmall = width < 640;
-
-            for (let r = 0; r < RIBBONS.length; r++) {
-                const cfg = RIBBONS[r];
-                const color = colorFor(cfg.kind);
-                const amp = cfg.amplitude * (isSmall ? 0.68 : 1);
-                const thick = cfg.thickness * (isSmall ? 0.72 : 1);
-                const baseY =
-                    height * cfg.yRatio +
-                    Math.sin(scrollPhase * (1 + r * 0.3) + cfg.phase) *
-                        (38 * cfg.parallax * 10);
-
-                const ptsX = new Float32Array(cols);
-                const ptsY = new Float32Array(cols);
-                let minY = height;
-                let maxY = 0;
-
-                for (let i = 0; i < cols; i++) {
-                    const x = (i - 0.5) * step;
-                    const wave1 = Math.sin(
-                        x * cfg.freq1 +
-                            elapsed * cfg.speed1 +
-                            cfg.phase +
-                            scrollPhase * (1.2 + r * 0.25),
-                    );
-                    const wave2 = Math.cos(
-                        x * cfg.freq2 +
-                            elapsed * cfg.speed2 -
-                            cfg.phase * 0.7,
-                    );
-                    let y = baseY + wave1 * amp + wave2 * (amp * 0.42);
-
-                    // Gentle silk-in-water swell near desktop pointer
-                    if (finePointer && pointer.energy > 0.02) {
-                        const dx = x - px;
-                        const dy = y - py;
-                        const distSq = dx * dx + dy * dy;
-                        const influenceR = 260;
-                        if (distSq < influenceR * influenceR) {
-                            const falloff =
-                                1 - Math.sqrt(distSq) / influenceR;
-                            y +=
-                                (dy >= 0 ? 1 : -1) *
-                                falloff *
-                                falloff *
-                                28 *
-                                pointer.energy;
-                        }
-                    }
-
-                    ptsX[i] = x;
-                    ptsY[i] = y;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
+                if (ripple.strength > 0.001) {
+                    ripple.age += dt;
+                    if (ripple.age > 3.6) ripple.strength = 0;
                 }
 
-                // Translucent silk curtain fill underneath the crest
-                const fillGrad = ctx.createLinearGradient(
-                    0,
-                    minY - 12,
-                    0,
-                    maxY + thick,
-                );
-                fillGrad.addColorStop(
-                    0,
-                    rgba(color, cfg.fillAlpha * themeGain),
-                );
-                fillGrad.addColorStop(
-                    0.48,
-                    rgba(color, cfg.fillAlpha * 0.45 * themeGain),
-                );
-                fillGrad.addColorStop(1, rgba(color, 0));
-
-                ctx.beginPath();
-                ctx.moveTo(ptsX[0], ptsY[0]);
-                for (let i = 1; i < cols - 1; i++) {
-                    const midX = (ptsX[i] + ptsX[i + 1]) * 0.5;
-                    const midY = (ptsY[i] + ptsY[i + 1]) * 0.5;
-                    ctx.quadraticCurveTo(ptsX[i], ptsY[i], midX, midY);
-                }
-                ctx.lineTo(ptsX[cols - 1], ptsY[cols - 1]);
-                ctx.lineTo(ptsX[cols - 1], maxY + thick);
-                ctx.lineTo(ptsX[0], maxY + thick);
-                ctx.closePath();
-                ctx.fillStyle = fillGrad;
-                ctx.fill();
-
-                // Soft glowing ribbon edge (wide bloom + crisp hairline crest)
-                const crestGrad = ctx.createLinearGradient(0, 0, width, 0);
-                crestGrad.addColorStop(0, rgba(color, 0));
-                crestGrad.addColorStop(
-                    0.18,
-                    rgba(color, cfg.crestAlpha * themeGain),
-                );
-                crestGrad.addColorStop(
-                    0.5,
-                    rgba(
-                        color,
-                        Math.min(0.85, cfg.crestAlpha * 1.25) * themeGain,
-                    ),
-                );
-                crestGrad.addColorStop(
-                    0.82,
-                    rgba(color, cfg.crestAlpha * themeGain),
-                );
-                crestGrad.addColorStop(1, rgba(color, 0));
-
-                ctx.beginPath();
-                ctx.moveTo(ptsX[0], ptsY[0]);
-                for (let i = 1; i < cols - 1; i++) {
-                    const midX = (ptsX[i] + ptsX[i + 1]) * 0.5;
-                    const midY = (ptsY[i] + ptsY[i + 1]) * 0.5;
-                    ctx.quadraticCurveTo(ptsX[i], ptsY[i], midX, midY);
-                }
-                ctx.lineTo(ptsX[cols - 1], ptsY[cols - 1]);
-
-                ctx.strokeStyle = rgba(color, cfg.crestAlpha * 0.24 * themeGain);
-                ctx.lineWidth = 6;
-                ctx.stroke();
-
-                ctx.strokeStyle = crestGrad;
-                ctx.lineWidth = 1.35;
-                ctx.stroke();
+                // Smooth cross-fade when switching between dark and light themes
+                const tEase = Math.min(1, dt * 7);
+                currentTheme.isLight += (targetTheme.isLight - currentTheme.isLight) * tEase;
+                lerpVec3(currentTheme.canvas, targetTheme.canvas, tEase);
+                lerpVec3(currentTheme.accent, targetTheme.accent, tEase);
+                lerpVec3(currentTheme.accent2, targetTheme.accent2, tEase);
+                lerpVec3(currentTheme.python, targetTheme.python, tEase);
+                lerpVec3(currentTheme.hot, targetTheme.hot, tEase);
+            } else {
+                currentTheme.isLight = targetTheme.isLight;
+                currentTheme.canvas = [...targetTheme.canvas] as Vec3;
+                currentTheme.accent = [...targetTheme.accent] as Vec3;
+                currentTheme.accent2 = [...targetTheme.accent2] as Vec3;
+                currentTheme.python = [...targetTheme.python] as Vec3;
+                currentTheme.hot = [...targetTheme.hot] as Vec3;
             }
 
-            // 3. Soft independent bokeh light motes drifting gently upward
-            const pad = 28;
-            const spanY = height + pad * 2;
-            for (let i = 0; i < motes.length; i++) {
-                const m = motes[i];
-                if (animate) {
-                    m.y -= m.vy * dt;
-                    if (m.y < -pad) {
-                        m.y = height + pad;
-                        m.x = Math.random() * width;
-                    }
-                }
-                const swayX =
-                    m.x +
-                    Math.sin(elapsed * m.swaySpeed + m.phase) * m.swayAmp;
-                const parallaxY = smoothScrollY * 0.12 * m.depth;
-                const drawY =
-                    (((m.y - parallaxY + pad) % spanY) + spanY) % spanY - pad;
+            gl.useProgram(program);
+            gl.uniform2f(uResolution, canvas.width, canvas.height);
+            gl.uniform1f(uTime, elapsed);
+            gl.uniform1f(uScroll, smoothScroll);
+            gl.uniform2f(uMouse, pointer.x, 1.0 - pointer.y);
+            gl.uniform2f(uMouseVel, pointer.vx, -pointer.vy);
+            gl.uniform1f(uMouseEnergy, pointer.energy);
+            gl.uniform4f(
+                uRipple,
+                ripple.x,
+                1.0 - ripple.y,
+                ripple.age,
+                ripple.strength,
+            );
+            gl.uniform1f(uIsLight, currentTheme.isLight);
+            gl.uniform3fv(uCanvasColor, currentTheme.canvas);
+            gl.uniform3fv(uAccent, currentTheme.accent);
+            gl.uniform3fv(uAccent2, currentTheme.accent2);
+            gl.uniform3fv(uPython, currentTheme.python);
+            gl.uniform3fv(uHot, currentTheme.hot);
 
-                const twinkle = animate
-                    ? 0.55 + 0.45 * Math.sin(elapsed * 1.3 + m.phase * 2)
-                    : 0.78;
-                const color = colorFor(m.kind);
-                const outerR = m.radius * 3.4;
-
-                const bokeh = ctx.createRadialGradient(
-                    swayX,
-                    drawY,
-                    0,
-                    swayX,
-                    drawY,
-                    outerR,
-                );
-                bokeh.addColorStop(
-                    0,
-                    rgba(color, twinkle * 0.52 * m.depth * themeGain),
-                );
-                bokeh.addColorStop(
-                    0.42,
-                    rgba(color, twinkle * 0.18 * m.depth * themeGain),
-                );
-                bokeh.addColorStop(1, rgba(color, 0));
-
-                ctx.fillStyle = bokeh;
-                ctx.beginPath();
-                ctx.arc(swayX, drawY, outerR, 0, Math.PI * 2);
-                ctx.fill();
-            }
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
         };
 
         resize();
+        render(0, 1.2, false);
+        canvas.classList.add("is-ready");
 
         let rafId = 0;
         let lastTime = performance.now();
-        const startTime = lastTime;
+        let simTime = 1.2;
 
         const stopLoop = () => {
             if (rafId) {
@@ -492,14 +523,15 @@ export default function HomeBackground() {
         const tick = (now: number) => {
             const dt = Math.min((now - lastTime) / 1000, 0.05);
             lastTime = now;
-            drawFrame(dt, (now - startTime) / 1000, true);
+            simTime += dt;
+            render(dt, simTime, true);
             rafId = requestAnimationFrame(tick);
         };
 
         const startOrStatic = () => {
             stopLoop();
             if (reducedMotionQuery.matches) {
-                drawFrame(0, 0, false);
+                render(0, simTime, false);
                 return;
             }
             if (!document.hidden) {
@@ -512,7 +544,7 @@ export default function HomeBackground() {
 
         const onResize = () => {
             resize();
-            if (reducedMotionQuery.matches) drawFrame(0, 0, false);
+            if (reducedMotionQuery.matches) render(0, simTime, false);
         };
 
         const onScroll = () => {
@@ -523,6 +555,14 @@ export default function HomeBackground() {
             pointer.targetX = e.clientX / Math.max(1, width);
             pointer.targetY = e.clientY / Math.max(1, height);
             pointer.active = true;
+        };
+
+        const onPointerDown = (e: PointerEvent) => {
+            if (reducedMotionQuery.matches) return;
+            ripple.x = e.clientX / Math.max(1, width);
+            ripple.y = e.clientY / Math.max(1, height);
+            ripple.age = 0;
+            ripple.strength = 1;
         };
 
         const onPointerLeave = () => {
@@ -538,8 +578,20 @@ export default function HomeBackground() {
         };
 
         const onThemeUpdate = () => {
-            palette = readPalette();
-            if (reducedMotionQuery.matches) drawFrame(0, 0, false);
+            targetTheme = readThemeUniforms();
+            if (reducedMotionQuery.matches) render(0, simTime, false);
+        };
+
+        const onContextLost = (e: Event) => {
+            e.preventDefault();
+            stopLoop();
+        };
+
+        const onContextRestored = () => {
+            if (initProgram()) {
+                resize();
+                startOrStatic();
+            }
         };
 
         const observer = new MutationObserver(onThemeUpdate);
@@ -548,8 +600,13 @@ export default function HomeBackground() {
             attributeFilter: ["data-theme"],
         });
 
+        canvas.addEventListener("webglcontextlost", onContextLost);
+        canvas.addEventListener("webglcontextrestored", onContextRestored);
         window.addEventListener("resize", onResize, { passive: true });
         window.addEventListener("scroll", onScroll, { passive: true });
+        window.addEventListener("pointerdown", onPointerDown, {
+            passive: true,
+        });
         document.addEventListener("visibilitychange", onVisibility);
         reducedMotionQuery.addEventListener("change", startOrStatic);
         colorSchemeQuery.addEventListener("change", onThemeUpdate);
@@ -563,8 +620,11 @@ export default function HomeBackground() {
         return () => {
             stopLoop();
             observer.disconnect();
+            canvas.removeEventListener("webglcontextlost", onContextLost);
+            canvas.removeEventListener("webglcontextrestored", onContextRestored);
             window.removeEventListener("resize", onResize);
             window.removeEventListener("scroll", onScroll);
+            window.removeEventListener("pointerdown", onPointerDown);
             document.removeEventListener("visibilitychange", onVisibility);
             reducedMotionQuery.removeEventListener("change", startOrStatic);
             colorSchemeQuery.removeEventListener("change", onThemeUpdate);
@@ -572,6 +632,8 @@ export default function HomeBackground() {
                 window.removeEventListener("pointermove", onPointerMove);
                 document.removeEventListener("pointerleave", onPointerLeave);
             }
+            if (buffer) gl.deleteBuffer(buffer);
+            if (program) gl.deleteProgram(program);
         };
     }, []);
 

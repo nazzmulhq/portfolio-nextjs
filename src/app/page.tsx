@@ -171,14 +171,14 @@ export default function Page() {
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
 
-            {/* Atmosphere — drifting aurora orbs, subtle dot field, and flowing silk wave canvas. */}
+            {/* Atmosphere — real-time WebGL liquid-aurora shader (with CSS aurora fallback) and micro-dot texture. */}
             <div aria-hidden className="home-atmosphere">
-                <div className="home-atmosphere-dots" />
                 <div className="home-atmosphere-glow" />
                 <div className="home-atmosphere-orb home-atmosphere-orb--a" />
                 <div className="home-atmosphere-orb home-atmosphere-orb--b" />
                 <div className="home-atmosphere-orb home-atmosphere-orb--c" />
                 <HomeBackground />
+                <div className="home-atmosphere-dots" />
             </div>
 
             <div className="fixed right-5 top-4 z-50 sm:right-8 sm:top-5">
