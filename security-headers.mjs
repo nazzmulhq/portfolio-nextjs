@@ -108,4 +108,6 @@ export const SITE_SECURITY_HEADERS = [
         value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
     },
     { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+    { key: "X-Robots-Tag", value: "noai, noimageai" },
+    { key: "Content-Signal", value: "ai-train=no, ai-input=no, search=yes" },
 ];

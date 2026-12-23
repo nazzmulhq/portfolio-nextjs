@@ -5,12 +5,13 @@ import {
     BlogBarTitle,
     BlogMenuButton,
 } from "@src/components/blog/BlogMobileBar";
+import BlogMotion from "@src/components/blog/BlogMotion";
 import BlogSearch from "@src/components/blog/BlogSearch";
 import BlogSidebar from "@src/components/blog/BlogSidebar";
+import HomeBackground from "@src/components/home/HomeBackground";
 import ThemeToggle from "@src/components/ThemeToggle";
 import { searchIndex, sidebarNav } from "@src/lib/blog/content";
 import {
-    BLOG_BASE,
     SERIES,
     SERIES_KEYS,
     isSeriesKey,
@@ -46,7 +47,11 @@ export default async function SeriesLayout({
 
     return (
         <div className="bl">
-            <div aria-hidden className="bl-backdrop" />
+            <div aria-hidden className="bl-backdrop">
+                <HomeBackground />
+                <div className="bl-backdrop-scrim" />
+            </div>
+            <BlogMotion />
             <header className="bl-top">
                 <div className="bl-top-inner">
                     <BlogMenuButton />
@@ -55,7 +60,7 @@ export default async function SeriesLayout({
                         <span className="bl-brand-mark">NH</span>
                         <span className="bl-brand-name">Nazmul Haque</span>
                     </Link>
-                    <Link href={BLOG_BASE} className="bl-brand-blog">
+                    <Link href="/#blog" className="bl-brand-blog">
                         Blog
                     </Link>
                     <nav className="bl-series-tabs" aria-label="ব্লগ সিরিজ">

@@ -96,10 +96,12 @@ const Home: FC = () => {
                                         <div className="hero-portrait-frame">
                                             <Image
                                                 alt={me.name}
-                                                height={1412}
+                                                fetchPriority="high"
+                                                height={480}
                                                 priority
+                                                sizes="(max-width: 639px) 104px, 144px"
                                                 src={me.image}
-                                                width={1114}
+                                                width={480}
                                             />
                                         </div>
                                         <span

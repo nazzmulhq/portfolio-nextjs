@@ -6,7 +6,7 @@ const info = {
         phone: "+8801893585697",
         whatsapp: "+8801917003822",
         experience: "5+ years",
-        image: "/images/person.png",
+        image: "/images/person.webp",
         mysite: "https://bynazmul.com",
         linkedin: "https://www.linkedin.com/in/nazzmulhq/",
         github: "https://www.github.com/nazzmulhq",
@@ -256,7 +256,7 @@ const info = {
             link: "https://zcommerz.com",
         },
         {
-            imageOrVideo: "/images/ssl-lms.png",
+            imageOrVideo: "/images/ssl-lms.webp",
             title: "SSL Wireless LMS (E-Learning SaaS)",
             technologies: ["Next.js", "Nest.js"],
             description: ["Built a SaaS e-learning platform for SSL Wireless."],

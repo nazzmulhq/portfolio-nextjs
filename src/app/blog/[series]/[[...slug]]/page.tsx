@@ -10,7 +10,6 @@ import {
     trail,
 } from "@src/lib/blog/content";
 import {
-    BLOG_BASE,
     SERIES,
     isSeriesKey,
     postHref,
@@ -107,7 +106,7 @@ export default async function BlogPost({
             {
                 "@type": "BreadcrumbList",
                 itemListElement: [
-                    { name: "Blog", item: `${SITE}${BLOG_BASE}` },
+                    { name: "Blog", item: `${SITE}/#blog` },
                     { name: info.name, item: `${SITE}${seriesHref(series)}` },
                     ...(isHome
                         ? []
@@ -135,7 +134,7 @@ export default async function BlogPost({
                 <article className="bl-article" lang="bn">
                     <header className="bl-post-head">
                         <p className="bl-crumbs">
-                            <Link href={BLOG_BASE}>Blog</Link>
+                            <Link href="/#blog">Blog</Link>
                             <span aria-hidden="true">/</span>
                             <Link href={seriesHref(series)}>{info.name}</Link>
                             {groups.map(g => (
@@ -220,7 +219,7 @@ export default async function BlogPost({
                     </p>
                     <p>{info.note}</p>
                     <p>
-                        <Link href={BLOG_BASE}>সব ব্লগ</Link> ·{" "}
+                        <Link href="/#blog">সব ব্লগ</Link> ·{" "}
                         <Link href="/">Nazmul Haque</Link>
                     </p>
                 </footer>

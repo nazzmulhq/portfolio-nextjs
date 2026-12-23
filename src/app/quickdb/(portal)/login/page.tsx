@@ -119,6 +119,18 @@ export default async function QuickDbLoginPage({ searchParams }: PageProps<"/qui
             {methods.email && (
                 <form method="post" action="/api/quickdb/auth/email/request" className="qdb-form">
                     <CsrfInput token={csrfToken} />
+                    {/* Hidden honeypot field: real humans never see or fill it; form-filling bots do. */}
+                    <div className="qdb-hp" aria-hidden="true">
+                        <label htmlFor="company_website">Company website</label>
+                        <input
+                            id="company_website"
+                            name="company_website"
+                            type="text"
+                            tabIndex={-1}
+                            autoComplete="off"
+                            defaultValue=""
+                        />
+                    </div>
                     <Field label="Email address" htmlFor="email" hint="We'll email you a one-time sign-in link.">
                         <input
                             id="email"

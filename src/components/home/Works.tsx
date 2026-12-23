@@ -79,6 +79,7 @@ const Works: FC = () => {
                             <div className="project-media">
                                 <img
                                     alt=""
+                                    decoding="async"
                                     loading="lazy"
                                     src={work.imageOrVideo}
                                 />

@@ -343,12 +343,7 @@ export default function BlogDrawer({
                 )}
                 <li className="bl-dr-label">আরও</li>
                 <li className="bl-dr-row">
-                    <Link
-                        href="/blog"
-                        aria-current={pathname === "/blog" ? "page" : undefined}
-                    >
-                        সব ব্লগ
-                    </Link>
+                    <Link href="/#blog">সব ব্লগ</Link>
                 </li>
                 <li className="bl-dr-row">
                     <Link href="/">Portfolio</Link>

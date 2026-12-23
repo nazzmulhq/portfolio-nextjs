@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import CVViewer from "@src/components/cv";
+import HomeBackground from "@src/components/home/HomeBackground";
 import { FC } from "react";
 
 export const metadata: Metadata = {
@@ -58,9 +59,14 @@ const Page: FC<IPage> = () => {
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
             
-            {/* Ambient Aurora Background */}
-            <div aria-hidden className="aurora pointer-events-none fixed inset-0 z-0">
-                <div className="aurora-grid" />
+            {/* Real-time WebGL Liquid-Aurora Background (hidden when printing CV) */}
+            <div aria-hidden className="home-atmosphere print:hidden">
+                <div className="home-atmosphere-glow" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--a" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--b" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--c" />
+                <HomeBackground />
+                <div className="home-atmosphere-dots" />
             </div>
 
             {/* Main Interactive CV Viewer Component */}

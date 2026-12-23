@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import QuickCiCdDoc from "@src/components/doc";
 import DocThemeToggle from "@src/components/DocThemeToggle";
+import HomeBackground from "@src/components/home/HomeBackground";
 
 export const metadata: Metadata = {
     title: "Quick Dockerize Tool - Automated CI/CD Setup CLI",
@@ -219,12 +220,19 @@ export default function Page() {
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
-            {/* Themed ambient background */}
-            <div aria-hidden className="aurora">
-                <div className="aurora-grid" />
+            {/* Real-time WebGL Liquid-Aurora Background */}
+            <div aria-hidden className="home-atmosphere">
+                <div className="home-atmosphere-glow" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--a" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--b" />
+                <div className="home-atmosphere-orb home-atmosphere-orb--c" />
+                <HomeBackground />
+                <div className="home-atmosphere-dots" />
             </div>
             <DocThemeToggle />
-            <QuickCiCdDoc data={data} title="Quick Dockerize Tool" />
+            <div className="relative z-10">
+                <QuickCiCdDoc data={data} title="Quick Dockerize Tool" />
+            </div>
         </div>
     );
 }

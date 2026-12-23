@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { verifyWebFormCsrf } from "@src/lib/qdb/csrf";
 import { ensureQdbReadyForRequest, readExtAuthTxFromRequest, redirect303 } from "@src/lib/qdb/http";
 import { extractClientIp, logSecurityEvent } from "@src/lib/qdb/rateLimit";
@@ -14,6 +14,22 @@ export async function POST(req: NextRequest) {
     const ipAddress = extractClientIp(req);
     const form = await parseFormDataPayload(req);
     const loginPage = "/quickdb/login";
+
+    // Honeypot trap: automated bots that populate hidden fields are rejected before sending email.
+    if (form.company_website && form.company_website.trim().length > 0) {
+        await logSecurityEvent({
+            eventType: "BOT_HONEYPOT",
+            severity: "high",
+            ipAddress,
+            userAgent: req.headers.get("user-agent") || "",
+            requestPath: req.nextUrl.pathname,
+            metadata: { field: "company_website" },
+        });
+        return NextResponse.json(
+            { error: { code: "BOT_ACCESS_DENIED", message: "Automated access is not permitted." } },
+            { status: 403, headers: { "Cache-Control": "no-store" } },
+        );
+    }
 
     const csrfCheck = verifyWebFormCsrf({
         req,

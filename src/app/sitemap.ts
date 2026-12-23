@@ -6,7 +6,7 @@ import {
 } from "@src/components/quickdb-docs/nav";
 import { LEGAL_PAGES } from "@src/components/quickdb-docs/legalPages";
 import { allPostParams } from "@src/lib/blog/content";
-import { BLOG_BASE, postHref } from "@src/lib/blog/series";
+import { postHref } from "@src/lib/blog/series";
 
 export const dynamic = "force-static";
 
@@ -23,19 +23,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
         changeFrequency: "monthly",
         priority: path === DOCS_BASE ? 0.9 : 0.7,
     }));
-    // Blog: the index, each series home and every post.
-    const blog: MetadataRoute.Sitemap = [
-        { path: BLOG_BASE, priority: 0.9 },
-        ...allPostParams().map(({ series, slug }) => ({
-            path: postHref(series, slug),
+    // Blog: each series home and every post.
+    const blog: MetadataRoute.Sitemap = allPostParams().map(
+        ({ series, slug }) => ({
+            url: `${baseUrl}${postHref(series, slug)}`,
+            lastModified: new Date(),
+            changeFrequency: "monthly",
             priority: slug === "" ? 0.8 : 0.6,
-        })),
-    ].map(({ path, priority }) => ({
-        url: `${baseUrl}${path}`,
-        lastModified: new Date(),
-        changeFrequency: "monthly",
-        priority,
-    }));
+        }),
+    );
     return [
         {
             url: baseUrl,

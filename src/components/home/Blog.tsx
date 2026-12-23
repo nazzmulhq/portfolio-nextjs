@@ -2,7 +2,6 @@ import Link from "next/link";
 import { FC } from "react";
 import { postCount } from "@src/lib/blog/content";
 import {
-    BLOG_BASE,
     SERIES,
     SERIES_KEYS,
     seriesHref,
@@ -59,6 +58,7 @@ const Blog: FC = () => {
                         <div className="project-media">
                             <img
                                 alt=""
+                                decoding="async"
                                 height={720}
                                 loading="lazy"
                                 src={`/blog-assets/covers/${info.key}.svg`}
@@ -90,12 +90,6 @@ const Blog: FC = () => {
                         </div>
                     </article>
                 ))}
-            </div>
-
-            <div className="mt-8 flex justify-center sm:justify-start">
-                <Link className="pf-btn pf-btn--line" href={BLOG_BASE}>
-                    All blog series
-                </Link>
             </div>
         </section>
     );

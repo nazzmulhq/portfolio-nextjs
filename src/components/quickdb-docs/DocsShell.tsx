@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import HomeBackground from "@src/components/home/HomeBackground";
 import ThemeToggle from "@src/components/ThemeToggle";
 import { MEMBER_LOGIN } from "@src/lib/qdb/portalPaths";
 import DocsSearch from "./DocsSearch";
@@ -45,6 +46,10 @@ const SIDEBAR: SideSection[] = NAV.map(s => ({
 export default function DocsShell({ children }: { children: ReactNode }) {
     return (
         <div className="qd">
+            <div aria-hidden className="qd-backdrop">
+                <HomeBackground />
+                <div className="qd-backdrop-scrim" />
+            </div>
             <header className="qd-top">
                 <div className="qd-top-inner">
                     <Link

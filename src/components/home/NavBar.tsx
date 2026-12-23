@@ -5,7 +5,7 @@ import Link from "next/link";
 
 interface INavBar {}
 
-const SECTIONS = ["Home", "Skills", "Experience", "Education", "Works"];
+const SECTIONS = ["Home", "Skills", "Experience", "Education", "Works", "Blog"];
 
 /** Active section tracker based on viewport geometry */
 const useActiveSection = () => {
@@ -107,14 +107,6 @@ export const NavBar: FC<INavBar> = () => {
                     );
                 })}
 
-                {/* Blog Link */}
-                <Link
-                    href="/blog"
-                    className="relative z-10 ml-1 px-3.5 py-1.5 text-xs font-semibold rounded-full text-muted hover:text-fg transition-colors"
-                >
-                    Blog
-                </Link>
-
                 {/* CV Link */}
                 <Link
                     href="/cv"
@@ -135,17 +127,17 @@ export const NavBarMobile: FC<INavBar> = () => {
 
     return (
         <nav
-            className="fixed left-1/2 z-40 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 md:hidden"
-            style={{ bottom: "max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}
+            className="fixed left-1/2 z-40 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-md -translate-x-1/2 md:hidden"
+            style={{ bottom: "max(0.85rem, calc(env(safe-area-inset-bottom) + 0.5rem))" }}
         >
-            <ul className="flex items-center justify-between rounded-full border border-[var(--card-border)] bg-[var(--btn-glass-bg)] px-2 py-1.5 backdrop-blur-xl backdrop-saturate-150 [box-shadow:var(--card-shadow)]">
+            <ul className="flex items-center justify-between gap-0.5 rounded-full border border-[var(--card-border)] bg-[var(--btn-glass-bg)] px-1.5 sm:px-2 py-1.5 backdrop-blur-xl backdrop-saturate-150 [box-shadow:var(--card-shadow)]">
                 {SECTIONS.map((item) => {
                     const id = item.toLowerCase();
                     const isActive = active === id;
                     return (
-                        <li className="flex-1" key={item}>
+                        <li className="flex-auto min-w-0" key={item}>
                             <button
-                                className={`w-full rounded-full px-1 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                                className={`w-full whitespace-nowrap rounded-full px-1.5 sm:px-2 py-1.5 font-mono text-[9.5px] sm:text-[10px] uppercase tracking-tight sm:tracking-wider transition-colors ${
                                     isActive
                                         ? "bg-[var(--accent)] text-[var(--accent-contrast)] font-bold shadow-md"
                                         : "text-muted hover:text-fg"
@@ -158,18 +150,10 @@ export const NavBarMobile: FC<INavBar> = () => {
                         </li>
                     );
                 })}
-                <li className="flex-none pl-1">
-                    <Link
-                        href="/blog"
-                        className="inline-block rounded-full px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted hover:text-fg"
-                    >
-                        Blog
-                    </Link>
-                </li>
-                <li className="flex-none pl-1">
+                <li className="flex-none pl-0.5 sm:pl-1">
                     <Link
                         href="/cv"
-                        className="inline-block rounded-full bg-[var(--surface-2)] text-[var(--accent)] px-2.5 py-1 font-mono text-[10px] font-bold border border-line"
+                        className="inline-block whitespace-nowrap rounded-full bg-[var(--accent-soft)] text-[var(--accent)] px-2 sm:px-2.5 py-1 font-mono text-[9.5px] sm:text-[10px] font-bold border border-[color-mix(in_srgb,var(--accent)_30%,var(--card-border))]"
                     >
                         CV
                     </Link>

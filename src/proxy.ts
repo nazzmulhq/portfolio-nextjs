@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { botBlockedResponse, checkBotAccess } from "./lib/qdb/botGuard";
 import { getQdbConfig, qdbConfigProblem } from "./lib/qdb/config";
 import {
     extractVerifiedCsrfCookie,
@@ -113,6 +114,12 @@ export function proxy(req: NextRequest) {
         return new NextResponse("Invalid Host header", { status: 400 });
     }
 
+    // Active bot, scraper, headless-browser & AI-agent guard for QuickDB portal & APIs
+    const botCheck = checkBotAccess(req);
+    if (botCheck.blocked) {
+        return botBlockedResponse(pathname);
+    }
+
     const nonce = crypto.randomBytes(16).toString("base64");
     const isDev = !cfg.isProd;
     const isApi = pathname.startsWith("/api/quickdb");
@@ -149,6 +156,14 @@ export function proxy(req: NextRequest) {
         "no-store, no-cache, must-revalidate, private",
     );
     response.headers.set("Pragma", "no-cache");
+    response.headers.set(
+        "X-Robots-Tag",
+        "noindex, nofollow, noarchive, noai, noimageai",
+    );
+    response.headers.set(
+        "Content-Signal",
+        "ai-train=no, ai-input=no, search=no",
+    );
     if (cfg.isProd || cfg.siteUrl.startsWith("https://")) {
         response.headers.set(
             "Strict-Transport-Security",
