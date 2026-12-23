@@ -46,11 +46,14 @@ const CONTENT = path.join(process.cwd(), "src", "content", "blog");
 const cache = new Map<SeriesKey, SeriesMeta>();
 
 export function seriesMeta(key: SeriesKey): SeriesMeta {
-    let meta = cache.get(key);
-    if (!meta) {
-        meta = JSON.parse(
+    const read = () =>
+        JSON.parse(
             fs.readFileSync(path.join(CONTENT, key, "meta.json"), "utf8"),
         ) as SeriesMeta;
+    if (process.env.NODE_ENV === "development") return read();
+    let meta = cache.get(key);
+    if (!meta) {
+        meta = read();
         cache.set(key, meta);
     }
     return meta;

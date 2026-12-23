@@ -1,0 +1,115 @@
+<!-- {"title": "Microthread (Coroutines), Thread, Asyncio, Executor ও Process — সম্পূর্ণ আর্কিটেকচার", "description": "Python 3.14/3.15-এ কনকারেন্সি ও প্যারালালিজমের পূর্ণাঙ্গ তুলনা ও টাইপ-সেফ আর্কিটেকচার: Microthreads (asyncio TaskGroup), OS Threads, ThreadPoolExecutor, ProcessPoolExecutor, 3.14+ InterpreterPoolExecutor, Multiprocessing SharedMemory এবং Hybrid প্রোডাকশন প্যাটার্ন—বাস্তব আউটপুটসহ।", "group": "Python Advanced & Type Safety", "order": 65, "eyebrow": "Python Advanced & Type Safety · ৫", "nav": "Python Microthread, Thread, Async, Executor & Process"} -->
+<div class="admonition note">
+<p class="admonition-title">এক নজরে ৫টি এক্সিকিউশন মডেল</p>
+<p>প্রোডাকশন Python-এ সবচেয়ে কমন আর্কিটেকচার প্রশ্ন: <em>"আমার কাজের জন্য Microthread (asyncio), Thread, Executor নাকি Process নেব?"</em> এই পোস্টে পাঁচটি মডেলেরই ভেতরের পার্থক্য, টাইপ-সেফ কোড, Python 3.14+/3.15-এর নতুন <strong><code>InterpreterPoolExecutor</code></strong> এবং বাস্তব রানটাইম আউটপুট একসাথে দেখব।</p>
+</div>
+
+<h2 id="comparison-matrix">১. পাঁচটি কনকারেন্সি মডেলের সম্পূর্ণ তুলনা টেবিল</h2>
+<div class="table-wrapper"><table>
+<thead><tr><th>মডেল</th><th>Python API</th><th>মাল্টিটাস্কিং ধরন</th><th>টাস্কপ্রতি র‍্যাম</th><th>GIL বাধা?</th><th>সেরা ব্যবহারক্ষেত্র</th></tr></thead>
+<tbody>
+<tr><td><strong>Microthread (Coroutine)</strong></td><td><code>asyncio</code>, <code>TaskGroup</code></td><td>Cooperative (<code>await</code>-এ সুইচ)</td><td>~কয়েক KB (১০,০০০+ সম্ভব)</td><td>এক থ্রেড, I/O নন-ব্লকিং</td><td>হাই-কনকারেন্সি HTTP, WebSocket, DB, API সার্ভার</td></tr>
+<tr><td><strong>OS Thread</strong></td><td><code>threading.Thread</code></td><td>Preemptive (OS শিডিউলার)</td><td>~১–৮ MB স্ট্যাক</td><td>স্ট্যান্ডার্ডে হ্যাঁ; <strong>3.15 Free-Threaded-এ না!</strong></td><td>ব্লকিং I/O লাইব্রেরি, ব্যাকগ্রাউন্ড ওয়াচার</td></tr>
+<tr><td><strong>Thread Executor</strong></td><td><code>ThreadPoolExecutor</code></td><td>পুলড OS Threads + <code>Future[T]</code></td><td>সীমিত পুল (<code>max_workers</code>)</td><td>CPU-তে হ্যাঁ, I/O-তে না</td><td>ব্লকিং SDK/ফাইল/DB কল প্যারালাল করা</td></tr>
+<tr><td><strong>Subinterpreter Executor</strong> <em>(3.14+)</em></td><td><code>InterpreterPoolExecutor</code></td><td>একই প্রসেসে আলাদা GIL-যুক্ত ইন্টারপ্রেটার</td><td>প্রসেসের চেয়ে অনেক কম</td><td><strong>না (আলাদা GIL!)</strong></td><td>হালকা ওজনের CPU প্যারালালিজম (PEP 734)</td></tr>
+<tr><td><strong>Process / Pool</strong></td><td><code>ProcessPoolExecutor</code>, <code>multiprocessing</code></td><td>আলাদা OS প্রসেস ও মেমোরি</td><td>~১৫–৫০+ MB প্রতি প্রসেস</td><td><strong>না (পূর্ণ মাল্টি-কোর)</strong></td><td>ভারী CPU (ইমেজ, PDF, এনক্রিপশন, ডেটা ক্রাঞ্চিং)</td></tr>
+</tbody></table></div>
+
+<h2 id="microthreads-asyncio">২. Microthreads (Coroutines): <code>asyncio.TaskGroup</code></h2>
+<p><strong>Microthread</strong> (বা user-space green thread / coroutine) হলো হালকা টাস্ক যা OS থ্রেড তৈরি না করেই এক ইভেন্ট লুপে হাজার হাজার I/O কাজ চালায়। একটি টাস্ক <code>await</code>-এ নেটওয়ার্কের অপেক্ষায় গেলে সাথে সাথে আরেকটি টাস্ক চলে। Python 3.11–3.15-এর <strong><code>TaskGroup</code></strong> স্ট্রাকচার্ড কনকারেন্সি নিশ্চিত করে (কোনো অরফান টাস্ক লিক হয় না; 3.15-এ <code>tg.cancel()</code>-ও আছে):</p>
+<div class="highlight"><pre><code class="language-python">import asyncio
+
+
+async def fetch_score(user_id: int) -&gt; int:
+    await asyncio.sleep(0.002)  # নন-ব্লকিং নেটওয়ার্ক I/O-এর অনুকরণ
+    return user_id * 10
+
+
+async def run_microthreads() -&gt; list[int]:
+    async with asyncio.TaskGroup() as tg:
+        tasks: list[asyncio.Task[int]] = [
+            tg.create_task(fetch_score(uid)) for uid in range(1, 5)
+        ]
+    return [t.result() for t in tasks]
+
+
+print(asyncio.run(run_microthreads()))
+# Output (Python 3.14.6 বাস্তব রান):
+# [10, 20, 30, 40]</code></pre></div>
+
+<div class="admonition warning">
+<p class="admonition-title">Async ফাংশনে কখনো <code>time.sleep()</code> বা ভারী CPU লুপ চালাবেন না!</p>
+<p>কো-রুটিনের ভেতর ব্লকিং I/O (যেমন <code>requests.get</code>, <code>time.sleep</code>) চালালে পুরো ইভেন্ট লুপ থেমে যায়! ব্লকিং ফাংশনকে সবসময় <strong><code>await asyncio.to_thread(blocking_fn, arg)</code></strong> দিয়ে ব্যাকগ্রাউন্ড থ্রেডে পাঠিয়ে দিন।</p>
+</div>
+
+<h2 id="executors">৩. Executors: <code>ThreadPool</code>, <code>InterpreterPool</code> (3.14+) ও <code>ProcessPool</code></h2>
+<p><code>concurrent.futures</code> একই পরিষ্কার <code>Executor</code> ইন্টারফেস ও টাইপ-সেফ <strong><code>Future[T]</code></strong> দিয়ে তিন ধরনের পুল দেয়—তাই I/O থেকে CPU-তে সুইচ করা এক লাইনের ব্যাপার:</p>
+<div class="highlight"><pre><code class="language-python">from concurrent.futures import (
+    Future,
+    InterpreterPoolExecutor,
+    ProcessPoolExecutor,
+    ThreadPoolExecutor,
+    as_completed,
+)
+
+
+def cpu_square_sum(n: int) -&gt; int:
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+
+
+if __name__ == "__main__":
+    # ১) ThreadPoolExecutor — I/O-বাউন্ড কাজের জন্য (যেমন ফাইল/HTTP)
+    with ThreadPoolExecutor(max_workers=4) as tpool:
+        futures: list[Future[int]] = [tpool.submit(lambda x: x * x, n) for n in (2, 3, 4, 5)]
+        thread_out = sorted(f.result() for f in as_completed(futures))
+    print("ThreadPoolExecutor:", thread_out)
+    # Output: ThreadPoolExecutor: [4, 9, 16, 25]
+
+    # ২) InterpreterPoolExecutor (Python 3.14+/3.15 PEP 734) — আলাদা GIL সাব-ইন্টারপ্রেটার!
+    with InterpreterPoolExecutor(max_workers=2) as ipool:
+        interp_out = list(ipool.map(cpu_square_sum, [100, 200]))
+    print("InterpreterPoolExecutor:", interp_out)
+    # Output: InterpreterPoolExecutor: [328350, 2646700]
+
+    # ৩) ProcessPoolExecutor — পূর্ণ মাল্টি-কোর OS প্রসেস প্যারালালিজম
+    with ProcessPoolExecutor(max_workers=2) as ppool:
+        proc_out = list(ppool.map(cpu_square_sum, [100, 200]))
+    print("ProcessPoolExecutor:", proc_out)
+    # Output: ProcessPoolExecutor: [328350, 2646700]</code></pre></div>
+
+<h2 id="multiprocessing-details">৪. Process ও Multiprocessing: <code>spawn</code> vs <code>fork</code> এবং Zero-Copy <code>SharedMemory</code></h2>
+<ul>
+<li><strong><code>if __name__ == "__main__":</code> বাধ্যতামূলক:</strong> macOS ও Windows-এ ডিফল্ট <code>spawn</code> (আর Linux-এ Python 3.14+ থেকে ডিফল্ট <code>forkserver</code>) নতুন প্রসেসে আপনার মডিউল পুনরায় ইমপোর্ট করে। <code>__main__</code> গার্ড না থাকলে অসীম প্রসেস তৈরি হয়ে মেশিন হ্যাং করবে!</li>
+<li><strong>Pickling ওভারহেড:</strong> প্রসেসের মধ্যে বিশাল অ্যারে বা বাইনারি ডেটা পাঠালে <code>pickle</code> কপি ধীর হয়—তখন জিরো-কপি <strong><code>multiprocessing.shared_memory.SharedMemory</code></strong> ব্যবহার করুন।</li>
+</ul>
+
+<h2 id="hybrid-blueprint">৫. প্রোডাকশন Hybrid Blueprint: Asyncio + Thread + Process একসাথে</h2>
+<p>একটি বাস্তব FastAPI বা ব্যাকএন্ড সার্ভারে তিনটি মডেল একসাথে চমৎকার কাজ করে:</p>
+<div class="highlight"><pre><code class="language-python">import asyncio
+from concurrent.futures import ProcessPoolExecutor
+
+
+def heavy_cpu_job(limit: int) -&gt; int:
+    return sum(i * i for i in range(limit))
+
+
+async def handle_request(pool: ProcessPoolExecutor) -&gt; dict[str, int]:
+    loop = asyncio.get_running_loop()
+    # ১) নন-ব্লকিং async I/O (microthread)
+    await asyncio.sleep(0.001)
+    # ২) ভারী CPU কাজ ইভেন্ট লুপ না থামিয়ে ProcessPool-এ অফলোড!
+    cpu_result: int = await loop.run_in_executor(pool, heavy_cpu_job, 50_000)
+    return {"computed": cpu_result}</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">কোনটি বাছবেন — ৩ সেকেন্ডের সিদ্ধান্ত সূত্র</p>
+<ul>
+<li><strong>নেটওয়ার্ক/DB/API অপেক্ষা (হাজার রিকোয়েস্ট):</strong> <code>asyncio</code> + <code>TaskGroup</code> (Microthreads)।</li>
+<li><strong>পুরোনো ব্লকিং I/O লাইব্রেরি:</strong> <code>ThreadPoolExecutor</code> অথবা <code>asyncio.to_thread()</code>।</li>
+<li><strong>ভারী CPU হিসাব:</strong> <code>ProcessPoolExecutor</code>, Python 3.14+ <code>InterpreterPoolExecutor</code>, অথবা Python 3.15 Free-Threaded (<code>python3.15t</code>) থ্রেড!</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/howto/asyncio">Python Asyncio</a>।</p>

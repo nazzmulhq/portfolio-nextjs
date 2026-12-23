@@ -1,0 +1,137 @@
+<!-- {"title": "Race Conditions ও Deadlock: GIL, No-GIL (3.15) ও Asyncio-তে কেন রেস হয় ও সমাধান", "description": "Python-এ GIL থাকা সত্ত্বেও এবং একক-থ্রেডের Asyncio-তেও কীভাবে Race Condition ঘটে (বাস্তব প্রমাণ ও আউটপুটসহ), Python 3.15 Free-Threaded (No-GIL) ঝুঁকি, এবং threading.Lock, RLock, Semaphore, queue.Queue, asyncio.Lock ও Deadlock প্রতিরোধের সম্পূর্ণ টাইপ-সেফ গাইড।", "group": "Python Advanced & Type Safety", "order": 64, "eyebrow": "Python Advanced & Type Safety · ৪", "nav": "Python Race Conditions & Deadlock"} -->
+<div class="admonition note">
+<p class="admonition-title">সবচেয়ে বিপজ্জনক মিথ: "Python-এ GIL আছে, তাই Race Condition হয় না!"</p>
+<p>এটি সম্পূর্ণ ভুল। <strong>GIL (Global Interpreter Lock)</strong> কেবল CPython-এর অভ্যন্তরীণ C স্ট্রাকচারকে রক্ষা করে—আপনার অ্যাপ্লিকেশন লজিককে নয়! একাধিক bytecode ইনস্ট্রাকশনের মাঝে থ্রেড সুইচ হলে, অথবা <code>asyncio</code>-তে <code>await</code> পয়েন্টে কন্ট্রোল ছাড়লে ভয়াবহ <strong>Race Condition</strong> (যেমন ডাবল-উইথড্র বা ডেটা হারানো) ঘটে। আর <strong>Python 3.15 Free-Threaded (No-GIL)</strong>-এ এটি আরও দ্রুত ও সরাসরি ঘটে।</p>
+</div>
+
+<h2 id="why-race-happens">১. কেন Race Condition ঘটে? (Check-Then-Act ও Lost Update)</h2>
+<p>আপনার চোখে <code>counter += 1</code> এক লাইনের কোড হলেও, bytecode-এ এটি অন্তত ৩–৪টি আলাদা ধাপ: (১) মান পড়া (<code>LOAD</code>), (২) ১ যোগ করা (<code>BINARY_OP</code>), (৩) নতুন মান লেখা (<code>STORE</code>)। দুটি থ্রেড যদি একই সাথে <code>10</code> পড়ে, দুজনেই <code>11</code> লিখে দেবে—ফলে একটি আপডেট চিরতরে হারিয়ে যাবে (<strong>Lost Update</strong>)! একইভাবে <code>if balance &gt;= amount: ... balance -= amount</code>-এ দুটি টাস্ক একসাথে শর্ত পার হয়ে গেলে ব্যালেন্স নেগেটিভ হয়ে যায় (<strong>TOCTOU — Time-of-Check to Time-of-Use</strong>)।</p>
+
+<h2 id="thread-race-proof">২. বাস্তব প্রমাণ ১: Threading Race Condition বনাম <code>threading.Lock</code></h2>
+<p>নিচের কোডটি Python 3.14.6-এ সরাসরি চালিয়ে পাওয়া আসল আউটপুট দেখুন—৪টি থ্রেড মিলে ৮,০০০ বার ইনক্রিমেন্ট করার কথা, কিন্তু Lock ছাড়া ~৭৫% আপডেট হারিয়ে যায়!</p>
+<div class="highlight"><pre><code class="language-python">import threading
+import time
+
+shared_unsafe: int = 0
+shared_safe: int = 0
+lock = threading.Lock()
+
+
+def inc_unsafe() -&gt; None:
+    global shared_unsafe
+    for _ in range(2_000):
+        current = shared_unsafe   # ১) READ
+        time.sleep(0)             # থ্রেড সুইচ (I/O বা OS preempt-এর মতো)
+        shared_unsafe = current + 1  # ২) WRITE (পুরোনো মানের ওপর!)
+
+
+def inc_safe() -&gt; None:
+    global shared_safe
+    for _ in range(2_000):
+        with lock:                # অ্যাটমিক ক্রিটিক্যাল সেকশন
+            current = shared_safe
+            time.sleep(0)
+            shared_safe = current + 1
+
+
+for worker_fn in (inc_unsafe, inc_safe):
+    workers = [threading.Thread(target=worker_fn) for _ in range(4)]
+    for t in workers:
+        t.start()
+    for t in workers:
+        t.join()
+
+print(f"Expected=8000 | unsafe={shared_unsafe} | with_lock={shared_safe}")
+# Output (Python 3.14.6 বাস্তব রান):
+# Expected=8000 | unsafe=2035 | with_lock=8000</code></pre></div>
+
+<h2 id="asyncio-race-proof">৩. বাস্তব প্রমাণ ২: একক-থ্রেডের <code>asyncio</code>-তেও Race Condition!</h2>
+<p>অনেকে ভাবেন <code>asyncio</code> একটাই থ্রেডে চলে বলে এতে কোনো রেস কন্ডিশন নেই। কিন্তু <strong>যেকোনো <code>await</code> লাইনে</strong> ইভেন্ট লুপ অন্য কো-রুটিনকে চলার সুযোগ দেয়! নিচের ব্যাংক উইথড্র উদাহরণে অ্যাকাউন্টে ১০০ টাকা থাকা সত্ত্বেও দুটি ৮০ টাকার রিকোয়েস্ট একসাথে চললে ব্যালেন্স <strong><code>-60</code> (ওভারড্রাফট!)</strong> হয়ে যায়—আর <strong><code>asyncio.Lock()</code></strong> সেটি ১০০% আটকে দেয়:</p>
+<div class="highlight"><pre><code class="language-python">import asyncio
+
+
+async def demo_async_race() -&gt; None:
+    balance_unsafe: int = 100
+
+    async def withdraw_unsafe(amount: int) -&gt; bool:
+        nonlocal balance_unsafe
+        if balance_unsafe &gt;= amount:       # CHECK: দুজনেই 100 &gt;= 80 দেখে!
+            await asyncio.sleep(0.001)     # YIELD: অন্য কো-রুটিন ঢুকে পড়ে!
+            balance_unsafe -= amount       # ACT: দুজনেই 80 কেটে -60 বানায়!
+            return True
+        return False
+
+    await asyncio.gather(withdraw_unsafe(80), withdraw_unsafe(80))
+
+    balance_safe: int = 100
+    lock = asyncio.Lock()
+
+    async def withdraw_safe(amount: int) -&gt; bool:
+        nonlocal balance_safe
+        async with lock:                   # এক সময়ে একটিই কো-রুটিন ঢুকবে
+            if balance_safe &gt;= amount:
+                await asyncio.sleep(0.001)
+                balance_safe -= amount
+                return True
+            return False
+
+    await asyncio.gather(withdraw_safe(80), withdraw_safe(80))
+    print(f"unsafe_balance={balance_unsafe} | safe_balance={balance_safe}")
+
+
+asyncio.run(demo_async_race())
+# Output (Python 3.14.6 বাস্তব রান):
+# unsafe_balance=-60 | safe_balance=20</code></pre></div>
+
+<h2 id="sync-primitives">৪. Synchronization Primitives: কখন কোনটি ব্যবহার করবেন?</h2>
+<div class="table-wrapper"><table>
+<thead><tr><th>টুল</th><th>মডিউল</th><th>কাজ ও সেরা ব্যবহারক্ষেত্র</th></tr></thead>
+<tbody>
+<tr><td><code>Lock</code></td><td><code>threading</code> / <code>asyncio</code></td><td>এক সময়ে কেবল ১টি থ্রেড বা কো-রুটিন ক্রিটিক্যাল সেকশনে ঢুকবে (সর্বদা <code>with</code> / <code>async with</code>)।</td></tr>
+<tr><td><code>RLock</code></td><td><code>threading</code></td><td>Re-entrant Lock: একই থ্রেড রিকার্সিভলি একই লক একাধিকবার নিতে পারবে।</td></tr>
+<tr><td><code>Semaphore(n)</code></td><td><code>threading</code> / <code>asyncio</code></td><td>সর্বোচ্চ <code>n</code>টি কনকারেন্ট কাজ অনুমোদন (যেমন একসাথে সর্বোচ্চ ১০টি DB/HTTP কল)।</td></tr>
+<tr><td><code>Event</code> / <code>Condition</code></td><td><code>threading</code> / <code>asyncio</code></td><td>এক টাস্ক থেকে অন্য টাস্ককে সিগন্যাল দেওয়া ("কনফিগ লোড শেষ, এবার শুরু করো")।</td></tr>
+<tr><td><code>Queue[T]</code></td><td><code>queue</code> / <code>asyncio</code></td><td><strong>সবচেয়ে নিরাপদ!</strong> শেয়ার্ড ভেরিয়েবল বাদ দিয়ে মেসেজ পাসিংয়ে Producer–Consumer তৈরি।</td></tr>
+</tbody></table></div>
+
+<h3 id="queue-pattern">সেরা প্যাটার্ন: ম্যানুয়াল Lock-এর বদলে <code>queue.Queue[T]</code> (Message Passing)</h3>
+<div class="highlight"><pre><code class="language-python">import queue
+import threading
+
+jobs: queue.Queue[int | None] = queue.Queue(maxsize=16)
+results: list[int] = []
+
+
+def consumer() -&gt; None:
+    while (item := jobs.get()) is not None:
+        results.append(item * 2)
+        jobs.task_done()
+    jobs.task_done()
+
+
+worker = threading.Thread(target=consumer)
+worker.start()
+for x in (1, 2, 3, 4):
+    jobs.put(x)
+jobs.put(None)    # shutdown sentinel
+jobs.join()
+worker.join()
+print(results)    # Output: [2, 4, 6, 8]</code></pre></div>
+
+<h2 id="deadlock">৫. Deadlock: কীভাবে হয় এবং কীভাবে ১০০% প্রতিরোধ করবেন</h2>
+<p><strong>Deadlock</strong> হয় যখন থ্রেড-১ <code>lock_a</code> ধরে <code>lock_b</code>-র জন্য অপেক্ষা করে, আর থ্রেড-২ <code>lock_b</code> ধরে <code>lock_a</code>-র জন্য অপেক্ষা করে—দুজনেই অনন্তকাল হ্যাং হয়ে থাকে! প্রতিরোধের ৩টি নিয়ম:</p>
+<ol>
+<li><strong>Consistent Lock Ordering:</strong> একাধিক লক নিতে হলে সবসময় নির্দিষ্ট ক্রমে নিন (যেমন <code>account_id</code> ছোট থেকে বড় ক্রমে: <code>first, second = sorted([acc1, acc2], key=lambda a: a.id)</code>)।</li>
+<li><strong>সর্বদা <code>with lock:</code> ব্যবহার করুন:</strong> ম্যানুয়াল <code>lock.acquire()</code> / <code>release()</code> করলে মাঝপথে এক্সেপশনে লক চিরতরে আটকে যায়।</li>
+<li><strong>Timeout দিন:</strong> ক্রিটিক্যাল সিস্টেমে <code>lock.acquire(timeout=2.0)</code> ব্যবহার করে আটকে থাকা শনাক্ত করুন; আর Python 3.15 Free-Threaded মোডে মিউটেবল শেয়ার্ড স্টেট যতটা সম্ভব <code>frozendict</code> বা ইমিউটেবল ডেটা দিয়ে প্রতিস্থাপন করুন।</li>
+</ol>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>GIL বা একক-থ্রেডের <code>asyncio</code> কোনোটিই আপনার অ্যাপ্লিকেশন-লেভেল Race Condition আটকায় না।</li>
+<li>Async কোডে কখনো <code>threading.Lock</code> ব্যবহার করবেন না (পুরো ইভেন্ট লুপ ফ্রিজ হয়ে যাবে!)—ব্যবহার করুন <code>asyncio.Lock</code>।</li>
+<li>যতটা সম্ভব শেয়ার্ড মিউটেবল স্টেট কমিয়ে <code>queue.Queue</code> বা <code>asyncio.Queue</code> দিয়ে ডেটা আদান-প্রদান করুন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/advanced/microthread-thread-async-executor-process">Python Microthread, Thread, Async, Executor &amp; Process</a>।</p>

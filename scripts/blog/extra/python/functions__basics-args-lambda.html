@@ -1,0 +1,118 @@
+<!-- {"title": "Functions, *args, **kwargs, Lambda, Recursion ও PEP 695 Generics", "description": "W3Schools-এর Python Functions, Arguments (*args, **kwargs, /, *), Lambda ও Recursion সম্পূর্ণ গভীরে—মিউটেবল ডিফল্ট ফাঁদ, Unpack[TypedDict], @functools.cache মেমোয়াইজেশন এবং Python 3.12–3.15 PEP 695 জেনেরিক ফাংশন ও ParamSpec ডেকোরেটরসহ।", "group": "Python Functions & Scope", "order": 29, "eyebrow": "Python Functions & Scope · ১", "nav": "Python Functions, *args & Lambda"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>W3Schools-এর <strong>Python Functions</strong>, <strong>Arguments</strong>, <strong>*args/**kwargs</strong>, <strong>Lambda</strong> ও <strong>Recursion</strong> অধ্যায়গুলোর একদম ভিত্তি থেকে প্রোডাকশন পাইথন ৩.১৫ রূপ—যাতে শুরুর শিক্ষার্থী ও প্রোডাকশন ডেভেলপার উভয়ের কিছুই বাদ না পড়ে। এরপরের পোস্টে দেখব <a href="/blog/python/pythonic/functions-deep">Closure, Decorator ও functools</a>।</p>
+</div>
+
+<h2 id="def-and-defaults">১. ফাংশন তৈরি, Return মান ও মিউটেবল ডিফল্ট ফাঁদ</h2>
+<p>একটি ভালো ফাংশন এক কাজ করে, প্যারামিটার ও রিটার্ন টাইপ স্পষ্ট করে, এবং কখনোই মিউটেবল অবজেক্ট (<code>[]</code>, <code>{}</code>, <code>set()</code>)-কে ডিফল্ট আর্গুমেন্ট বানায় না:</p>
+<div class="highlight"><pre><code class="language-python">from collections.abc import Sequence
+
+# ❌ ভুল — সব কল একই লিস্ট শেয়ার করবে!
+# def add_tag(tag: str, tags: list[str] = []) -&gt; list[str]: ...
+
+# ✅ সঠিক — ডিফল্ট None (বা 3.15-এ sentinel), ভেতরে নতুন লিস্ট
+def add_tag(tag: str, tags: Sequence[str] | None = None) -&gt; list[str]:
+    result: list[str] = list(tags) if tags is not None else []
+    result.append(tag)
+    return result</code></pre></div>
+
+<h2 id="args-kwargs-slash-star">২. Positional-Only (<code>/</code>), Keyword-Only (<code>*</code>), <code>*args</code> ও <code>**kwargs</code></h2>
+<p>Python ফাংশনে ৫ ধরনের প্যারামিটার একই সিগনেচারে এই নির্দিষ্ট ক্রমে থাকে:</p>
+<div class="highlight"><pre><code class="language-python">from typing import TypedDict, Unpack
+
+
+class RequestOptions(TypedDict, total=False):
+    timeout_s: float
+    retries: int
+    verify_ssl: bool
+
+
+def fetch_url(
+    url: str,                        # positional-only (/ এর আগে)
+    /,
+    method: str = "GET",             # positional অথবা keyword
+    *extra_headers: str,             # *args -&gt; tuple[str, ...]
+    cache: bool = True,              # keyword-only (* এর পরে)
+    **options: Unpack[RequestOptions],  # টাইপ-সেফ **kwargs (PEP 692)!
+) -&gt; dict[str, object]:
+    return {
+        "url": url,
+        "method": method,
+        "headers": extra_headers,
+        "cache": cache,
+        "options": options,
+    }
+
+
+# কল করার নিয়ম:
+# fetch_url("https://bynazmul.com", "GET", "Accept: application/json", cache=False, timeout_s=5.0)</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">কখন <code>*</code> (Keyword-Only) ব্যবহার করবেন?</p>
+<p>বুলিয়ান ফ্ল্যাগ বা অপশনাল কনফিগ প্যারামিটার সবসময় <code>*</code>-এর পরে রাখুন—যাতে কল-সাইটে দুর্বোধ্য <code>sync(data, True, False)</code> নয়, স্পষ্টভাবে <code>sync(data, dry_run=True, force=False)</code> লিখতে হয়।</p>
+</div>
+
+<h2 id="lambda">৩. <code>lambda</code>: বেনামী এক-লাইন ফাংশন (কখন ব্যবহার করবেন, কখন নয়)</h2>
+<p><code>lambda args: expression</code> একটি এক-এক্সপ্রেশনের ছোট ফাংশন তৈরি করে। <code>sorted()</code>, <code>min()</code>, <code>max()</code>-এর <code>key=</code> আর্গুমেন্টে এটি চমৎকার, কিন্তু ভেরিয়েবলে <code>add = lambda a, b: a + b</code> অ্যাসাইন করবেন না (PEP 8 নিষেধ করে—কারণ ট্রেসব্যাকে নাম <code>&lt;lambda&gt;</code> দেখায় ও টাইপ হিন্ট দেওয়া যায় না):</p>
+<div class="highlight"><pre><code class="language-python">from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True)
+class Product:
+    name: str
+    price: int
+
+items: list[Product] = [
+    Product("Keyboard", 3500),
+    Product("Mouse", 1200),
+    Product("Monitor", 18000),
+]
+# ✅ key= আর্গুমেন্টে lambda (অথবা operator.attrgetter("price"))
+cheapest_first: list[Product] = sorted(items, key=lambda p: p.price)</code></pre></div>
+
+<h2 id="recursion">৪. Recursion: বেস কেস, স্ট্যাক লিমিট ও <code>@functools.cache</code></h2>
+<p>একটি ফাংশন নিজেকেই কল করলে তাকে <strong>Recursion</strong> বলে। প্রতিটি রিকার্সিভ ফাংশনে দুটি জিনিস বাধ্যতামূলক: (১) <strong>Base case</strong> (যেখানে থামবে), এবং (২) প্রতি কলে বেস কেসের কাছাকাছি যাওয়া। Python-এ ডিফল্ট রিকার্শন লিমিট ১,০০০ ফ্রেম (<code>sys.getrecursionlimit()</code>) এবং Tail-Call Optimization নেই—তাই গভীর ডেটায় লুপ ব্যবহার করুন, আর ওভারল্যাপিং সাব-প্রবলেমে <strong><code>@functools.cache</code></strong> দিন:</p>
+<div class="highlight"><pre><code class="language-python">from functools import cache
+
+@cache
+def fibonacci(n: int) -&gt; int:
+    """মেমোয়াইজেশন ছাড়া O(2^n), @cache দিলে মুহূর্তেই O(n)!"""
+    if n &lt; 0:
+        raise ValueError("n must be non-negative")
+    if n &lt;= 1:
+        return n
+    return fibonacci(n - 1) + fibonacci(n - 2)</code></pre></div>
+
+<h2 id="pep695-generics">৫. PEP 695 Native Generic ফাংশন (<code>def f[T]</code> ও <code>[**P, R]</code>)</h2>
+<p>আধুনিক Python 3.12–3.15-এ আলাদা <code>TypeVar</code> বা <code>ParamSpec</code> ইম্পোর্ট না করেই সরাসরি ফাংশনের নামের পাশে জেনেরিক টাইপ লেখা যায়:</p>
+<div class="highlight"><pre><code class="language-python">from collections.abc import Callable, Iterable, Iterator
+
+def first_or[T](items: Iterable[T], default: T) -&gt; T:
+    """যেকোনো টাইপের Iterable থেকে প্রথম উপাদান (খালি হলে default) দেয়।"""
+    for item in items:
+        return item
+    return default
+
+
+def chunked[T](items: Iterable[T], size: int) -&gt; Iterator[tuple[T, ...]]:
+    """O(size) র‍্যামে লেজি ব্যাচিং জেনারেটর।"""
+    if size &lt;= 0:
+        raise ValueError("size must be positive")
+    batch: list[T] = []
+    for item in items:
+        batch.append(item)
+        if len(batch) == size:
+            yield tuple(batch)
+            batch.clear()
+    if batch:
+        yield tuple(batch)</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>কখনো মিউটেবল ডিফল্ট (<code>=[]</code>, <code>={}</code>) দেবেন না।</li>
+<li>টাইপ-সেফ <code>**kwargs</code>-এ <code>Unpack[TypedDict]</code>, বুলিয়ান ফ্ল্যাগে <code>*</code>, আর জেনেরিক ফাংশনে PEP 695 <code>def f[T]</code> ব্যবহার করুন।</li>
+<li>রিকার্সনে সর্বদা Base Case দিন এবং সাব-প্রবলেম রিপিট হলে <code>@functools.cache</code> লাগান।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/pythonic/functions-deep">Python Closures &amp; Decorators</a>।</p>

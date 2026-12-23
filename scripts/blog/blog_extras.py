@@ -82,7 +82,9 @@ def load_extras(series: str) -> list[dict]:
 
 
 def insert_in_nav(nav: list[dict], extra: dict) -> None:
-    node = {"title": extra["title"], "slug": extra["slug"]}
+    # "nav" (optional) is a short sidebar label, W3Schools style; the post
+    # page, search and pager keep using the full "title".
+    node = {"title": extra.get("nav", extra["title"]), "slug": extra["slug"]}
     for key, offset in (("after", 1), ("before", 0)):
         if key not in extra:
             continue

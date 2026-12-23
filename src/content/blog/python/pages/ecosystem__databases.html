@@ -1,0 +1,176 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>W3Schools Python-এ আলাদা <strong>Python MySQL</strong> এবং <strong>Python MongoDB</strong> অধ্যায় আছে। এই পোস্টে আমরা বিল্ট-ইন <strong>SQLite (<code>sqlite3</code>)</strong>, <strong>MySQL</strong>, <strong>PostgreSQL</strong> এবং <strong>MongoDB (PyMongo)</strong>—চারটিরই CRUD, ফিল্টার, সর্টিং, জয়েন, ট্রানজ্যাকশন এবং SQL Injection প্রতিরোধের আধুনিক, টাইপ-সেফ পদ্ধতি একসাথে শিখব। পূর্ণাঙ্গ ORM-এর জন্য দেখুন আমাদের <a href="/blog/sqlalchemy">SQLAlchemy 2.x — সম্পূর্ণ গাইড</a>।</p>
+</div>
+
+<h2 id="sql-injection-rule">১. প্রথম ও সবচেয়ে জরুরি নিয়ম: কখনোই <code>f-string</code>-এ SQL বানাবেন না!</h2>
+<p>ডাটাবেস যেটাই হোক—SQLite, MySQL বা PostgreSQL—ইউজার ইনপুট সরাসরি কুয়েরি স্ট্রিংয়ে বসালে ভয়াবহ <strong>SQL Injection</strong> ঘটে। সবসময় ড্রাইভারের <strong>Parameterized Placeholder</strong> (<code>?</code> বা <code>%s</code>) অথবা Python 3.14+/3.15-এর <strong><code>t-string</code></strong> প্রসেসর ব্যবহার করুন:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">string.templatelib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Interpolation</span><span class="p">,</span> <span class="n">Template</span>
+
+<span class="c1"># ❌ মারাত্মক SQL Injection ঝুঁকি:</span>
+<span class="c1"># cursor.execute(f"SELECT * FROM users WHERE email = '{email}'")</span>
+
+<span class="c1"># ✅ নিরাপদ Parameterized Query (সর্বদা এভাবে লিখুন):</span>
+<span class="c1"># cursor.execute("SELECT id, name FROM users WHERE email = ?", (email,))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">build_sql_query</span><span class="p">(</span><span class="n">template</span><span class="p">:</span> <span class="n">Template</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">object</span><span class="p">,</span> <span class="o">...</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">"""Python 3.14+/3.15 t-string -&gt; নিরাপদ SQL ও params টিউপল।"""</span>
+    <span class="n">sql_parts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">params</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">object</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">template</span><span class="p">:</span>
+        <span class="k">match</span> <span class="n">item</span><span class="p">:</span>
+            <span class="k">case</span> <span class="nb">str</span><span class="p">()</span> <span class="k">as</span> <span class="n">chunk</span><span class="p">:</span>
+                <span class="n">sql_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">chunk</span><span class="p">)</span>
+            <span class="k">case</span> <span class="n">Interpolation</span><span class="p">(</span><span class="n">value</span><span class="o">=</span><span class="n">val</span><span class="p">):</span>
+                <span class="n">sql_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"?"</span><span class="p">)</span>
+                <span class="n">params</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">val</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">sql_parts</span><span class="p">),</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">params</span><span class="p">))</span>
+</code></pre></div>
+
+<h2 id="sqlite">২. SQLite (<code>sqlite3</code>): কোনো সার্ভার ছাড়াই বিল্ট-ইন SQL ডাটাবেস</h2>
+<p>Python-এর স্ট্যান্ডার্ড লাইব্রেরিতেই <code>sqlite3</code> আছে—ডেস্কটপ অ্যাপ, CLI, টেস্ট স্যুইট ও ছোট-মাঝারি ওয়েব সার্ভিসে দারুণ চলে। <code>with conn:</code> ব্যবহার করলে সাফল্যে স্বয়ংক্রিয় <code>COMMIT</code> ও এররে <code>ROLLBACK</code> হয়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">sqlite3</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+
+
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Customer</span><span class="p">:</span>
+    <span class="nb">id</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">city</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">demo_sqlite</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Customer</span><span class="p">]:</span>
+    <span class="k">with</span> <span class="n">sqlite3</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="s2">":memory:"</span><span class="p">)</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">row_factory</span> <span class="o">=</span> <span class="n">sqlite3</span><span class="o">.</span><span class="n">Row</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+<span class="w">            </span><span class="sd">"""</span>
+<span class="sd">            CREATE TABLE customers (</span>
+<span class="sd">                id INTEGER PRIMARY KEY AUTOINCREMENT,</span>
+<span class="sd">                name TEXT NOT NULL,</span>
+<span class="sd">                city TEXT NOT NULL</span>
+<span class="sd">            )</span>
+<span class="sd">            """</span>
+        <span class="p">)</span>
+        <span class="c1"># executemany দিয়ে একসাথে অনেক রো ইনসার্ট</span>
+        <span class="n">conn</span><span class="o">.</span><span class="n">executemany</span><span class="p">(</span>
+            <span class="s2">"INSERT INTO customers (name, city) VALUES (?, ?)"</span><span class="p">,</span>
+            <span class="p">[(</span><span class="s2">"রহিম"</span><span class="p">,</span> <span class="s2">"Dhaka"</span><span class="p">),</span> <span class="p">(</span><span class="s2">"সালমা"</span><span class="p">,</span> <span class="s2">"Sylhet"</span><span class="p">),</span> <span class="p">(</span><span class="s2">"করিম"</span><span class="p">,</span> <span class="s2">"Dhaka"</span><span class="p">)],</span>
+        <span class="p">)</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+            <span class="s2">"SELECT id, name, city FROM customers WHERE city = ? ORDER BY name ASC LIMIT ?"</span><span class="p">,</span>
+            <span class="p">(</span><span class="s2">"Dhaka"</span><span class="p">,</span> <span class="mi">10</span><span class="p">),</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">fetchall</span><span class="p">()</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">Customer</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s2">"id"</span><span class="p">],</span> <span class="n">r</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">r</span><span class="p">[</span><span class="s2">"city"</span><span class="p">])</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">]</span>
+</code></pre></div>
+
+<h2 id="mysql">৩. Python MySQL (W3Schools MySQL — প্রোডাকশন স্টাইলে)</h2>
+<p>MySQL-এ যুক্ত হতে <code>pip install mysql-connector-python</code> (অথবা <code>pymysql</code>) ব্যবহার করা হয়। পাসওয়ার্ড কখনোই কোডে হার্ডকোড করবেন না—<code>os.environ</code> থেকে নিন এবং কানেকশন ও কার্সার <code>with</code> ব্লকে বন্ধ করুন (MySQL-এ প্লেসহোল্ডার হলো <code>%s</code>):</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># pip install mysql-connector-python</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">mysql.connector</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">fetch_paid_orders</span><span class="p">(</span><span class="n">min_amount</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]]:</span>
+    <span class="k">with</span> <span class="n">mysql</span><span class="o">.</span><span class="n">connector</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span>
+        <span class="n">host</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"MYSQL_HOST"</span><span class="p">],</span>
+        <span class="n">user</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"MYSQL_USER"</span><span class="p">],</span>
+        <span class="n">password</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"MYSQL_PASSWORD"</span><span class="p">],</span>
+        <span class="n">database</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"MYSQL_DB"</span><span class="p">],</span>
+        <span class="n">autocommit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">conn</span><span class="o">.</span><span class="n">cursor</span><span class="p">(</span><span class="n">dictionary</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">cur</span><span class="p">:</span>
+            <span class="c1"># SELECT + WHERE + JOIN + ORDER BY + LIMIT</span>
+            <span class="n">cur</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+<span class="w">                </span><span class="sd">"""</span>
+<span class="sd">                SELECT o.id, c.name, o.amount</span>
+<span class="sd">                FROM orders AS o</span>
+<span class="sd">                INNER JOIN customers AS c ON c.id = o.customer_id</span>
+<span class="sd">                WHERE o.amount &gt;= %s</span>
+<span class="sd">                ORDER BY o.amount DESC</span>
+<span class="sd">                LIMIT %s</span>
+<span class="sd">                """</span><span class="p">,</span>
+                <span class="p">(</span><span class="n">min_amount</span><span class="p">,</span> <span class="mi">20</span><span class="p">),</span>
+            <span class="p">)</span>
+            <span class="n">rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]]</span> <span class="o">=</span> <span class="n">cur</span><span class="o">.</span><span class="n">fetchall</span><span class="p">()</span>
+
+            <span class="c1"># UPDATE উদাহরণ + commit</span>
+            <span class="n">cur</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+                <span class="s2">"UPDATE orders SET audited = 1 WHERE amount &gt;= </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span>
+                <span class="p">(</span><span class="n">min_amount</span><span class="p">,),</span>
+            <span class="p">)</span>
+            <span class="n">conn</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+            <span class="k">return</span> <span class="n">rows</span>
+</code></pre></div>
+
+<h2 id="postgresql">৪. PostgreSQL (<code>psycopg</code> v3)</h2>
+<p>বড় ব্যাকএন্ড সিস্টেমে PostgreSQL সবচেয়ে জনপ্রিয়। আধুনিক <code>psycopg</code> (v3) সিঙ্ক ও <code>async</code> উভয়ই সাপোর্ট করে এবং <code>with conn.transaction():</code> দিয়ে ক্লিন ট্রানজ্যাকশন দেয়:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># pip install "psycopg[binary]"</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">psycopg</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">psycopg.rows</span><span class="w"> </span><span class="kn">import</span> <span class="n">dict_row</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">create_user_pg</span><span class="p">(</span><span class="n">email</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">full_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">psycopg</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"DATABASE_URL"</span><span class="p">],</span> <span class="n">row_factory</span><span class="o">=</span><span class="n">dict_row</span><span class="p">)</span> <span class="k">as</span> <span class="n">conn</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">conn</span><span class="o">.</span><span class="n">transaction</span><span class="p">():</span>
+            <span class="n">row</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+                <span class="s2">"INSERT INTO users (email, full_name) VALUES (</span><span class="si">%s</span><span class="s2">, </span><span class="si">%s</span><span class="s2">) RETURNING id"</span><span class="p">,</span>
+                <span class="p">(</span><span class="n">email</span><span class="p">,</span> <span class="n">full_name</span><span class="p">),</span>
+            <span class="p">)</span><span class="o">.</span><span class="n">fetchone</span><span class="p">()</span>
+            <span class="k">assert</span> <span class="n">row</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"id"</span><span class="p">])</span>
+</code></pre></div>
+
+<h2 id="mongodb">৫. Python MongoDB (W3Schools MongoDB — PyMongo)</h2>
+<p>স্কিমা-নমনীয় JSON-ডকুমেন্ট স্টোরের জন্য MongoDB ব্যবহৃত হয় (<code>pip install pymongo</code>)। টেবিলের জায়গায় থাকে <strong>Collection</strong> আর রো-এর জায়গায় <strong>Document (<code>dict</code>)</strong>:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># pip install pymongo</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TypedDict</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pymongo</span><span class="w"> </span><span class="kn">import</span> <span class="n">ASCENDING</span><span class="p">,</span> <span class="n">MongoClient</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">ProductDoc</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+    <span class="n">sku</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">title</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">price</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">tags</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">demo_mongodb</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">ProductDoc</span><span class="p">]:</span>
+    <span class="k">with</span> <span class="n">MongoClient</span><span class="p">[</span><span class="n">ProductDoc</span><span class="p">](</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"MONGODB_URI"</span><span class="p">])</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+        <span class="n">db</span> <span class="o">=</span> <span class="n">client</span><span class="p">[</span><span class="s2">"shop_db"</span><span class="p">]</span>
+        <span class="n">products</span> <span class="o">=</span> <span class="n">db</span><span class="p">[</span><span class="s2">"products"</span><span class="p">]</span>
+
+        <span class="c1"># Create / Insert</span>
+        <span class="n">products</span><span class="o">.</span><span class="n">insert_one</span><span class="p">(</span>
+            <span class="p">{</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"KB-01"</span><span class="p">,</span> <span class="s2">"title"</span><span class="p">:</span> <span class="s2">"Mechanical Keyboard"</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">:</span> <span class="mi">4500</span><span class="p">,</span> <span class="s2">"tags"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"hardware"</span><span class="p">]}</span>
+        <span class="p">)</span>
+
+        <span class="c1"># Query + Filter ($gte) + Sort + Limit + Projection</span>
+        <span class="n">cursor</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">products</span><span class="o">.</span><span class="n">find</span><span class="p">(</span>
+                <span class="p">{</span><span class="s2">"price"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"$gte"</span><span class="p">:</span> <span class="mi">1000</span><span class="p">}},</span>
+                <span class="p">{</span><span class="s2">"_id"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"sku"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"title"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"price"</span><span class="p">:</span> <span class="mi">1</span><span class="p">},</span>
+            <span class="p">)</span>
+            <span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="s2">"price"</span><span class="p">,</span> <span class="n">ASCENDING</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">limit</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">results</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">cursor</span><span class="p">)</span>
+
+        <span class="c1"># Update &amp; Delete</span>
+        <span class="n">products</span><span class="o">.</span><span class="n">update_one</span><span class="p">({</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"KB-01"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"$set"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"price"</span><span class="p">:</span> <span class="mi">4200</span><span class="p">}})</span>
+        <span class="n">products</span><span class="o">.</span><span class="n">delete_one</span><span class="p">({</span><span class="s2">"sku"</span><span class="p">:</span> <span class="s2">"OLD-99"</span><span class="p">})</span>
+        <span class="k">return</span> <span class="n">results</span>
+</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">কোন ডাটাবেস কখন বাছবেন?</p>
+<ul>
+<li><strong>SQLite:</strong> লোকাল অ্যাপ, CLI, টেস্ট, এমবেডেড স্টোরেজ (জিরো সেটআপ)।</li>
+<li><strong>PostgreSQL / MySQL:</strong> রিলেশনাল ডেটা, ACID ট্রানজ্যাকশন, জটিল JOIN ও রিপোর্টিং। বড় প্রজেক্টে <a href="/blog/sqlalchemy">SQLAlchemy 2.x</a> ব্যবহার করুন।</li>
+<li><strong>MongoDB:</strong> পরিবর্তনশীল ডকুমেন্ট স্ট্রাকচার, ক্যাটালগ বা ইভেন্ট লগ যেখানে গভীর JOIN লাগে না।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/ecosystem/web-http-django">Python Requests, Django &amp; FastAPI</a>।</p>

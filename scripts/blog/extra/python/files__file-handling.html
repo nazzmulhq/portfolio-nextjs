@@ -1,0 +1,118 @@
+<!-- {"title": "Python File Handling: Read, Write, Create, Delete, Atomic I/O ও 3.15 UTF-8", "description": "W3Schools-এর সম্পূর্ণ Python File Handling (Open, Read, Write/Create, Delete) এক জায়গায় গভীরভাবে—সব ফাইল মোড (r, a, w, x, t, b), Python 3.15 ডিফল্ট UTF-8 (PEP 686), pathlib, O(1) মেমোরি স্ট্রিমিং, ক্র্যাশ-সেফ অ্যাটমিক os.replace রাইট এবং compression.zstd।", "group": "Python File Handling & Input", "order": 53, "eyebrow": "Python File Handling & Input · ১", "nav": "Python File Handling"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>W3Schools-এর পুরো <strong>Python File Handling</strong> সেকশন—<strong>File Open</strong>, <strong>Read Files</strong>, <strong>Write/Create Files</strong> এবং <strong>Delete Files</strong>—একটি সম্পূর্ণ প্রোডাকশন-গ্রেড বাংলা গাইডে, সাথে Python 3.15-এর ডিফল্ট UTF-8 (PEP 686), <code>pathlib.Path</code>, ক্র্যাশ-সেফ অ্যাটমিক রাইট ও <code>compression.zstd</code>।</p>
+</div>
+
+<h2 id="modes">১. <code>open()</code>-এর সব ফাইল মোড ও 3.15 ডিফল্ট UTF-8</h2>
+<div class="table-wrapper"><table>
+<thead><tr><th>মোড</th><th>নাম</th><th>আচরণ</th><th>ফাইল না থাকলে / থাকলে</th></tr></thead>
+<tbody>
+<tr><td><code>"r"</code></td><td>Read (ডিফল্ট)</td><td>শুধু পড়া</td><td>না থাকলে <code>FileNotFoundError</code></td></tr>
+<tr><td><code>"a"</code></td><td>Append</td><td>শেষে যোগ করা</td><td>না থাকলে নতুন বানায়; থাকলে পুরোনো লেখা রাখে</td></tr>
+<tr><td><code>"w"</code></td><td>Write</td><td>নতুন করে লেখা</td><td>না থাকলে বানায়; <strong>থাকলে সব মুছে ওভাররাইট করে!</strong></td></tr>
+<tr><td><code>"x"</code></td><td>Create (exclusive)</td><td>শুধু নতুন ফাইল তৈরি</td><td>আগে থেকেই থাকলে <code>FileExistsError</code> (নিরাপদ!)</td></tr>
+<tr><td><code>"t"</code> / <code>"b"</code></td><td>Text / Binary</td><td><code>"rt"</code> (ডিফল্ট <code>str</code>) বনাম <code>"rb"</code> (ছবি/PDF <code>bytes</code>)</td><td>যেকোনো মোডের সাথে জোড়া যায় (যেমন <code>"wb"</code>, <code>"r+b"</code>)</td></tr>
+</tbody></table></div>
+
+<p><strong>Python 3.15 (PEP 686)</strong> থেকে সব OS-এ টেক্সট ফাইলের ডিফল্ট এনকোডিং <strong>UTF-8</strong>। তবু পুরোনো সংস্করণের সাথে সামঞ্জস্য রাখতে সবসময় <code>encoding="utf-8"</code> লিখে দেওয়া এবং <code>with</code> স্টেটমেন্ট ব্যবহার করা বাধ্যতামূলক (যাতে এক্সেপশন হলেও ফাইল স্বয়ংক্রিয়ভাবে বন্ধ হয়)।</p>
+
+<h2 id="reading">২. ফাইল পড়া: <code>read_text()</code> বনাম <code>O(1)</code> মেমোরি স্ট্রিমিং</h2>
+<ul>
+<li><strong>ছোট কনফিগ বা টেক্সট ফাইল:</strong> <code>Path("note.txt").read_text(encoding="utf-8")</code> এক লাইনেই যথেষ্ট।</li>
+<li><strong>বড় লগ বা CSV ফাইল (শত শত MB / GB):</strong> কখনোই <code>f.read()</code> বা <code>f.readlines()</code> চালাবেন না—পুরো ফাইল র‍্যামে ঢুকে প্রসেস ক্র্যাশ করবে! এর বদলে সরাসরি ফাইল হ্যান্ডলের ওপর <code>for line in f:</code> চালান (একবারে মাত্র এক লাইন র‍্যামে থাকে):</li>
+</ul>
+<div class="highlight"><pre><code class="language-python">from collections.abc import Iterator
+from pathlib import Path
+
+
+def iter_non_empty_lines(path: Path) -&gt; Iterator[str]:
+    """O(1) র‍্যামে যেকোনো সাইজের টেক্সট ফাইল লাইন-বাই-লাইন পড়ে।"""
+    with path.open("r", encoding="utf-8") as handle:
+        for raw_line in handle:
+            if cleaned := raw_line.strip():
+                yield cleaned
+
+
+def read_first_bytes(path: Path, n: int = 16) -&gt; bytes:
+    """বাইনারি ফাইল (যেমন PNG/PDF ম্যাজিক হেডার) পড়া।"""
+    with path.open("rb") as handle:
+        return handle.read(n)</code></pre></div>
+
+<h2 id="writing-creating">৩. ফাইল লেখা, যোগ করা (Append) ও ক্র্যাশ-সেফ Atomic Write</h2>
+<p>সাধারণ <code>"w"</code> মোডে লেখার মাঝপথে পাওয়ার চলে গেলে বা প্রসেস ক্র্যাশ করলে ফাইল অর্ধেক-লেখা অবস্থায় নষ্ট (corrupt) হয়ে যায়। গুরুত্বপূর্ণ কনফিগ বা JSON ফাইলের জন্য আগে একই ফোল্ডারে টেম্প ফাইলে লিখে <code>fsync</code> করে তারপর <strong><code>os.replace()</code></strong> চালান:</p>
+<div class="highlight"><pre><code class="language-python">import json
+import os
+import tempfile
+from pathlib import Path
+
+
+def append_log_line(path: Path, message: str) -&gt; None:
+    """Append মোড: পুরোনো কন্টেন্ট অক্ষত রেখে শেষে নতুন লাইন যোগ করে।"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(message + "\n")
+
+
+def create_once(path: Path, content: str) -&gt; None:
+    """'x' মোড: ফাইল আগে থেকেই থাকলে ওভাররাইট না করে FileExistsError তোলে।"""
+    with path.open("x", encoding="utf-8") as handle:
+        handle.write(content)
+
+
+def write_json_atomic(path: Path, payload: object) -&gt; None:
+    """ক্র্যাশ-সেফ অ্যাটমিক JSON রাইট: temp file -&gt; fsync -&gt; os.replace।"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".json")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise</code></pre></div>
+
+<h2 id="deleting">৪. ফাইল ও ফোল্ডার নিরাপদে ডিলিট করা (Delete Files)</h2>
+<p>W3Schools-এ <code>if os.path.exists("demo.txt"): os.remove("demo.txt")</code> দেখানো হয়। কিন্তু <code>exists()</code> আর <code>remove()</code>-এর মাঝে অন্য প্রসেস ফাইলটি মুছে ফেললে রেস কন্ডিশন (TOCTOU) তৈরি হয়! আধুনিক <code>pathlib</code>-এ সরাসরি <strong><code>missing_ok=True</code></strong> ব্যবহার করুন:</p>
+<div class="highlight"><pre><code class="language-python">import shutil
+from pathlib import Path
+
+# ✅ একটি ফাইল নিরাপদে মোছা (না থাকলেও এরর দেবে না)
+Path("old_cache.tmp").unlink(missing_ok=True)
+
+# ✅ খালি ফোল্ডার মোছা
+empty_dir = Path("empty_folder")
+if empty_dir.is_dir():
+    empty_dir.rmdir()  # ফোল্ডার খালি না হলে OSError তোলে (নিরাপদ!)
+
+# ⚠️ ভেতরের সব ফাইলসহ ফোল্ডার মোছা — খুব সাবধানে ব্যবহার করুন!
+# shutil.rmtree(Path("build_tmp"), ignore_errors=False)</code></pre></div>
+
+<h2 id="zstd-compression">৫. Python 3.14+/3.15 নেটিভ Zstandard কমপ্রেশন (<code>compression.zstd</code>)</h2>
+<p>বড় লগ বা JSON ব্যাকআপ ছোট করতে এখন আর থার্ড-পার্টি প্যাকেজ লাগে না—স্ট্যান্ডার্ড লাইব্রেরিতেই <code>from compression import zstd</code> আছে (PEP 784):</p>
+<div class="highlight"><pre><code class="language-python">from compression import zstd
+from pathlib import Path
+
+
+def save_compressed(path: Path, raw_bytes: bytes, *, level: int = 3) -&gt; int:
+    compressed = zstd.compress(raw_bytes, level=level)
+    path.write_bytes(compressed)
+    return len(compressed)
+
+
+def load_compressed(path: Path) -&gt; bytes:
+    return zstd.decompress(path.read_bytes())</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>স্ট্রিং পাথ নয়, <code>pathlib.Path</code>; সবসময় <code>with</code> ব্লক ও স্পষ্ট <code>encoding="utf-8"</code>।</li>
+<li>বড় ফাইলে <code>for line in f:</code> স্ট্রিমিং; গুরুত্বপূর্ণ ফাইলে অ্যাটমিক <code>os.replace()</code>।</li>
+<li>ডিলিট করতে <code>path.unlink(missing_ok=True)</code>, খালি ফোল্ডারে <code>rmdir()</code>, রিকার্সিভ ডিলিটে <code>shutil.rmtree()</code>।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/tutorial/input-output">Python User Input &amp; JSON</a>।</p>

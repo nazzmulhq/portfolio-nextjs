@@ -90,6 +90,8 @@ is an HTML fragment whose **first line** is a JSON comment:
   posts within a `group`.
 - `"eyebrow"` (optional): the small label above the title. A value that
   starts with a digit is shown as "পাঠ N".
+- `"nav"` (optional): a short sidebar label (W3Schools style, e.g. `Lists`).
+  The post page, search and pager keep the full `"title"`.
 - `h2`/`h3` elements with an ASCII `id` become the post's table of contents.
 - Code blocks use the plain form below, and the importer highlights them with
   Pygments. They are Python unless the `<code>` has `class="language-xxx"`.
@@ -113,20 +115,14 @@ paraphrase and link to the upstream docs; they do not copy them.
 `index.html` is required and becomes the series home (slug `""`, first in the
 sidebar; its header needs only `title`, `description` and `eyebrow`). Every
 other post needs a `"group"` and an `"order"`: groups appear in the sidebar in
-the order of their lowest-`order` post. The Python series uses these groups
-and order ranges:
-
-| Group | Files | Order |
-| --- | --- | --- |
-| শুরু: Python কী আর কীভাবে চলে | `whats-new-315`, `setup`, `how-python-runs` | 1–3 |
-| টিউটোরিয়াল | `tutorial__*` | 10–19 |
-| Built-in টাইপ: গভীরে | `types__*` | 30–40 |
-| Built-in ফাংশন ও এক্সেপশন | `builtins__*` | 50–54 |
-| ল্যাঙ্গুয়েজ রেফারেন্স | `reference__*` | 60–67 |
-| Pythonic ভাবে চিন্তা | `pythonic__*` | 70–76 |
-| HOWTO গাইড | `howto__*` | 80–90 |
-| স্ট্যান্ডার্ড লাইব্রেরি | `stdlib__*` | 91–99 |
-| গাইড ও রেফারেন্স | `guide__*` | 110–112 |
+the order of their lowest-`order` post. The Python series follows a complete
+W3Schools-style learning progression (Get Started → Basics → Strings →
+Collections → If...Else/Match/Loops → Functions & Scope → OOP → Modules & PIP →
+Dates/Math/RegEx → Try...Except → File Handling & Input → Databases & Web →
+Data Science → Advanced & Type Safety → How To & Idioms → Reference), with
+`order` running `1–83` and each post carrying a short `"nav"` sidebar label.
+Update the W3Schools topic table, group cards, and roadmap in `index.html`
+whenever you add or move a post.
 
 Each Python post opens with an "উৎস" note linking the docs.python.org/3.15
 page it explains and ends with a "মনে রাখার তালিকা" tip and a "পরের পোস্ট"

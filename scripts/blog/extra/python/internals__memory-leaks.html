@@ -1,0 +1,122 @@
+<!-- {"title": "Python Execution, Memory Management ও Memory Leaks: কীভাবে লিক হয়, ডিবাগ ও সমাধান", "description": "Python কোড ভেতরে কীভাবে পূর্ণরূপে চলে (Source -&gt; AST -&gt; Bytecode -&gt; PVM Frame -&gt; JIT), Reference Counting + Cyclic GC, প্রোডাকশনে ৬ ধরনের আসল Memory Leak, এবং tracemalloc, gc ও weakref দিয়ে ডিবাগ ও ফিক্স—টাইপ-সেফ উদাহরণ ও বাস্তব আউটপুটসহ।", "group": "Python Advanced & Type Safety", "order": 63, "eyebrow": "Python Advanced & Type Safety · ৩", "nav": "Python Execution & Memory Leaks"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>অনেকে ভাবেন Python-এ Garbage Collector আছে বলে নাকি Memory Leak হয় না—এটি একটি বড় ভুল ধারণা! এই পোস্টে আমরা দেখব: (১) Python কোড একদম শুরু থেকে শেষ পর্যন্ত ভেতরে কীভাবে এক্সিকিউট হয়, (২) CPython-এর <strong>Reference Counting + Generational Cyclic GC</strong> কীভাবে কাজ করে, (৩) প্রোডাকশনে <strong>৬টি আসল Memory Leak প্যাটার্ন</strong> কীভাবে তৈরি হয়, এবং (৪) <strong><code>tracemalloc</code></strong>, <strong><code>gc</code></strong>, <strong><code>weakref</code></strong> ও <strong><code>__slots__</code></strong> দিয়ে কীভাবে লিক ধরে চিরতরে ফিক্স করবেন।</p>
+</div>
+
+<h2 id="full-execution">১. Full Python Execution Pipeline: আপনার কোড ভেতরে কীভাবে চলে</h2>
+<p>আপনি যখন <code>python app.py</code> চালান, CPython ৬টি ধাপে কোডটি এক্সিকিউট করে (আরও বিস্তারিত: <a href="/blog/python/how-python-runs">Python কীভাবে চলে</a>):</p>
+<ol>
+<li><strong>Lexer / Tokenizer:</strong> সোর্স টেক্সটকে টোকেন স্ট্রিমে (<code>NAME</code>, <code>INDENT</code>, <code>OP</code>, <code>NUMBER</code>) ভাঙে।</li>
+<li><strong>PEG Parser → AST:</strong> টোকেন থেকে Abstract Syntax Tree তৈরি করে (দেখতে পারেন <code>python -m ast app.py</code> দিয়ে)।</li>
+<li><strong>Bytecode Compiler:</strong> AST-কে ভার্চুয়াল মেশিনের Bytecode (<code>.pyc</code> ফাইল, <code>__pycache__</code>) ইনস্ট্রাকশনে রূপান্তর করে (দেখুন <code>dis.dis(fn)</code>)।</li>
+<li><strong>PVM Evaluation Loop &amp; Frames:</strong> প্রতিটি ফাংশন কলে একটি নতুন <strong>Frame Object</strong> তৈরি হয় (যার নিজস্ব local array ও evaluation stack থাকে) এবং CPython-এর bytecode loop একে একে চালায়।</li>
+<li><strong>Specializing Adaptive Interpreter &amp; Tier-2 JIT (3.15):</strong> হট লুপ শনাক্ত করে টাইপ-স্পেশালাইজড ইনস্ট্রাকশন ও (ঐচ্ছিক) মেশিন কোডে অপটিমাইজ করে।</li>
+<li><strong>Memory Allocator (<code>pymalloc</code>):</strong> ৫১২ বাইটের ছোট অবজেক্টগুলো OS-এর <code>malloc</code>-এ না গিয়ে CPython-এর নিজস্ব <strong>Arena → Pool → Block</strong> অ্যালোকেটর থেকে বরাদ্দ হয়।</li>
+</ol>
+
+<div class="highlight"><pre><code class="language-python">import dis
+
+def add_tax(price: int, rate: int) -&gt; int:
+    return price + (price * rate) // 100
+
+dis.dis(add_tax)
+# Output (সংক্ষিপ্ত Bytecode):
+# LOAD_FAST_LOAD_FAST (price, rate)
+# BINARY_OP (*)
+# LOAD_CONST (100)
+# BINARY_OP (//)
+# BINARY_OP (+)
+# RETURN_VALUE</code></pre></div>
+
+<h2 id="memory-management">২. CPython Memory Management: Reference Counting + Cyclic GC</h2>
+<p>প্রতিটি Python অবজেক্টের মাথায় একটি <strong>Reference Count</strong> (<code>ob_refcnt</code>) থাকে:</p>
+<ul>
+<li><strong>Reference Counting (তাৎক্ষণিক):</strong> কোনো অবজেক্টের রেফারেন্স সংখ্যা <code>0</code> হওয়ামাত্রই CPython মুহূর্তের মধ্যে তার মেমোরি মুক্ত করে দেয়।</li>
+<li><strong>Cyclic Garbage Collector (<code>gc</code> মডিউল):</strong> দুটি অবজেক্ট পরস্পরকে পয়েন্ট করলে (<code>a.ref = b; b.ref = a</code>) তাদের refcount কখনো <code>0</code> হয় না! এই রেফারেন্স সাইকেলগুলো ধরতেই CPython-এর ৩-জেনারেশনের (<code>gen 0, 1, 2</code>) Cyclic GC পর্যায়ক্রমে চলে।</li>
+</ul>
+<div class="highlight"><pre><code class="language-python">import sys
+
+data: list[int] = [1, 2, 3]
+alias = data
+# getrefcount নিজের আর্গুমেন্ট হিসেবে ১টি অস্থায়ী রেফারেন্স যোগ করে
+print(sys.getrefcount(data))   # Output: 3 (data + alias + getrefcount arg)
+del alias
+print(sys.getrefcount(data))   # Output: 2</code></pre></div>
+
+<h2 id="six-memory-leaks">৩. Python-এ Memory Leak কেন হয়? — ৬টি বাস্তব প্রোডাকশন কারণ ও সমাধান</h2>
+<p>GC কেবল সেই অবজেক্টই মুছতে পারে যেগুলো <strong>অপ্রাপ্য (unreachable)</strong>। কোনো গ্লোবাল লিস্ট, ডিক্ট, ক্যাশ বা ক্লোজার যদি অজান্তেই পুরোনো অবজেক্টগুলোর <strong>strong reference</strong> ধরে রাখে, তবে GC কখনোই সেগুলো মুছতে পারবে না—এবং সার্ভারের RAM ক্রমাগত বেড়ে OOM-এ ক্র্যাশ করবে!</p>
+
+<div class="table-wrapper"><table>
+<thead><tr><th>#</th><th>Memory Leak-এর কারণ</th><th>কেন GC মুছতে পারে না</th><th>টাইপ-সেফ প্রোডাকশন সমাধান</th></tr></thead>
+<tbody>
+<tr><td><strong>১</strong></td><td>Unbounded Global Cache / Dict (<code>CACHE[k] = v</code>)</td><td>গ্লোবাল ডিক্ট সব কী-ভ্যালুর strong reference ধরে রাখে</td><td><code>@functools.lru_cache(maxsize=1024)</code> বা <code>weakref.WeakValueDictionary</code></td></tr>
+<tr><td><strong>২</strong></td><td>Event Listener / Callback Registry</td><td>Publisher লিস্ট সাবস্ক্রাইবার অবজেক্টকে ধরে রাখে, এমনকি অবজেক্ট ডিলিট করলেও</td><td><code>weakref.WeakSet</code> অথবা <code>with</code> context manager দিয়ে auto-unsubscribe</td></tr>
+<tr><td><strong>৩</strong></td><td><code>@lru_cache</code> মেথডে ব্যবহার (<code>class C: @lru_cache def f(self)</code>)</td><td>ক্যাশ <code>self</code>-এর রেফারেন্স চিরতরে ধরে রাখে!</td><td>ক্লাস-মেথডের বদলে মডিউল ফাংশন বা <code>WeakKeyDictionary</code></td></tr>
+<tr><td><strong>৪</strong></td><td>Exception <code>__traceback__</code> ফ্রেম ধরে রাখা</td><td>এক্সেপশন অবজেক্ট সংরক্ষণ করলে তার পুরো call-stack ও বিশাল local ভেরিয়েবল বেঁচে থাকে</td><td>শুধু <code>str(exc)</code> বা লগ স্ট্রিং রাখুন, পুরো <code>exc</code> গ্লোবালে জমাবেন না</td></tr>
+<tr><td><strong>৫</strong></td><td>Unclosed File / Socket / <code>memoryview</code></td><td>একটি ১-বাইটের <code>memoryview</code> স্লাইস পুরো ১০০ MB <code>bytearray</code>-কে ধরে রাখে</td><td><code>with open(...)</code> ও <code>with memoryview(buf) as mv:</code></td></tr>
+<tr><td><strong>৬</strong></td><td>লাখো অবজেক্টে <code>__dict__</code> ব্লাোট</td><td>প্রতিটি ইনস্ট্যান্সে বাড়তি ডিকশনারি মেমোরি জমে</td><td><code>@dataclass(slots=True)</code> (বাস্তব পরীক্ষায় <strong>৩১.৩% কম হিপ</strong>)</td></tr>
+</tbody></table></div>
+
+<h2 id="weakref-fix">৪. <code>weakref.WeakValueDictionary</code> দিয়ে ক্যাশ লিক সমাধান (বাস্তব আউটপুটসহ)</h2>
+<p><code>weakref</code> এমন রেফারেন্স তৈরি করে যা অবজেক্টের refcount বাড়ায় না। তাই ইউজার সেশন বা অবজেক্টের আসল রেফারেন্স মুছে গেলেই সেটি ক্যাশ থেকে স্বয়ংক্রিয়ভাবে গায়েব হয়ে যায়:</p>
+<div class="highlight"><pre><code class="language-python">import gc
+import weakref
+
+
+class UserSession:
+    __slots__ = ("sid", "__weakref__")  # slots ক্লাসে weakref চাইলে __weakref__ দিন!
+
+    def __init__(self, sid: str) -&gt; None:
+        self.sid: str = sid
+
+
+# সাধারণ dict হলে সেশন ডিলিট করলেও ক্যাশে চিরতরে আটকে থাকত (Memory Leak!)
+registry: weakref.WeakValueDictionary[str, UserSession] = weakref.WeakValueDictionary()
+
+session: UserSession | None = UserSession("S-101")
+registry["S-101"] = session
+print("Before del:", len(registry))   # Output: Before del: 1
+
+session = None
+gc.collect()
+print("After del:", len(registry))    # Output: After del: 0 (কোনো লিক নেই!)</code></pre></div>
+
+<h2 id="tracemalloc-debug">৫. <code>tracemalloc</code> দিয়ে Memory Leak ধরার লাইভ ডিবাগিং রেসিপি</h2>
+<p>প্রোডাকশন বা স্টেজিংয়ে কোন ফাইলের কোন লাইন মেমোরি বাড়াচ্ছে তা ধরতে স্ট্যান্ডার্ড লাইব্রেরির <strong><code>tracemalloc</code></strong>-এর তুলনা নেই:</p>
+<div class="highlight"><pre><code class="language-python">import tracemalloc
+
+tracemalloc.start()
+
+leaked_buffers: list[bytearray] = []
+snap_before = tracemalloc.take_snapshot()
+
+for _ in range(1_000):
+    leaked_buffers.append(bytearray(4096))  # প্রতি আইটেমে ৪ KiB ইউনিক বাফার
+
+snap_after = tracemalloc.take_snapshot()
+top_diffs = snap_after.compare_to(snap_before, "lineno")
+
+for stat in top_diffs[:3]:
+    print(stat)
+# Output (নমুনা):
+# leak_demo.py:8: size=4064 KiB (+4064 KiB), count=1000 (+1000), average=4162 B
+
+leaked_buffers.clear()
+tracemalloc.stop()</code></pre></div>
+
+<div class="admonition warning">
+<p class="admonition-title"><code>gc.get_referrers(obj)</code> দিয়ে "কে ধরে রেখেছে?" খুঁজুন</p>
+<p>কোনো অবজেক্ট কেন মেমোরি থেকে যাচ্ছে না বুঝতে না পারলে <code>gc.get_referrers(obj)</code> চালান—এটি সরাসরি দেখিয়ে দেবে কোন <code>dict</code>, <code>list</code> বা <code>frame</code> অবজেক্টটিকে আটকে রেখেছে। আর Python 3.15-এ <code>python -m profiling.sampling attach --live &lt;PID&gt;</code> দিয়ে লাইভ সার্ভিস প্রোফাইল করতে পারেন।</p>
+</div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>কখনোই সীমাহীন গ্লোবাল <code>dict</code>/<code>list</code> ক্যাশ রাখবেন না—<code>maxsize</code> বা <code>WeakValueDictionary</code> দিন।</li>
+<li>মেথডের ওপর সরাসরি <code>@lru_cache</code> লাগাবেন না (এটি <code>self</code> লিক করে)।</li>
+<li><code>__slots__</code> ক্লাসে <code>weakref</code> লাগলে <code>"__weakref__"</code> যোগ করুন।</li>
+<li>মেমোরি লিক সন্দেহ হলেই দুটি <code>tracemalloc.take_snapshot()</code>-এর <code>compare_to()</code> দেখুন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/advanced/race-conditions">Python Race Conditions &amp; Deadlock</a>।</p>

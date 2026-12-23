@@ -1,0 +1,125 @@
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>অনেকে ভাবেন Python-এ Garbage Collector আছে বলে নাকি Memory Leak হয় না—এটি একটি বড় ভুল ধারণা! এই পোস্টে আমরা দেখব: (১) Python কোড একদম শুরু থেকে শেষ পর্যন্ত ভেতরে কীভাবে এক্সিকিউট হয়, (২) CPython-এর <strong>Reference Counting + Generational Cyclic GC</strong> কীভাবে কাজ করে, (৩) প্রোডাকশনে <strong>৬টি আসল Memory Leak প্যাটার্ন</strong> কীভাবে তৈরি হয়, এবং (৪) <strong><code>tracemalloc</code></strong>, <strong><code>gc</code></strong>, <strong><code>weakref</code></strong> ও <strong><code>__slots__</code></strong> দিয়ে কীভাবে লিক ধরে চিরতরে ফিক্স করবেন।</p>
+</div>
+
+<h2 id="full-execution">১. Full Python Execution Pipeline: আপনার কোড ভেতরে কীভাবে চলে</h2>
+<p>আপনি যখন <code>python app.py</code> চালান, CPython ৬টি ধাপে কোডটি এক্সিকিউট করে (আরও বিস্তারিত: <a href="/blog/python/how-python-runs">Python কীভাবে চলে</a>):</p>
+<ol>
+<li><strong>Lexer / Tokenizer:</strong> সোর্স টেক্সটকে টোকেন স্ট্রিমে (<code>NAME</code>, <code>INDENT</code>, <code>OP</code>, <code>NUMBER</code>) ভাঙে।</li>
+<li><strong>PEG Parser → AST:</strong> টোকেন থেকে Abstract Syntax Tree তৈরি করে (দেখতে পারেন <code>python -m ast app.py</code> দিয়ে)।</li>
+<li><strong>Bytecode Compiler:</strong> AST-কে ভার্চুয়াল মেশিনের Bytecode (<code>.pyc</code> ফাইল, <code>__pycache__</code>) ইনস্ট্রাকশনে রূপান্তর করে (দেখুন <code>dis.dis(fn)</code>)।</li>
+<li><strong>PVM Evaluation Loop &amp; Frames:</strong> প্রতিটি ফাংশন কলে একটি নতুন <strong>Frame Object</strong> তৈরি হয় (যার নিজস্ব local array ও evaluation stack থাকে) এবং CPython-এর bytecode loop একে একে চালায়।</li>
+<li><strong>Specializing Adaptive Interpreter &amp; Tier-2 JIT (3.15):</strong> হট লুপ শনাক্ত করে টাইপ-স্পেশালাইজড ইনস্ট্রাকশন ও (ঐচ্ছিক) মেশিন কোডে অপটিমাইজ করে।</li>
+<li><strong>Memory Allocator (<code>pymalloc</code>):</strong> ৫১২ বাইটের ছোট অবজেক্টগুলো OS-এর <code>malloc</code>-এ না গিয়ে CPython-এর নিজস্ব <strong>Arena → Pool → Block</strong> অ্যালোকেটর থেকে বরাদ্দ হয়।</li>
+</ol>
+
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">dis</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">add_tax</span><span class="p">(</span><span class="n">price</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">rate</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">price</span> <span class="o">+</span> <span class="p">(</span><span class="n">price</span> <span class="o">*</span> <span class="n">rate</span><span class="p">)</span> <span class="o">//</span> <span class="mi">100</span>
+
+<span class="n">dis</span><span class="o">.</span><span class="n">dis</span><span class="p">(</span><span class="n">add_tax</span><span class="p">)</span>
+<span class="c1"># Output (সংক্ষিপ্ত Bytecode):</span>
+<span class="c1"># LOAD_FAST_LOAD_FAST (price, rate)</span>
+<span class="c1"># BINARY_OP (*)</span>
+<span class="c1"># LOAD_CONST (100)</span>
+<span class="c1"># BINARY_OP (//)</span>
+<span class="c1"># BINARY_OP (+)</span>
+<span class="c1"># RETURN_VALUE</span>
+</code></pre></div>
+
+<h2 id="memory-management">২. CPython Memory Management: Reference Counting + Cyclic GC</h2>
+<p>প্রতিটি Python অবজেক্টের মাথায় একটি <strong>Reference Count</strong> (<code>ob_refcnt</code>) থাকে:</p>
+<ul>
+<li><strong>Reference Counting (তাৎক্ষণিক):</strong> কোনো অবজেক্টের রেফারেন্স সংখ্যা <code>0</code> হওয়ামাত্রই CPython মুহূর্তের মধ্যে তার মেমোরি মুক্ত করে দেয়।</li>
+<li><strong>Cyclic Garbage Collector (<code>gc</code> মডিউল):</strong> দুটি অবজেক্ট পরস্পরকে পয়েন্ট করলে (<code>a.ref = b; b.ref = a</code>) তাদের refcount কখনো <code>0</code> হয় না! এই রেফারেন্স সাইকেলগুলো ধরতেই CPython-এর ৩-জেনারেশনের (<code>gen 0, 1, 2</code>) Cyclic GC পর্যায়ক্রমে চলে।</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+
+<span class="n">data</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="n">alias</span> <span class="o">=</span> <span class="n">data</span>
+<span class="c1"># getrefcount নিজের আর্গুমেন্ট হিসেবে ১টি অস্থায়ী রেফারেন্স যোগ করে</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">getrefcount</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>   <span class="c1"># Output: 3 (data + alias + getrefcount arg)</span>
+<span class="k">del</span> <span class="n">alias</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">getrefcount</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>   <span class="c1"># Output: 2</span>
+</code></pre></div>
+
+<h2 id="six-memory-leaks">৩. Python-এ Memory Leak কেন হয়? — ৬টি বাস্তব প্রোডাকশন কারণ ও সমাধান</h2>
+<p>GC কেবল সেই অবজেক্টই মুছতে পারে যেগুলো <strong>অপ্রাপ্য (unreachable)</strong>। কোনো গ্লোবাল লিস্ট, ডিক্ট, ক্যাশ বা ক্লোজার যদি অজান্তেই পুরোনো অবজেক্টগুলোর <strong>strong reference</strong> ধরে রাখে, তবে GC কখনোই সেগুলো মুছতে পারবে না—এবং সার্ভারের RAM ক্রমাগত বেড়ে OOM-এ ক্র্যাশ করবে!</p>
+
+<div class="table-wrapper"><table>
+<thead><tr><th>#</th><th>Memory Leak-এর কারণ</th><th>কেন GC মুছতে পারে না</th><th>টাইপ-সেফ প্রোডাকশন সমাধান</th></tr></thead>
+<tbody>
+<tr><td><strong>১</strong></td><td>Unbounded Global Cache / Dict (<code>CACHE[k] = v</code>)</td><td>গ্লোবাল ডিক্ট সব কী-ভ্যালুর strong reference ধরে রাখে</td><td><code>@functools.lru_cache(maxsize=1024)</code> বা <code>weakref.WeakValueDictionary</code></td></tr>
+<tr><td><strong>২</strong></td><td>Event Listener / Callback Registry</td><td>Publisher লিস্ট সাবস্ক্রাইবার অবজেক্টকে ধরে রাখে, এমনকি অবজেক্ট ডিলিট করলেও</td><td><code>weakref.WeakSet</code> অথবা <code>with</code> context manager দিয়ে auto-unsubscribe</td></tr>
+<tr><td><strong>৩</strong></td><td><code>@lru_cache</code> মেথডে ব্যবহার (<code>class C: @lru_cache def f(self)</code>)</td><td>ক্যাশ <code>self</code>-এর রেফারেন্স চিরতরে ধরে রাখে!</td><td>ক্লাস-মেথডের বদলে মডিউল ফাংশন বা <code>WeakKeyDictionary</code></td></tr>
+<tr><td><strong>৪</strong></td><td>Exception <code>__traceback__</code> ফ্রেম ধরে রাখা</td><td>এক্সেপশন অবজেক্ট সংরক্ষণ করলে তার পুরো call-stack ও বিশাল local ভেরিয়েবল বেঁচে থাকে</td><td>শুধু <code>str(exc)</code> বা লগ স্ট্রিং রাখুন, পুরো <code>exc</code> গ্লোবালে জমাবেন না</td></tr>
+<tr><td><strong>৫</strong></td><td>Unclosed File / Socket / <code>memoryview</code></td><td>একটি ১-বাইটের <code>memoryview</code> স্লাইস পুরো ১০০ MB <code>bytearray</code>-কে ধরে রাখে</td><td><code>with open(...)</code> ও <code>with memoryview(buf) as mv:</code></td></tr>
+<tr><td><strong>৬</strong></td><td>লাখো অবজেক্টে <code>__dict__</code> ব্লাোট</td><td>প্রতিটি ইনস্ট্যান্সে বাড়তি ডিকশনারি মেমোরি জমে</td><td><code>@dataclass(slots=True)</code> (বাস্তব পরীক্ষায় <strong>৩১.৩% কম হিপ</strong>)</td></tr>
+</tbody></table></div>
+
+<h2 id="weakref-fix">৪. <code>weakref.WeakValueDictionary</code> দিয়ে ক্যাশ লিক সমাধান (বাস্তব আউটপুটসহ)</h2>
+<p><code>weakref</code> এমন রেফারেন্স তৈরি করে যা অবজেক্টের refcount বাড়ায় না। তাই ইউজার সেশন বা অবজেক্টের আসল রেফারেন্স মুছে গেলেই সেটি ক্যাশ থেকে স্বয়ংক্রিয়ভাবে গায়েব হয়ে যায়:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">gc</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">weakref</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">UserSession</span><span class="p">:</span>
+    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"sid"</span><span class="p">,</span> <span class="s2">"__weakref__"</span><span class="p">)</span>  <span class="c1"># slots ক্লাসে weakref চাইলে __weakref__ দিন!</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sid</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">sid</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">sid</span>
+
+
+<span class="c1"># সাধারণ dict হলে সেশন ডিলিট করলেও ক্যাশে চিরতরে আটকে থাকত (Memory Leak!)</span>
+<span class="n">registry</span><span class="p">:</span> <span class="n">weakref</span><span class="o">.</span><span class="n">WeakValueDictionary</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">UserSession</span><span class="p">]</span> <span class="o">=</span> <span class="n">weakref</span><span class="o">.</span><span class="n">WeakValueDictionary</span><span class="p">()</span>
+
+<span class="n">session</span><span class="p">:</span> <span class="n">UserSession</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">UserSession</span><span class="p">(</span><span class="s2">"S-101"</span><span class="p">)</span>
+<span class="n">registry</span><span class="p">[</span><span class="s2">"S-101"</span><span class="p">]</span> <span class="o">=</span> <span class="n">session</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"Before del:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">registry</span><span class="p">))</span>   <span class="c1"># Output: Before del: 1</span>
+
+<span class="n">session</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="n">gc</span><span class="o">.</span><span class="n">collect</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"After del:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">registry</span><span class="p">))</span>    <span class="c1"># Output: After del: 0 (কোনো লিক নেই!)</span>
+</code></pre></div>
+
+<h2 id="tracemalloc-debug">৫. <code>tracemalloc</code> দিয়ে Memory Leak ধরার লাইভ ডিবাগিং রেসিপি</h2>
+<p>প্রোডাকশন বা স্টেজিংয়ে কোন ফাইলের কোন লাইন মেমোরি বাড়াচ্ছে তা ধরতে স্ট্যান্ডার্ড লাইব্রেরির <strong><code>tracemalloc</code></strong>-এর তুলনা নেই:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">tracemalloc</span>
+
+<span class="n">tracemalloc</span><span class="o">.</span><span class="n">start</span><span class="p">()</span>
+
+<span class="n">leaked_buffers</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">bytearray</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">snap_before</span> <span class="o">=</span> <span class="n">tracemalloc</span><span class="o">.</span><span class="n">take_snapshot</span><span class="p">()</span>
+
+<span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1_000</span><span class="p">):</span>
+    <span class="n">leaked_buffers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">bytearray</span><span class="p">(</span><span class="mi">4096</span><span class="p">))</span>  <span class="c1"># প্রতি আইটেমে ৪ KiB ইউনিক বাফার</span>
+
+<span class="n">snap_after</span> <span class="o">=</span> <span class="n">tracemalloc</span><span class="o">.</span><span class="n">take_snapshot</span><span class="p">()</span>
+<span class="n">top_diffs</span> <span class="o">=</span> <span class="n">snap_after</span><span class="o">.</span><span class="n">compare_to</span><span class="p">(</span><span class="n">snap_before</span><span class="p">,</span> <span class="s2">"lineno"</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="n">stat</span> <span class="ow">in</span> <span class="n">top_diffs</span><span class="p">[:</span><span class="mi">3</span><span class="p">]:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">stat</span><span class="p">)</span>
+<span class="c1"># Output (নমুনা):</span>
+<span class="c1"># leak_demo.py:8: size=4064 KiB (+4064 KiB), count=1000 (+1000), average=4162 B</span>
+
+<span class="n">leaked_buffers</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+<span class="n">tracemalloc</span><span class="o">.</span><span class="n">stop</span><span class="p">()</span>
+</code></pre></div>
+
+<div class="admonition warning">
+<p class="admonition-title"><code>gc.get_referrers(obj)</code> দিয়ে "কে ধরে রেখেছে?" খুঁজুন</p>
+<p>কোনো অবজেক্ট কেন মেমোরি থেকে যাচ্ছে না বুঝতে না পারলে <code>gc.get_referrers(obj)</code> চালান—এটি সরাসরি দেখিয়ে দেবে কোন <code>dict</code>, <code>list</code> বা <code>frame</code> অবজেক্টটিকে আটকে রেখেছে। আর Python 3.15-এ <code>python -m profiling.sampling attach --live &lt;PID&gt;</code> দিয়ে লাইভ সার্ভিস প্রোফাইল করতে পারেন।</p>
+</div>
+
+<div class="admonition tip">
+<p class="admonition-title">মনে রাখার তালিকা</p>
+<ul>
+<li>কখনোই সীমাহীন গ্লোবাল <code>dict</code>/<code>list</code> ক্যাশ রাখবেন না—<code>maxsize</code> বা <code>WeakValueDictionary</code> দিন।</li>
+<li>মেথডের ওপর সরাসরি <code>@lru_cache</code> লাগাবেন না (এটি <code>self</code> লিক করে)।</li>
+<li><code>__slots__</code> ক্লাসে <code>weakref</code> লাগলে <code>"__weakref__"</code> যোগ করুন।</li>
+<li>মেমোরি লিক সন্দেহ হলেই দুটি <code>tracemalloc.take_snapshot()</code>-এর <code>compare_to()</code> দেখুন।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/advanced/race-conditions">Python Race Conditions &amp; Deadlock</a>।</p>

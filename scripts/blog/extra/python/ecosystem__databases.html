@@ -1,0 +1,172 @@
+<!-- {"title": "Python Databases: SQLite, MySQL, PostgreSQL ও MongoDB — নিরাপদ CRUD গাইড", "description": "W3Schools-এর Python MySQL ও Python MongoDB অধ্যায়সহ সম্পূর্ণ প্রোডাকশন ডাটাবেস গাইড: SQLite (stdlib), MySQL (mysql-connector / PyMySQL), PostgreSQL (psycopg v3), MongoDB (PyMongo), Parameterized Query ও t-string SQL Injection প্রতিরোধ, এবং ট্রানজ্যাকশন।", "group": "Python Databases & Web", "order": 58, "eyebrow": "Python Databases & Web · ১", "nav": "Python MySQL, SQLite & MongoDB"} -->
+<div class="admonition note">
+<p class="admonition-title">এই পোস্টে যা আছে</p>
+<p>W3Schools Python-এ আলাদা <strong>Python MySQL</strong> এবং <strong>Python MongoDB</strong> অধ্যায় আছে। এই পোস্টে আমরা বিল্ট-ইন <strong>SQLite (<code>sqlite3</code>)</strong>, <strong>MySQL</strong>, <strong>PostgreSQL</strong> এবং <strong>MongoDB (PyMongo)</strong>—চারটিরই CRUD, ফিল্টার, সর্টিং, জয়েন, ট্রানজ্যাকশন এবং SQL Injection প্রতিরোধের আধুনিক, টাইপ-সেফ পদ্ধতি একসাথে শিখব। পূর্ণাঙ্গ ORM-এর জন্য দেখুন আমাদের <a href="/blog/sqlalchemy">SQLAlchemy 2.x — সম্পূর্ণ গাইড</a>।</p>
+</div>
+
+<h2 id="sql-injection-rule">১. প্রথম ও সবচেয়ে জরুরি নিয়ম: কখনোই <code>f-string</code>-এ SQL বানাবেন না!</h2>
+<p>ডাটাবেস যেটাই হোক—SQLite, MySQL বা PostgreSQL—ইউজার ইনপুট সরাসরি কুয়েরি স্ট্রিংয়ে বসালে ভয়াবহ <strong>SQL Injection</strong> ঘটে। সবসময় ড্রাইভারের <strong>Parameterized Placeholder</strong> (<code>?</code> বা <code>%s</code>) অথবা Python 3.14+/3.15-এর <strong><code>t-string</code></strong> প্রসেসর ব্যবহার করুন:</p>
+<div class="highlight"><pre><code class="language-python">from string.templatelib import Interpolation, Template
+
+# ❌ মারাত্মক SQL Injection ঝুঁকি:
+# cursor.execute(f"SELECT * FROM users WHERE email = '{email}'")
+
+# ✅ নিরাপদ Parameterized Query (সর্বদা এভাবে লিখুন):
+# cursor.execute("SELECT id, name FROM users WHERE email = ?", (email,))
+
+
+def build_sql_query(template: Template) -&gt; tuple[str, tuple[object, ...]]:
+    """Python 3.14+/3.15 t-string -&gt; নিরাপদ SQL ও params টিউপল।"""
+    sql_parts: list[str] = []
+    params: list[object] = []
+    for item in template:
+        match item:
+            case str() as chunk:
+                sql_parts.append(chunk)
+            case Interpolation(value=val):
+                sql_parts.append("?")
+                params.append(val)
+    return ("".join(sql_parts), tuple(params))</code></pre></div>
+
+<h2 id="sqlite">২. SQLite (<code>sqlite3</code>): কোনো সার্ভার ছাড়াই বিল্ট-ইন SQL ডাটাবেস</h2>
+<p>Python-এর স্ট্যান্ডার্ড লাইব্রেরিতেই <code>sqlite3</code> আছে—ডেস্কটপ অ্যাপ, CLI, টেস্ট স্যুইট ও ছোট-মাঝারি ওয়েব সার্ভিসে দারুণ চলে। <code>with conn:</code> ব্যবহার করলে সাফল্যে স্বয়ংক্রিয় <code>COMMIT</code> ও এররে <code>ROLLBACK</code> হয়:</p>
+<div class="highlight"><pre><code class="language-python">import sqlite3
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Customer:
+    id: int
+    name: str
+    city: str
+
+
+def demo_sqlite() -&gt; list[Customer]:
+    with sqlite3.connect(":memory:") as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute(
+            """
+            CREATE TABLE customers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                city TEXT NOT NULL
+            )
+            """
+        )
+        # executemany দিয়ে একসাথে অনেক রো ইনসার্ট
+        conn.executemany(
+            "INSERT INTO customers (name, city) VALUES (?, ?)",
+            [("রহিম", "Dhaka"), ("সালমা", "Sylhet"), ("করিম", "Dhaka")],
+        )
+        rows = conn.execute(
+            "SELECT id, name, city FROM customers WHERE city = ? ORDER BY name ASC LIMIT ?",
+            ("Dhaka", 10),
+        ).fetchall()
+        return [Customer(r["id"], r["name"], r["city"]) for r in rows]</code></pre></div>
+
+<h2 id="mysql">৩. Python MySQL (W3Schools MySQL — প্রোডাকশন স্টাইলে)</h2>
+<p>MySQL-এ যুক্ত হতে <code>pip install mysql-connector-python</code> (অথবা <code>pymysql</code>) ব্যবহার করা হয়। পাসওয়ার্ড কখনোই কোডে হার্ডকোড করবেন না—<code>os.environ</code> থেকে নিন এবং কানেকশন ও কার্সার <code>with</code> ব্লকে বন্ধ করুন (MySQL-এ প্লেসহোল্ডার হলো <code>%s</code>):</p>
+<div class="highlight"><pre><code class="language-python"># pip install mysql-connector-python
+import os
+import mysql.connector
+
+
+def fetch_paid_orders(min_amount: int) -&gt; list[dict[str, object]]:
+    with mysql.connector.connect(
+        host=os.environ["MYSQL_HOST"],
+        user=os.environ["MYSQL_USER"],
+        password=os.environ["MYSQL_PASSWORD"],
+        database=os.environ["MYSQL_DB"],
+        autocommit=False,
+    ) as conn:
+        with conn.cursor(dictionary=True) as cur:
+            # SELECT + WHERE + JOIN + ORDER BY + LIMIT
+            cur.execute(
+                """
+                SELECT o.id, c.name, o.amount
+                FROM orders AS o
+                INNER JOIN customers AS c ON c.id = o.customer_id
+                WHERE o.amount &gt;= %s
+                ORDER BY o.amount DESC
+                LIMIT %s
+                """,
+                (min_amount, 20),
+            )
+            rows: list[dict[str, object]] = cur.fetchall()
+
+            # UPDATE উদাহরণ + commit
+            cur.execute(
+                "UPDATE orders SET audited = 1 WHERE amount &gt;= %s",
+                (min_amount,),
+            )
+            conn.commit()
+            return rows</code></pre></div>
+
+<h2 id="postgresql">৪. PostgreSQL (<code>psycopg</code> v3)</h2>
+<p>বড় ব্যাকএন্ড সিস্টেমে PostgreSQL সবচেয়ে জনপ্রিয়। আধুনিক <code>psycopg</code> (v3) সিঙ্ক ও <code>async</code> উভয়ই সাপোর্ট করে এবং <code>with conn.transaction():</code> দিয়ে ক্লিন ট্রানজ্যাকশন দেয়:</p>
+<div class="highlight"><pre><code class="language-python"># pip install "psycopg[binary]"
+import os
+import psycopg
+from psycopg.rows import dict_row
+
+
+def create_user_pg(email: str, full_name: str) -&gt; int:
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
+        with conn.transaction():
+            row = conn.execute(
+                "INSERT INTO users (email, full_name) VALUES (%s, %s) RETURNING id",
+                (email, full_name),
+            ).fetchone()
+            assert row is not None
+            return int(row["id"])</code></pre></div>
+
+<h2 id="mongodb">৫. Python MongoDB (W3Schools MongoDB — PyMongo)</h2>
+<p>স্কিমা-নমনীয় JSON-ডকুমেন্ট স্টোরের জন্য MongoDB ব্যবহৃত হয় (<code>pip install pymongo</code>)। টেবিলের জায়গায় থাকে <strong>Collection</strong> আর রো-এর জায়গায় <strong>Document (<code>dict</code>)</strong>:</p>
+<div class="highlight"><pre><code class="language-python"># pip install pymongo
+import os
+from typing import TypedDict
+from pymongo import ASCENDING, MongoClient
+
+
+class ProductDoc(TypedDict, total=False):
+    sku: str
+    title: str
+    price: int
+    tags: list[str]
+
+
+def demo_mongodb() -&gt; list[ProductDoc]:
+    with MongoClient[ProductDoc](os.environ["MONGODB_URI"]) as client:
+        db = client["shop_db"]
+        products = db["products"]
+
+        # Create / Insert
+        products.insert_one(
+            {"sku": "KB-01", "title": "Mechanical Keyboard", "price": 4500, "tags": ["hardware"]}
+        )
+
+        # Query + Filter ($gte) + Sort + Limit + Projection
+        cursor = (
+            products.find(
+                {"price": {"$gte": 1000}},
+                {"_id": 0, "sku": 1, "title": 1, "price": 1},
+            )
+            .sort("price", ASCENDING)
+            .limit(10)
+        )
+        results = list(cursor)
+
+        # Update &amp; Delete
+        products.update_one({"sku": "KB-01"}, {"$set": {"price": 4200}})
+        products.delete_one({"sku": "OLD-99"})
+        return results</code></pre></div>
+
+<div class="admonition tip">
+<p class="admonition-title">কোন ডাটাবেস কখন বাছবেন?</p>
+<ul>
+<li><strong>SQLite:</strong> লোকাল অ্যাপ, CLI, টেস্ট, এমবেডেড স্টোরেজ (জিরো সেটআপ)।</li>
+<li><strong>PostgreSQL / MySQL:</strong> রিলেশনাল ডেটা, ACID ট্রানজ্যাকশন, জটিল JOIN ও রিপোর্টিং। বড় প্রজেক্টে <a href="/blog/sqlalchemy">SQLAlchemy 2.x</a> ব্যবহার করুন।</li>
+<li><strong>MongoDB:</strong> পরিবর্তনশীল ডকুমেন্ট স্ট্রাকচার, ক্যাটালগ বা ইভেন্ট লগ যেখানে গভীর JOIN লাগে না।</li>
+</ul>
+</div>
+<p>পরের পোস্ট: <a href="/blog/python/ecosystem/web-http-django">Python Requests, Django &amp; FastAPI</a>।</p>
