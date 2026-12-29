@@ -123,6 +123,11 @@ export default function RootLayout({
         <html lang="en" suppressHydrationWarning>
             <head suppressHydrationWarning>
                 <script dangerouslySetInnerHTML={{ __html: themeInit }} />
+                <script
+                    async
+                    src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2465812271979520"
+                    crossOrigin="anonymous"
+                />
                 <link rel="preconnect" href="https://fonts.googleapis.com" />
                 <link
                     rel="preconnect"

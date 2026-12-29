@@ -47,7 +47,7 @@ export const SITE_HEADERS_SOURCE = `/:path((?!${PROXIED}).*)`;
 /**
  * These pages are prerendered, so there is no per-request nonce, and Next
  * bootstraps each page with inline scripts: scripts therefore allow inline code
- * and Google Analytics (layout.tsx), but no other origin. Everything else is
+ * plus Google Analytics and AdSense (layout.tsx). Everything else is
  * limited to what the pages use (Google Fonts, skill icons from img.icons8.com,
  * the hosts Google lists for GA4), and the site can't be framed, can't change
  * its base URL and can't post forms elsewhere. `next dev` also needs eval and
@@ -77,15 +77,18 @@ const BLOG_IMG = [
     "https://github.com",
 ].join(" ");
 
+const ADSENSE_SCRIPT = "https://pagead2.googlesyndication.com";
+const ADSENSE_HOSTS = `${ADSENSE_SCRIPT} https://googleads.g.doubleclick.net https://tpc.googlesyndication.com`;
+
 export const SITE_CSP = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline' ${GA.script}${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'unsafe-inline' ${GA.script} ${ADSENSE_SCRIPT}${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
-    `img-src 'self' data: blob: https://img.icons8.com ${GA.img} ${BLOG_IMG}`,
+    `img-src 'self' data: blob: https://img.icons8.com ${GA.img} ${BLOG_IMG} ${ADSENSE_HOSTS}`,
     "media-src 'self'",
-    `connect-src 'self' ${GA.connect}${isDev ? " ws: wss:" : ""}`,
-    "frame-src 'none'",
+    `connect-src 'self' ${GA.connect} ${ADSENSE_HOSTS}${isDev ? " ws: wss:" : ""}`,
+    `frame-src ${ADSENSE_HOSTS} https://www.google.com`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",
