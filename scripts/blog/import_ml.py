@@ -23,6 +23,7 @@ from pathlib import Path
 from bs4 import BeautifulSoup, Tag
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ml_course import enrich  # noqa: E402
 from blog_extras import flat_slugs, insert_in_nav, load_extras  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -282,7 +283,7 @@ def main() -> None:
     for post in posts:
         el = post.pop("el")
         rewrite(el)
-        html = inner(el)
+        html = enrich(post["slug"], inner(el))
         (OUT / "pages" / file_name(post["slug"])).write_text(html + "\n", "utf-8")
         total += len(html.encode("utf-8"))
         post.pop("module", None)
