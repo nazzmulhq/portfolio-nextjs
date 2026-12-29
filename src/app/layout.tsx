@@ -74,6 +74,9 @@ export const metadata: Metadata = {
             sizes: "192x192",
         },
     },
+    other: {
+        "google-adsense-account": "ca-pub-2465812271979520",
+    },
     verification: {
         google: "google-site-verification-placeholder",
     },
