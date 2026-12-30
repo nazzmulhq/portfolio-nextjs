@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import BlogAd from "@src/components/blog/BlogAd";
 import ProseEnhancer from "@src/components/blog/ProseEnhancer";
 import {
     findPost,
@@ -187,6 +188,7 @@ export default async function BlogPost({
                     />
                     <ProseEnhancer targetId="blog-prose" widgets={series === "ml"} />
                 </article>
+                <BlogAd key={postHref(series, key)} />
 
                 <nav className="bl-pager" aria-label="আগের ও পরের পোস্ট">
                     {prev ? (
