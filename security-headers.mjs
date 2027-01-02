@@ -87,7 +87,7 @@ export const SITE_CSP = [
     "font-src 'self' https://fonts.gstatic.com data:",
     `img-src 'self' data: blob: https://img.icons8.com ${GA.img} ${BLOG_IMG} ${ADSENSE_HOSTS}`,
     "media-src 'self'",
-    `connect-src 'self' ${GA.connect} ${ADSENSE_HOSTS}${isDev ? " ws: wss:" : ""}`,
+    `connect-src 'self' ${GA.connect} ${ADSENSE_HOSTS} https://*.adtrafficquality.google${isDev ? " ws: wss:" : ""}`,
     `frame-src ${ADSENSE_HOSTS} https://www.google.com`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
