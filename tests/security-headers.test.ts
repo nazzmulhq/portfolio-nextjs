@@ -124,6 +124,16 @@ describe("Site security headers", () => {
             "unsafe-eval outside next dev",
         );
         assert.ok(
+            csp
+                .split(";")
+                .some(
+                    directive =>
+                        directive.trimStart().startsWith("connect-src ") &&
+                        directive.includes("https://*.adtrafficquality.google"),
+                ),
+            "connect-src allows AdSense traffic-quality requests",
+        );
+        assert.ok(
             !/(^|\s)(\*|https:|http:)(;|\s|$)/.test(csp),
             "CSP allows any host",
         );
