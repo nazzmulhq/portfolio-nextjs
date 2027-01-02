@@ -128,6 +128,16 @@ describe("Site security headers", () => {
                 .split(";")
                 .some(
                     directive =>
+                        directive.trimStart().startsWith("script-src ") &&
+                        directive.includes("https://*.adtrafficquality.google"),
+                ),
+            "script-src allows AdSense traffic-quality scripts",
+        );
+        assert.ok(
+            csp
+                .split(";")
+                .some(
+                    directive =>
                         directive.trimStart().startsWith("connect-src ") &&
                         directive.includes("https://*.adtrafficquality.google"),
                 ),

@@ -82,7 +82,7 @@ const ADSENSE_HOSTS = `${ADSENSE_SCRIPT} https://googleads.g.doubleclick.net htt
 
 export const SITE_CSP = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline' ${GA.script} ${ADSENSE_SCRIPT}${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'unsafe-inline' ${GA.script} ${ADSENSE_SCRIPT} https://*.adtrafficquality.google${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     `img-src 'self' data: blob: https://img.icons8.com ${GA.img} ${BLOG_IMG} ${ADSENSE_HOSTS}`,
